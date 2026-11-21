@@ -1,0 +1,9 @@
+.card { display: flex; gap: 22rpx; padding: 26rpx 24rpx; margin-bottom: 18rpx; border: 1rpx solid #e8ecf2; border-radius: 18rpx; background: #fff; }
+.pressed { background: #f7faff; }
+.thumb { width: 124rpx; height: 144rpx; flex-shrink: 0; border-radius: 12rpx; display: flex; align-items: center; justify-content: center; }
+.blue { background: #eaf1fc; color: #3f72b4; }.orange { background: #fcf0df; color: #ab7b3c; }.green { background: #e7f3ec; color: #47906e; }
+.body { flex: 1; min-width: 0; }.top { display: flex; gap: 12rpx; align-items: flex-start; justify-content: space-between; }
+.name { font-size: 28rpx; font-weight: 600; color: #1f2329; line-height: 1.5; }.brand { font-size: 22rpx; color: #667085; margin-top: 8rpx; }
+.code { font-size: 21rpx; color: #8993a2; margin-top: 10rpx; letter-spacing: 1rpx; }.bottom { display: flex; justify-content: space-between; font-size: 22rpx; color: #667085; margin-top: 18rpx; }
+.status { font-size: 20rpx; padding: 5rpx 10rpx; border-radius: 6rpx; white-space: nowrap; }
+.pending { background: #fff3e8; color: #a65000; }.transit { background: #edf4ff; color: #0052d9; }.stored { background: #e8f7ef; color: #00784d; }

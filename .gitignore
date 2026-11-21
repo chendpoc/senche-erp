@@ -1,0 +1,34 @@
+# Local dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.log
+
+# Secrets and machine-specific configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+.dev.vars
+*.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+project.private.config.json
+.cloudbase/
+.aws/
+
+# Local operating-system and editor files
+.DS_Store
+._*
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# miniprogram_npm is included: this checkout has no package manifest
+# from which to rebuild its bundled TDesign components.

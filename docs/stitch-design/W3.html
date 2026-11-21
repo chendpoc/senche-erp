@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<title>样品仓储管理系统 - 基础管理配置</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=PingFang+SC,+Microsoft+YaHei,+system-ui,+sans-serif:wght@100..900&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "outline": "#737686",
+            "on-primary-fixed": "#00174b",
+            "on-surface-variant": "#434654",
+            "inverse-primary": "#b4c5ff",
+            "on-secondary": "#ffffff",
+            "surface-bright": "#fbf9f9",
+            "surface-variant": "#e3e2e2",
+            "tertiary-fixed-dim": "#ffb68d",
+            "primary-container": "#0052d9",
+            "on-surface": "#1b1c1c",
+            "tertiary-fixed": "#ffdbc9",
+            "secondary": "#006c47",
+            "on-primary-fixed-variant": "#003ea8",
+            "background": "#fbf9f9",
+            "secondary-container": "#78fbbb",
+            "on-error": "#ffffff",
+            "surface": "#fbf9f9",
+            "on-secondary-fixed": "#002112",
+            "outline-variant": "#c3c6d7",
+            "surface-dim": "#dbdad9",
+            "on-tertiary": "#ffffff",
+            "primary-fixed-dim": "#b4c5ff",
+            "on-tertiary-fixed-variant": "#763300",
+            "inverse-surface": "#303031",
+            "inverse-on-surface": "#f2f0f0",
+            "on-primary-container": "#cbd6ff",
+            "surface-container-high": "#e9e8e7",
+            "surface-container": "#efeded",
+            "on-tertiary-fixed": "#331200",
+            "surface-container-highest": "#e3e2e2",
+            "on-error-container": "#93000a",
+            "error": "#ba1a1a",
+            "on-secondary-container": "#00734b",
+            "surface-container-low": "#f5f3f3",
+            "secondary-fixed-dim": "#59dea0",
+            "tertiary-container": "#9a4500",
+            "on-tertiary-container": "#ffcdb3",
+            "surface-container-lowest": "#ffffff",
+            "on-primary": "#ffffff",
+            "primary": "#003da6",
+            "primary-fixed": "#dbe1ff",
+            "on-secondary-fixed-variant": "#005234",
+            "tertiary": "#753300",
+            "surface-tint": "#0353da",
+            "secondary-fixed": "#78fbbb",
+            "on-background": "#1b1c1c",
+            "error-container": "#ffdad6"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "16px",
+            "space-sm": "8px",
+            "space-xl": "24px",
+            "gutter": "12px",
+            "space-lg": "16px",
+            "space-md": "12px",
+            "space-xs": "4px"
+          },
+          "fontFamily": {
+            "body-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "body-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "code-mono": ["\"SF Mono, Menlo, Consolas, monospace\""],
+            "title-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "label-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "body-lg": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "label-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "headline-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "headline-lg": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "headline-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "code-mono": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "title-md": ["15px", { "lineHeight": "22px", "fontWeight": "500" }],
+            "label-sm": ["10px", { "lineHeight": "14px", "fontWeight": "400" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "headline-lg": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "headline-md": ["18px", { "lineHeight": "26px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-size: 18px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      vertical-align: middle;
+    }
+    body {
+      background-color: #f3f3f3;
+      color: #1b1c1c;
+      margin: 0;
+      padding: 0;
+      width: 1440px;
+      min-width: 1440px;
+      overflow-x: hidden;
+    }
+    .tdesign-border {
+      border: 1px solid #e7e7e7;
+    }
+    .tdesign-border-b {
+      border-bottom: 1px solid #e7e7e7;
+    }
+    .tdesign-border-r {
+      border-right: 1px solid #e7e7e7;
+    }
+    .td-tag-admin {
+      background-color: #f2f3ff;
+      color: #0052d9;
+      border: 1px solid #c0cffc;
+    }
+    .td-tag-buyer {
+      background-color: #f5f3f3;
+      color: #434654;
+      border: 1px solid #c3c6d7;
+    }
+    .td-tag-active {
+      background-color: #e8f8f2;
+      color: #00a870;
+      border: 1px solid #a3e7cc;
+    }
+  </style>
+</head>
+<body class="font-body-md text-on-surface antialiased flex flex-col min-h-screen" style="font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;">
+<!-- Side Navigation Bar (Anchored Component) -->
+<aside class="fixed left-0 top-0 h-screen w-56 flex flex-col justify-between py-space-md px-space-sm z-30 bg-surface-container-lowest tdesign-border-r">
+<div>
+<!-- Header / Logo -->
+<div class="flex items-center px-space-md py-space-sm mb-space-lg h-10"><span class="font-headline-sm text-headline-sm font-semibold text-on-surface">样品仓储</span></div>
+<!-- Navigation Tabs -->
+<nav class="flex flex-col gap-1">
+<!-- 样品台账 -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg font-label-md text-label-md" href="javascript:void(0)">
+<span class="material-symbols-outlined" data-icon="inventory_2">inventory_2</span>
+<span>样品台账</span>
+</a>
+<!-- 签收入库 -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg font-label-md text-label-md" href="javascript:void(0)">
+<span class="material-symbols-outlined" data-icon="move_to_inbox">move_to_inbox</span>
+<span>签收入库</span>
+</a>
+<!-- 基础管理 (Active Tab per task) -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm bg-primary-fixed text-primary font-medium rounded-lg font-label-md text-label-md" href="javascript:void(0)">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span>基础管理</span>
+</a>
+<!-- 操作日志 -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg font-label-md text-label-md" href="javascript:void(0)">
+<span class="material-symbols-outlined" data-icon="history">history</span>
+<span>操作日志</span>
+</a>
+</nav>
+</div>
+<!-- Footer System Tab -->
+</aside>
+<!-- Top Header Bar -->
+<header class="ml-56 h-12 flex justify-between items-center px-space-xl bg-surface-container-lowest tdesign-border-b fixed top-0 right-0 left-56 z-20"><div class="flex items-center gap-space-md"><span class="font-headline-sm text-headline-sm font-semibold text-on-surface">基础管理</span></div><div class="flex items-center gap-space-md"><div class="flex items-center gap-space-sm"><div class="w-7 h-7 rounded-lg bg-primary-fixed flex items-center justify-center text-primary font-label-md font-medium">周</div><span class="font-label-md text-label-md text-on-surface font-medium">周宁 (管理员)</span></div></div></header>
+<!-- Main Content Work Area -->
+<main class="ml-56 mt-12 p-space-xl flex-1 flex flex-col gap-space-lg">
+<!-- Page Title Bar -->
+<div class="flex items-center justify-between"><h1 class="font-headline-lg text-headline-lg font-semibold text-on-surface">基础管理</h1></div>
+<!-- Navigation Tabs (5 Tabs per specification) -->
+<div class="bg-surface-container-lowest rounded-lg tdesign-border px-space-md flex items-center gap-space-sm">
+<button class="px-space-lg py-3 font-title-md text-title-md text-outline hover:text-on-surface transition-colors flex items-center gap-1 border-b-2 border-transparent">
+<span>类目设置</span>
+</button>
+<button class="px-space-lg py-3 font-title-md text-title-md text-outline hover:text-on-surface transition-colors flex items-center gap-1 border-b-2 border-transparent">
+<span>货架管理</span>
+</button>
+<!-- Active Tab: 人员权限 -->
+<button class="px-space-lg py-3 font-title-md text-title-md text-primary font-medium flex items-center gap-1 border-b-2 border-[#0052d9]">
+<span>人员权限</span>
+<span class="px-1.5 py-0.5 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm">4人</span>
+</button>
+<button class="px-space-lg py-3 font-title-md text-title-md text-outline hover:text-on-surface transition-colors flex items-center gap-1 border-b-2 border-transparent">
+<span>保密设置</span>
+</button>
+<button class="px-space-lg py-3 font-title-md text-title-md text-outline hover:text-on-surface transition-colors flex items-center gap-1 border-b-2 border-transparent">
+<span>编号规则</span>
+</button>
+</div>
+<!-- Active Tab [人员权限] Content Area Container -->
+<div class="bg-surface-container-lowest rounded-lg tdesign-border p-space-lg flex flex-col gap-space-md">
+<!-- Action Bar (Search, Role Filter, Add Button) -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-md">
+<!-- Search Input -->
+<div class="relative w-64">
+<span class="material-symbols-outlined absolute left-2.5 top-2.5 text-outline" data-icon="search">search</span>
+<input class="w-full pl-8 pr-3 py-1.5 text-body-sm font-body-sm bg-surface-container-lowest tdesign-border rounded-lg focus:outline-none focus:border-primary-container text-on-surface placeholder:text-outline-variant" placeholder="搜索姓名 / 微信账号..." type="text"/>
+</div>
+<!-- Role Filter Select -->
+<div class="flex items-center gap-2">
+<span class="font-body-sm text-body-sm text-outline">角色筛选:</span>
+<div class="inline-flex rounded-lg tdesign-border p-0.5 bg-surface-container-low">
+<button class="px-3 py-1 font-label-md text-label-md rounded bg-surface-container-lowest text-primary font-medium shadow-sm">全部</button>
+<button class="px-3 py-1 font-label-md text-label-md rounded text-outline hover:text-on-surface">管理员</button>
+<button class="px-3 py-1 font-label-md text-label-md rounded text-outline hover:text-on-surface">买手</button>
+</div>
+</div>
+</div>
+<!-- Add Button (Triggers Dialog Modal) -->
+<button class="px-space-lg py-2 bg-primary-container hover:bg-[#0041ad] text-white rounded-lg font-label-md text-label-md font-medium flex items-center gap-1.5 transition-colors shadow-sm" onclick="document.getElementById('add-modal').classList.remove('hidden')">
+<span class="material-symbols-outlined text-[16px]" data-icon="add">add</span>
+<span>添加白名单人员</span>
+</button>
+</div>
+<!-- Whitelist Table (Compact Enterprise Layout) -->
+<div class="overflow-x-auto tdesign-border rounded-lg"><table class="w-full text-left border-collapse"><thead><tr class="bg-surface-container-low tdesign-border-b font-label-md text-label-md text-outline"><th class="py-2.5 px-space-md font-medium">真实姓名</th><th class="py-2.5 px-space-md font-medium">微信账号标识</th><th class="py-2.5 px-space-md font-medium">系统角色</th><th class="py-2.5 px-space-md font-medium">权限范围说明</th><th class="py-2.5 px-space-md font-medium">加入时间</th><th class="py-2.5 px-space-md font-medium">状态</th><th class="py-2.5 px-space-md font-medium text-right">操作</th></tr></thead><tbody class="divide-y divide-[#e7e7e7] font-body-sm text-body-sm"><tr class="hover:bg-surface-container-lowest/80 transition-colors"><td class="py-3 px-space-md font-medium text-on-surface flex items-center gap-2"><span class="w-6 h-6 rounded-lg bg-primary-fixed text-primary flex items-center justify-center font-label-sm">周</span><span>周宁</span></td><td class="py-3 px-space-md"><div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-container-low font-code-mono text-code-mono text-on-surface-variant"><span class="material-symbols-outlined text-[14px] text-primary">badge</span><span>admin_zhou</span></div></td><td class="py-3 px-space-md"><span class="td-tag-admin px-2 py-0.5 rounded font-label-md text-label-md">管理员</span></td><td class="py-3 px-space-md text-on-surface">管理全部样品、签收入库及基础设置</td><td class="py-3 px-space-md font-code-mono text-outline">2026-11-13 09:30</td><td class="py-3 px-space-md"><span class="td-tag-active px-2 py-0.5 rounded font-label-md text-label-md flex items-center gap-1 w-fit"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>生效中</span></td><td class="py-3 px-space-md text-right"><div class="inline-flex items-center gap-3"><button class="text-primary hover:underline font-label-md text-label-md">编辑权限</button><span class="text-outline-variant">|</span><button class="text-outline hover:text-error transition-colors font-label-md text-label-md">移除白名单</button></div></td></tr><tr class="hover:bg-surface-container-lowest/80 transition-colors"><td class="py-3 px-space-md font-medium text-on-surface flex items-center gap-2"><span class="w-6 h-6 rounded-lg bg-surface-container text-on-surface-variant flex items-center justify-center font-label-sm">林</span><span>林悦</span></td><td class="py-3 px-space-md"><div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-container-low font-code-mono text-code-mono text-on-surface-variant"><span class="material-symbols-outlined text-[14px] text-secondary">chat</span><span>buyer_lin</span></div></td><td class="py-3 px-space-md"><span class="td-tag-buyer px-2 py-0.5 rounded font-label-md text-label-md">买手</span></td><td class="py-3 px-space-md text-outline">查看全部样品；仅修改/删除本人提交；保密字段按设置隐藏</td><td class="py-3 px-space-md font-code-mono text-outline">2026-11-13 14:12</td><td class="py-3 px-space-md"><span class="td-tag-active px-2 py-0.5 rounded font-label-md text-label-md flex items-center gap-1 w-fit"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>生效中</span></td><td class="py-3 px-space-md text-right"><div class="inline-flex items-center gap-3"><button class="text-primary hover:underline font-label-md text-label-md">编辑权限</button><span class="text-outline-variant">|</span><button class="text-outline hover:text-error transition-colors font-label-md text-label-md">移除白名单</button></div></td></tr><tr class="hover:bg-surface-container-lowest/80 transition-colors"><td class="py-3 px-space-md font-medium text-on-surface flex items-center gap-2"><span class="w-6 h-6 rounded-lg bg-surface-container text-on-surface-variant flex items-center justify-center font-label-sm">陈</span><span>陈嘉</span></td><td class="py-3 px-space-md"><div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-container-low font-code-mono text-code-mono text-on-surface-variant"><span class="material-symbols-outlined text-[14px] text-secondary">chat</span><span>buyer_chen</span></div></td><td class="py-3 px-space-md"><span class="td-tag-buyer px-2 py-0.5 rounded font-label-md text-label-md">买手</span></td><td class="py-3 px-space-md text-outline">查看全部样品；仅修改/删除本人提交；保密字段按设置隐藏</td><td class="py-3 px-space-md font-code-mono text-outline">2026-11-13 11:45</td><td class="py-3 px-space-md"><span class="td-tag-active px-2 py-0.5 rounded font-label-md text-label-md flex items-center gap-1 w-fit"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>生效中</span></td><td class="py-3 px-space-md text-right"><div class="inline-flex items-center gap-3"><button class="text-primary hover:underline font-label-md text-label-md">编辑权限</button><span class="text-outline-variant">|</span><button class="text-outline hover:text-error transition-colors font-label-md text-label-md">移除白名单</button></div></td></tr><tr class="hover:bg-surface-container-lowest/80 transition-colors"><td class="py-3 px-space-md font-medium text-on-surface flex items-center gap-2"><span class="w-6 h-6 rounded-lg bg-surface-container text-on-surface-variant flex items-center justify-center font-label-sm">王</span><span>王欣</span></td><td class="py-3 px-space-md"><div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-container-low font-code-mono text-code-mono text-on-surface-variant"><span class="material-symbols-outlined text-[14px] text-secondary">chat</span><span>buyer_wang</span></div></td><td class="py-3 px-space-md"><span class="td-tag-buyer px-2 py-0.5 rounded font-label-md text-label-md">买手</span></td><td class="py-3 px-space-md text-outline">查看全部样品；仅修改/删除本人提交；保密字段按设置隐藏</td><td class="py-3 px-space-md font-code-mono text-outline">2026-11-13 16:20</td><td class="py-3 px-space-md"><span class="td-tag-active px-2 py-0.5 rounded font-label-md text-label-md flex items-center gap-1 w-fit"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>生效中</span></td><td class="py-3 px-space-md text-right"><div class="inline-flex items-center gap-3"><button class="text-primary hover:underline font-label-md text-label-md">编辑权限</button><span class="text-outline-variant">|</span><button class="text-outline hover:text-error transition-colors font-label-md text-label-md">移除白名单</button></div></td></tr></tbody></table></div>
+<!-- Pagination / Summary line -->
+<div class="flex items-center justify-between pt-1 font-body-sm text-body-sm text-outline">
+<div>共 <span class="font-medium text-on-surface">4</span> 名白名单人员</div>
+<div class="flex items-center gap-2">
+<button class="px-2 py-1 rounded tdesign-border opacity-50 cursor-not-allowed" disabled="">上一页</button>
+<span class="px-2 py-1 bg-primary-fixed text-primary font-medium rounded">1</span>
+<button class="px-2 py-1 rounded tdesign-border opacity-50 cursor-not-allowed" disabled="">下一页</button>
+</div>
+</div>
+</div>
+<!-- Bottom Light Tab Description Annotations (Showing unactivated tabs planning) -->
+</main>
+<!-- Add Whitelist Dialog Modal -->
+<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" id="add-modal">
+<div class="bg-surface-container-lowest rounded-lg tdesign-border w-[520px] shadow-2xl overflow-hidden flex flex-col">
+<!-- Modal Header -->
+<div class="px-space-xl py-space-md tdesign-border-b flex items-center justify-between bg-surface-container-lowest">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary-container" data-icon="person_add">person_add</span>
+<h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">添加白名单人员</h3>
+</div>
+<button class="text-outline hover:text-on-surface transition-colors" onclick="document.getElementById('add-modal').classList.add('hidden')">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+<!-- Modal Body -->
+<div class="p-space-xl flex flex-col gap-space-lg"><div class="flex flex-col gap-1.5"><label class="font-label-md text-label-md text-on-surface font-medium flex items-center gap-1"><span>微信账号标识</span><span class="text-error">*</span></label><input class="w-full px-3 py-2 text-body-sm font-body-sm bg-surface-container-lowest tdesign-border rounded-lg focus:outline-none focus:border-primary-container text-on-surface font-code-mono" placeholder="请输入微信账号标识（如 buyer_zhao）" type="text" value="buyer_zhao"/><span class="font-label-sm text-label-sm text-outline">用于微信登录白名单身份匹配。</span></div><div class="flex flex-col gap-1.5"><label class="font-label-md text-label-md text-on-surface font-medium flex items-center gap-1"><span>真实姓名</span><span class="text-error">*</span></label><input class="w-full px-3 py-2 text-body-sm font-body-sm bg-surface-container-lowest tdesign-border rounded-lg focus:outline-none focus:border-primary-container text-on-surface" placeholder="请输入真实姓名（如 赵阳）" type="text" value="赵阳"/></div><div class="flex flex-col gap-2"><label class="font-label-md text-label-md text-on-surface font-medium flex items-center gap-1"><span>分配系统角色</span><span class="text-error">*</span></label><div class="grid grid-cols-2 gap-3"><label class="flex items-start gap-2.5 p-3 rounded-lg border-2 border-primary bg-primary-fixed/20 cursor-pointer"><input checked="" class="mt-0.5 text-primary focus:ring-primary" name="modal_role" type="radio" value="buyer"/><div class="flex flex-col"><span class="font-label-md text-label-md font-medium text-on-surface">买手</span><span class="font-label-sm text-label-sm text-outline mt-0.5 leading-normal">查看全部样品；仅修改/删除本人提交；保密字段按设置隐藏</span></div></label><label class="flex items-start gap-2.5 p-3 rounded-lg tdesign-border bg-surface-container-lowest hover:bg-surface-container-low cursor-pointer transition-colors"><input class="mt-0.5 text-primary focus:ring-primary" name="modal_role" type="radio" value="admin"/><div class="flex flex-col"><span class="font-label-md text-label-md font-medium text-on-surface">管理员</span><span class="font-label-sm text-label-sm text-outline mt-0.5 leading-normal">管理全部样品、签收入库及基础设置</span></div></label></div></div></div>
+<!-- Modal Footer -->
+<div class="px-space-xl py-space-md bg-surface-container-low tdesign-border-t flex items-center justify-end gap-space-md">
+<button class="px-space-lg py-2 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container transition-colors tdesign-border bg-surface-container-lowest" onclick="document.getElementById('add-modal').classList.add('hidden')">
+          取消
+        </button>
+<button class="px-space-xl py-2 rounded-lg font-label-md text-label-md font-medium text-white bg-primary-container hover:bg-[#0041ad] transition-colors shadow-sm" onclick="document.getElementById('add-modal').classList.add('hidden')">
+          确认添加
+        </button>
+</div>
+</div>
+</div>
+</body></html>

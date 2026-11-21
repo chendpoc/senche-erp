@@ -1,0 +1,57 @@
+[
+  {
+    "page": "S1",
+    "screen": "projects/4490546124395143594/screens/6281816525f54a26b0a056bfb2488f19",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "S10",
+    "screen": "projects/4490546124395143594/screens/f072119c936a4e24bfbd68e7a9cbe2fd",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "S11",
+    "screen": "projects/4490546124395143594/screens/103cbfcaa93a4331b2b723970dda9e6d",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "S12",
+    "screen": "projects/4490546124395143594/screens/22576eed1d9b4bc99ef7eda813888bc6",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "S2",
+    "screen": "projects/4490546124395143594/screens/2bab364c9f6f4c74ba8d7a0a9cc11ac8",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "S3",
+    "screen": "projects/4490546124395143594/screens/2fc3e9887ea4450688f65c50725e36f9",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "S4",
+    "screen": "projects/4490546124395143594/screens/94a2179d01aa46bf9fb2b7520529df9c",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "S9",
+    "screen": "projects/4490546124395143594/screens/4c75a23bda5a4bd4b1a88defbcd57234",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "C1",
+    "screen": "projects/4490546124395143594/screens/462095d77d9d46a6ac4285b59e28d509",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "C2",
+    "screen": "projects/4490546124395143594/screens/9954a4e3a4244ed1bf9ec5cca9194649",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  },
+  {
+    "page": "C3",
+    "screen": "projects/4490546124395143594/screens/5587457b337349b0937a70ca4f0ab769",
+    "reason": "Superseded DESKTOP source; replaced by verified MOBILE source"
+  }
+]

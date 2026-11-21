@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=390, user-scalable=no, initial-scale=1.0" name="viewport"/>
+<title>样品仓储 - 样品二维码</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed": "#78fbbb",
+            "on-error": "#ffffff",
+            "surface-container-high": "#e9e8e7",
+            "tertiary-fixed-dim": "#ffb68d",
+            "primary": "#003da6",
+            "surface-bright": "#fbf9f9",
+            "inverse-surface": "#303031",
+            "secondary-fixed-dim": "#59dea0",
+            "primary-fixed": "#dbe1ff",
+            "on-primary-fixed-variant": "#003ea8",
+            "error-container": "#ffdad6",
+            "secondary": "#006c47",
+            "outline": "#737686",
+            "on-surface-variant": "#434654",
+            "outline-variant": "#c3c6d7",
+            "surface-tint": "#0353da",
+            "on-error-container": "#93000a",
+            "inverse-on-surface": "#f2f0f0",
+            "surface-dim": "#dbdad9",
+            "tertiary-container": "#9a4500",
+            "on-surface": "#1b1c1c",
+            "surface-container-low": "#f5f3f3",
+            "on-primary-container": "#cbd6ff",
+            "surface-variant": "#e3e2e2",
+            "tertiary-fixed": "#ffdbc9",
+            "on-secondary-fixed-variant": "#005234",
+            "on-background": "#1b1c1c",
+            "on-primary": "#ffffff",
+            "secondary-container": "#78fbbb",
+            "error": "#ba1a1a",
+            "on-tertiary-fixed-variant": "#763300",
+            "background": "#fbf9f9",
+            "surface-container": "#efeded",
+            "on-secondary": "#ffffff",
+            "tertiary": "#753300",
+            "inverse-primary": "#b4c5ff",
+            "primary-container": "#0052d9",
+            "on-tertiary-container": "#ffcdb3",
+            "on-tertiary-fixed": "#331200",
+            "surface": "#fbf9f9",
+            "surface-container-lowest": "#ffffff",
+            "on-tertiary": "#ffffff",
+            "on-secondary-fixed": "#002112",
+            "on-secondary-container": "#00734b",
+            "primary-fixed-dim": "#b4c5ff",
+            "surface-container-highest": "#e3e2e2",
+            "on-primary-fixed": "#00174b"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "16px",
+            "space-xs": "4px",
+            "space-sm": "8px",
+            "space-md": "12px",
+            "space-lg": "16px",
+            "gutter": "12px",
+            "space-xl": "24px"
+          },
+          "fontFamily": {
+            "title-md": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "body-lg": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "headline-lg": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "label-md": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "headline-md": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "label-sm": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "body-md": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "code-mono": ["SF Mono", "Menlo", "Consolas", "monospace"],
+            "body-sm": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "headline-sm": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"]
+          },
+          "fontSize": {
+            "title-md": ["15px", { "lineHeight": "22px", "fontWeight": "500" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-lg": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["18px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "label-sm": ["10px", { "lineHeight": "14px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "code-mono": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-surface antialiased flex justify-center items-start min-h-screen select-none font-body-md text-body-md">
+<!-- 小程序手机尺寸容器 390px -->
+<div class="relative w-[390px] h-[844px] overflow-hidden bg-[#F3F3F3] shadow-2xl flex flex-col justify-between">
+<!-- 微信小程序原生顶部状态栏与胶囊预留 -->
+<div class="w-full pt-10 px-margin flex items-center justify-between z-10">
+<div class="flex items-center gap-1.5 text-on-surface">
+<span class="material-symbols-outlined text-[20px] text-on-surface leading-none" data-icon="arrow_back_ios">arrow_back_ios</span>
+<span class="font-headline-sm text-headline-sm tracking-tight">样品档案详情</span>
+</div>
+<!-- 微信小程序官方右上角胶囊模拟 (87px * 32px) -->
+<div class="w-[87px] h-[32px] rounded-full bg-surface-container-lowest/80 border border-outline-variant/60 flex items-center justify-around px-2">
+<span class="material-symbols-outlined text-[16px] text-on-surface leading-none" data-icon="more_horiz">more_horiz</span>
+<div class="w-[0.5px] h-3.5 bg-outline-variant"></div>
+<span class="material-symbols-outlined text-[14px] text-on-surface leading-none" data-icon="radio_button_checked">radio_button_checked</span>
+</div>
+</div>
+<!-- 背景底层内容：样品档案页面视图（被遮罩半覆盖可见） -->
+<div class="px-margin pt-3 flex-1 flex flex-col gap-space-md opacity-85">
+<!-- 样品核心卡片 -->
+<div class="bg-surface-container-lowest rounded-xl p-space-lg border border-surface-container flex flex-col gap-3">
+<div class="flex items-start justify-between">
+<div>
+<div class="flex items-center gap-2 mb-1">
+<span class="px-2 py-0.5 text-label-md font-label-md bg-[#E8F8F2] text-[#00A870] border border-[#A3E7CC] rounded-[2px]">已签收入库</span>
+<span class="text-body-sm font-body-sm text-outline">货位：A03-24-02</span>
+</div>
+<h1 class="font-headline-md text-headline-md text-on-surface">白色陶瓷杯 350ml</h1>
+<p class="font-code-mono text-code-mono text-outline mt-0.5">YP-202611-0001</p>
+</div>
+<div class="w-12 h-12 bg-surface-container rounded-lg flex items-center justify-center text-outline">
+<span class="material-symbols-outlined text-2xl" data-icon="inventory_2">inventory_2</span>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-2 pt-2 border-t border-surface-container text-body-sm font-body-sm">
+<div><span class="text-outline">归属买手：</span><span class="text-on-surface font-title-md">林悦</span></div>
+<div><span class="text-outline">样品品类：</span><span class="text-on-surface">杯壶器皿</span></div>
+<div><span class="text-outline">收样时间：</span><span class="text-on-surface font-code-mono">2026-11-08</span></div>
+<div><span class="text-outline">当前质检：</span><span class="text-[#00A870]">已合格</span></div>
+</div>
+</div>
+<!-- 档案属性卡片 -->
+<div class="bg-surface-container-lowest rounded-xl p-space-lg border border-surface-container flex flex-col gap-2">
+<div class="text-title-md font-title-md text-on-surface">规格与仓储参数</div>
+<div class="flex justify-between py-1.5 border-b border-surface-container-low text-body-sm font-body-sm">
+<span class="text-outline">包装规格</span>
+<span class="text-on-surface">单件盒装 / 带防震垫</span>
+</div>
+<div class="flex justify-between py-1.5 border-b border-surface-container-low text-body-sm font-body-sm">
+<span class="text-outline">样品重量</span>
+<span class="text-on-surface font-code-mono">318g</span>
+</div>
+<div class="flex justify-between py-1.5 text-body-sm font-body-sm">
+<span class="text-outline">入库操作员</span>
+<span class="text-on-surface">陈工 (仓储一号组)</span>
+</div>
+</div>
+</div>
+<!-- 半透明背景遮罩 -->
+<div class="absolute inset-0 bg-black/60 z-30 transition-opacity backdrop-blur-[1px]"></div>
+<!-- 前景弹出层：TDesign 标准 Popup 底部抽屉弹窗 (圆角 16px) -->
+<div class="absolute bottom-0 left-0 right-0 z-40 bg-surface-container-lowest rounded-t-[16px] flex flex-col overflow-hidden max-h-[92%] transition-transform">
+<!-- 1. 弹窗顶部栏：左侧留空，中间标题“样品二维码”（17px 加粗），右上角内联 SVG 关闭按钮 -->
+<div class="relative px-margin h-14 flex items-center justify-between border-b border-surface-container">
+<div class="w-8"></div>
+<h2 class="text-[17px] font-bold text-on-surface tracking-tight text-center flex-1">样品二维码</h2>
+<button aria-label="关闭" class="w-8 h-8 flex items-center justify-center rounded-full text-on-surface-variant active:bg-surface-container transition-colors" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<line x1="18" x2="6" y1="6" y2="18"></line>
+<line x1="6" x2="18" y1="6" y2="18"></line>
+</svg>
+</button>
+</div>
+<!-- 弹窗可滚动主体区域 -->
+<div class="px-margin pt-4 pb-2 flex flex-col gap-4 overflow-y-auto">
+<!-- 2. 样品简要信息区域 -->
+<div class="bg-surface-container-low/70 rounded-xl p-3.5 border border-surface-container flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="font-headline-sm text-headline-sm text-on-surface tracking-tight">白色陶瓷杯 350ml</span>
+<span class="font-code-mono text-code-mono text-primary font-bold bg-primary-fixed/40 px-2 py-0.5 rounded-[2px]">YP-202611-0001</span>
+</div>
+<div class="flex items-center justify-between text-body-sm font-body-sm text-on-surface-variant pt-1">
+<span>买手：林悦</span>
+<span class="text-outline">家居生活 / 杯壶器皿 / 陶瓷杯</span>
+</div>
+</div>
+<!-- 3. 二维码核心展示区 -->
+<div class="bg-surface-container-lowest rounded-xl p-5 border border-surface-container flex flex-col items-center justify-center">
+<!-- 二维码白色居中卡片与高精度清晰黑白二维码 SVG -->
+<div class="w-[188px] h-[188px] p-2 bg-white flex items-center justify-center rounded-lg border border-outline-variant/30 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+<svg class="w-[172px] h-[172px]" shape-rendering="crispEdges" viewbox="0 0 160 160">
+<rect fill="#FFFFFF" height="160" width="160"></rect>
+<!-- 左上角定位角标 -->
+<rect fill="#000000" height="40" width="40" x="10" y="10"></rect>
+<rect fill="#FFFFFF" height="28" width="28" x="16" y="16"></rect>
+<rect fill="#000000" height="16" width="16" x="22" y="22"></rect>
+<!-- 右上角定位角标 -->
+<rect fill="#000000" height="40" width="40" x="110" y="10"></rect>
+<rect fill="#FFFFFF" height="28" width="28" x="116" y="16"></rect>
+<rect fill="#000000" height="16" width="16" x="122" y="22"></rect>
+<!-- 左下角定位角标 -->
+<rect fill="#000000" height="40" width="40" x="10" y="110"></rect>
+<rect fill="#FFFFFF" height="28" width="28" x="16" y="116"></rect>
+<rect fill="#000000" height="16" width="16" x="22" y="122"></rect>
+<!-- 离散点阵编码数据 (内容 menche://sample/sample-1) -->
+<!-- 上部水平时钟步进 -->
+<rect fill="#000000" height="6" width="6" x="56" y="16"></rect>
+<rect fill="#000000" height="6" width="6" x="68" y="16"></rect>
+<rect fill="#000000" height="6" width="6" x="80" y="16"></rect>
+<rect fill="#000000" height="6" width="6" x="92" y="16"></rect>
+<rect fill="#000000" height="6" width="6" x="56" y="28"></rect>
+<rect fill="#000000" height="6" width="12" x="74" y="28"></rect>
+<rect fill="#000000" height="6" width="6" x="92" y="28"></rect>
+<rect fill="#000000" height="6" width="6" x="62" y="40"></rect>
+<rect fill="#000000" height="6" width="6" x="74" y="40"></rect>
+<rect fill="#000000" height="6" width="12" x="86" y="40"></rect>
+<!-- 中部与垂直引导点 -->
+<rect fill="#000000" height="6" width="6" x="16" y="56"></rect>
+<rect fill="#000000" height="6" width="6" x="16" y="68"></rect>
+<rect fill="#000000" height="6" width="6" x="16" y="80"></rect>
+<rect fill="#000000" height="6" width="6" x="16" y="92"></rect>
+<rect fill="#000000" height="6" width="6" x="28" y="62"></rect>
+<rect fill="#000000" height="6" width="6" x="28" y="80"></rect>
+<rect fill="#000000" height="6" width="6" x="40" y="56"></rect>
+<rect fill="#000000" height="6" width="6" x="40" y="74"></rect>
+<rect fill="#000000" height="6" width="6" x="40" y="92"></rect>
+<!-- 核心矩阵码元块 -->
+<rect fill="#000000" height="12" width="12" x="56" y="56"></rect>
+<rect fill="#000000" height="6" width="6" x="74" y="56"></rect>
+<rect fill="#000000" height="6" width="18" x="86" y="56"></rect>
+<rect fill="#000000" height="6" width="6" x="110" y="56"></rect>
+<rect fill="#000000" height="6" width="12" x="122" y="56"></rect>
+<rect fill="#000000" height="6" width="6" x="140" y="56"></rect>
+<rect fill="#000000" height="6" width="12" x="68" y="68"></rect>
+<rect fill="#000000" height="18" width="6" x="86" y="68"></rect>
+<rect fill="#000000" height="6" width="12" x="98" y="68"></rect>
+<rect fill="#000000" height="6" width="6" x="116" y="68"></rect>
+<rect fill="#000000" height="6" width="18" x="128" y="68"></rect>
+<rect fill="#000000" height="18" width="6" x="56" y="74"></rect>
+<rect fill="#000000" height="6" width="12" x="68" y="80"></rect>
+<rect fill="#000000" height="12" width="6" x="98" y="80"></rect>
+<rect fill="#000000" height="6" width="12" x="110" y="80"></rect>
+<rect fill="#000000" height="6" width="12" x="134" y="80"></rect>
+<rect fill="#000000" height="12" width="6" x="68" y="92"></rect>
+<rect fill="#000000" height="6" width="12" x="80" y="92"></rect>
+<rect fill="#000000" height="6" width="6" x="110" y="92"></rect>
+<rect fill="#000000" height="6" width="18" x="122" y="92"></rect>
+<rect fill="#000000" height="12" width="6" x="146" y="92"></rect>
+<!-- 下部编码与辅助校准块 -->
+<rect fill="#000000" height="6" width="12" x="56" y="110"></rect>
+<rect fill="#000000" height="12" width="6" x="74" y="110"></rect>
+<rect fill="#000000" height="6" width="18" x="86" y="110"></rect>
+<rect fill="#000000" height="6" width="12" x="110" y="110"></rect>
+<rect fill="#000000" height="6" width="6" x="128" y="110"></rect>
+<rect fill="#000000" height="6" width="12" x="140" y="110"></rect>
+<!-- 右下校准对齐小方块 -->
+<rect fill="#000000" height="18" width="18" x="98" y="122"></rect>
+<rect fill="#FFFFFF" height="6" width="6" x="104" y="128"></rect>
+<rect fill="#000000" height="18" width="6" x="56" y="122"></rect>
+<rect fill="#000000" height="6" width="18" x="68" y="128"></rect>
+<rect fill="#000000" height="6" width="12" x="122" y="122"></rect>
+<rect fill="#000000" height="18" width="6" x="140" y="122"></rect>
+<rect fill="#000000" height="6" width="12" x="68" y="140"></rect>
+<rect fill="#000000" height="12" width="6" x="86" y="134"></rect>
+<rect fill="#000000" height="12" width="6" x="122" y="134"></rect>
+<rect fill="#000000" height="6" width="12" x="134" y="140"></rect>
+</svg>
+</div>
+<!-- 辅助说明提示文本 -->
+<p class="text-body-sm font-body-sm text-outline text-center mt-3 leading-relaxed px-2">
+            扫码直接调取该样品档案，支持现场收货核对与货位查验
+          </p>
+</div>
+</div>
+<!-- 4. 底部操作按钮组 -->
+<div class="px-margin pt-3 pb-[env(safe-area-inset-bottom,20px)] border-t border-surface-container flex flex-col gap-2.5">
+<!-- 两个主要按钮水平平分排列 -->
+<div class="grid grid-cols-2 gap-3">
+<!-- 保存图片按钮 (次要样式/浅蓝底与边框) -->
+<button class="h-11 rounded-[6px] bg-primary-fixed/50 border border-primary-fixed-dim/80 text-primary font-medium text-body-lg flex items-center justify-center gap-1.5 active:bg-primary-fixed transition-colors" type="button">
+<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+<polyline points="7 10 12 15 17 10"></polyline>
+<line x1="12" x2="12" y1="15" y2="3"></line>
+</svg>
+<span>保存图片</span>
+</button>
+<!-- 打印标签按钮 (主色 #0052D9 实底白字) -->
+<button class="h-11 rounded-[6px] bg-primary-container text-on-primary font-medium text-body-lg flex items-center justify-center gap-1.5 active:bg-[#0041AD] transition-colors" type="button">
+<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<polyline points="6 9 6 2 18 2 18 9"></polyline>
+<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+<rect height="8" width="12" x="6" y="14"></rect>
+</svg>
+<span>打印标签</span>
+</button>
+</div>
+<!-- 最下方全宽文本链接取消按钮 -->
+<button class="w-full h-9 flex items-center justify-center text-body-md font-body-md text-on-surface-variant active:text-on-surface transition-colors" type="button">
+          关闭
+        </button>
+<!-- 模拟小程序底部黑条 Home Bar -->
+<div class="w-32 h-1 bg-outline/20 rounded-full mx-auto mt-1 mb-0.5"></div>
+</div>
+</div>
+</div>
+</body></html>

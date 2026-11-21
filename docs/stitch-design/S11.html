@@ -1,0 +1,286 @@
+<!DOCTYPE html><html lang="zh-CN" data-design-static="true"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>S11 图片分组预览</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    }
+    body {
+      background-color: #71717A;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+      padding: 0;
+    }
+    .mobile-container {
+      width: 390px;
+      min-height: 844px;
+      height: 844px;
+      background-color: #000000;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 24px rgba(0,0,0,0.15);
+    }
+    /* 微信小程序状态栏与胶囊 (深色高亮模式) */
+    .status-bar {
+      height: 44px;
+      padding: 0 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      font-weight: 600;
+      color: #FFFFFF;
+      background-color: #000000;
+      z-index: 10;
+    }
+    .status-bar-icons {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .image-viewer-header {
+      height: 48px;
+      background-color: #000000;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      z-index: 10;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .btn-close {
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      cursor: pointer;
+    }
+    .header-title-box {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .viewer-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #FFFFFF;
+    }
+    .viewer-count {
+      font-size: 14px;
+      color: #888888;
+      font-weight: 500;
+    }
+    .capsule-btn {
+      width: 80px;
+      height: 30px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-evenly;
+      background: rgba(0, 0, 0, 0.4);
+    }
+    .capsule-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: #FFFFFF;
+    }
+    .capsule-circle {
+      width: 14px;
+      height: 14px;
+      border: 1.5px solid #FFFFFF;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .capsule-inner-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: #FFFFFF;
+    }
+
+    /* 中部大图查看区域 */
+    .viewer-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      padding: 10px 16px;
+    }
+    .main-image-wrap {
+      width: 100%;
+      max-height: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .main-image {
+      width: 100%;
+      height: 380px;
+      object-fit: cover;
+      border-radius: 4px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+    }
+
+    /* 左右切换提示箭头 */
+    .nav-arrow {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 36px;
+      height: 36px;
+      background: rgba(30, 30, 30, 0.6);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      z-index: 5;
+    }
+    .nav-arrow.left {
+      left: 12px;
+    }
+    .nav-arrow.right {
+      right: 12px;
+    }
+
+    /* 底部缩略图导航栏 */
+    .viewer-thumbnail-bar {
+      height: 110px;
+      background: rgba(20, 20, 20, 0.95);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0 16px 14px;
+    }
+    .thumb-label {
+      font-size: 12px;
+      color: #777777;
+      margin-bottom: 8px;
+    }
+    .thumb-row {
+      display: flex;
+      gap: 12px;
+    }
+    .thumb-item {
+      width: 54px;
+      height: 54px;
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+      cursor: pointer;
+      border: 2px solid transparent;
+      opacity: 0.5;
+      transition: all 0.2s ease;
+      background: #222;
+    }
+    .thumb-item.active {
+      border-color: #0052D9;
+      opacity: 1;
+      transform: scale(1.05);
+    }
+    .thumb-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .thumb-desc {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(0,0,0,0.65);
+      font-size: 10px;
+      color: #FFF;
+      text-align: center;
+      padding: 1px 0;
+    }
+  </style>
+<style id="tdesign-review-corrections">@font-face{font-family:tdesign;src:url(https://tdesign.gtimg.com/icon/0.3.2/fonts/t.woff) format('woff')}body,body *:not(.tdesign-icon):not(svg):not(path):not(circle):not(rect):not(line):not(polyline){font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Arial,sans-serif!important}.tdesign-icon{font-family:tdesign!important;line-height:1;font-style:normal;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}html,body{max-width:100%;overflow-x:hidden}body{background:#f3f3f3}button{box-shadow:none!important}h1,h2,h3{letter-spacing:0!important}</style><style id="mobile-surface-corrections">html{width:100%!important;min-height:100dvh!important}body{width:100%!important;min-width:0!important;max-width:none!important;min-height:100dvh!important;margin:0!important;padding:0!important;display:block!important;background:#f3f3f3!important}body>.mobile-container{height:100dvh!important;min-height:100dvh!important;width:100%!important;max-width:none!important;box-shadow:none!important;border-radius:0!important;margin:0!important}</style></head>
+<body>
+  <div class="mobile-container">
+    <!-- 状态栏 -->
+    <div class="status-bar">
+      <span>09:41</span>
+      <div class="status-bar-icons">
+        <svg width="16" height="12" viewBox="0 0 16 12" fill="none"><rect x="0.5" y="0.5" width="15" height="11" rx="2.5" stroke="#FFF"></rect><rect x="2" y="2" width="10" height="8" rx="1.5" fill="#FFF"></rect><path d="M15.5 4.5V7.5" stroke="#FFF" stroke-linecap="round"></path></svg>
+      </div>
+    </div>
+
+    <!-- 查看器顶栏 -->
+    <div class="image-viewer-header">
+      <div class="header-left">
+        <div class="btn-close">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </div>
+        <div class="header-title-box">
+          <span class="viewer-title">样品实拍</span>
+          <span class="viewer-count">1 / 2</span>
+        </div>
+      </div>
+      <div class="capsule-btn">
+        <div class="capsule-dot"></div>
+        <div class="capsule-circle"><div class="capsule-inner-dot"></div></div>
+      </div>
+    </div>
+
+    <!-- 中部舞台与大图 (白色陶瓷杯 350ml 正视角实拍，引用DataStore图像) -->
+    <div class="viewer-stage">
+      <!-- 左切换箭头 (置灰暗示) -->
+      <div class="nav-arrow left" style="opacity: 0.35;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      </div>
+
+      <div class="main-image-wrap">
+        <img class="main-image" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCv9qgTWb8ja3XTr6bKuqRsomFvCgJxdxgoRGg33UP4A9mV1vfSCEhCXe4Sdl6nR78ewnzi8V2FnZpQSwwfSslvai5QWQsxfgssnTJ1oTMHK6ASsz-VZt0vZ7jDYyvptqbi5w9fG7pcigMW9ItMLev5ULvwgFTJSGy5s4Ym8ie92MfDdv7hP-sqYVm-t0CJcjQL96Ge8-BzNqfZPxyInhUDPHGrhNem5SSrM26nZzJBZoMbxREw10SzFfgegGtOFqc_OqYuPhaVaaM" alt="白色陶瓷杯 350ml 实拍正视角">
+      </div>
+
+      <!-- 右切换箭头 -->
+      <div class="nav-arrow right">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+      </div>
+    </div>
+
+    <!-- 底部缩略图导航 (当前分组2张图片) -->
+    <div class="viewer-thumbnail-bar">
+      <div class="thumb-label">点击缩略图快速切换</div>
+      <div class="thumb-row">
+        <!-- 第1张：当前选中 -->
+        <div class="thumb-item active">
+          <img src="https://lh3.googleusercontent.com/aida-public/AB6AXuCv9qgTWb8ja3XTr6bKuqRsomFvCgJxdxgoRGg33UP4A9mV1vfSCEhCXe4Sdl6nR78ewnzi8V2FnZpQSwwfSslvai5QWQsxfgssnTJ1oTMHK6ASsz-VZt0vZ7jDYyvptqbi5w9fG7pcigMW9ItMLev5ULvwgFTJSGy5s4Ym8ie92MfDdv7hP-sqYVm-t0CJcjQL96Ge8-BzNqfZPxyInhUDPHGrhNem5SSrM26nZzJBZoMbxREw10SzFfgegGtOFqc_OqYuPhaVaaM" alt="正视角">
+          <div class="thumb-desc">正视</div>
+        </div>
+        <!-- 第2张：把手细节 -->
+        <div class="thumb-item">
+          <img src="https://lh3.googleusercontent.com/aida-public/AB6AXuCv9qgTWb8ja3XTr6bKuqRsomFvCgJxdxgoRGg33UP4A9mV1vfSCEhCXe4Sdl6nR78ewnzi8V2FnZpQSwwfSslvai5QWQsxfgssnTJ1oTMHK6ASsz-VZt0vZ7jDYyvptqbi5w9fG7pcigMW9ItMLev5ULvwgFTJSGy5s4Ym8ie92MfDdv7hP-sqYVm-t0CJcjQL96Ge8-BzNqfZPxyInhUDPHGrhNem5SSrM26nZzJBZoMbxREw10SzFfgegGtOFqc_OqYuPhaVaaM" style="transform: scale(1.4) translateX(-15%);" alt="把手细节">
+          <div class="thumb-desc">把手</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</body></html>

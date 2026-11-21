@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>样品·操作记录</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#0052D9",
+            "primary-focus": "#0041AD",
+            "surface-ground": "#F3F3F3",
+            "surface-card": "#FFFFFF",
+            "border-subtle": "#E7E7E7",
+            "text-main": "rgba(0, 0, 0, 0.9)",
+            "text-secondary": "rgba(0, 0, 0, 0.6)",
+            "text-placeholder": "rgba(0, 0, 0, 0.4)",
+            "tag-green-bg": "#E8F8F2",
+            "tag-green-text": "#00A870",
+            "tag-green-border": "#A3E7CC",
+            "timeline-line": "#E7E7E7"
+          },
+          fontFamily: {
+            sans: ["PingFang SC", "-apple-system", "SF Pro Text", "Microsoft YaHei", "sans-serif"],
+            mono: ["SF Mono", "Menlo", "Consolas", "monospace"]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      background-color: #E5E7EB;
+      margin: 0;
+      padding: 0;
+      font-family: "PingFang SC", -apple-system, "SF Pro Text", "Microsoft YaHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    .miniprogram-viewport {
+      width: 390px;
+      min-height: 844px;
+      margin: 0 auto;
+      background-color: #F3F3F3;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 20px rgba(0, 0, 0, 0.08);
+      overflow-x: hidden;
+    }
+    .capsule-box {
+      width: 87px;
+      height: 32px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.7);
+      border: 0.5px solid rgba(0, 0, 0, 0.15);
+      display: flex;
+      align-items: center;
+      justify-content: space-evenly;
+      box-sizing: border-box;
+    }
+    .capsule-divider {
+      width: 1px;
+      height: 14px;
+      background-color: rgba(0, 0, 0, 0.15);
+    }
+  </style>
+
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="flex items-center justify-center min-h-screen py-0 md:py-6">
+<!-- Mini Program Frame (390px) -->
+<div class="miniprogram-viewport">
+<!-- 1. WeChat Native Top Bar & Navigation Bar -->
+<header class="sticky top-0 z-50 bg-[#F3F3F3]">
+<!-- Status Bar (44px) -->
+<div class="h-11 px-5 flex items-center justify-between text-black text-[14px] font-semibold tracking-tight">
+<span>09:41</span>
+<div class="flex items-center space-x-1.5">
+<!-- Cellular -->
+<svg class="w-4 h-3.5 fill-black" viewbox="0 0 17 12">
+<rect height="4" rx="0.5" width="2.5" x="0" y="8"></rect>
+<rect height="6.5" rx="0.5" width="2.5" x="4.5" y="5.5"></rect>
+<rect height="9" rx="0.5" width="2.5" x="9" y="3"></rect>
+<rect height="12" rx="0.5" width="2.5" x="13.5" y="0"></rect>
+</svg>
+<!-- Wifi -->
+<svg class="w-4 h-3.5 fill-black" viewbox="0 0 16 12">
+<path d="M8 2.5C10.8 2.5 13.3 3.6 15.1 5.3L16 4.4C13.9 2.4 11.1 1.2 8 1.2C4.9 1.2 2.1 2.4 0 4.4L0.9 5.3C2.7 3.6 5.2 2.5 8 2.5ZM8 6C9.9 6 11.6 6.8 12.8 8L13.7 7.1C12.2 5.6 10.2 4.7 8 4.7C5.8 4.7 3.8 5.6 2.3 7.1L3.2 8C4.4 6.8 6.1 6 8 6ZM8 9.5C6.9 9.5 6 10.4 6 11.5C6 11.8 6.2 12 6.5 12H9.5C9.8 12 10 11.8 10 11.5C10 10.4 9.1 9.5 8 9.5Z"></path>
+</svg>
+<!-- Battery -->
+<svg class="w-6 h-3" fill="none" viewbox="0 0 25 12">
+<rect height="10.5" rx="3.25" stroke="black" stroke-width="1.2" width="20.5" x="0.75" y="0.75"></rect>
+<rect fill="black" height="7" rx="1.5" width="14" x="2.5" y="2.5"></rect>
+<path d="M23 4V8" stroke="black" stroke-linecap="round" stroke-width="1.2"></path>
+</svg>
+</div>
+</div>
+<!-- Mini Program Navigation Bar (44px) -->
+<div class="h-11 px-4 flex items-center justify-between border-b border-[#E7E7E7]/60">
+<!-- Back Action -->
+<button aria-label="返回" class="w-8 h-8 flex items-center justify-start text-text-main active:opacity-60">
+<svg class="w-5 h-5 stroke-current stroke-[2.2] fill-none" viewbox="0 0 24 24">
+<polyline points="15 18 9 12 15 6"></polyline>
+</svg>
+</button>
+<!-- Center Title -->
+<h1 class="text-[17px] font-semibold text-text-main tracking-tight">样品档案</h1>
+<!-- WeChat Native Capsule Pill (87px * 32px) -->
+<div class="capsule-box">
+<button class="w-7 h-full flex items-center justify-center active:opacity-50">
+<svg class="w-4 h-4 fill-text-main" viewbox="0 0 16 16">
+<circle cx="3" cy="8" r="1.5"></circle>
+<circle cx="8" cy="8" r="1.5"></circle>
+<circle cx="13" cy="8" r="1.5"></circle>
+</svg>
+</button>
+<div class="capsule-divider"></div>
+<button class="w-7 h-full flex items-center justify-center active:opacity-50">
+<svg class="w-4 h-4 stroke-text-main stroke-[1.5] fill-none" viewbox="0 0 16 16">
+<circle cx="8" cy="8" r="5.5"></circle>
+<circle cx="8" cy="8" fill="currentColor" r="2.2"></circle>
+</svg>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Scrollable Canvas -->
+<main class="flex-1 px-4 pt-3 pb-24 space-y-3">
+<!-- 2. Compact Sample Overview Card -->
+<section class="bg-surface-card rounded-[8px] p-3 border border-border-subtle">
+<div class="flex items-center space-x-3">
+<!-- Thumbnail preview -->
+<div class="w-[64px] h-[64px] rounded-[4px] bg-[#F7F7F7] flex-shrink-0 border border-border-subtle overflow-hidden relative">
+<img class="w-full h-full object-cover" data-alt="A clean, isolated studio catalog shot of a premium minimalist matte white ceramic coffee mug with 350ml capacity. High-key neutral white studio lighting, crisp shadows, subtle gradient reflections on the glazed porcelain rim, ultra-sharp detail, positioned on a seamless light grey platform adhering to enterprise inventory aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuC-HW6knJrR0fMRx7yanE85WtFa17tAe8JXNQ9EJHUTYM5XH2Eiu9Q3AQcUlJtc5jSuxi4MmJArEWtrOxvrx8tAKkRUxgfBG8k9qlyG83fZgfHiJoLFd2TfDf9qCRRGRtPPB6v0n9rlBAmRabbRUdERWuBIA6_0ghkg2WUNRU6XP021moJeztH5wCXZgv5Crb0M5UdRdAJTvWS5vGP6gM7HPCR99NB_LGcLEoboLO_rrInqcLHxUOXN_3A1WaQbGR5gliSAYupoyV8"/>
+</div>
+<!-- Meta Description -->
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-1">
+<h2 class="text-[15px] font-semibold text-text-main truncate leading-tight">白色陶瓷杯 350ml</h2>
+<!-- Tag: Shelved -->
+<span class="inline-flex items-center px-1.5 py-0.5 rounded-[2px] bg-tag-green-bg border border-tag-green-border text-tag-green-text text-[11px] font-medium leading-none flex-shrink-0">
+                已签收入库
+              </span>
+</div>
+<!-- Code & Copy -->
+<div class="flex items-center mt-1.5 space-x-1.5">
+<span class="text-[12px] font-mono text-text-secondary tracking-tight">YP-202611-0001</span>
+<button class="text-text-secondary hover:text-primary active:opacity-60 inline-flex items-center" title="复制单号">
+<svg class="w-3.5 h-3.5 stroke-current stroke-[1.8] fill-none" viewbox="0 0 24 24">
+<rect height="13" rx="2" ry="2" width="13" x="9" y="9"></rect>
+<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+</svg>
+</button>
+</div>
+<!-- Bin Location -->
+<div class="flex items-center mt-1 text-[12px] text-text-secondary">
+<svg class="w-3.5 h-3.5 stroke-current stroke-[1.7] fill-none mr-1 flex-shrink-0 text-text-placeholder" viewbox="0 0 24 24">
+<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+<polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+<line x1="12" x2="12" y1="22.08" y2="12"></line>
+</svg>
+<span class="truncate">货位：<span class="font-medium text-text-main">A-01号货架 01层</span></span>
+</div>
+</div>
+</div>
+</section>
+<!-- 3. Segmented Tabs -->
+<nav class="bg-surface-card rounded-[8px] border border-border-subtle flex items-center h-11 px-1">
+<button class="flex-1 h-full text-center text-[14px] text-text-secondary font-normal transition-colors flex items-center justify-center">
+          档案详情
+        </button>
+<button class="flex-1 h-full text-center text-[14px] text-text-secondary font-normal transition-colors flex items-center justify-center">
+          物流流转
+        </button>
+<button class="flex-1 h-full relative text-center text-[14px] text-primary font-semibold flex items-center justify-center">
+          操作记录
+          <span class="absolute bottom-0 w-8 h-[2.5px] bg-primary rounded-full"></span>
+</button>
+</nav>
+<!-- 4. Vertical Timeline Steps -->
+<section class="bg-surface-card rounded-[8px] p-4 border border-border-subtle">
+<div class="relative">
+<!-- Item 1: Latest - Check-in Complete -->
+<div class="flex items-start group relative pb-6">
+<!-- Continuous line down -->
+<div class="absolute left-[7px] top-[14px] bottom-0 w-[1.5px] bg-timeline-line"></div>
+<!-- Node Pin (Active) -->
+<div class="relative z-10 w-[16px] h-[16px] flex items-center justify-center flex-shrink-0 mr-3">
+<span class="w-[10px] h-[10px] rounded-full bg-primary ring-4 ring-primary/15"></span>
+</div>
+<!-- Content -->
+<div class="flex-1 min-w-0 pt-[-1px]">
+<div class="flex items-center justify-between mb-0.5">
+<span class="text-[14px] font-semibold text-text-main">签收入库已完成</span>
+<span class="text-[11px] font-mono text-text-placeholder">14:35:10</span>
+</div>
+<div class="text-[12px] text-text-secondary flex items-center mb-1 space-x-1">
+<span>操作人：</span>
+<span class="text-text-main font-medium">周宁</span>
+<span class="text-[11px] px-1 bg-[#F0F2F5] text-text-secondary rounded">管理员</span>
+</div>
+<div class="bg-[#F8F9FA] rounded-[4px] p-2 text-[12px] text-text-secondary border border-border-subtle leading-relaxed">
+                实收数量 <span class="font-semibold text-text-main">3 件</span>，核验无误；分配货位 <span class="font-mono text-primary font-medium">A-01-01</span>
+</div>
+<div class="text-[11px] font-mono text-text-placeholder mt-1">2026-11-13</div>
+</div>
+</div>
+<!-- Item 2: SF Delivery -->
+<div class="flex items-start group relative pb-6">
+<div class="absolute left-[7px] top-[14px] bottom-0 w-[1.5px] bg-timeline-line"></div>
+<!-- Node Pin (Normal) -->
+<div class="relative z-10 w-[16px] h-[16px] flex items-center justify-center flex-shrink-0 mr-3">
+<span class="w-[8px] h-[8px] rounded-full bg-[#C3C6D7]"></span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between mb-0.5">
+<span class="text-[14px] font-semibold text-text-main">快递已送达公司签收点</span>
+<span class="text-[11px] font-mono text-text-placeholder">11:20:05</span>
+</div>
+<div class="text-[12px] text-text-secondary flex items-center mb-1">
+<span>操作人：系统同步 (顺丰速运 <span class="font-mono">SF14992837492</span>)</span>
+</div>
+<div class="bg-[#F8F9FA] rounded-[4px] p-2 text-[12px] text-text-secondary border border-border-subtle leading-relaxed">
+                由前台接待处代收，待管理员开箱核验
+              </div>
+<div class="text-[11px] font-mono text-text-placeholder mt-1">2026-11-13</div>
+</div>
+</div>
+<!-- Item 3: Buyer Dispatch Confirmation -->
+<div class="flex items-start group relative pb-6">
+<div class="absolute left-[7px] top-[14px] bottom-0 w-[1.5px] bg-timeline-line"></div>
+<div class="relative z-10 w-[16px] h-[16px] flex items-center justify-center flex-shrink-0 mr-3">
+<span class="w-[8px] h-[8px] rounded-full bg-[#C3C6D7]"></span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between mb-0.5">
+<span class="text-[14px] font-semibold text-text-main">买手确认寄出样品</span>
+<span class="text-[11px] font-mono text-text-placeholder">16:45:00</span>
+</div>
+<div class="text-[12px] text-text-secondary flex items-center mb-1 space-x-1">
+<span>操作人：</span>
+<span class="text-text-main font-medium">林悦</span>
+<span class="text-[11px] px-1 bg-[#F0F2F5] text-text-secondary rounded">买手</span>
+</div>
+<div class="bg-[#F8F9FA] rounded-[4px] p-2 text-[12px] text-text-secondary border border-border-subtle leading-relaxed">
+                顺丰速运揽收发件，单号登记完成
+              </div>
+<div class="text-[11px] font-mono text-text-placeholder mt-1">2026-11-12</div>
+</div>
+</div>
+<!-- Item 4: Edit Payload Quantity -->
+<div class="flex items-start group relative pb-6">
+<div class="absolute left-[7px] top-[14px] bottom-0 w-[1.5px] bg-timeline-line"></div>
+<div class="relative z-10 w-[16px] h-[16px] flex items-center justify-center flex-shrink-0 mr-3">
+<span class="w-[8px] h-[8px] rounded-full bg-[#C3C6D7]"></span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between mb-0.5">
+<span class="text-[14px] font-semibold text-text-main">修改样品寄样数量</span>
+<span class="text-[11px] font-mono text-text-placeholder">14:10:20</span>
+</div>
+<div class="text-[12px] text-text-secondary flex items-center mb-1 space-x-1">
+<span>操作人：</span>
+<span class="text-text-main font-medium">林悦</span>
+<span class="text-[11px] px-1 bg-[#F0F2F5] text-text-secondary rounded">买手</span>
+</div>
+<div class="bg-[#F8F9FA] rounded-[4px] p-2 text-[12px] text-text-secondary border border-border-subtle leading-relaxed">
+                修改寄样数量：由「2 件」调整为「3 件」；原提交人不变
+              </div>
+<div class="text-[11px] font-mono text-text-placeholder mt-1">2026-11-12</div>
+</div>
+</div>
+<!-- Item 5: Initial Create -->
+<div class="flex items-start group relative">
+<div class="relative z-10 w-[16px] h-[16px] flex items-center justify-center flex-shrink-0 mr-3">
+<span class="w-[8px] h-[8px] rounded-full bg-[#C3C6D7]"></span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between mb-0.5">
+<span class="text-[14px] font-semibold text-text-main">初始创建并填报样品</span>
+<span class="text-[11px] font-mono text-text-placeholder">09:30:15</span>
+</div>
+<div class="text-[12px] text-text-secondary flex items-center mb-1 space-x-1">
+<span>操作人：</span>
+<span class="text-text-main font-medium">林悦</span>
+<span class="text-[11px] px-1 bg-[#F0F2F5] text-text-secondary rounded">买手</span>
+</div>
+<div class="bg-[#F8F9FA] rounded-[4px] p-2 text-[12px] text-text-secondary border border-border-subtle leading-relaxed">
+                录入样品基础信息、5类实拍凭证及规格附件，状态进入待寄出
+              </div>
+<div class="text-[11px] font-mono text-text-placeholder mt-1">2026-11-11</div>
+</div>
+</div>
+</div>
+</section>
+<!-- 5. Security & Privacy Notice Strip -->
+<section class="px-1 py-1 flex items-start space-x-2">
+<svg class="w-4 h-4 stroke-[#737686] stroke-[1.8] fill-none flex-shrink-0 mt-0.5" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="10"></circle>
+<line x1="12" x2="12" y1="16" y2="12"></line>
+<line x1="12" x2="12.01" y1="8" y2="8"></line>
+</svg>
+<p class="text-[11px] text-text-placeholder leading-snug">
+          遵循保密规则：买手视图只显示本人提交及公共流转信息，敏感采购与供应商字段不在此记录中外露。
+        </p>
+</section>
+</main>
+<!-- 6. Fixed Bottom Action Bar -->
+<footer class="fixed bottom-0 left-1/2 -translate-x-1/2 w-[390px] bg-surface-card border-t border-border-subtle px-4 pt-2.5 pb-[env(safe-area-inset-bottom,20px)] flex items-center space-x-3 z-50">
+<button class="flex-1 h-11 border border-border-subtle bg-white text-text-main rounded-[6px] text-[15px] font-medium active:bg-[#F2F2F2] transition-colors flex items-center justify-center space-x-1">
+<svg class="w-4 h-4 stroke-current stroke-[2] fill-none" viewbox="0 0 24 24">
+<polyline points="15 18 9 12 15 6"></polyline>
+</svg>
+<span>返回档案</span>
+</button>
+<button class="flex-1 h-11 bg-primary text-white rounded-[6px] text-[15px] font-medium active:bg-primary-focus transition-colors flex items-center justify-center space-x-1">
+<span>查看样品详情</span>
+<svg class="w-4 h-4 stroke-current stroke-[2] fill-none" viewbox="0 0 24 24">
+<polyline points="9 18 15 12 9 6"></polyline>
+</svg>
+</button>
+</footer>
+</div>
+</body></html>

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=390, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0" name="viewport"/>
+<title>管理员·操作日志</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#0052D9",
+            "primary-active": "#0041AD",
+            "canvas": "#F3F3F3",
+            "surface": "#FFFFFF",
+            "border-subtle": "#E7E7E7",
+            "text-primary": "rgba(0, 0, 0, 0.9)",
+            "text-secondary": "rgba(0, 0, 0, 0.6)",
+            "text-placeholder": "rgba(0, 0, 0, 0.4)",
+            "tag-orange-bg": "#FEF3EB",
+            "tag-orange-txt": "#ED7B2F",
+            "tag-orange-border": "#FCD4B6",
+            "tag-blue-bg": "#F2F3FF",
+            "tag-blue-txt": "#0052D9",
+            "tag-blue-border": "#C0CFFC",
+            "tag-green-bg": "#E8F8F2",
+            "tag-green-txt": "#00A870",
+            "tag-green-border": "#A3E7CC",
+            "tag-red-bg": "#FDECEE",
+            "tag-red-txt": "#E34D59",
+            "tag-red-border": "#F8B9BE",
+          },
+          fontFamily: {
+            sans: ["Noto Sans SC", "-apple-system", "PingFang SC", "Microsoft YaHei", "sans-serif"],
+            mono: ["SF Mono", "Menlo", "Consolas", "monospace"],
+          },
+          borderRadius: {
+            sm: "4px",
+            md: "8px",
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      background-color: #121212;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      font-family: "Noto Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .miniprogram-frame {
+      width: 390px;
+      height: 844px;
+      position: relative;
+      background-color: #F3F3F3;
+      overflow: hidden;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    }
+    .hide-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .hide-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body>
+<div class="miniprogram-frame flex flex-col justify-between">
+<!-- 1. 微信顶部栏 & NavBar -->
+<header class="bg-surface shrink-0 z-10 border-b border-border-subtle">
+<!-- 状态栏: 44px -->
+<div class="h-[44px] px-4 flex justify-between items-center text-text-primary text-[14px] font-medium tracking-tight">
+<span>09:41</span>
+<div class="flex items-center space-x-1.5">
+<!-- 信号图标 -->
+<svg class="w-4 h-3.5" fill="currentColor" viewbox="0 0 16 12">
+<rect height="4" rx="0.5" width="2.5" x="0" y="8"></rect>
+<rect height="6.5" rx="0.5" width="2.5" x="4" y="5.5"></rect>
+<rect height="9" rx="0.5" width="2.5" x="8" y="3"></rect>
+<rect height="11.5" rx="0.5" width="2.5" x="12" y="0.5"></rect>
+</svg>
+<!-- WiFi 图标 -->
+<svg class="w-4 h-3.5" fill="currentColor" viewbox="0 0 16 12">
+<path d="M8 2.5C10.8 2.5 13.3 3.6 15.1 5.3L16 4.3C13.9 2.3 11.1 1 8 1C4.9 1 2.1 2.3 0 4.3L0.9 5.3C2.7 3.6 5.2 2.5 8 2.5ZM8 6.5C9.7 6.5 11.2 7.2 12.3 8.3L13.2 7.3C11.9 5.9 10 5 8 5C6 5 4.1 5.9 2.8 7.3L3.7 8.3C4.8 7.2 6.3 6.5 8 6.5ZM8 10C8.8 10 9.5 10.7 9.5 11.5C9.5 12.3 8.8 13 8 13C7.2 13 6.5 12.3 6.5 11.5C6.5 10.7 7.2 10 8 10Z"></path>
+</svg>
+<!-- 电池图标 -->
+<div class="w-6 h-3 border border-text-primary rounded-sm p-0.5 flex items-center">
+<div class="h-full w-4 bg-text-primary rounded-[1px]"></div>
+</div>
+</div>
+</div>
+<!-- 微信导航栏: 44px -->
+<div class="h-[44px] px-4 flex items-center justify-between relative">
+<div class="flex items-center space-x-2">
+<!-- 返回键 -->
+<button class="w-7 h-7 flex items-center justify-center -ml-1 text-text-primary active:opacity-60">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<polyline points="15 18 9 12 15 6"></polyline>
+</svg>
+</button>
+<div class="flex items-baseline space-x-1.5">
+<span class="text-[18px] font-semibold text-text-primary">操作日志</span>
+<span class="text-[12px] text-text-secondary font-normal">周宁 (管理员)</span>
+</div>
+</div>
+<!-- 微信小程序标准胶囊按纽 (87px × 32px) -->
+<div class="w-[87px] h-[32px] rounded-full border border-[#E5E5E5] bg-surface flex items-center px-2.5 justify-between">
+<svg class="w-4 h-4 text-text-primary" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="5" cy="12" r="2"></circle>
+<circle cx="12" cy="12" r="2"></circle>
+<circle cx="19" cy="12" r="2"></circle>
+</svg>
+<div class="w-[1px] h-3.5 bg-[#E5E5E5]"></div>
+<svg class="w-4 h-4 text-text-primary" fill="none" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="7"></circle>
+<circle cx="12" cy="12" fill="currentColor" r="2.5"></circle>
+</svg>
+</div>
+</div>
+</header>
+<!-- 2. 筛选与搜索区 (固定在顶部) -->
+<div class="bg-surface px-4 py-2.5 border-b border-border-subtle shrink-0">
+<!-- 搜索框 -->
+<div class="h-[36px] bg-[#F3F3F3] rounded-sm px-3 flex items-center space-x-2">
+<svg class="w-4 h-4 text-text-placeholder shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="11" cy="11" r="8"></circle>
+<line x1="21" x2="16.65" y1="21" y2="16.65"></line>
+</svg>
+<input class="bg-transparent text-[13px] text-text-primary placeholder:text-text-placeholder outline-none w-full p-0 border-none focus:ring-0" placeholder="搜索样品名称、编号或操作对象" readonly="" type="text" value="YP-202611-0001"/>
+</div>
+<!-- TDesign 样式筛选栏 -->
+<div class="grid grid-cols-3 gap-2 mt-2">
+<button class="h-[30px] bg-[#F7F8FA] border border-border-subtle rounded-sm px-2 flex items-center justify-between text-[12px] text-text-secondary active:bg-gray-100">
+<span class="truncate">操作人: 全部</span>
+<svg class="w-3 h-3 text-text-secondary ml-1 shrink-0" fill="currentColor" viewbox="0 0 16 16">
+<path d="M4 6L8 10L12 6H4Z"></path>
+</svg>
+</button>
+<button class="h-[30px] bg-[#F7F8FA] border border-border-subtle rounded-sm px-2 flex items-center justify-between text-[12px] text-text-secondary active:bg-gray-100">
+<span class="truncate">事件类型: 全部</span>
+<svg class="w-3 h-3 text-text-secondary ml-1 shrink-0" fill="currentColor" viewbox="0 0 16 16">
+<path d="M4 6L8 10L12 6H4Z"></path>
+</svg>
+</button>
+<button class="h-[30px] bg-[#F7F8FA] border border-border-subtle rounded-sm px-2 flex items-center justify-between text-[12px] text-primary font-medium active:bg-gray-100">
+<span class="truncate">时间: 近7天</span>
+<svg class="w-3 h-3 text-primary ml-1 shrink-0" fill="currentColor" viewbox="0 0 16 16">
+<path d="M4 6L8 10L12 6H4Z"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- 3. 背景内容列表 (带遮罩状态) -->
+<div class="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 hide-scrollbar">
+<!-- 条目 1: 修改信息 (被点击展开的条目) -->
+<div class="bg-surface rounded-md p-3 border border-border-subtle shadow-none">
+<div class="flex justify-between items-center text-[12px] text-text-secondary mb-1.5 pb-1.5 border-b border-[#F5F5F5]">
+<span>2026-11-13 10:05:22</span>
+<div class="flex items-center space-x-1">
+<span class="font-medium text-text-primary">林悦</span>
+<span class="text-[11px] px-1 py-0.2 bg-[#F0F2F5] text-text-secondary rounded-sm">买手</span>
+</div>
+</div>
+<div class="flex items-center space-x-2 my-1">
+<span class="text-[11px] px-1.5 py-0.5 rounded-sm bg-tag-blue-bg text-tag-blue-txt border border-tag-blue-border font-medium">修改信息</span>
+<span class="text-[14px] font-semibold text-text-primary font-mono">YP-202611-0001</span>
+</div>
+<div class="text-[13px] text-text-secondary leading-snug mt-1">
+          寄样数量 <span class="line-through text-text-placeholder">2 件</span> → <span class="text-primary font-medium">3 件</span>
+</div>
+</div>
+<!-- 条目 2: 签收入库 -->
+<div class="bg-surface rounded-md p-3 border border-border-subtle shadow-none">
+<div class="flex justify-between items-center text-[12px] text-text-secondary mb-1.5 pb-1.5 border-b border-[#F5F5F5]">
+<span>2026-11-13 09:40:15</span>
+<div class="flex items-center space-x-1">
+<span class="font-medium text-text-primary">周宁</span>
+<span class="text-[11px] px-1 py-0.2 bg-[#F0F2F5] text-text-secondary rounded-sm">管理员</span>
+</div>
+</div>
+<div class="flex items-center space-x-2 my-1">
+<span class="text-[11px] px-1.5 py-0.5 rounded-sm bg-tag-green-bg text-tag-green-txt border border-tag-green-border font-medium">签收入库</span>
+<span class="text-[14px] font-semibold text-text-primary font-mono">YP-202611-0002</span>
+</div>
+<div class="text-[13px] text-text-secondary leading-snug mt-1">
+          实收数量 3 件，分配货位 A-01-01
+        </div>
+</div>
+<!-- 条目 3: 运单寄出 -->
+<div class="bg-surface rounded-md p-3 border border-border-subtle shadow-none">
+<div class="flex justify-between items-center text-[12px] text-text-secondary mb-1.5 pb-1.5 border-b border-[#F5F5F5]">
+<span>2026-11-12 16:20:00</span>
+<div class="flex items-center space-x-1">
+<span class="font-medium text-text-primary">陈克</span>
+<span class="text-[11px] px-1 py-0.2 bg-[#F0F2F5] text-text-secondary rounded-sm">仓管员</span>
+</div>
+</div>
+<div class="flex items-center space-x-2 my-1">
+<span class="text-[11px] px-1.5 py-0.5 rounded-sm bg-tag-orange-bg text-tag-orange-txt border border-tag-orange-border font-medium">运单寄出</span>
+<span class="text-[14px] font-semibold text-text-primary font-mono">YP-202611-0004</span>
+</div>
+<div class="text-[13px] text-text-secondary leading-snug mt-1">
+          顺丰速运 SF14992837492 寄出
+        </div>
+</div>
+<!-- 条目 4: 新增样品 -->
+<div class="bg-surface rounded-md p-3 border border-border-subtle shadow-none">
+<div class="flex justify-between items-center text-[12px] text-text-secondary mb-1.5 pb-1.5 border-b border-[#F5F5F5]">
+<span>2026-11-12 11:15:42</span>
+<div class="flex items-center space-x-1">
+<span class="font-medium text-text-primary">林悦</span>
+<span class="text-[11px] px-1 py-0.2 bg-[#F0F2F5] text-text-secondary rounded-sm">买手</span>
+</div>
+</div>
+<div class="flex items-center space-x-2 my-1">
+<span class="text-[11px] px-1.5 py-0.5 rounded-sm bg-tag-blue-bg text-tag-blue-txt border border-tag-blue-border font-medium">新增样品</span>
+<span class="text-[14px] font-semibold text-text-primary font-mono">YP-202611-0001</span>
+</div>
+<div class="text-[13px] text-text-secondary leading-snug mt-1">
+          买手填报初始样品档案：白色陶瓷杯
+        </div>
+</div>
+<!-- 条目 5: 标记异常 -->
+<div class="bg-surface rounded-md p-3 border border-border-subtle shadow-none">
+<div class="flex justify-between items-center text-[12px] text-text-secondary mb-1.5 pb-1.5 border-b border-[#F5F5F5]">
+<span>2026-11-11 17:02:11</span>
+<div class="flex items-center space-x-1">
+<span class="font-medium text-text-primary">周宁</span>
+<span class="text-[11px] px-1 py-0.2 bg-[#F0F2F5] text-text-secondary rounded-sm">管理员</span>
+</div>
+</div>
+<div class="flex items-center space-x-2 my-1">
+<span class="text-[11px] px-1.5 py-0.5 rounded-sm bg-tag-red-bg text-tag-red-txt border border-tag-red-border font-medium">标记异常</span>
+<span class="text-[14px] font-semibold text-text-primary font-mono">YP-202610-0988</span>
+</div>
+<div class="text-[13px] text-text-secondary leading-snug mt-1">
+          外包装破损，实际缺漏1件
+        </div>
+</div>
+</div>
+<!-- 4. 底部半屏 Popup（弹层展开态与遮罩） -->
+<div class="absolute inset-0 z-30 pointer-events-auto flex flex-col justify-end">
+<!-- 半透明蒙层 -->
+<div class="absolute inset-0 bg-black/60 transition-opacity"></div>
+<!-- 弹层主体: TDesign 规范 -->
+<div class="relative bg-surface rounded-t-[12px] overflow-hidden flex flex-col max-h-[80%] z-40 border-t border-border-subtle animate-in slide-in-from-bottom duration-200">
+<!-- 弹层头部 -->
+<div class="h-[52px] px-4 flex items-center justify-between border-b border-border-subtle shrink-0">
+<span class="text-[16px] font-semibold text-text-primary">变更详情</span>
+<button class="w-8 h-8 flex items-center justify-center text-text-secondary active:opacity-60 -mr-2">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<line x1="18" x2="6" y1="6" y2="18"></line>
+<line x1="6" x2="18" y1="6" y2="18"></line>
+</svg>
+</button>
+</div>
+<!-- 弹层内容区 -->
+<div class="p-4 space-y-3 overflow-y-auto">
+<!-- 关联样品卡片 -->
+<div class="bg-[#F7F8FA] rounded-md p-3 border border-border-subtle">
+<div class="text-[12px] text-text-secondary mb-1">关联样品</div>
+<div class="flex items-center justify-between">
+<span class="text-[15px] font-semibold text-text-primary">白色陶瓷杯</span>
+<span class="text-[13px] font-mono text-primary font-medium">YP-202611-0001</span>
+</div>
+</div>
+<!-- 详细属性 Cell 组 -->
+<div class="bg-surface border border-border-subtle rounded-md overflow-hidden">
+<div class="h-[44px] px-3 flex items-center justify-between border-b border-[#F0F0F0]">
+<span class="text-[13px] text-text-secondary w-20">操作人员</span>
+<div class="flex items-center space-x-1.5">
+<span class="text-[13px] font-medium text-text-primary">林悦</span>
+<span class="text-[11px] px-1 py-0.2 bg-[#F0F2F5] text-text-secondary rounded-sm">买手</span>
+</div>
+</div>
+<div class="h-[44px] px-3 flex items-center justify-between border-b border-[#F0F0F0]">
+<span class="text-[13px] text-text-secondary w-20">操作时间</span>
+<span class="text-[13px] font-mono text-text-primary">2026-11-13 10:05:22</span>
+</div>
+<div class="h-[44px] px-3 flex items-center justify-between border-b border-[#F0F0F0]">
+<span class="text-[13px] text-text-secondary w-20">变更字段</span>
+<span class="text-[13px] font-medium text-text-primary">寄样数量</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between border-b border-[#F0F0F0] bg-[#FBFBFC]">
+<span class="text-[13px] text-text-secondary w-20">变更对比</span>
+<div class="flex items-center space-x-2 text-[13px]">
+<span class="px-2 py-0.5 rounded-sm bg-[#F5F5F5] text-text-secondary line-through">2 件</span>
+<svg class="w-3.5 h-3.5 text-text-placeholder" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M5 12h14M12 5l7 7-7 7"></path>
+</svg>
+<span class="px-2 py-0.5 rounded-sm bg-tag-blue-bg text-primary font-semibold border border-tag-blue-border">3 件</span>
+</div>
+</div>
+<div class="h-[44px] px-3 flex items-center justify-between">
+<span class="text-[13px] text-text-secondary w-20">原提交人</span>
+<span class="text-[13px] text-text-primary">林悦</span>
+</div>
+</div>
+</div>
+<!-- 弹层底部按钮区域 (严格遵从 WeChat 底部安全区) -->
+<div class="p-4 pt-1 pb-[env(safe-area-inset-bottom,24px)] bg-surface border-t border-border-subtle shrink-0">
+<button class="w-full h-[44px] bg-primary text-white font-medium text-[16px] rounded-sm active:bg-primary-active flex items-center justify-center transition-colors">
+            我知道了
+          </button>
+</div>
+</div>
+</div>
+</div>
+</body></html>

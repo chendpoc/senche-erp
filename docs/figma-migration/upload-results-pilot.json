@@ -1,0 +1,32 @@
+[
+  {
+    "targetNodeId": "7:223",
+    "response": {
+      "success": true,
+      "imageHash": "3babaeff2576eee7c571d951fb4edda748cc212b",
+      "sizeBytes": 6316,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "7:223"
+    }
+  },
+  {
+    "targetNodeId": "7:239",
+    "response": {
+      "success": true,
+      "imageHash": "34ba4ed5fc27608a6dec4e6289f7f1a0aaeb9d84",
+      "sizeBytes": 11479,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "7:239"
+    }
+  },
+  {
+    "targetNodeId": "7:257",
+    "response": {
+      "success": true,
+      "imageHash": "e79a00b9b77fc0597b9ca5e0e87af249b61744f8",
+      "sizeBytes": 28212,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "7:257"
+    }
+  }
+]

@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>样品仓储 - 分类筛选</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed": "#78fbbb",
+            "on-error": "#ffffff",
+            "surface-container-high": "#e9e8e7",
+            "tertiary-fixed-dim": "#ffb68d",
+            "primary": "#003da6",
+            "surface-bright": "#fbf9f9",
+            "inverse-surface": "#303031",
+            "secondary-fixed-dim": "#59dea0",
+            "primary-fixed": "#dbe1ff",
+            "on-primary-fixed-variant": "#003ea8",
+            "error-container": "#ffdad6",
+            "secondary": "#006c47",
+            "outline": "#737686",
+            "on-surface-variant": "#434654",
+            "outline-variant": "#c3c6d7",
+            "surface-tint": "#0353da",
+            "on-error-container": "#93000a",
+            "inverse-on-surface": "#f2f0f0",
+            "surface-dim": "#dbdad9",
+            "tertiary-container": "#9a4500",
+            "on-surface": "#1b1c1c",
+            "surface-container-low": "#f5f3f3",
+            "on-primary-container": "#cbd6ff",
+            "surface-variant": "#e3e2e2",
+            "tertiary-fixed": "#ffdbc9",
+            "on-secondary-fixed-variant": "#005234",
+            "on-background": "#1b1c1c",
+            "on-primary": "#ffffff",
+            "secondary-container": "#78fbbb",
+            "error": "#ba1a1a",
+            "on-tertiary-fixed-variant": "#763300",
+            "background": "#fbf9f9",
+            "surface-container": "#efeded",
+            "on-secondary": "#ffffff",
+            "tertiary": "#753300",
+            "inverse-primary": "#b4c5ff",
+            "primary-container": "#0052d9",
+            "on-tertiary-container": "#ffcdb3",
+            "on-tertiary-fixed": "#331200",
+            "surface": "#fbf9f9",
+            "surface-container-lowest": "#ffffff",
+            "on-tertiary": "#ffffff",
+            "on-secondary-fixed": "#002112",
+            "on-secondary-container": "#00734b",
+            "primary-fixed-dim": "#b4c5ff",
+            "surface-container-highest": "#e3e2e2",
+            "on-primary-fixed": "#00174b"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "16px",
+            "space-xs": "4px",
+            "space-sm": "8px",
+            "space-md": "12px",
+            "space-lg": "16px",
+            "gutter": "12px",
+            "space-xl": "24px"
+          },
+          "fontFamily": {
+            "title-md": ["PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "body-lg": ["PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "headline-lg": ["PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "label-md": ["PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "headline-md": ["PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "label-sm": ["PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "body-md": ["PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "code-mono": ["SF Mono", "Menlo", "Consolas", "monospace"],
+            "body-sm": ["PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "headline-sm": ["PingFang SC", "Microsoft YaHei", "sans-serif"]
+          },
+          "fontSize": {
+            "title-md": ["15px", { "lineHeight": "22px", "fontWeight": "500" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-lg": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["18px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "label-sm": ["10px", { "lineHeight": "14px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "code-mono": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "fontWeight": "600" }]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      display: inline-block;
+    }
+    body {
+      -webkit-font-smoothing: antialiased;
+      background-color: #f3f3f3;
+    }
+    /* Hide scrollbars for crisp native look */
+    ::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="h-full flex justify-center items-center bg-surface-container select-none">
+<!-- Mobile Mini-Program Frame (390px specified) -->
+<div class="relative w-[390px] h-[844px] bg-surface-container-low overflow-hidden shadow-2xl flex flex-col font-body-md text-on-surface">
+<!-- ==================== BACKGROUND PAGE: 买手样品库 ==================== -->
+<div class="flex-1 flex flex-col h-full overflow-hidden select-none">
+<!-- Mini-Program Native Header & Capsule Space -->
+<div class="pt-[44px] px-margin pb-2 bg-surface-container-lowest flex items-center justify-between z-10">
+<div class="flex items-center space-x-2">
+<span class="font-headline-md text-headline-md tracking-tight text-on-surface">买手样品库</span>
+<span class="text-label-sm font-label-sm px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">428 件</span>
+</div>
+<!-- WeChat Capsule Mockup (87px x 32px) -->
+<div class="w-[87px] h-[32px] rounded-full border border-surface-container-high bg-surface-container-lowest flex items-center justify-around px-2.5">
+<svg class="w-4 h-4 text-on-surface" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="5" cy="12" r="2"></circle>
+<circle cx="12" cy="12" r="2"></circle>
+<circle cx="19" cy="12" r="2"></circle>
+</svg>
+<div class="h-3.5 w-[1px] bg-surface-container-high"></div>
+<svg class="w-4 h-4 text-on-surface" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="6"></circle>
+</svg>
+</div>
+</div>
+<!-- Search Bar -->
+<div class="px-margin py-2 bg-surface-container-lowest border-b border-surface-container">
+<div class="flex items-center h-[36px] bg-surface-container rounded-lg px-3 space-x-2 text-on-surface-variant">
+<svg class="w-4 h-4 text-outline" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="11" cy="11" r="7"></circle>
+<path d="M21 21l-4.35-4.35"></path>
+</svg>
+<span class="text-body-sm font-body-sm text-outline">搜索样品名称或编号</span>
+</div>
+</div>
+<!-- Quick Filter Row -->
+<div class="px-margin py-2.5 bg-surface-container-lowest border-b border-surface-container flex items-center justify-between">
+<div class="flex items-center space-x-2">
+<!-- Active Filter Pill -->
+<div class="flex items-center space-x-1 px-2.5 py-1 rounded bg-[#F2F3FF] text-primary-container text-label-md font-label-md border border-[#C0CFFC]">
+<span>家居生活</span>
+<svg class="w-3.5 h-3.5 text-primary-container" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M6 9l6 6 6-6"></path>
+</svg>
+</div>
+<!-- Inactive Status Filter -->
+<div class="flex items-center space-x-1 px-2.5 py-1 rounded bg-surface-container text-on-surface-variant text-label-md font-label-md">
+<span>全部状态</span>
+<svg class="w-3.5 h-3.5 text-on-surface-variant" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M6 9l6 6 6-6"></path>
+</svg>
+</div>
+</div>
+<!-- Checkbox: 仅看我的 -->
+<div class="flex items-center space-x-1.5 text-label-md font-label-md text-on-surface-variant">
+<div class="w-4 h-4 rounded bg-primary-container flex items-center justify-center text-white">
+<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewbox="0 0 24 24">
+<path d="M5 13l4 4L19 7"></path>
+</svg>
+</div>
+<span>仅看我的</span>
+</div>
+</div>
+<!-- Sample List Background Cards -->
+<div class="flex-1 p-margin space-y-gutter overflow-y-auto">
+<!-- Card 1 -->
+<div class="p-3 bg-surface-container-lowest rounded-xl border border-surface-container flex space-x-3">
+<div class="w-16 h-16 rounded-lg bg-surface-container flex items-center justify-center flex-shrink-0 text-outline">
+<svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.5" viewbox="0 0 24 24">
+<path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+</svg>
+</div>
+<div class="flex-1 flex flex-col justify-between">
+<div class="flex justify-between items-start">
+<div>
+<h4 class="text-title-md font-title-md text-on-surface">白色陶瓷杯 350ml</h4>
+<p class="text-code-mono font-code-mono text-outline mt-0.5">YP-202611-0001</p>
+</div>
+<span class="px-2 py-0.5 rounded text-label-sm font-label-sm bg-[#F2F3FF] text-[#0052D9] border border-[#C0CFFC]">运输中</span>
+</div>
+<div class="flex items-center justify-between text-body-sm font-body-sm text-outline-variant pt-2 border-t border-surface-container">
+<span class="text-on-surface-variant">库位: A-04-12</span>
+<span class="text-on-surface-variant">买手: 林晨曦</span>
+</div>
+</div>
+</div>
+<!-- Card 2 -->
+<div class="p-3 bg-surface-container-lowest rounded-xl border border-surface-container flex space-x-3">
+<div class="w-16 h-16 rounded-lg bg-surface-container flex items-center justify-center flex-shrink-0 text-outline">
+<svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.5" viewbox="0 0 24 24">
+<path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+</svg>
+</div>
+<div class="flex-1 flex flex-col justify-between">
+<div class="flex justify-between items-start">
+<div>
+<h4 class="text-title-md font-title-md text-on-surface">双层高硼硅玻璃杯</h4>
+<p class="text-code-mono font-code-mono text-outline mt-0.5">YP-202611-0042</p>
+</div>
+<span class="px-2 py-0.5 rounded text-label-sm font-label-sm bg-[#E8F8F2] text-[#00A870] border border-[#A3E7CC]">已入库</span>
+</div>
+<div class="flex items-center justify-between text-body-sm font-body-sm text-outline-variant pt-2 border-t border-surface-container">
+<span class="text-on-surface-variant">库位: C-01-08</span>
+<span class="text-on-surface-variant">买手: 郭子轩</span>
+</div>
+</div>
+</div>
+<!-- Card 3 -->
+<div class="p-3 bg-surface-container-lowest rounded-xl border border-surface-container flex space-x-3">
+<div class="w-16 h-16 rounded-lg bg-surface-container flex items-center justify-center flex-shrink-0 text-outline">
+<svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.5" viewbox="0 0 24 24">
+<path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+</svg>
+</div>
+<div class="flex-1 flex flex-col justify-between">
+<div class="flex justify-between items-start">
+<div>
+<h4 class="text-title-md font-title-md text-on-surface">真空不锈钢保温杯</h4>
+<p class="text-code-mono font-code-mono text-outline mt-0.5">YP-202611-0089</p>
+</div>
+<span class="px-2 py-0.5 rounded text-label-sm font-label-sm bg-[#FEF3EB] text-[#ED7B2F] border border-[#FCD4B6]">待寄出</span>
+</div>
+<div class="flex items-center justify-between text-body-sm font-body-sm text-outline-variant pt-2 border-t border-surface-container">
+<span class="text-on-surface-variant">库位: 暂无</span>
+<span class="text-on-surface-variant">买手: 周雨桐</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- ==================== OVERLAY BACKDROP (遮罩) ==================== -->
+<div class="absolute inset-0 bg-black/60 z-40 transition-opacity duration-200"></div>
+<!-- ==================== FOREGROUND DRAWER: TDesign Cascader ==================== -->
+<div class="absolute bottom-0 left-0 right-0 z-50 bg-surface-container-lowest rounded-t-[14px] flex flex-col h-[520px] shadow-2xl overflow-hidden animate-slide-up">
+<!-- Drawer Header Bar (TDesign Spec) -->
+<div class="h-[48px] px-margin flex items-center justify-between border-b border-surface-container flex-shrink-0">
+<button class="text-body-md font-body-md text-on-surface-variant px-2 py-1 -ml-2 active:opacity-70 transition-opacity" type="button">取消</button>
+<span class="text-headline-sm font-headline-sm text-on-surface font-semibold tracking-tight">选择样品分类</span>
+<button class="text-body-md font-body-md font-medium text-white bg-primary-container px-3.5 py-1 rounded-[6px] active:bg-primary transition-colors" type="button">确定</button>
+</div>
+<!-- Cascader Selected Tabs / Breadcrumb Navigation -->
+<div class="h-[44px] px-margin flex items-center space-x-2 border-b border-surface-container bg-surface-container-low flex-shrink-0 text-body-sm font-body-sm overflow-x-auto">
+<div class="flex items-center space-x-1.5 flex-shrink-0 text-on-surface">
+<span class="px-2 py-0.5 rounded bg-surface-container-lowest font-medium text-primary-container">家居生活</span>
+<svg class="w-3 h-3 text-outline" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 18l6-6-6-6"></path>
+</svg>
+</div>
+<div class="flex items-center space-x-1.5 flex-shrink-0 text-on-surface">
+<span class="px-2 py-0.5 rounded bg-surface-container-lowest font-medium text-primary-container">杯壶器皿</span>
+<svg class="w-3 h-3 text-outline" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 18l6-6-6-6"></path>
+</svg>
+</div>
+<div class="flex items-center space-x-1.5 flex-shrink-0">
+<span class="px-2 py-0.5 rounded bg-[#0052D9] text-white font-medium">陶瓷杯 (当前选定)</span>
+</div>
+</div>
+<!-- Cascader Three-Column Container -->
+<div class="flex-1 grid grid-cols-3 divide-x divide-surface-container bg-surface-container-lowest overflow-hidden">
+<!-- Column 1: Level 1 Categories -->
+<div class="overflow-y-auto bg-surface-container-low">
+<!-- Active Item -->
+<div class="h-[48px] px-3 flex items-center justify-between bg-surface-container-lowest text-primary-container font-title-md text-title-md border-l-[3px] border-primary-container">
+<span class="truncate">家居生活</span>
+</div>
+<!-- Inactive Items -->
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">美妆个护</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">数码家电</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">服饰箱包</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-outline font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">食品生鲜</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-outline font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">母婴玩具</span>
+</div>
+</div>
+<!-- Column 2: Level 2 Categories -->
+<div class="overflow-y-auto bg-surface-container-low/50">
+<!-- Active Item -->
+<div class="h-[48px] px-3 flex items-center justify-between bg-surface-container-lowest text-primary-container font-title-md text-title-md border-l-[3px] border-primary-container">
+<span class="truncate">杯壶器皿</span>
+</div>
+<!-- Inactive Items -->
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">餐具厨具</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">家纺收纳</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">清洁日用</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-outline font-body-md text-body-md hover:bg-surface-container transition-colors">
+<span class="truncate">香薰摆件</span>
+</div>
+</div>
+<!-- Column 3: Level 3 Categories -->
+<div class="overflow-y-auto bg-surface-container-lowest">
+<!-- Active Item with Checkmark -->
+<div class="h-[48px] px-3 flex items-center justify-between text-primary-container font-title-md text-title-md bg-[#F2F3FF]">
+<span class="truncate">陶瓷杯</span>
+<svg class="w-4 h-4 text-primary-container flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M20 6L9 17l-5-5"></path>
+</svg>
+</div>
+<!-- Inactive Items -->
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container-low transition-colors">
+<span class="truncate">玻璃杯</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container-low transition-colors">
+<span class="truncate">保温杯</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-on-surface-variant font-body-md text-body-md hover:bg-surface-container-low transition-colors">
+<span class="truncate">马克杯</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-outline font-body-md text-body-md hover:bg-surface-container-low transition-colors">
+<span class="truncate">随行咖啡杯</span>
+</div>
+<div class="h-[48px] px-3 flex items-center justify-between text-outline font-body-md text-body-md hover:bg-surface-container-low transition-colors">
+<span class="truncate">功夫茶具</span>
+</div>
+</div>
+</div>
+<!-- Safe Area Bottom Padding -->
+<div class="h-[env(safe-area-inset-bottom,20px)] bg-surface-container-lowest flex-shrink-0"></div>
+</div>
+</div>
+</body></html>

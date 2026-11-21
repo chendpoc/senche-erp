@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<title>样品仓储管理系统 - 操作日志审计</title>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=PingFang+SC,+Microsoft+YaHei,+system-ui,+sans-serif:wght@100..900&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "outline": "#737686",
+            "on-primary-fixed": "#00174b",
+            "on-surface-variant": "#434654",
+            "inverse-primary": "#b4c5ff",
+            "on-secondary": "#ffffff",
+            "surface-bright": "#fbf9f9",
+            "surface-variant": "#e3e2e2",
+            "tertiary-fixed-dim": "#ffb68d",
+            "primary-container": "#0052d9",
+            "on-surface": "#1b1c1c",
+            "tertiary-fixed": "#ffdbc9",
+            "secondary": "#006c47",
+            "on-primary-fixed-variant": "#003ea8",
+            "background": "#fbf9f9",
+            "secondary-container": "#78fbbb",
+            "on-error": "#ffffff",
+            "surface": "#fbf9f9",
+            "on-secondary-fixed": "#002112",
+            "outline-variant": "#c3c6d7",
+            "surface-dim": "#dbdad9",
+            "on-tertiary": "#ffffff",
+            "primary-fixed-dim": "#b4c5ff",
+            "on-tertiary-fixed-variant": "#763300",
+            "inverse-surface": "#303031",
+            "inverse-on-surface": "#f2f0f0",
+            "on-primary-container": "#cbd6ff",
+            "surface-container-high": "#e9e8e7",
+            "surface-container": "#efeded",
+            "on-tertiary-fixed": "#331200",
+            "surface-container-highest": "#e3e2e2",
+            "on-error-container": "#93000a",
+            "error": "#ba1a1a",
+            "on-secondary-container": "#00734b",
+            "surface-container-low": "#f5f3f3",
+            "secondary-fixed-dim": "#59dea0",
+            "tertiary-container": "#9a4500",
+            "on-tertiary-container": "#ffcdb3",
+            "surface-container-lowest": "#ffffff",
+            "on-primary": "#ffffff",
+            "primary": "#003da6",
+            "primary-fixed": "#dbe1ff",
+            "on-secondary-fixed-variant": "#005234",
+            "tertiary": "#753300",
+            "surface-tint": "#0353da",
+            "secondary-fixed": "#78fbbb",
+            "on-background": "#1b1c1c",
+            "error-container": "#ffdad6"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "16px",
+            "space-sm": "8px",
+            "space-xl": "24px",
+            "gutter": "12px",
+            "space-lg": "16px",
+            "space-md": "12px",
+            "space-xs": "4px"
+          },
+          "fontFamily": {
+            "body-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "body-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "code-mono": ["\"SF Mono, Menlo, Consolas, monospace\""],
+            "title-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "label-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "body-lg": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "label-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "headline-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "headline-lg": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "headline-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "code-mono": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "title-md": ["15px", { "lineHeight": "22px", "fontWeight": "500" }],
+            "label-sm": ["10px", { "lineHeight": "14px", "fontWeight": "400" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "headline-lg": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "headline-md": ["18px", { "lineHeight": "26px", "fontWeight": "600" }]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      display: inline-block;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-surface-container font-body-md text-body-md text-on-surface min-w-[1440px] h-full antialiased overflow-x-auto">
+<!-- Fixed SideNavBar (JSON Component Anchor) -->
+<aside class="fixed left-0 top-0 h-screen w-56 flex flex-col justify-between py-space-md px-space-sm z-30 bg-surface-container-lowest border-r border-outline-variant">
+<div class="flex flex-col gap-space-md">
+<!-- SideNav Header -->
+<div class="flex items-center gap-space-sm px-space-sm py-space-xs border-b border-outline-variant pb-space-sm"><div class="flex items-center h-8 px-space-sm"><span class="text-title-md font-title-md font-semibold text-on-surface">样品仓储</span></div></div>
+<!-- Navigation Tabs -->
+<nav class="flex flex-col gap-space-xs">
+<!-- 样品台账 (Inactive) -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out" href="javascript:void(0)">
+<span class="material-symbols-outlined" data-icon="inventory_2">inventory_2</span>
+<span class="text-body-sm font-body-sm">样品台账</span>
+</a>
+<!-- 签收入库 (Inactive) -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out" href="javascript:void(0)">
+<span class="material-symbols-outlined" data-icon="move_to_inbox">move_to_inbox</span>
+<span class="text-body-sm font-body-sm">签收入库</span>
+</a>
+<!-- 基础管理 (Inactive) -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out" href="javascript:void(0)">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="text-body-sm font-body-sm">基础管理</span>
+</a>
+<!-- 操作日志 (Active Anchor Match) -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm bg-primary-fixed text-primary font-medium rounded-lg" href="javascript:void(0)">
+<span class="material-symbols-outlined" data-icon="history">history</span>
+<span class="text-body-sm font-body-sm">操作日志</span>
+</a>
+</nav>
+</div>
+<!-- SideNav Footer -->
+</aside>
+<!-- Main Content Shell Layout -->
+<div class="pl-56 min-h-screen flex flex-col">
+<!-- TopNavBar (Web Header Component Anchor) -->
+<header class="flex justify-between items-center w-full h-12 px-space-lg bg-surface-container-lowest border-b border-outline-variant sticky top-0 z-20"><div class="flex items-center"><span class="text-headline-sm font-headline-sm font-semibold text-on-surface tracking-tight">样品仓储管理系统</span></div><div class="flex items-center gap-space-xs text-on-surface"><div class="w-6 h-6 rounded-lg bg-primary-fixed flex items-center justify-center text-primary font-semibold text-label-sm">周</div><span class="text-label-md font-label-md font-medium text-on-surface">周宁 (管理员)</span></div></header>
+<!-- Main Workspace Container -->
+<main class="p-space-lg flex-1 flex flex-col gap-space-md max-w-[1216px] w-full">
+<!-- Breadcrumbs & Page Header -->
+<section class="flex justify-between items-center bg-surface-container-lowest px-space-lg py-space-md border border-outline-variant rounded-lg"><div><div class="flex items-center gap-space-xs text-label-sm font-label-sm text-outline mb-1"><span>样品仓储</span><span>/</span><span class="text-on-surface">操作日志</span></div><h1 class="text-headline-lg font-headline-lg text-on-surface">操作日志</h1></div></section>
+<!-- Filter & Search Toolbar (Form Container) -->
+<section class="bg-surface-container-lowest p-space-lg border border-outline-variant rounded-lg">
+<form class="grid grid-cols-12 gap-space-md items-end" onsubmit="event.preventDefault();">
+<!-- Filter 1: 操作人实名 -->
+<div class="col-span-3 flex flex-col gap-1">
+<label class="text-label-md font-label-md text-on-surface-variant" for="operator-name">操作人实名</label>
+<div class="relative flex items-center">
+<input class="w-full h-9 px-space-sm text-body-sm font-body-sm bg-surface-container-lowest border border-outline-variant rounded-lg text-on-surface focus:outline-none focus:border-primary-container focus:ring-0 placeholder:text-outline" id="operator-name" placeholder="请输入操作人姓名 (如: 张主管)" type="text"/>
+<span class="material-symbols-outlined absolute right-2 text-outline pointer-events-none" data-icon="person">person</span>
+</div>
+</div>
+<!-- Filter 2: 操作对象/样品编号 -->
+<div class="col-span-3 flex flex-col gap-1">
+<label class="text-label-md font-label-md text-on-surface-variant" for="sample-code">操作对象 / 样品编号</label>
+<div class="relative flex items-center">
+<input class="w-full h-9 px-space-sm text-body-sm font-body-sm font-code-mono bg-surface-container-lowest border border-outline-variant rounded-lg text-on-surface focus:outline-none focus:border-primary-container focus:ring-0 placeholder:text-outline" id="sample-code" placeholder="例如: YP-202611-0002" type="text"/>
+<span class="material-symbols-outlined absolute right-2 text-outline pointer-events-none" data-icon="qr_code_2">qr_code_2</span>
+</div>
+</div>
+<!-- Filter 3: 事件类型下拉选择 -->
+<div class="col-span-3 flex flex-col gap-1">
+<label class="text-label-md font-label-md text-on-surface-variant" for="event-type">事件类型</label>
+<div class="relative flex items-center">
+<select class="w-full h-9 px-space-sm pr-8 text-body-sm font-body-sm bg-surface-container-lowest border border-outline-variant rounded-lg text-on-surface focus:outline-none focus:border-primary-container focus:ring-0 cursor-pointer appearance-none" id="event-type">
+<option value="all">全部事件类型</option>
+<option value="login">登录/退出</option>
+<option value="add_sample">新增样品</option>
+<option value="edit_info">修改信息</option>
+<option value="delete">删除</option>
+<option value="scan_inventory">扫码盘点</option>
+<option value="send_out">寄出登记</option>
+<option value="receive">签收入库</option>
+<option value="logistic_change">物流状态变更</option>
+</select>
+<span class="material-symbols-outlined absolute right-2 text-outline pointer-events-none" data-icon="arrow_drop_down">arrow_drop_down</span>
+</div>
+</div>
+<!-- Filter 4: 时间范围日期选择器 -->
+<div class="col-span-3 flex flex-col gap-1">
+<label class="text-label-md font-label-md text-on-surface-variant" for="date-range">时间范围</label>
+<div class="relative flex items-center">
+<input class="w-full h-9 px-space-sm text-body-sm font-body-sm bg-surface-container-lowest border border-outline-variant rounded-lg text-on-surface focus:outline-none focus:border-primary-container focus:ring-0 cursor-pointer" id="date-range" readonly="" type="text" value="2026-11-07 至 2026-11-13"/>
+<span class="material-symbols-outlined absolute right-2 text-outline pointer-events-none" data-icon="calendar_today">calendar_today</span>
+</div>
+</div>
+<!-- Actions Toolbar row -->
+<div class="col-span-12 flex justify-between items-center pt-space-xs border-t border-surface-container mt-1">
+<div class="text-label-sm font-label-sm text-outline flex items-center gap-1"></div>
+<div class="flex items-center gap-space-sm">
+<button class="h-9 px-space-lg text-body-sm font-body-sm text-on-surface bg-surface-container-high hover:bg-surface-container-highest rounded-lg transition-colors border border-outline-variant font-medium" type="reset">
+                重置
+              </button>
+<button class="h-9 px-space-xl text-body-sm font-body-sm text-on-primary bg-primary-container hover:bg-primary rounded-lg transition-colors font-medium flex items-center gap-1" type="submit">
+<span class="material-symbols-outlined text-[16px]" data-icon="search">search</span>
+                查询
+              </button>
+</div>
+</div>
+</form>
+</section>
+<!-- High-Density Read-Only Audit Table -->
+<section class="bg-surface-container-lowest border border-outline-variant rounded-lg flex flex-col overflow-hidden">
+<!-- Table Action Header Bar -->
+<div class="px-space-lg py-space-sm border-b border-outline-variant flex justify-between items-center bg-surface-container-lowest">
+<div class="flex items-center gap-space-sm">
+<span class="text-title-md font-title-md font-semibold text-on-surface">审计追溯流水</span>
+<span class="px-2 py-0.5 rounded-lg text-label-sm font-label-sm bg-surface-container-high text-on-surface-variant font-code-mono">共 5 条记录</span>
+</div>
+</div>
+<!-- Table Viewport -->
+<div class="overflow-x-auto"><table class="w-full text-left border-collapse"><thead><tr class="bg-surface-container-low border-b border-outline-variant text-label-md font-label-md text-on-surface-variant"><th class="py-space-sm px-space-md w-44 whitespace-nowrap">操作时间</th><th class="py-space-sm px-space-md w-28 whitespace-nowrap">实名操作人</th><th class="py-space-sm px-space-md w-28 whitespace-nowrap">账号角色</th><th class="py-space-sm px-space-md w-36 whitespace-nowrap">事件类型</th><th class="py-space-sm px-space-md w-60 whitespace-nowrap">关联样品 / 业务对象</th><th class="py-space-sm px-space-md min-w-[280px]">变更摘要与详情</th></tr></thead><tbody class="divide-y divide-surface-container font-body-sm text-body-sm text-on-surface"><tr class="hover:bg-surface-container-low transition-colors"><td class="py-space-sm px-space-md font-code-mono text-on-surface">2026-11-13 14:35:10</td><td class="py-space-sm px-space-md font-medium text-on-surface">周宁</td><td class="py-space-sm px-space-md"><span class="inline-block px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-primary-fixed text-primary border border-primary-fixed-dim">管理员</span></td><td class="py-space-sm px-space-md"><span class="inline-flex items-center px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-[#E8F8F2] text-[#00A870] border border-[#A3E7CC]">签收入库</span></td><td class="py-space-sm px-space-md"><div class="flex flex-col"><span class="font-code-mono font-medium text-primary-container">YP-202611-0002</span><span class="text-label-sm font-label-sm text-outline">透明收纳盒</span></div></td><td class="py-space-sm px-space-md text-on-surface"><div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#00A870]"></span><span>完成开箱核对，实收数量 <strong class="font-semibold text-on-surface">4 件</strong>，分配货位 <span class="font-code-mono bg-surface-container px-1 py-0.5 rounded-lg">A-01-02</span></span></div></td></tr><tr class="hover:bg-surface-container-low transition-colors"><td class="py-space-sm px-space-md font-code-mono text-on-surface">2026-11-13 11:20:05</td><td class="py-space-sm px-space-md font-medium text-on-surface">系统监控</td><td class="py-space-sm px-space-md"><span class="inline-block px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant">系统</span></td><td class="py-space-sm px-space-md"><span class="inline-flex items-center px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-[#F2F3FF] text-[#0052D9] border border-[#C0CFFC]">物流状态变更</span></td><td class="py-space-sm px-space-md"><div class="flex flex-col"><span class="font-code-mono font-medium text-primary-container">YP-202611-0002</span><span class="text-label-sm font-label-sm text-outline">透明收纳盒</span></div></td><td class="py-space-sm px-space-md text-on-surface"><div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#0052D9]"></span><span>中通速递推送运单状态：已到达公司前台签收点</span></div></td></tr><tr class="hover:bg-surface-container-low transition-colors"><td class="py-space-sm px-space-md font-code-mono text-on-surface">2026-11-12 16:45:22</td><td class="py-space-sm px-space-md font-medium text-on-surface">陈嘉</td><td class="py-space-sm px-space-md"><span class="inline-block px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-tertiary-fixed text-tertiary border border-tertiary-fixed-dim">买手</span></td><td class="py-space-sm px-space-md"><span class="inline-flex items-center px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-[#FEF3EB] text-[#ED7B2F] border border-[#FCD4B6]">新增样品</span></td><td class="py-space-sm px-space-md"><div class="flex flex-col"><span class="font-code-mono font-medium text-primary-container">YP-202611-0002</span><span class="text-label-sm font-label-sm text-outline">透明收纳盒</span></div></td><td class="py-space-sm px-space-md text-on-surface"><div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#ED7B2F]"></span><span>提交寄样申请，登记中通单号 <span class="font-code-mono bg-surface-container px-1 py-0.5 rounded-lg">ZT789012</span>，寄样4件</span></div></td></tr><tr class="hover:bg-surface-container-low transition-colors"><td class="py-space-sm px-space-md font-code-mono text-on-surface">2026-11-11 09:15:30</td><td class="py-space-sm px-space-md font-medium text-on-surface">林悦</td><td class="py-space-sm px-space-md"><span class="inline-block px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-tertiary-fixed text-tertiary border border-tertiary-fixed-dim">买手</span></td><td class="py-space-sm px-space-md"><span class="inline-flex items-center px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-[#F2EDFD] text-[#6939D6] border border-[#D5C2FA]">修改信息</span></td><td class="py-space-sm px-space-md"><div class="flex flex-col"><span class="font-code-mono font-medium text-primary-container">YP-202611-0001</span><span class="text-label-sm font-label-sm text-outline">白色陶瓷杯</span></div></td><td class="py-space-sm px-space-md text-on-surface"><div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#6939D6]"></span><span>补充买手卖点卡说明及质检报告附件</span></div></td></tr><tr class="hover:bg-surface-container-low transition-colors"><td class="py-space-sm px-space-md font-code-mono text-on-surface">2026-11-10 08:30:15</td><td class="py-space-sm px-space-md font-medium text-on-surface">周宁</td><td class="py-space-sm px-space-md"><span class="inline-block px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-primary-fixed text-primary border border-primary-fixed-dim">管理员</span></td><td class="py-space-sm px-space-md"><span class="inline-flex items-center px-2 py-0.5 rounded-lg text-label-sm font-label-sm font-medium bg-[#F2F3FF] text-[#0052D9] border border-[#C0CFFC]">登录</span></td><td class="py-space-sm px-space-md"><div class="flex flex-col"><span class="font-code-mono font-medium text-on-surface-variant">系统账户</span><span class="text-label-sm font-label-sm text-outline">日常登录鉴权</span></div></td><td class="py-space-sm px-space-md text-on-surface"><div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#0052D9]"></span><span>管理员账号登录成功</span></div></td></tr></tbody></table></div>
+<!-- Table Pagination Footer -->
+<div class="px-space-lg py-space-sm border-t border-outline-variant flex justify-between items-center bg-surface-container-lowest">
+<div class="text-label-sm font-label-sm text-outline">
+            显示第 1 到 5 条，共 5 条
+          </div>
+<div class="flex items-center gap-space-xs">
+<button class="w-7 h-7 flex items-center justify-center rounded-lg border border-outline-variant text-outline bg-surface-container-low cursor-not-allowed" disabled="" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="chevron_left">chevron_left</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center rounded-lg bg-primary-container text-on-primary font-code-mono text-body-sm font-medium" type="button">
+              1
+            </button>
+<button class="w-7 h-7 flex items-center justify-center rounded-lg border border-outline-variant text-outline bg-surface-container-low cursor-not-allowed" disabled="" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="chevron_right">chevron_right</span>
+</button>
+<span class="text-label-sm font-label-sm text-outline ml-2">10 条/页</span>
+</div>
+</div>
+</section>
+</main>
+</div>
+</body></html>

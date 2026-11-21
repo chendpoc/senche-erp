@@ -1,0 +1,17 @@
+<view class="sample-page">
+  <view wx:if="{{loading}}" class="loading">正在读取待入库样品…</view>
+  <view wx:elif="{{!allowed}}" class="empty"><t-icon name="lock-on" size="44" /><view class="empty-title">仅管理员可确认入库</view><view class="muted">请返回并切换到管理员演示身份</view><view class="return-button"><t-button bind:tap="goBack">返回</t-button></view></view>
+  <view wx:elif="{{finished}}" class="success-state"><view class="success-symbol"><t-icon name="check-circle-filled" size="64" /></view><view class="page-title">已完成签收入库</view><view class="muted">{{receivedCount}} 件样品档案已更新
+收货人、实收数量、时间及货位已记录</view><view class="return-button"><t-button theme="primary" block bind:tap="toWorkbench">返回样品库</t-button></view></view>
+  <block wx:else>
+    <view class="page-title">签收入库</view><view class="muted">签收人：{{receiver}} · 时间在确认时自动记录</view><view class="hint">核对实物后填写实收数量及货位。数量有差异时，请在备注中说明，记录会保留在样品档案中。</view>
+    <view wx:if="{{!entries.length}}" class="panel empty"><t-icon name="check-circle" size="42" /><view class="empty-title">没有待入库样品</view><view class="muted">已入库的样品不会重复显示</view><view class="return-button"><t-button bind:tap="goBack">返回</t-button></view></view>
+    <block wx:else><view class="row between selection-heading"><text class="muted">待入库 {{entries.length}} 件样品档案</text><view class="row link" bindtap="toggleAll"><t-icon name="{{allSelected ? 'check-circle-filled' : 'circle'}}" size="20" /><text>{{allSelected ? '取消全选' : '全选'}}</text></view></view>
+      <view wx:for="{{entries}}" wx:key="id" class="panel receive-card {{item.checked ? 'selected' : ''}}">
+        <view class="row" data-index="{{index}}" bindtap="toggle"><t-icon name="{{item.checked ? 'check-circle-filled' : 'circle'}}" size="24" color="{{item.checked ? '#0052d9' : '#a7b2c2'}}" /><view class="grow"><view class="entry-name">{{item.name}}</view><view class="muted small">{{item.code}}</view></view><text class="muted small">寄样 {{item.expectedQuantity}} 件</text></view>
+        <view wx:if="{{item.checked}}" class="receipt-fields"><view class="field"><text class="field-label">实收数量（件）<text class="required">*</text></text><input value="{{item.quantity}}" data-index="{{index}}" data-field="quantity" bindinput="input" type="number" maxlength="6" /></view><view class="field"><text class="field-label">入库货架<text class="required">*</text></text><picker range="{{shelves}}" range-key="name" value="{{item.shelfIndex}}" data-index="{{index}}" bindchange="changeShelf"><view class="picker-value"><text>{{shelves[item.shelfIndex].name}} · {{shelves[item.shelfIndex].area}}</text><t-icon name="chevron-right" size="18" /></view></picker></view><view class="field"><text class="field-label">签收备注</text><input value="{{item.note}}" data-index="{{index}}" data-field="note" bindinput="input" placeholder="包装情况、数量差异等" maxlength="200" /></view></view>
+      </view>
+      <view wx:if="{{error}}" class="hint danger">{{error}}</view><view class="footer-actions"><view class="grow"><view>已选 <text class="link">{{selectedCount}}</text> 件</view><view class="muted small">确认后同步样品档案</view></view><t-button theme="primary" disabled="{{!selectedCount || saving}}" loading="{{saving}}" bind:tap="submit">确认入库</t-button></view>
+    </block>
+  </block>
+</view>

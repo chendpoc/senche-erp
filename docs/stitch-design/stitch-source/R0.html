@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
+<title>样品仓储 - 微信登录</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "on-surface-variant": "#434654",
+            "inverse-primary": "#b4c5ff",
+            "on-surface": "#1b1c1c",
+            "surface": "#fbf9f9",
+            "surface-bright": "#fbf9f9",
+            "primary": "#003da6",
+            "on-background": "#1b1c1c",
+            "on-error-container": "#93000a",
+            "error-container": "#ffdad6",
+            "tertiary-fixed-dim": "#ffb68d",
+            "surface-container-high": "#e9e8e7",
+            "on-primary": "#ffffff",
+            "on-tertiary-fixed": "#331200",
+            "surface-container-lowest": "#ffffff",
+            "surface-container": "#efeded",
+            "tertiary-container": "#9a4500",
+            "on-secondary-fixed-variant": "#005234",
+            "inverse-on-surface": "#f2f0f0",
+            "tertiary-fixed": "#ffdbc9",
+            "outline-variant": "#c3c6d7",
+            "on-primary-fixed": "#00174b",
+            "surface-variant": "#e3e2e2",
+            "on-tertiary": "#ffffff",
+            "primary-fixed": "#dbe1ff",
+            "on-primary-container": "#cbd6ff",
+            "on-secondary-fixed": "#002112",
+            "primary-fixed-dim": "#b4c5ff",
+            "background": "#fbf9f9",
+            "on-secondary-container": "#00734b",
+            "primary-container": "#0052d9",
+            "secondary-container": "#78fbbb",
+            "on-tertiary-fixed-variant": "#763300",
+            "secondary-fixed": "#78fbbb",
+            "secondary": "#006c47",
+            "surface-container-highest": "#e3e2e2",
+            "surface-dim": "#dbdad9",
+            "surface-tint": "#0353da",
+            "outline": "#737686",
+            "inverse-surface": "#303031",
+            "on-primary-fixed-variant": "#003ea8",
+            "surface-container-low": "#f5f3f3",
+            "on-secondary": "#ffffff",
+            "tertiary": "#753300",
+            "on-tertiary-container": "#ffcdb3",
+            "error": "#ba1a1a",
+            "on-error": "#ffffff",
+            "secondary-fixed-dim": "#59dea0"
+          },
+          borderRadius: {
+            DEFAULT: "0.125rem",
+            lg: "0.25rem",
+            xl: "0.5rem",
+            full: "0.75rem"
+          },
+          spacing: {
+            "space-sm": "8px",
+            "space-xs": "4px",
+            "space-xl": "24px",
+            "gutter": "12px",
+            "margin": "16px",
+            "space-md": "12px",
+            "space-lg": "16px"
+          },
+          fontFamily: {
+            "code-mono": ["-apple-system", "BlinkMacSystemFont", "\"SF Mono\"", "Menlo", "Consolas", "monospace"],
+            "headline-lg": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+            "label-md": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+            "body-sm": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+            "label-sm": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+            "body-md": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+            "headline-sm": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+            "title-md": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+            "headline-md": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"],
+            "body-lg": ["-apple-system", "BlinkMacSystemFont", "\"PingFang SC\"", "\"Microsoft YaHei\"", "sans-serif"]
+          },
+          fontSize: {
+            "code-mono": ["13px", { lineHeight: "18px", fontWeight: "500" }],
+            "headline-lg": ["20px", { lineHeight: "28px", fontWeight: "600" }],
+            "label-md": ["12px", { lineHeight: "16px", fontWeight: "500" }],
+            "body-sm": ["12px", { lineHeight: "18px", fontWeight: "400" }],
+            "label-sm": ["10px", { lineHeight: "14px", fontWeight: "400" }],
+            "body-md": ["14px", { lineHeight: "20px", fontWeight: "400" }],
+            "headline-sm": ["16px", { lineHeight: "24px", fontWeight: "600" }],
+            "title-md": ["15px", { lineHeight: "22px", fontWeight: "500" }],
+            "headline-md": ["18px", { lineHeight: "26px", fontWeight: "600" }],
+            "body-lg": ["16px", { lineHeight: "24px", fontWeight: "400" }]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface-container-high flex justify-center items-center min-h-screen p-0 m-0">
+<!-- Mobile Mini-Program Container (Strict 390px Canvas) -->
+<div class="w-[390px] h-[844px] max-h-screen bg-surface-container-lowest flex flex-col justify-between relative overflow-hidden shadow-2xl">
+<!-- Top Bar: WeChat Mini Program Safe Area & Capsule Placeholder -->
+<header class="w-full pt-3 px-margin select-none z-10 flex flex-col">
+<!-- Status Bar Area (Time & Connectivity Mock) -->
+<div class="h-6 flex items-center justify-between text-[13px] font-semibold text-on-surface px-1 tracking-tight">
+<span>09:41</span>
+<div class="flex items-center space-x-1.5">
+<svg class="w-4 h-3.5 fill-current" viewbox="0 0 16 12">
+<path d="M1 8.5h2.5v3H1v-3zm4.5-3H8v6H5.5v-6zm4.5-3h2.5v9H10v-9zm4.5-2.5H17v11.5h-2.5V0z"></path>
+</svg>
+<svg class="w-4 h-3.5 fill-current" viewbox="0 0 16 12">
+<path d="M8 2.4a9.9 9.9 0 016.9 2.8l-1.3 1.3A8.1 8.1 0 008 4.2a8.1 8.1 0 00-5.6 2.3L1.1 5.2A9.9 9.9 0 018 2.4zm0 3.7a6.2 6.2 0 014.3 1.8l-1.3 1.3A4.4 4.4 0 008 7.9a4.4 4.4 0 00-3 1.2L3.7 7.9a6.2 6.2 0 014.3-1.8zm0 3.8a2.5 2.5 0 011.8.8L8 12.5l-1.8-1.8a2.5 2.5 0 011.8-.8z"></path>
+</svg>
+<div class="w-5 h-2.5 border border-on-surface rounded-sm p-0.5 flex items-center">
+<div class="w-full h-full bg-on-surface rounded-xs"></div>
+</div>
+</div>
+</div>
+<!-- Navigation Bar with WeChat Standard Capsule Geometry (87px x 32px) -->
+<div class="h-11 flex items-center justify-between relative mt-1">
+<div class="w-10"></div>
+<span class="font-headline-md text-headline-md text-on-surface font-semibold tracking-tight">样品仓储</span>
+<!-- Native Mini-Program Capsule Button Indicator -->
+<div class="w-[87px] h-[32px] rounded-full border border-[#E7E7E7] bg-white flex items-center justify-between px-3 box-border">
+<!-- More Actions Icon -->
+<div class="flex items-center space-x-0.5">
+<span class="w-1 h-1 rounded-full bg-[#181818]"></span>
+<span class="w-1.5 h-1.5 rounded-full bg-[#181818]"></span>
+<span class="w-1 h-1 rounded-full bg-[#181818]"></span>
+</div>
+<div class="h-4 w-[1px] bg-[#E7E7E7]"></div>
+<!-- Close App Icon -->
+<div class="w-3.5 h-3.5 rounded-full border-[1.5px] border-[#181818] flex items-center justify-center">
+<span class="w-1.5 h-1.5 rounded-full bg-[#181818]"></span>
+</div>
+</div>
+</div>
+</header>
+<!-- Main Content Area: Brand Hero & Authorization Action -->
+<main class="flex-1 flex flex-col justify-center items-center px-margin">
+<!-- Brand & Identity Cluster -->
+<div class="flex flex-col items-center text-center">
+<!-- Dual-Tone Warehouse Geometric SVG Badge (TDesign Style) -->
+<div class="w-24 h-24 rounded-xl bg-surface-container-low flex items-center justify-center mb-6">
+<svg class="w-14 h-14" fill="none" viewbox="0 0 56 56" xmlns="http://www.w3.org/2000/svg">
+<!-- Outer Cube Structure Lines (Deep Primary #0052D9) -->
+<path d="M28 6L46 16.5V37.5L28 48L10 37.5V16.5L28 6Z" stroke="#0052D9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"></path>
+<path d="M28 27L46 16.5" stroke="#0052D9" stroke-linecap="round" stroke-width="2.5"></path>
+<path d="M28 27L10 16.5" stroke="#0052D9" stroke-linecap="round" stroke-width="2.5"></path>
+<path d="M28 27V48" stroke="#0052D9" stroke-linecap="round" stroke-width="2.5"></path>
+<!-- Inner Warehouse Shelf Grid (Secondary Highlight #00A870 / Cyan Layer) -->
+<path d="M19 21.75L37 32.25" stroke="#003DA6" stroke-dasharray="2 3" stroke-linecap="round" stroke-width="2"></path>
+<path d="M37 21.75L19 32.25" stroke="#003DA6" stroke-dasharray="2 3" stroke-linecap="round" stroke-width="2"></path>
+<circle cx="28" cy="27" fill="#0052D9" r="3.5"></circle>
+</svg>
+</div>
+<!-- Headline Label -->
+<h1 class="font-headline-lg text-headline-lg text-[#181818] font-semibold tracking-tight">样品仓储</h1>
+<!-- Whitelist Prompt Information -->
+<p class="font-body-md text-body-md text-[#888888] mt-2 mb-10">仅限公司白名单人员使用</p>
+</div>
+<!-- Action Button Group -->
+<div class="w-full max-w-[320px] flex flex-col items-center">
+<!-- WeChat Authorization CTA Button (TDesign / WeChat Signature Theme) -->
+<button class="w-full h-12 rounded-lg bg-[#07C160] hover:bg-[#06AD56] active:bg-[#05964A] text-white flex items-center justify-center space-x-2.5 transition-all duration-150 active:scale-[0.98] outline-none" id="wechat-login-btn" type="button">
+<!-- Standard Pure WeChat Inline SVG Logo -->
+<svg class="w-6 h-6 fill-current" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M9.4 3C5.3 3 2 5.8 2 9.2c0 1.9 1 3.6 2.6 4.7L4 16.5l3.2-1.3c.7.2 1.4.3 2.2.3.2 0 .4 0 .6-.1-.1-.4-.2-.8-.2-1.2 0-3.6 3.6-6.6 8-6.6.2 0 .5 0 .7.1C17.5 5 13.8 3 9.4 3zm-2.8 4c.6 0 1 .4 1 1s-.4 1-1 1-1-.4-1-1 .4-1 1-1zm4.8 0c.6 0 1 .4 1 1s-.4 1-1 1-1-.4-1-1 .4-1 1-1zm6.2 4.2c-3.7 0-6.7 2.5-6.7 5.5 0 3 3 5.5 6.7 5.5.6 0 1.2-.1 1.8-.3L21 23l-.8-2.2c1.4-1 2.2-2.3 2.2-3.8 0-3-3-5.3-6.8-5.3zm-2.4 3.5c.5 0 .8.4.8.8s-.3.8-.8.8-.8-.4-.8-.8.3-.8.8-.8zm4.4 0c.5 0 .8.4.8.8s-.4.8-.8.8-.8-.4-.8-.8.3-.8.8-.8z"></path>
+</svg>
+<span class="font-title-md text-title-md font-medium tracking-normal">微信授权登录</span>
+</button>
+<!-- Dynamic Feedback State Toast / Loading Mock (Hidden by default) -->
+<div class="opacity-0 transition-opacity duration-200 mt-4 flex items-center space-x-2 text-on-surface-variant font-body-sm text-body-sm" id="status-toast">
+<svg class="animate-spin h-3.5 w-3.5 text-primary-container" viewbox="0 0 24 24">
+<circle class="opacity-25" cx="12" cy="12" fill="none" r="10" stroke="currentColor" stroke-width="4"></circle>
+<path class="opacity-75" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" fill="currentColor"></path>
+</svg>
+<span>正在核验员工身份...</span>
+</div>
+</div>
+</main>
+<!-- Footer: Version & Enterprise Technical Metadata -->
+<footer class="w-full pb-[max(env(safe-area-inset-bottom),28px)] pt-3 flex flex-col items-center justify-center text-center">
+<div class="h-[0.5px] w-32 bg-[#E7E7E7] mb-3"></div>
+<p class="font-code-mono text-code-mono text-[#AAAAAA] tracking-wider">企业内部仓储系统 V2.4</p>
+</footer>
+</div>
+<script>
+    // Pure Vanilla Interaction: Simulate Enterprise Whitelist Verification & Mock Auto-Redirect
+    const loginBtn = document.getElementById('wechat-login-btn');
+    const toast = document.getElementById('status-toast');
+
+    loginBtn.addEventListener('click', () => {
+      loginBtn.disabled = true;
+      loginBtn.classList.add('opacity-80', 'cursor-not-allowed');
+      toast.classList.remove('opacity-0');
+
+      setTimeout(() => {
+        toast.innerHTML = `
+          <svg class="h-4 w-4 text-[#00A870] fill-current" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
+          </svg>
+          <span class="text-[#00A870] font-medium">白名单验证通过，进入中控台...</span>
+        `;
+      }, 900);
+    });
+  </script>
+</body></html>

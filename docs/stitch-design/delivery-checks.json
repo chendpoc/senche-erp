@@ -1,0 +1,201 @@
+{
+  "screens": [
+    {
+      "page": "A1",
+      "width": 390,
+      "height": 844,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "A2",
+      "width": 390,
+      "height": 844,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "B1",
+      "width": 390,
+      "height": 1132,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "D1",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "D2",
+      "width": 390,
+      "height": 1039,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "M1",
+      "width": 390,
+      "height": 844,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "M2",
+      "width": 390,
+      "height": 1731,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "M3",
+      "width": 390,
+      "height": 1341,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "M4",
+      "width": 390,
+      "height": 844,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "R0",
+      "width": 390,
+      "height": 844,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S1",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S10",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S11",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S12",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S2",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S3",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S4",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S5",
+      "width": 390,
+      "height": 1986,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S6",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S7",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S8",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "S9",
+      "width": 390,
+      "height": 884,
+      "staticStyles": true,
+      "unexpectedText": []
+    },
+    {
+      "page": "C1",
+      "width": 390,
+      "height": 884
+    },
+    {
+      "page": "C2",
+      "width": 390,
+      "height": 884
+    },
+    {
+      "page": "C3",
+      "width": 390,
+      "height": 884
+    },
+    {
+      "page": "H3",
+      "width": 390,
+      "height": 884
+    },
+    {
+      "page": "H2",
+      "width": 390,
+      "height": 884
+    },
+    {
+      "page": "H1",
+      "width": 390,
+      "height": 884
+    },
+    {
+      "page": "H4",
+      "width": 390,
+      "height": 884
+    },
+    {
+      "page": "H5",
+      "width": 390,
+      "height": 884
+    }
+  ],
+  "all390px": true,
+  "allStylesStatic": true,
+  "unexpectedTextCount": 0
+}

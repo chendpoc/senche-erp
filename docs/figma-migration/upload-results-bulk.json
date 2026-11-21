@@ -1,0 +1,322 @@
+[
+  {
+    "targetNodeId": "15:473",
+    "response": {
+      "success": true,
+      "imageHash": "a61f252db8717e616bc43060ec6ee99c2ac8a558",
+      "sizeBytes": 6354,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:473"
+    }
+  },
+  {
+    "targetNodeId": "15:661",
+    "response": {
+      "success": true,
+      "imageHash": "f624bb6e249410a7ed1b81667336adaf601e428a",
+      "sizeBytes": 6747,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:661"
+    }
+  },
+  {
+    "targetNodeId": "15:804",
+    "response": {
+      "success": true,
+      "imageHash": "ea7cd3cab40c61a5e5e55a3e18141f2ad654ed11",
+      "sizeBytes": 14548,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:804"
+    }
+  },
+  {
+    "targetNodeId": "15:809",
+    "response": {
+      "success": true,
+      "imageHash": "6137a2aa7ff6a62c258744cdf864a3535896a558",
+      "sizeBytes": 20921,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:809"
+    }
+  },
+  {
+    "targetNodeId": "15:814",
+    "response": {
+      "success": true,
+      "imageHash": "1db0fb8f98983c6fe53c1fb65de36b24c39b7e1a",
+      "sizeBytes": 36688,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:814"
+    }
+  },
+  {
+    "targetNodeId": "15:1113",
+    "response": {
+      "success": true,
+      "imageHash": "f4ca0a81a5fb832cd6bf8f5bb388ad3111a9ddda",
+      "sizeBytes": 17644,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:1113"
+    }
+  },
+  {
+    "targetNodeId": "15:1132",
+    "response": {
+      "success": true,
+      "imageHash": "c2f115de0571ddd88f2772d00212163abc8cb490",
+      "sizeBytes": 28857,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:1132"
+    }
+  },
+  {
+    "targetNodeId": "15:1151",
+    "response": {
+      "success": true,
+      "imageHash": "4f4387819bc98aab8b54fde69d3a2f494d414c4c",
+      "sizeBytes": 26878,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:1151"
+    }
+  },
+  {
+    "targetNodeId": "15:1181",
+    "response": {
+      "success": true,
+      "imageHash": "fffa18d59321e714fd3d529778648c211ccc28cb",
+      "sizeBytes": 16717,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:1181"
+    }
+  },
+  {
+    "targetNodeId": "15:1327",
+    "response": {
+      "success": true,
+      "imageHash": "c84b86e2a13b0096c24e396b1d75e2f65105f897",
+      "sizeBytes": 6730,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:1327"
+    }
+  },
+  {
+    "targetNodeId": "15:1360",
+    "response": {
+      "success": true,
+      "imageHash": "a5989dcfb6b932c7be3b6cb648aeec8c16014790",
+      "sizeBytes": 17462,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "15:1360"
+    }
+  },
+  {
+    "targetNodeId": "16:118",
+    "response": {
+      "success": true,
+      "imageHash": "09899000a7421efc5e01f0cee48cf9762ea2ab8a",
+      "sizeBytes": 6717,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:118"
+    }
+  },
+  {
+    "targetNodeId": "16:123",
+    "response": {
+      "success": true,
+      "imageHash": "8849faf91af48a8f7d5e68d84d18086187e777f7",
+      "sizeBytes": 6994,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:123"
+    }
+  },
+  {
+    "targetNodeId": "16:140",
+    "response": {
+      "success": true,
+      "imageHash": "feea0c0c24786ce3c59622de9ee2b863d97baf6f",
+      "sizeBytes": 39340,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:140"
+    }
+  },
+  {
+    "targetNodeId": "16:157",
+    "response": {
+      "success": true,
+      "imageHash": "c3b91939f04d842aace8dcd700800e2c7d0f816f",
+      "sizeBytes": 42391,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:157"
+    }
+  },
+  {
+    "targetNodeId": "16:174",
+    "response": {
+      "success": true,
+      "imageHash": "85cd75a10c3bc2736b54955b940bbc09267b56ab",
+      "sizeBytes": 34567,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:174"
+    }
+  },
+  {
+    "targetNodeId": "16:191",
+    "response": {
+      "success": true,
+      "imageHash": "ee089937bbc14fef4324fcafb37891d23aff091c",
+      "sizeBytes": 44123,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:191"
+    }
+  },
+  {
+    "targetNodeId": "16:300",
+    "response": {
+      "success": true,
+      "imageHash": "7c5b96c6c4c5c390ab5534bd303ff5fb26b6baea",
+      "sizeBytes": 14663,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:300"
+    }
+  },
+  {
+    "targetNodeId": "16:438",
+    "response": {
+      "success": true,
+      "imageHash": "e465e6d0457eda6e152ae52cdb38f8b2bacbbf37",
+      "sizeBytes": 23518,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:438"
+    }
+  },
+  {
+    "targetNodeId": "16:445",
+    "response": {
+      "success": true,
+      "imageHash": "96fbcbdd900a86243368ae203e8c78ec3165b0b5",
+      "sizeBytes": 30166,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:445"
+    }
+  },
+  {
+    "targetNodeId": "16:452",
+    "response": {
+      "success": true,
+      "imageHash": "378c235e72135a9a1206853cdb06bede90b57c76",
+      "sizeBytes": 28718,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:452"
+    }
+  },
+  {
+    "targetNodeId": "16:550",
+    "response": {
+      "success": true,
+      "imageHash": "943ea89e6b351592884135eb881fb79d16087ba0",
+      "sizeBytes": 7434,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:550"
+    }
+  },
+  {
+    "targetNodeId": "16:556",
+    "response": {
+      "success": true,
+      "imageHash": "ff85aefd950740d44c62481edebc5c14bdf639d6",
+      "sizeBytes": 7197,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:556"
+    }
+  },
+  {
+    "targetNodeId": "16:573",
+    "response": {
+      "success": true,
+      "imageHash": "98616198e7ac291f568b1920a3591da30382ec39",
+      "sizeBytes": 24627,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:573"
+    }
+  },
+  {
+    "targetNodeId": "16:590",
+    "response": {
+      "success": true,
+      "imageHash": "a246738919dfaa4845312dbb67c82d9439606964",
+      "sizeBytes": 37770,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:590"
+    }
+  },
+  {
+    "targetNodeId": "16:607",
+    "response": {
+      "success": true,
+      "imageHash": "8fdf7be397834a4ae0ccea40da241ee783c7856e",
+      "sizeBytes": 44725,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:607"
+    }
+  },
+  {
+    "targetNodeId": "16:624",
+    "response": {
+      "success": true,
+      "imageHash": "a06cd06a4168920097c05d85cedbf30738f7503f",
+      "sizeBytes": 41738,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:624"
+    }
+  },
+  {
+    "targetNodeId": "16:1367",
+    "response": {
+      "success": true,
+      "imageHash": "110dd199cee40a607e9ee57a68bddbcea60d6dd8",
+      "sizeBytes": 18368,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:1367"
+    }
+  },
+  {
+    "targetNodeId": "16:1453",
+    "response": {
+      "success": true,
+      "imageHash": "8b29fa36dca6ed9a665b7fca8a67366d353b3017",
+      "sizeBytes": 7835,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:1453"
+    }
+  },
+  {
+    "targetNodeId": "16:1478",
+    "response": {
+      "success": true,
+      "imageHash": "6b31249955fe404832c194ef830c4741ca63d703",
+      "sizeBytes": 22149,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:1478"
+    }
+  },
+  {
+    "targetNodeId": "16:1731",
+    "response": {
+      "success": true,
+      "imageHash": "16d56a60e39231a7fe23d2d7820b3751ad4000c3",
+      "sizeBytes": 13444,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:1731"
+    }
+  },
+  {
+    "targetNodeId": "16:1760",
+    "response": {
+      "success": true,
+      "imageHash": "8c80d847f33e833aa3e93bf6da22746f9846199f",
+      "sizeBytes": 11016,
+      "contentType": "image/jpeg",
+      "placedOnNodeId": "16:1760"
+    }
+  }
+]

@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=390, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0" name="viewport"/>
+<title>新增样品 - 样品仓储</title>
+<!-- Google Fonts: Noto Sans SC -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "on-surface": "#1b1c1c",
+            "on-secondary-fixed-variant": "#005234",
+            "surface-container-low": "#f5f3f3",
+            "on-primary": "#ffffff",
+            "on-surface-variant": "#434654",
+            "surface-container-highest": "#e3e2e2",
+            "secondary": "#006c47",
+            "primary-container": "#0052d9",
+            "background": "#F3F3F3",
+            "surface": "#F3F3F3",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-high": "#e9e8e7",
+            "primary": "#0052D9",
+            "error": "#E34D59",
+            "outline": "#DCDCDC",
+            "outline-variant": "#E7E7E7",
+            "td-text-primary": "rgba(0, 0, 0, 0.9)",
+            "td-text-secondary": "rgba(0, 0, 0, 0.6)",
+            "td-text-placeholder": "rgba(0, 0, 0, 0.4)",
+            "td-bg-hover": "#F2F3FF",
+            "td-border": "#E7E7E7",
+          },
+          borderRadius: {
+            DEFAULT: "4px",
+            "sm": "2px",
+            "md": "4px",
+            "lg": "8px",
+            "full": "9999px"
+          },
+          spacing: {
+            "space-xs": "4px",
+            "space-sm": "8px",
+            "space-md": "12px",
+            "space-lg": "16px",
+            "margin": "16px",
+          },
+          fontFamily: {
+            sans: ['"Noto Sans SC"', '-apple-system', 'BlinkMacSystemFont', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif !important;
+      background-color: #F3F3F3;
+      color: rgba(0, 0, 0, 0.9);
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    input, textarea {
+      font-family: inherit;
+      outline: none;
+    }
+    /* Cell Divider helper */
+    .td-cell-divider {
+      border-bottom: 0.5px solid #E7E7E7;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface flex justify-center min-h-screen">
+<!-- Container with strictly mobile 390px viewport width -->
+<div class="w-[390px] min-h-screen flex flex-col bg-[#F3F3F3] relative pb-[100px]">
+<!-- WeChat Mini-Program Top Navigation Bar -->
+<header class="sticky top-0 z-50 bg-white border-b border-outline-variant w-full">
+<!-- Status bar placeholder standard height for MP -->
+<div class="h-[24px] w-full"></div>
+<!-- Nav Content Area (44px) -->
+<div class="h-[44px] px-margin flex items-center justify-between">
+<!-- Left: Inline SVG Back Arrow -->
+<button aria-label="返回" class="w-8 h-8 flex items-center justify-start text-td-text-primary active:opacity-60 transition-opacity" type="button">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<polyline points="15 18 9 12 15 6"></polyline>
+</svg>
+</button>
+<!-- Center: Title -->
+<h1 class="text-[17px] font-semibold tracking-tight text-td-text-primary">新增样品</h1>
+<!-- Right: Mini Program Native Capsule Button Simulation (87px x 32px) -->
+<div class="w-[87px] h-[32px] rounded-full border border-black/15 bg-white/60 flex items-center justify-between px-2.5">
+<!-- Capsule More Button -->
+<div class="w-4 h-4 flex items-center justify-center space-x-[2px]">
+<span class="w-1 h-1 rounded-full bg-black/80"></span>
+<span class="w-1.5 h-1.5 rounded-full bg-black/80"></span>
+<span class="w-1 h-1 rounded-full bg-black/80"></span>
+</div>
+<!-- Capsule Divider -->
+<div class="w-[1px] h-3.5 bg-black/15"></div>
+<!-- Capsule Close Button -->
+<div class="w-4 h-4 flex items-center justify-center">
+<svg class="w-3.5 h-3.5 text-black/80" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="9"></circle>
+<circle cx="12" cy="12" fill="currentColor" r="3"></circle>
+</svg>
+</div>
+</div>
+</div>
+</header>
+<!-- Main Form Scrollable Content -->
+<main class="flex-1 px-margin pt-3 flex flex-col space-y-3">
+<!-- SECTION 1: 基础信息 -->
+<section class="bg-white rounded-lg shadow-none border border-outline-variant overflow-hidden">
+<div class="px-4 py-3 bg-white border-b border-outline-variant flex items-center justify-between">
+<span class="text-[15px] font-semibold text-td-text-primary">基础信息</span>
+<span class="text-[12px] text-td-text-secondary">* 为必填项</span>
+</div>
+<!-- 样品名称 Cell -->
+<div class="px-4 py-3 td-cell-divider flex items-center">
+<label class="w-[84px] text-[15px] text-td-text-primary font-medium shrink-0">
+<span class="text-error mr-0.5">*</span>样品名称
+          </label>
+<input class="flex-1 text-[14px] text-td-text-primary placeholder:text-td-text-placeholder bg-transparent border-0 p-0 focus:ring-0" type="text" value="北欧哑光白双层保温陶瓷马克杯 400ml"/>
+</div>
+<!-- 多级分类 Cascader Cell -->
+<div class="px-4 py-3.5 td-cell-divider flex items-center justify-between active:bg-[#F9F9F9] transition-colors cursor-pointer">
+<label class="w-[84px] text-[15px] text-td-text-primary font-medium shrink-0">
+<span class="text-error mr-0.5">*</span>多级分类
+          </label>
+<div class="flex-1 flex items-center justify-end space-x-1.5">
+<span class="text-[14px] text-td-text-primary">餐厨用具 / 水具 / 陶瓷杯</span>
+<!-- Inline SVG Arrow Right -->
+<svg class="w-4 h-4 text-td-text-placeholder shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<polyline points="9 18 15 12 9 6"></polyline>
+</svg>
+</div>
+</div>
+<!-- 寄样数量 Stepper Cell -->
+<div class="px-4 py-3 td-cell-divider flex items-center justify-between">
+<label class="w-[84px] text-[15px] text-td-text-primary font-medium shrink-0">
+<span class="text-error mr-0.5">*</span>寄样数量
+          </label>
+<div class="flex items-center space-x-2">
+<!-- Stepper Container -->
+<div class="flex items-center bg-[#F3F3F3] rounded p-0.5 border border-outline-variant">
+<!-- Minus Button -->
+<button class="w-7 h-7 flex items-center justify-center bg-white rounded-sm text-td-text-primary active:bg-gray-100 border border-outline-variant" type="button">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24">
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+</button>
+<!-- Stepper Value -->
+<span class="w-9 text-center text-[14px] font-semibold text-td-text-primary">2</span>
+<!-- Plus Button -->
+<button class="w-7 h-7 flex items-center justify-center bg-white rounded-sm text-td-text-primary active:bg-gray-100 border border-outline-variant" type="button">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24">
+<line x1="12" x2="12" y1="5" y2="19"></line>
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+</button>
+</div>
+<span class="text-[14px] text-td-text-secondary">件</span>
+</div>
+</div>
+<!-- 商品信息表附件 Cell -->
+<div class="px-4 py-3 flex flex-col space-y-2">
+<label class="text-[15px] text-td-text-primary font-medium">商品信息表附件</label>
+<!-- Uploaded Document Card -->
+<div class="flex items-center justify-between bg-[#F8F9FB] border border-[#DCE4F5] rounded-md px-3 py-2.5">
+<div class="flex items-center space-x-2.5 overflow-hidden">
+<!-- Excel Doc Inline SVG Icon -->
+<div class="w-8 h-8 rounded bg-[#107C41]/10 flex items-center justify-center shrink-0">
+<svg class="w-4 h-4 text-[#107C41]" fill="currentColor" viewbox="0 0 24 24">
+<path d="M14 2H6C4.9 2 4 2.9 4 4V20C4 21.1 4.9 22 6 22H18C19.1 22 20 21.1 20 20V8L14 2ZM18 20H6V4H13V9H18V20ZM9.5 15.5L11.5 12.5L9.5 9.5H11.2L12.4 11.5L13.6 9.5H15.3L13.3 12.5L15.3 15.5H13.6L12.4 13.5L11.2 15.5H9.5Z"></path>
+</svg>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="text-[13px] font-medium text-td-text-primary truncate">2026春季陶瓷水具规格表.xlsx</span>
+<span class="text-[11px] text-[#00A870] font-normal">已选择</span>
+</div>
+</div>
+<!-- Delete Action Inline SVG -->
+<button class="p-1.5 text-td-text-secondary hover:text-error active:opacity-70 transition-colors" title="重新选择或删除" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<polyline points="3 6 5 6 21 6"></polyline>
+<path d="M19 6V20C19 20.5523 18.5523 21 18 21H6C5.44772 21 5 20.5523 5 20V6"></path>
+<path d="M10 11V17"></path>
+<path d="M14 11V17"></path>
+<path d="M9 6V4C9 3.44772 9.44772 3 10 3H14C14.5523 3 15 3.44772 15 4V6"></path>
+</svg>
+</button>
+</div>
+</div>
+</section>
+<!-- SECTION 2: 实物及合规图像凭证 (5个独立分区) -->
+<section class="bg-white rounded-lg border border-outline-variant p-4 space-y-4">
+<div class="border-b border-outline-variant pb-2">
+<h2 class="text-[15px] font-semibold text-td-text-primary">实物及合规图像凭证</h2>
+</div>
+<!-- 1. 样品实拍 -->
+<div class="space-y-2">
+<div class="flex items-center justify-between">
+<span class="text-[13px] font-medium text-td-text-primary"><span class="text-error mr-0.5">*</span>1. 样品实拍</span>
+</div>
+<div class="flex items-center space-x-2.5 overflow-x-auto py-1">
+<!-- Thumbnail 1 -->
+<div class="relative w-[72px] h-[72px] rounded border border-outline-variant overflow-hidden shrink-0">
+<img class="w-full h-full object-cover" data-alt="A clean product shot of an off-white modern ceramic mug placed on a smooth light-grey surface. Studio illumination creates gentle reflections on the matte glaze. The overall mood is crisp and commercial with pure whites and subtle shadows." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAyvriiAWwBmMTJFcIqp3u-ZElNiRftBxYRiadet4UJ-mNs6gzRGtwBIKKxzUODXuw-0UDvGGGPURdhh2JGmJXKrMq4VmFhM6drvT9A_k6zU2UbtCfTcJCVHmm7dZYMd9Wp8DSUZkX0RCNZzk4vDgA2AqzuWiNc64F-2MkCz0W4ApO1cTkM22M1wfhh18Hki1xKbqeWZp_b-NCAw4StxLLGWdcyIm81Rvvdl999yVWTKTTWbwV_FLfihJpGIvtLgQHOxJcRuEACZTs"/>
+<button class="absolute top-0.5 right-0.5 w-4 h-4 bg-black/60 rounded-full flex items-center justify-center text-white active:bg-black" type="button">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"></line><line x1="6" x2="18" y1="6" y2="18"></line></svg>
+</button>
+</div>
+<!-- Thumbnail 2 -->
+<div class="relative w-[72px] h-[72px] rounded border border-outline-variant overflow-hidden shrink-0">
+<img class="w-full h-full object-cover" data-alt="Detailed close-up angle of the handle and ergonomic curve of a white double-walled ceramic mug. Bright studio lighting illuminates the smooth porcelain texture against a neutral studio backdrop with high commercial clarity." src="https://lh3.googleusercontent.com/aida-public/AB6AXuD_hKcLNTeLFWDnHUGJ4mkXurVOOlRMNjeyx_eXXOFVQKziMg7w_RdQ6LqIA2aMrlxJWwLp5oV8uUh8W00gLax6HDDpWvFC7ftDSeb39_LGWBkdaKJJu9ghzTnFm-nIuQdcj_jxEXuEsdPikI_4KHZ_s2VqOa-HaBsl6M1DhL-kUMspJcFINz8QIM4Tw8LIJmBAS14nN398HX_AmH-BJNeEoF_a8B2owslOZdBYFxVOVwPZ3eFM3vghgXwr6G-eLwdwhn4D5YMU4KM"/>
+<button class="absolute top-0.5 right-0.5 w-4 h-4 bg-black/60 rounded-full flex items-center justify-center text-white active:bg-black" type="button">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"></line><line x1="6" x2="18" y1="6" y2="18"></line></svg>
+</button>
+</div>
+<!-- Upload Slot -->
+<button class="w-[72px] h-[72px] rounded border border-dashed border-outline hover:border-primary flex flex-col items-center justify-center bg-[#F9F9F9] active:bg-[#F2F3FF] transition-colors shrink-0" type="button">
+<svg class="w-5 h-5 text-td-text-secondary" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<line x1="12" x2="12" y1="5" y2="19"></line>
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+<span class="text-[10px] text-td-text-secondary mt-1">添加图片</span>
+</button>
+</div>
+</div>
+<!-- 2. 包装 -->
+<div class="space-y-2 pt-2 border-t border-outline-variant">
+<div class="flex items-center justify-between">
+<span class="text-[13px] font-medium text-td-text-primary"><span class="text-error mr-0.5">*</span>2. 包装</span>
+</div>
+<div class="flex items-center space-x-2.5 overflow-x-auto py-1">
+<!-- Box Thumbnail -->
+<div class="relative w-[72px] h-[72px] rounded border border-outline-variant overflow-hidden shrink-0">
+<img class="w-full h-full object-cover" data-alt="A durable kraft paper cardboard outer packaging box with foam shockproof padding inserts, isolated on a light neutral surface under clean warehouse inspection lights. Clear commercial representation of industrial shipping packaging." src="https://lh3.googleusercontent.com/aida-public/AB6AXuB-u2SGWFezm_y2xcMsf8s9BCKPD3FUVfJLR06WWRIey5wCZFm6H2tEefpuLjxq7ucOTwauNe-IfVSmzifgdJdu7fppnY8_l-SFqjb4fsr-v6cFyJ1dQBZfRVbsVlAljgqaxZmclLF-yswBmLA95x4PeVPPNXUV0S8lsGDEGK2_hk4S8FZqYa6AgRp11PskZOGwQoJtrSh6Nb4TJP9VaCWzPyR-t4AVD3WIAaAkqp4zOvil12ZMdGYYYWXuB4lytE_tC-Kh2Cd36DU"/>
+<button class="absolute top-0.5 right-0.5 w-4 h-4 bg-black/60 rounded-full flex items-center justify-center text-white active:bg-black" type="button">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"></line><line x1="6" x2="18" y1="6" y2="18"></line></svg>
+</button>
+</div>
+<!-- Upload Slot -->
+<button class="w-[72px] h-[72px] rounded border border-dashed border-outline hover:border-primary flex flex-col items-center justify-center bg-[#F9F9F9] active:bg-[#F2F3FF] transition-colors shrink-0" type="button">
+<svg class="w-5 h-5 text-td-text-secondary" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<line x1="12" x2="12" y1="5" y2="19"></line>
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+<span class="text-[10px] text-td-text-secondary mt-1">添加包装</span>
+</button>
+</div>
+</div>
+<!-- 3. 标签 -->
+<div class="space-y-2 pt-2 border-t border-outline-variant">
+<div class="flex items-center justify-between">
+<span class="text-[13px] font-medium text-td-text-primary"><span class="text-error mr-0.5">*</span>3. 标签</span>
+</div>
+<div class="flex items-center space-x-2.5 overflow-x-auto py-1">
+<!-- Label Thumbnail -->
+<div class="relative w-[72px] h-[72px] rounded border border-outline-variant overflow-hidden shrink-0">
+<img class="w-full h-full object-cover" data-alt="Macro photo of a white adhesive thermal retail barcode label adhered to product packaging showing sharp black barcodes, model code, and certification markings. Well illuminated with diffuse soft light." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDkeGLGRzbhlI-nxtMg2W6Kvo02V39N6Z5wQagX4L178zPo1NpbmQLdRbo9otXqMTclMqHihW7yecUiqbTNmddRYy0JgAHGYnxJ20wdlj9utm0QmR-UJzz0SaqWMJjlVBMUFr_DhOb_PBFnjy7UHX341pwVH99LpQbUR6pxm13-mwOpx19ZI8xQzWRLm-jTruzBv7412kLVmLELRZD2eZ9XibDtzM2WYkAKNtOH75qJV3N_9eNmklgAioxA5KaTxT47RDsuid80rKI"/>
+<button class="absolute top-0.5 right-0.5 w-4 h-4 bg-black/60 rounded-full flex items-center justify-center text-white active:bg-black" type="button">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"></line><line x1="6" x2="18" y1="6" y2="18"></line></svg>
+</button>
+</div>
+<!-- Upload Slot -->
+<button class="w-[72px] h-[72px] rounded border border-dashed border-outline hover:border-primary flex flex-col items-center justify-center bg-[#F9F9F9] active:bg-[#F2F3FF] transition-colors shrink-0" type="button">
+<svg class="w-5 h-5 text-td-text-secondary" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<line x1="12" x2="12" y1="5" y2="19"></line>
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+<span class="text-[10px] text-td-text-secondary mt-1">添加标签</span>
+</button>
+</div>
+</div>
+<!-- 4. 资质 -->
+<div class="space-y-2 pt-2 border-t border-outline-variant">
+<div class="flex items-center justify-between">
+<span class="text-[13px] font-medium text-td-text-primary"><span class="text-error mr-0.5">*</span>4. 资质</span>
+</div>
+<div class="flex items-center space-x-2.5 overflow-x-auto py-1">
+<!-- Qualification Cert Thumbnail -->
+<div class="relative w-[72px] h-[72px] rounded border border-outline-variant overflow-hidden shrink-0">
+<img class="w-full h-full object-cover" data-alt="A clean business qualification certificate document with gold and blue regulatory stamps and neat formal printed text. Professional flat lay view with clear, crisp overhead lighting." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDe8ifJ10rSN1bn6oyA1vL4plDmLl04kUukJyKipQxNLEeEhruG5elDC5Cl6DNb7Dh7FeQ3mYm1zSDcAHZuhJfb33EA0JNsdl_sDAm3mrHERug45ByUSnRBXpLbrLCqG7L5UEiUItZ7Z-U5OiznwVRbSpeoPHisynabx0FiL-7Dyvb-ByNsoBPut5kZ2Z1TcY-3HnjYLN4V5R3O94tbcC00VLrwQX_mHLff9cmHEnAEuTFXWfqOktGc1BNfbGj84HHjOpRPwbKGTME"/>
+<button class="absolute top-0.5 right-0.5 w-4 h-4 bg-black/60 rounded-full flex items-center justify-center text-white active:bg-black" type="button">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"></line><line x1="6" x2="18" y1="6" y2="18"></line></svg>
+</button>
+</div>
+<!-- Upload Slot -->
+<button class="w-[72px] h-[72px] rounded border border-dashed border-outline hover:border-primary flex flex-col items-center justify-center bg-[#F9F9F9] active:bg-[#F2F3FF] transition-colors shrink-0" type="button">
+<svg class="w-5 h-5 text-td-text-secondary" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<line x1="12" x2="12" y1="5" y2="19"></line>
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+<span class="text-[10px] text-td-text-secondary mt-1">添加资质</span>
+</button>
+</div>
+</div>
+<!-- 5. 检测报告 -->
+<div class="space-y-2 pt-2 border-t border-outline-variant">
+<div class="flex items-center justify-between">
+<span class="text-[13px] font-medium text-td-text-primary"><span class="text-error mr-0.5">*</span>5. 检测报告</span>
+</div>
+<div class="flex items-center space-x-2.5 overflow-x-auto py-1">
+<!-- Inspection Report Thumbnail -->
+<div class="relative w-[72px] h-[72px] rounded border border-outline-variant overflow-hidden shrink-0">
+<img class="w-full h-full object-cover" data-alt="An official laboratory quality inspection test report with standardized test tables, verification numbers, and a red approval seal. Clean vertical overhead lighting with crisp document sharpness." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCCvNo3gddy5v5sGosByQwWIAP3tEIxKCzlNbXbRBrnp_NgMeuHxATJfn8xSWrcrtPQCJKsK0n4gF-ihKo534X0ALXvn0Ia7iHfCRAxouYIpyt3XML-jZhpgYKZ2yZb667G19OQkgwi6fPOHkBKsKxhrk_iHT351W1MFz7UWZEk2YTdtgCHHD30W-OvIojey27Tzndslo7JztQu180WHSD9SfOFT0KfNCFZB77gaxmsEhMITOyRzh-4MFN2nZzZS3yIzACmwEtLWrk"/>
+<button class="absolute top-0.5 right-0.5 w-4 h-4 bg-black/60 rounded-full flex items-center justify-center text-white active:bg-black" type="button">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"></line><line x1="6" x2="18" y1="6" y2="18"></line></svg>
+</button>
+</div>
+<!-- Upload Slot -->
+<button class="w-[72px] h-[72px] rounded border border-dashed border-outline hover:border-primary flex flex-col items-center justify-center bg-[#F9F9F9] active:bg-[#F2F3FF] transition-colors shrink-0" type="button">
+<svg class="w-5 h-5 text-td-text-secondary" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<line x1="12" x2="12" y1="5" y2="19"></line>
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+<span class="text-[10px] text-td-text-secondary mt-1">添加报告</span>
+</button>
+</div>
+</div>
+</section>
+<!-- SECTION 3: 核心卖点与工艺说明 -->
+<section class="bg-white rounded-lg border border-outline-variant p-4 space-y-2">
+<label class="text-[15px] font-semibold text-td-text-primary block">核心卖点与工艺说明</label>
+<div class="bg-[#F8F9FA] rounded-md p-3 border border-outline-variant">
+<textarea class="w-full bg-transparent border-0 p-0 text-[14px] leading-relaxed text-td-text-primary focus:ring-0 resize-none" rows="3">耐温120℃，食品级釉面，适配微波炉及洗碗机；人体工学加宽把手握持不烫手；出口级品控无瑕疵。</textarea>
+</div>
+</section>
+<!-- SECTION 4: 寄样物流信息 -->
+<section class="bg-white rounded-lg border border-outline-variant overflow-hidden">
+<div class="px-4 py-3 bg-white border-b border-outline-variant">
+<span class="text-[15px] font-semibold text-td-text-primary">寄样物流信息</span>
+</div>
+<!-- 快递公司 Picker Cell -->
+<div class="px-4 py-3.5 td-cell-divider flex items-center justify-between active:bg-[#F9F9F9] transition-colors cursor-pointer">
+<label class="w-[84px] text-[15px] text-td-text-primary font-medium shrink-0">
+<span class="text-error mr-0.5">*</span>快递公司
+          </label>
+<div class="flex-1 flex items-center justify-end space-x-1.5">
+<span class="text-[14px] text-td-text-primary">顺丰速运 (SF-Express)</span>
+<!-- Down Arrow SVG -->
+<svg class="w-4 h-4 text-td-text-placeholder shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<polyline points="6 9 12 15 18 9"></polyline>
+</svg>
+</div>
+</div>
+<!-- 运单单号 Input Cell with Scan Icon -->
+<div class="px-4 py-3 flex items-center justify-between">
+<label class="w-[84px] text-[15px] text-td-text-primary font-medium shrink-0">
+<span class="text-error mr-0.5">*</span>运单单号
+          </label>
+<input class="flex-1 text-[14px] font-['SF_Mono',Menlo,Consolas,monospace] text-td-text-primary bg-transparent border-0 p-0 focus:ring-0" type="text" value="SF14992837492"/>
+<!-- Inline SVG QR / Barcode Scan Icon -->
+<button class="p-1.5 text-primary active:opacity-60 transition-opacity" title="扫码识别单号" type="button">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 7V5C3 3.89543 3.89543 3 5 3H7"></path>
+<path d="M17 3H19C20.1046 3 21 3.89543 21 5V7"></path>
+<path d="M21 17V19C21 20.1046 20.1046 21 19 21H17"></path>
+<path d="M7 21H5C3.89543 21 3 20.1046 3 19V17"></path>
+<line x1="7" x2="17" y1="12" y2="12"></line>
+</svg>
+</button>
+</div>
+</section>
+<!-- SECTION 5: 系统自动记录信息 (只读 cell 组) -->
+<section class="bg-white rounded-lg border border-outline-variant overflow-hidden">
+<div class="px-4 py-2.5 bg-[#FAFBFD] border-b border-outline-variant">
+<span class="text-[13px] font-medium text-td-text-secondary">系统自动记录信息</span>
+</div>
+<!-- 提交人 -->
+<div class="px-4 py-3 td-cell-divider flex items-center justify-between text-[14px]">
+<span class="text-td-text-secondary">提交人</span>
+<span class="text-td-text-primary font-medium">买手-林悦</span>
+</div>
+<!-- 提交时间戳 -->
+<div class="px-4 py-3 flex items-center justify-between text-[14px]">
+<span class="text-td-text-secondary">提交时间戳</span>
+<span class="text-td-text-primary font-['SF_Mono',Menlo,Consolas,monospace] text-[13px]">2026-11-13 14:20:00 (自动生成)</span>
+</div>
+</section>
+</main>
+<!-- Fixed Bottom Action Bar -->
+<div class="fixed bottom-0 left-1/2 -translate-x-1/2 w-[390px] bg-white border-t border-outline-variant px-margin py-2.5 pb-[env(safe-area-inset-bottom,20px)] z-50 flex items-center space-x-3">
+<!-- Secondary Action: 取消 -->
+<button class="w-[110px] h-[44px] rounded-[6px] border border-outline-variant bg-[#F3F3F3] text-td-text-primary text-[16px] font-medium flex items-center justify-center active:bg-gray-200 transition-colors" type="button">
+        取消
+      </button>
+<!-- Primary Action: 提交 -->
+<button class="flex-1 h-[44px] rounded-[6px] bg-[#0052D9] text-white text-[16px] font-medium flex items-center justify-center active:bg-[#0041AD] transition-colors" type="button">
+        提交
+      </button>
+</div>
+</div>
+</body></html>

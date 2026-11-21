@@ -1,0 +1,62 @@
+[
+  {
+    "page": "A1",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "1768"
+  },
+  {
+    "page": "A2",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "1768"
+  },
+  {
+    "page": "B1",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "2402"
+  },
+  {
+    "page": "D1",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "1768"
+  },
+  {
+    "page": "D2",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "2182"
+  },
+  {
+    "page": "M1",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "1768"
+  },
+  {
+    "page": "M2",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "3460"
+  },
+  {
+    "page": "M3",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "2682"
+  },
+  {
+    "page": "M4",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "1768"
+  },
+  {
+    "page": "R0",
+    "deviceType": "MOBILE",
+    "width": "780",
+    "height": "1768"
+  }
+]

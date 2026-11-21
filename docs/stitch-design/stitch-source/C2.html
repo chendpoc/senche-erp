@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>C2 分类管理·新增子分类</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: '#0052D9',
+            'brand-active': '#003cab',
+            'brand-light': '#f2f6fc',
+            'text-primary': '#181818',
+            'text-secondary': '#666666',
+            'text-placeholder': '#bbbbbb',
+            'border-base': '#e7e7e7',
+            'bg-page': '#f3f3f3',
+            'bg-container': '#ffffff'
+          },
+          fontFamily: {
+            sans: ['"Noto Sans SC"', '-apple-system', 'BlinkMacSystemFont', '"PingFang SC"', '"Microsoft YaHei"', 'Arial', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    body {
+      font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+      background-color: #f3f3f3;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+  </style>
+</head>
+<body class="bg-[#f5f5f5] m-0 p-0 text-text-primary antialiased min-h-screen overflow-x-hidden">
+<!-- 390px * 844px 手机全屏容器 -->
+<div class="relative w-full max-w-[390px] mx-auto min-h-screen bg-[#f5f5f5] flex flex-col select-none overflow-hidden">
+<!-- 顶部状态栏与胶囊导航 (微信小程序风格) -->
+<div class="bg-white shrink-0 z-10 border-b border-[#f0f0f0]">
+<!-- 状态栏 44px -->
+<div class="h-11 px-5 flex items-center justify-between text-xs font-semibold text-text-primary">
+<span>09:41</span>
+<div class="flex items-center space-x-1.5">
+<svg class="w-4 h-3 text-text-primary" fill="currentColor" viewbox="0 0 16 12">
+<path d="M1 9.5a1 1 0 0 1 1-1h1.5a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V9.5zm4-3a1 1 0 0 1 1-1h1.5a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6.5zm4-3a1 1 0 0 1 1-1h1.5a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V3.5zm4-3a1 1 0 0 1 1-1h1.5a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1H14a1 1 0 0 1-1-1V.5z"></path>
+</svg>
+<svg class="w-4 h-3 text-text-primary" fill="currentColor" viewbox="0 0 16 12">
+<path d="M8 2.5a8.7 8.7 0 0 1 5.9 2.3l.8-.8A9.8 9.8 0 0 0 8 1.4C5.1 1.4 2.5 2.6.7 4.5l.8.8A8.7 8.7 0 0 1 8 2.5zm0 3.2a5.8 5.8 0 0 1 4 1.5l.8-.8a6.9 6.9 0 0 0-9.6 0l.8.8A5.8 5.8 0 0 1 8 5.7zm0 3.2c1.2 0 2.2.5 3 1.3l.8-.8a4.9 4.9 0 0 0-7.6 0l.8.8c.8-.8 1.8-1.3 3-1.3zm0 2.9a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"></path>
+</svg>
+<div class="w-5 h-2.5 border border-text-primary rounded-sm p-0.5 flex items-center">
+<div class="h-full w-full bg-text-primary rounded-2xs"></div>
+</div>
+</div>
+</div>
+<!-- 导航栏 44px -->
+<div class="h-11 px-4 flex items-center justify-between relative">
+<button aria-label="返回" class="flex items-center text-text-primary active:opacity-70 p-1 -ml-1">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M15 19l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<div class="text-base font-semibold text-text-primary flex items-center space-x-1.5"><span>分类管理</span></div>
+<!-- 微信小程序右上角胶囊 -->
+<div class="flex items-center bg-white border border-[#e5e5e5] rounded-full h-8 px-2.5 space-x-2">
+<svg class="w-3.5 h-3.5 text-text-primary" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="5" cy="12" r="2.5"></circle><circle cx="12" cy="12" r="2.5"></circle><circle cx="19" cy="12" r="2.5"></circle>
+</svg>
+<div class="w-px h-3 bg-[#e5e5e5]"></div>
+<svg class="w-3.5 h-3.5 text-text-primary" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="2"></circle>
+</svg>
+</div>
+</div>
+</div>
+<!-- 上层页面内容：分类管理树形列表 (展示底层结构) -->
+<div class="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5 text-sm">
+<!-- 顶部提示说明 -->
+<!-- 分类分组 1: 家居生活 (已展开到三级) -->
+<div class="bg-white rounded-xl border border-border-base/70 shadow-xs overflow-hidden">
+<!-- 一级分类项 -->
+<div class="p-3.5 flex items-center justify-between border-b border-gray-100 bg-gray-50/40">
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-brand" fill="none" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span class="font-semibold text-text-primary text-[15px]">家居生活</span>
+<span class="text-xs bg-gray-100 text-text-secondary px-1.5 py-0.5 rounded font-normal">一级</span>
+</div>
+<button class="text-xs text-brand font-medium flex items-center space-x-1 active:opacity-70">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>加二级</span>
+</button>
+</div>
+<!-- 二级分类层级 -->
+<div class="pl-5 pr-3 py-2 space-y-2 border-b border-gray-100">
+<div class="flex items-center justify-between py-1"><div class="flex items-center space-x-2"><svg class="w-3.5 h-3.5 text-text-secondary" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="font-medium text-text-primary">杯壶器皿</span></div><button class="text-xs text-brand font-medium flex items-center space-x-0.5 active:opacity-70 bg-brand-light px-2 py-1 rounded"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>加子级</span></button></div>
+<!-- 三级分类子项列表 -->
+<div class="pl-5 space-y-1.5 pb-1">
+<div class="flex items-center justify-between py-1.5 px-2 bg-gray-50 rounded text-xs text-text-secondary">
+<div class="flex items-center space-x-1.5">
+<div class="w-1.5 h-1.5 rounded-full bg-brand"></div>
+<span class="text-text-primary font-normal">陶瓷杯</span>
+</div>
+<div class="flex items-center space-x-3 text-text-secondary">
+<span class="active:text-brand">重命名</span>
+<span class="active:text-red-500">删除</span>
+</div>
+</div>
+<!-- 即将新增的占位态 -->
+</div>
+<div class="flex items-center justify-between py-2 border-t border-dashed border-gray-100 text-xs">
+<div class="flex items-center space-x-2 text-text-primary">
+<svg class="w-3.5 h-3.5 text-text-placeholder" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>餐具厨具</span>
+</div>
+<span class="text-text-placeholder">0个子类</span>
+</div>
+</div>
+</div>
+<!-- 分类分组 2: 食品饮料 -->
+<div class="bg-white rounded-xl border border-border-base/70 shadow-xs overflow-hidden">
+<div class="p-3.5 flex items-center justify-between">
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-text-placeholder" fill="none" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span class="font-semibold text-text-primary text-[15px]">食品饮料</span>
+<span class="text-xs bg-gray-100 text-text-secondary px-1.5 py-0.5 rounded font-normal">一级</span>
+</div>
+<button class="text-xs text-brand font-medium flex items-center space-x-1 active:opacity-70">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>加二级</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 遮罩层 (TDesign Popup Mask) -->
+<div class="absolute inset-0 bg-black/45 z-20 transition-opacity"></div>
+<!-- 底部半屏弹窗 (TDesign Popup / Action Sheet 表单状态) -->
+<div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl z-30 shadow-2xl flex flex-col overflow-hidden animate-slide-up border-t border-border-base/50">
+<!-- Popup 顶部指示条与标题栏 -->
+<div class="relative pt-2.5 pb-2 px-4 border-b border-[#f0f0f0] flex flex-col items-center">
+<!-- 弹窗把手横条 -->
+<div class="w-9 h-1 bg-[#dcdcdc] rounded-full mb-2"></div>
+<div class="w-full flex items-center justify-between">
+<h2 class="text-base font-semibold text-text-primary">新增子分类</h2>
+<button aria-label="关闭" class="text-text-placeholder hover:text-text-secondary p-1 active:opacity-70 -mr-1">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- 表单内容区 (TDesign Cell / Form 样式) -->
+<div class="p-4 space-y-4 text-sm">
+<!-- 只读父级分类路径展示 (TDesign Cell 样式) -->
+<div class="bg-[#f7f8fa] border border-[#eef0f3] rounded-lg p-3"><div class="text-xs font-medium text-text-secondary mb-1.5">所属父级分类 (只读)</div><div class="flex items-center text-[13.5px] font-semibold text-text-primary space-x-1.5"><span>家居生活</span><span class="text-text-placeholder font-normal">/</span><span class="text-brand">杯壶器皿</span></div></div>
+<!-- 分类名称输入项 (TDesign Input 规范样式) -->
+<div class="space-y-1.5">
+<div class="flex items-center justify-between"><label class="text-xs font-medium text-text-primary flex items-center"><span class="text-red-500 mr-1 font-bold">*</span><span>分类名称</span></label></div>
+<div class="relative flex items-center">
+<input class="w-full h-11 px-3.5 pr-9 bg-white border border-brand rounded-lg text-sm text-text-primary font-medium focus:outline-none focus:ring-1 focus:ring-brand shadow-xs" placeholder="请输入子分类名称" type="text" value="玻璃杯"/>
+<!-- 清空按钮 -->
+<button class="absolute right-3 w-4 h-4 rounded-full bg-[#d0d0d0] text-white flex items-center justify-center active:opacity-80">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+</div>
+<!-- 辅助校验说明文案 -->
+<div class="flex items-center space-x-1 text-xs text-text-secondary pt-0.5 pl-0.5">
+<svg class="w-3.5 h-3.5 text-text-placeholder shrink-0" fill="currentColor" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" fill-rule="evenodd"></path>
+</svg>
+<span>同一父分类下名称不可重复</span>
+</div>
+</div>
+</div>
+<!-- 底部左右按钮组 (TDesign Button 样式：取消 / 确定) -->
+<div class="px-4 pt-1 pb-6 bg-white border-t border-[#f5f5f5] flex items-center space-x-3">
+<!-- 取消按钮 (次级轻量按钮) -->
+<button class="flex-1 h-11 bg-[#f3f3f3] text-text-primary font-medium text-sm rounded-lg active:bg-[#e8e8e8] transition-colors flex items-center justify-center">
+          取消
+        </button>
+<!-- 确定按钮 (TDesign 主色实心按钮 #0052D9) -->
+<button class="flex-1 h-11 bg-brand text-white font-medium text-sm rounded-lg active:bg-brand-active shadow-xs transition-colors flex items-center justify-center">
+          确定
+        </button>
+</div>
+<!-- 底部 iOS Home Indicator 安全区 -->
+<div class="h-3 w-full bg-white flex justify-center pb-1">
+<div class="w-32 h-1 bg-[#1a1a1a]/20 rounded-full"></div>
+</div>
+</div>
+</div>
+</body>
+</html>

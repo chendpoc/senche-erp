@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>样品仓储 - 卖点卡预览</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed": "#78fbbb",
+            "on-error": "#ffffff",
+            "surface-container-high": "#e9e8e7",
+            "tertiary-fixed-dim": "#ffb68d",
+            "primary": "#003da6",
+            "surface-bright": "#fbf9f9",
+            "inverse-surface": "#303031",
+            "secondary-fixed-dim": "#59dea0",
+            "primary-fixed": "#dbe1ff",
+            "on-primary-fixed-variant": "#003ea8",
+            "error-container": "#ffdad6",
+            "secondary": "#006c47",
+            "outline": "#737686",
+            "on-surface-variant": "#434654",
+            "outline-variant": "#c3c6d7",
+            "surface-tint": "#0353da",
+            "on-error-container": "#93000a",
+            "inverse-on-surface": "#f2f0f0",
+            "surface-dim": "#dbdad9",
+            "tertiary-container": "#9a4500",
+            "on-surface": "#1b1c1c",
+            "surface-container-low": "#f5f3f3",
+            "on-primary-container": "#cbd6ff",
+            "surface-variant": "#e3e2e2",
+            "tertiary-fixed": "#ffdbc9",
+            "on-secondary-fixed-variant": "#005234",
+            "on-background": "#1b1c1c",
+            "on-primary": "#ffffff",
+            "secondary-container": "#78fbbb",
+            "error": "#ba1a1a",
+            "on-tertiary-fixed-variant": "#763300",
+            "background": "#fbf9f9",
+            "surface-container": "#efeded",
+            "on-secondary": "#ffffff",
+            "tertiary": "#753300",
+            "inverse-primary": "#b4c5ff",
+            "primary-container": "#0052d9",
+            "on-tertiary-container": "#ffcdb3",
+            "on-tertiary-fixed": "#331200",
+            "surface": "#fbf9f9",
+            "surface-container-lowest": "#ffffff",
+            "on-tertiary": "#ffffff",
+            "on-secondary-fixed": "#002112",
+            "on-secondary-container": "#00734b",
+            "primary-fixed-dim": "#b4c5ff",
+            "surface-container-highest": "#e3e2e2",
+            "on-primary-fixed": "#00174b"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "16px",
+            "space-xs": "4px",
+            "space-sm": "8px",
+            "space-md": "12px",
+            "space-lg": "16px",
+            "gutter": "12px",
+            "space-xl": "24px"
+          },
+          "fontFamily": {
+            "title-md": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "body-lg": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "headline-lg": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "label-md": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "headline-md": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "label-sm": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "body-md": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "code-mono": ["SF Mono", "Menlo", "Consolas", "monospace"],
+            "body-sm": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
+            "headline-sm": ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"]
+          },
+          "fontSize": {
+            "title-md": ["15px", { "lineHeight": "22px", "fontWeight": "500" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-lg": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["18px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "label-sm": ["10px", { "lineHeight": "14px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "code-mono": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface-container-high text-on-surface antialiased flex justify-center items-center min-h-screen p-0 m-0">
+<!-- Mini Program Frame Container (390px Mobile Viewport) -->
+<div class="relative w-[390px] h-[844px] max-h-[844px] bg-[#f3f3f3] overflow-hidden flex flex-col shadow-2xl">
+<!-- Mini Program Native Capsule Simulated Bar (WeChat Header Space) -->
+<header class="w-full bg-surface-container-lowest z-10 flex items-center justify-between px-margin pt-3 pb-2 border-b border-[#e7e7e7]">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-on-surface" data-icon="arrow_back">arrow_back</span>
+<span class="font-headline-sm text-headline-sm text-on-surface font-semibold tracking-tight">样品档案详情</span>
+</div>
+<!-- Native WeChat Capsule Simulation -->
+<div class="w-[87px] h-[32px] rounded-full border border-[#e7e7e7] bg-white flex items-center justify-around px-2 shadow-sm">
+<span class="material-symbols-outlined text-[16px] text-on-surface" data-icon="more_horiz">more_horiz</span>
+<div class="w-[1px] h-3 bg-[#e7e7e7]"></div>
+<span class="material-symbols-outlined text-[15px] text-on-surface" data-icon="radio_button_checked">radio_button_checked</span>
+</div>
+</header>
+<!-- Underlying Page Canvas: 样品档案页 (Sample Archive Content) -->
+<main class="flex-1 p-margin space-y-gutter overflow-y-auto">
+<!-- Top Sample Card Preview in background -->
+<section class="bg-white rounded-lg p-margin border border-[#e7e7e7] space-y-3">
+<div class="flex items-start justify-between">
+<div class="flex gap-3">
+<div class="w-16 h-16 rounded bg-[#f5f5f5] border border-[#e7e7e7] flex items-center justify-center overflow-hidden">
+<img class="w-full h-full object-cover" data-alt="A clean studio product still of a smooth matte white ceramic mug with an ergonomic handle, placed on a crisp neutral laboratory shelf with bright studio light-mode reflections and subtle grey enterprise inventory borders." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCoFlWTp3IEtLQzZqVDtfG-BNxIBwJJ_2VhB28vOdy6MNUblH1YMinuOY_NF5QloYNYmTvEYT_bpnl7n2vSEf2B7LUrydB1iALFSBtr7Vl-n2gAi1ugt9whY7DZJdbhkkDe5btLirnWyJcrI9y7zQHnlR63JTobkmR13VleGOBiFBEMrTuFXebhbjvBI0Ii4XxmiVuTfkm2081n6XwaoEscu3NlIx8h0SXOaXUev3XqfWxZKeDDaOS4FRqrfyhZPiqT11-uelOEOTs"/>
+</div>
+<div>
+<div class="font-headline-sm text-headline-sm text-on-surface font-medium">白色陶瓷杯 350ml</div>
+<div class="font-code-mono text-code-mono text-outline mt-0.5">YP-202611-0001</div>
+<div class="inline-flex mt-1 bg-[#e8f8f2] text-[#00a870] border border-[#a3e7cc] text-[11px] font-medium px-2 py-0.5 rounded-[2px]">已签收入库</div>
+</div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-2 pt-2 border-t border-[#f0f0f0] font-body-sm text-body-sm">
+<div><span class="text-outline">所属货位：</span><span class="text-on-surface font-medium">A3-04-02</span></div>
+<div><span class="text-outline">入库批次：</span><span class="font-code-mono text-on-surface">RK20261104</span></div>
+<div><span class="text-outline">送样买手：</span><span class="text-on-surface">林悦</span></div>
+<div><span class="text-outline">质检结果：</span><span class="text-[#00a870] font-medium">合格 / 留样备查</span></div>
+</div>
+</section>
+<!-- Background Status Audit List -->
+<section class="bg-white rounded-lg p-margin border border-[#e7e7e7] space-y-2">
+<div class="font-title-md text-title-md text-on-surface font-medium pb-1 border-b border-[#f0f0f0]">流转节点追踪</div>
+<div class="flex items-center gap-3 py-1 font-body-sm text-body-sm">
+<div class="w-2 h-2 rounded-full bg-[#00a870]"></div>
+<span class="text-on-surface font-medium">已完成货位上架并入库锁定</span>
+<span class="text-outline ml-auto font-code-mono text-[11px]">11-04 14:20</span>
+</div>
+<div class="flex items-center gap-3 py-1 font-body-sm text-body-sm">
+<div class="w-2 h-2 rounded-full bg-[#c3c6d7]"></div>
+<span class="text-on-surface-variant">买手已提交卖点卡提要</span>
+<span class="text-outline ml-auto font-code-mono text-[11px]">11-04 11:15</span>
+</div>
+</section>
+</main>
+<!-- Dark Overlay / Backdrop for Standard TDesign Popup (rgba(0,0,0,0.6)) -->
+<div class="absolute inset-0 bg-black/60 z-40 transition-opacity flex flex-col justify-end">
+<!-- Foreground: TDesign Bottom Popup Container -->
+<div class="w-full bg-white rounded-t-xl z-50 flex flex-col max-h-[92%] animate-in slide-in-from-bottom duration-200 shadow-2xl">
+<!-- Popup Header -->
+<div class="flex items-center justify-between px-margin pt-4 pb-3 border-b border-[#e7e7e7]">
+<div class="font-headline-md text-headline-md text-on-surface font-semibold">卖点卡预览</div>
+<button aria-label="关闭" class="w-8 h-8 rounded flex items-center justify-center text-outline hover:text-on-surface active:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="close">close</span>
+</button>
+</div>
+<!-- Popup Scrollable Body Area -->
+<div class="px-margin pt-4 pb-2 space-y-3 overflow-y-auto">
+<!-- 1. 卖点卡精致预览区域 (340px 宽度横版卡片展示效果) -->
+<div class="mx-auto w-[342px] bg-white rounded-lg border border-[#e7e7e7] p-3.5 shadow-sm space-y-3">
+<!-- Card Header: Image + Basic Meta -->
+<div class="flex gap-3 items-start">
+<!-- Left Thumbnail & Sample ID -->
+<div class="flex flex-col items-center gap-1.5 shrink-0">
+<div class="w-[84px] h-[84px] rounded bg-[#f7f7f7] border border-[#e7e7e7] overflow-hidden flex items-center justify-center">
+<img class="w-full h-full object-cover" data-alt="High-resolution close-up studio photography of a minimal white ceramic mug on an off-white architectural background, perfectly soft diffused ambient lighting, highlighting subtle smooth porcelain glaze with pristine enterprise inventory fidelity." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCUkzwAf_FuRMjCsZS_oQqQIGJJPlykZkPUKd526JkPDHhBirSDI64ju5q_e7W_2SmfsnRnpO8OhXoGQFzsukKWXninB86YuiRCE0YkLmHaHdB8bc3ZRti2Q05nsVZ8KS8FsSgEgoc96iAQC5XIBmzYCAdXcUVTsggSXs7S0cnq2uxS0FhGQnJlc30wTlfqj7LTg2gWDLHwhm550LlBd6QW7FkOkPjpCRZ8zUJOVLMxs_CzjEnO6oax-u2kE7fQgbQtTvxCOcY502U"/>
+</div>
+<span class="font-code-mono text-[10px] text-outline tracking-tight font-medium bg-[#f5f5f5] px-1.5 py-0.5 rounded border border-[#e7e7e7]">YP-202611-0001</span>
+</div>
+<!-- Right Meta Information -->
+<div class="flex-1 min-w-0 space-y-1">
+<div class="font-headline-sm text-headline-sm text-on-surface font-semibold truncate leading-tight">
+                  白色陶瓷杯 350ml
+                </div>
+<div class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1">
+<span class="text-outline text-[11px]">品类：</span>
+<span class="truncate text-[12px]">家居生活 / 杯壶器皿 / 陶瓷杯</span>
+</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1">
+<span class="text-outline text-[11px]">提交人：</span>
+<span class="text-[12px] text-on-surface font-medium">林悦 (买手)</span>
+</div>
+<div class="pt-1 flex items-center gap-1.5">
+<span class="inline-flex items-center text-[10px] text-primary bg-primary-fixed/30 border border-primary-fixed-dim px-1.5 py-0.5 rounded leading-none">
+                    标准样卡
+                  </span>
+<span class="text-[10px] text-outline font-code-mono">Ver 1.0</span>
+</div>
+</div>
+</div>
+<!-- Card Separation Rule -->
+<div class="h-[0.5px] bg-[#e7e7e7] w-full"></div>
+<!-- Bottom: 3 Core Selling Points List -->
+<div class="space-y-2">
+<div class="font-label-md text-label-md text-on-surface font-medium flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>
+                核心产品卖点
+              </div>
+<!-- Point 1 -->
+<div class="flex items-start gap-2 bg-[#fafafa] p-2 rounded border border-[#f0f0f0]">
+<div class="w-4 h-4 rounded-full bg-primary-container text-white flex items-center justify-center text-[10px] font-medium shrink-0 mt-0.5">
+                  1
+                </div>
+<div class="text-[12px] leading-[18px] text-on-surface">
+<span class="font-semibold text-on-surface">350ml容量：</span>
+<span class="text-on-surface-variant">标准黄金水杯容量，适配日常咖啡与茶饮冲泡</span>
+</div>
+</div>
+<!-- Point 2 -->
+<div class="flex items-start gap-2 bg-[#fafafa] p-2 rounded border border-[#f0f0f0]">
+<div class="w-4 h-4 rounded-full bg-primary-container text-white flex items-center justify-center text-[10px] font-medium shrink-0 mt-0.5">
+                  2
+                </div>
+<div class="text-[12px] leading-[18px] text-on-surface">
+<span class="font-semibold text-on-surface">加宽杯柄：</span>
+<span class="text-on-surface-variant">人体工学加宽圆润握把，握持平稳防烫舒适</span>
+</div>
+</div>
+<!-- Point 3 -->
+<div class="flex items-start gap-2 bg-[#fafafa] p-2 rounded border border-[#f0f0f0]">
+<div class="w-4 h-4 rounded-full bg-primary-container text-white flex items-center justify-center text-[10px] font-medium shrink-0 mt-0.5">
+                  3
+                </div>
+<div class="text-[12px] leading-[18px] text-on-surface">
+<span class="font-semibold text-on-surface">可重复使用：</span>
+<span class="text-on-surface-variant">1200℃高温烧制高岭土，耐冷热温差，易清洗防茶渍</span>
+</div>
+</div>
+</div>
+</div>
+<!-- 2. 排版说明提示 -->
+<div class="flex items-center justify-center gap-1.5 text-center text-outline font-label-md text-label-md px-2 py-1">
+<span class="material-symbols-outlined text-[14px] text-primary" data-icon="check_circle">check_circle</span>
+<span>该卡片已根据档案实时排版，可直接用于选品会演示与实体打印</span>
+</div>
+</div>
+<!-- 3. 底部操作按钮组 (全宽操作区，规范高度 44px 与安全边距) -->
+<div class="px-margin pt-2 pb-[env(safe-area-inset-bottom,20px)] border-t border-[#e7e7e7] space-y-2 bg-surface-container-lowest">
+<div class="grid grid-cols-2 gap-3 pt-1">
+<!-- PPT 导出 (次级按钮) -->
+<button class="h-[44px] rounded border border-primary text-primary bg-white active:bg-surface-container-low font-title-md text-title-md font-medium flex items-center justify-center gap-1.5 transition-colors" type="button">
+<svg class="w-4 h-4 text-primary" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+<polyline points="14 2 14 8 20 8"></polyline>
+<line x1="16" x2="8" y1="13" y2="13"></line>
+<line x1="16" x2="8" y1="17" y2="17"></line>
+<polyline points="10 9 9 9 8 9"></polyline>
+</svg>
+<span>PPT 导出</span>
+</button>
+<!-- 打印 (主按钮 #0052D9) -->
+<button class="h-[44px] rounded bg-primary-container text-white active:bg-[#0041ad] font-title-md text-title-md font-medium flex items-center justify-center gap-1.5 shadow-sm transition-colors" type="button">
+<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<polyline points="6 9 6 2 18 2 18 9"></polyline>
+<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+<rect height="8" width="12" x="6" y="14"></rect>
+</svg>
+<span>打印</span>
+</button>
+</div>
+<!-- 最下方关闭按钮 (Ghost / Neutral) -->
+<button class="w-full h-[40px] rounded bg-[#eeeeee] text-on-surface hover:bg-[#e4e4e4] active:bg-[#dbdbdb] font-title-md text-title-md font-medium flex items-center justify-center transition-colors" type="button">
+            关闭
+          </button>
+</div>
+</div>
+</div>
+</div>
+</body></html>

@@ -1,0 +1,53 @@
+page { background: #f3f5f8; color: #1f2329; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; font-size: 28rpx; }
+.sample-page { --td-brand-color: #0052d9; --td-text-color-primary: #1f2329; --td-bg-color-container: #fff; --td-bg-color-page: #f3f5f8; --td-text-color-secondary: #667085; --td-border-level-1-color: #e8ecf2; min-height: 100vh; box-sizing: border-box; padding: 32rpx 28rpx calc(180rpx + env(safe-area-inset-bottom)); }
+.row { display: flex; align-items: center; gap: 16rpx; }
+.between { justify-content: space-between; }
+.grow { flex: 1; min-width: 0; }
+.eyebrow { color: #748297; font-size: 20rpx; letter-spacing: 3rpx; font-weight: 600; }
+.page-title { font-size: 44rpx; font-weight: 650; line-height: 1.4; margin: 12rpx 0; }
+.section-title { font-size: 30rpx; font-weight: 600; margin: 36rpx 0 20rpx; }
+.muted { color: #667085; font-size: 24rpx; line-height: 1.6; }
+.small { font-size: 22rpx; }
+.link { color: #0052d9; }
+.panel { background: #fff; border: 1rpx solid #e8ecf2; border-radius: 20rpx; padding: 28rpx; margin-bottom: 24rpx; }
+.hint { background: #edf4ff; color: #345b91; border-radius: 12rpx; padding: 20rpx 24rpx; font-size: 24rpx; line-height: 1.6; margin: 20rpx 0; }
+.badge { display: inline-block; color: #0052d9; background: #edf4ff; padding: 6rpx 14rpx; border-radius: 8rpx; font-size: 22rpx; }
+.status { font-size: 22rpx; padding: 6rpx 14rpx; border-radius: 8rpx; white-space: nowrap; }
+.status.pending { background: #fff3e8; color: #a65000; }
+.status.transit { background: #edf4ff; color: #0052d9; }
+.status.stored { background: #e8f7ef; color: #00784d; }
+.empty { text-align: center; padding: 80rpx 30rpx; color: #667085; }
+.empty-title { color: #1f2329; font-size: 30rpx; margin: 24rpx 0 12rpx; }
+.footer-actions { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1rpx solid #e8ecf2; padding: 20rpx 28rpx calc(20rpx + env(safe-area-inset-bottom)); z-index: 20; display: flex; align-items: center; gap: 20rpx; }
+.footer-actions .primary { flex: 1; }
+.field { padding: 24rpx 0; border-bottom: 1rpx solid #edf0f5; }
+.field:last-child { border-bottom: 0; }
+.field-label { display: block; font-size: 26rpx; color: #4d5766; margin-bottom: 16rpx; }
+.required { color: #c44236; margin-left: 6rpx; }
+.field input { min-height: 52rpx; font-size: 29rpx; width: 100%; }
+.field textarea { width: 100%; min-height: 140rpx; font-size: 28rpx; line-height: 1.6; }
+.picker-value { min-height: 52rpx; display: flex; align-items: center; justify-content: space-between; }
+.placeholder { color: #9aa4b2; }
+.kv { display: flex; justify-content: space-between; align-items: flex-start; gap: 28rpx; padding: 18rpx 0; line-height: 1.5; }
+.kv .key { color: #667085; flex-shrink: 0; }
+.kv .value { text-align: right; word-break: break-all; }
+.chip { display: inline-flex; align-items: center; padding: 14rpx 24rpx; background: #fff; border: 1rpx solid #dce2eb; color: #596579; border-radius: 32rpx; font-size: 24rpx; white-space: nowrap; }
+.chip.active { background: #0052d9; border-color: #0052d9; color: white; }
+.chips { display: flex; gap: 14rpx; padding: 22rpx 0; }
+.divider { height: 1rpx; background: #e8ecf2; margin: 24rpx 0; }
+.menu-row { display: flex; align-items: center; justify-content: space-between; min-height: 92rpx; border-bottom: 1rpx solid #edf0f5; gap: 16rpx; }
+.menu-row:last-child { border: 0; }
+.tab-row { display: flex; border-bottom: 1rpx solid #e4e9f0; margin-bottom: 24rpx; }
+.tab-item { flex: 1; text-align: center; padding: 26rpx 0; color: #667085; border-bottom: 4rpx solid transparent; }
+.tab-item.active { color: #0052d9; border-bottom-color: #0052d9; font-weight: 600; }
+.timeline { border-left: 2rpx solid #e4e9f0; margin-left: 12rpx; }
+.timeline-item { padding: 0 0 36rpx 32rpx; position: relative; }
+.timeline-item::before { position: absolute; left: -9rpx; top: 8rpx; content: ''; width: 16rpx; height: 16rpx; background: #9aaac0; border-radius: 50%; }
+.timeline-item:first-child::before { background: #0052d9; box-shadow: 0 0 0 6rpx #eaf1fc; }
+.timeline-title { font-weight: 600; margin-bottom: 10rpx; }
+.popup-body { padding: 32rpx 28rpx calc(32rpx + env(safe-area-inset-bottom)); max-height: 76vh; overflow: auto; color: #1f2329; background: #fff; }
+.popup-title { font-size: 34rpx; font-weight: 600; }
+.danger { color: #c44236; }
+.photo-grid { display: flex; gap: 16rpx; flex-wrap: wrap; margin: 20rpx 0; }
+.photo { width: 180rpx; height: 180rpx; background: #f1f4f8; border-radius: 12rpx; }
+.loading { padding: 120rpx 28rpx; text-align: center; color: #667085; }

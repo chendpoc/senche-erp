@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=390, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>S1 待寄出·确认寄出</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: '#0052D9',
+            'brand-focus': '#003cab',
+            surface: '#FFFFFF',
+            canvas: '#F3F3F3',
+            'text-primary': '#181818',
+            'text-secondary': '#666666',
+            'text-placeholder': '#999999',
+            border: '#E7E7E7',
+            warning: '#ED7B2F',
+            success: '#2BA471',
+            danger: '#D54941'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    }
+    body {
+      background-color: #F3F3F3;
+      color: #181818;
+      width: 390px;
+      margin: 0 auto;
+      min-height: 844px;
+      position: relative;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body class="bg-canvas flex flex-col min-h-[844px] relative">
+
+  <!-- 微信小程序原生顶部状态栏与导航栏 -->
+  <header class="bg-surface sticky top-0 z-30 border-b border-border">
+    <!-- 状态栏 -->
+    <div class="h-11 px-4 flex justify-between items-center text-xs font-medium text-text-primary">
+      <span>09:41</span>
+      <div class="flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L12 22l7.03-4.39C20.26 16.07 21 14.12 21 12c0-4.97-4.03-9-9-9z"/></svg>
+        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M12 4C7.31 4 3.07 5.9 0 8.98L12 21 24 8.98C20.93 5.9 16.69 4 12 4z"/></svg>
+        <div class="w-5 h-2.5 border border-current rounded-sm p-0.5 flex items-center">
+          <div class="h-full w-full bg-current rounded-2xs"></div>
+        </div>
+      </div>
+    </div>
+    <!-- 胶囊导航栏 -->
+    <div class="h-11 px-4 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <button class="p-1 -ml-1 text-text-primary">
+          <svg class="w-6 h-6 stroke-current stroke-2 fill-none" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <h1 class="text-base font-semibold text-text-primary">样品档案</h1>
+      </div>
+      <!-- 微信小程序胶囊按键 -->
+      <div class="w-20 h-8 border border-border rounded-full flex items-center justify-around bg-surface px-1">
+        <svg class="w-4 h-4 fill-text-primary" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg>
+        <div class="w-[1px] h-4 bg-border"></div>
+        <svg class="w-4 h-4 fill-none stroke-text-primary stroke-2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+      </div>
+    </div>
+  </header>
+
+  <!-- 页面主体内容（作为背景底衬） -->
+  <main class="flex-1 p-4 space-y-3 pb-24 opacity-80">
+    <!-- 样品核心卡片 -->
+    <div class="bg-surface rounded-lg p-4 border border-border flex gap-3">
+      <div class="w-20 h-20 bg-gray-100 rounded border border-border overflow-hidden flex-shrink-0 flex items-center justify-center">
+        <svg class="w-10 h-10 text-gray-400 stroke-1 stroke-current fill-none" viewBox="0 0 24 24">
+          <path d="M4 6h16v12a2 2 0 01-2 2H6a2 2 0 01-2-2V6z"/>
+          <path d="M18 9h2a2 2 0 012 2v4a2 2 0 01-2 2h-2"/>
+        </svg>
+      </div>
+      <div class="flex-1 flex flex-col justify-between">
+        <div class="flex justify-between items-start">
+          <div>
+            <h2 class="text-base font-semibold text-text-primary">白色陶瓷杯 350ml</h2>
+            <p class="text-xs text-text-secondary mt-0.5">YP-202611-0001</p>
+          </div>
+          <span class="inline-block px-2 py-0.5 text-xs font-medium text-warning bg-orange-50 border border-orange-200 rounded">待寄出</span>
+        </div>
+        <div class="text-xs text-text-secondary space-y-0.5">
+          <p>分类：家居生活 / 杯壶器皿 / 陶瓷杯</p>
+          <p>提交买手：林悦 (本人)</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 档案分栏导航 -->
+    <div class="bg-surface rounded-lg border border-border overflow-hidden">
+      <div class="flex border-b border-border text-sm">
+        <div class="flex-1 py-3 text-center font-medium text-brand border-b-2 border-brand">档案详情</div>
+        <div class="flex-1 py-3 text-center text-text-secondary">物流流转</div>
+        <div class="flex-1 py-3 text-center text-text-secondary">操作记录</div>
+      </div>
+
+      <!-- 基本信息列表 -->
+      <div class="p-4 space-y-3 text-sm">
+        <div class="flex justify-between py-1 border-b border-gray-100">
+          <span class="text-text-secondary">寄样数量</span>
+          <span class="font-medium text-text-primary">3 件</span>
+        </div>
+        <div class="flex justify-between py-1 border-b border-gray-100">
+          <span class="text-text-secondary">快递公司</span>
+          <span class="text-text-primary">顺丰速运</span>
+        </div>
+        <div class="flex justify-between py-1 border-b border-gray-100">
+          <span class="text-text-secondary">快递单号</span>
+          <span class="text-text-primary font-mono">SF14992837492</span>
+        </div>
+        <div class="flex justify-between py-1 border-b border-gray-100">
+          <span class="text-text-secondary">实收数量</span>
+          <span class="text-text-placeholder">未入库 (待寄出)</span>
+        </div>
+        <div class="flex justify-between py-1">
+          <span class="text-text-secondary">提交时间</span>
+          <span class="text-text-primary">2026-11-12 14:20</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 页面原有底部操作栏 -->
+  <footer class="fixed bottom-0 left-0 right-0 max-w-[390px] mx-auto bg-surface border-t border-border px-4 py-3 flex gap-3 z-10">
+    <button class="px-3 py-2.5 rounded border border-border text-sm text-text-primary flex items-center justify-center gap-1">
+      <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      更多
+    </button>
+    <button class="flex-1 py-2.5 rounded border border-border text-sm font-medium text-text-primary bg-surface text-center">
+      修改信息
+    </button>
+    <button class="flex-1 py-2.5 rounded bg-brand text-sm font-medium text-white text-center">
+      确认寄出
+    </button>
+  </footer>
+
+  <!-- 遮罩层 (Modal Backdrop) -->
+  <div class="fixed inset-0 bg-black/60 z-40 transition-opacity"></div>
+
+  <!-- S1 核心交互：确认寄出 Dialog 弹层 -->
+  <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div class="bg-surface w-full max-w-[326px] rounded-lg shadow-xl overflow-hidden border border-border animate-fade-in">
+      <!-- 弹窗标题 -->
+      <div class="px-5 pt-5 pb-3 text-center">
+        <h3 class="text-base font-semibold text-text-primary">确认寄出样品？</h3>
+        <p class="text-xs text-text-secondary mt-1">提交填报不等于已寄出，请在实物寄递后确认</p>
+      </div>
+
+      <!-- 样品寄送摘要卡片 -->
+      <div class="px-5 py-3">
+        <div class="bg-canvas rounded p-3 space-y-2 border border-border">
+          <div class="flex justify-between items-center text-xs">
+            <span class="text-text-secondary">样品名称</span>
+            <span class="font-medium text-text-primary">白色陶瓷杯 350ml</span>
+          </div>
+          <div class="flex justify-between items-center text-xs">
+            <span class="text-text-secondary">样品编号</span>
+            <span class="font-mono text-text-primary">YP-202611-0001</span>
+          </div>
+          <div class="flex justify-between items-center text-xs">
+            <span class="text-text-secondary">寄样数量</span>
+            <span class="font-semibold text-text-primary">3 件</span>
+          </div>
+          <div class="flex justify-between items-center text-xs border-t border-gray-200 pt-2">
+            <span class="text-text-secondary">承运快递</span>
+            <span class="text-text-primary">顺丰速运</span>
+          </div>
+          <div class="flex justify-between items-center text-xs">
+            <span class="text-text-secondary">运单单号</span>
+            <span class="font-mono font-medium text-brand">SF14992837492</span>
+          </div>
+        </div>
+
+        <div class="mt-3 flex items-start gap-1.5 px-0.5">
+          <svg class="w-3.5 h-3.5 text-brand flex-shrink-0 mt-0.5 fill-current" viewBox="0 0 24 24">
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
+          </svg>
+          <p class="text-[11px] text-text-secondary leading-relaxed">
+            确认寄出后，该样品状态将自动由「待寄出」更新为「运输中」，仓管管理员将可按单号进行签收核对。
+          </p>
+        </div>
+      </div>
+
+      <!-- 弹窗底部操作按钮 -->
+      <div class="grid grid-cols-2 border-t border-border mt-2">
+        <button class="py-3 text-sm font-medium text-text-secondary hover:bg-gray-50 border-r border-border active:bg-gray-100 transition-colors">
+          取消
+        </button>
+        <button class="py-3 text-sm font-semibold text-brand hover:bg-blue-50 active:bg-blue-100 transition-colors">
+          确认寄出
+        </button>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

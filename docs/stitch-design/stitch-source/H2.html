@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+
+<html data-design-static="true" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
+<title>H2 新增货架</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          brand: '#0052D9',
+          'brand-active': '#003ea8',
+          page: '#F3F3F3',
+          surface: '#FFFFFF',
+          'text-primary': '#181818',
+          'text-secondary': '#6E6E6E',
+          'text-placeholder': '#BBBBBB',
+          'border-light': '#EEEEEE',
+        }
+      }
+    }
+  }
+</script>
+<style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", Arial, sans-serif !important;
+    background-color: #F3F3F3;
+    color: #181818;
+    -webkit-font-smoothing: antialiased;
+    margin: 0;
+    padding: 0;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow-x: hidden;
+  }
+</style>
+</head>
+<body class="w-[390px] min-h-[844px] h-[844px] max-w-[390px] mx-auto bg-page flex flex-col relative select-none overflow-hidden" style="width: 390px; max-width: 390px; min-height: 844px; height: 844px; position: relative; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column;">
+<!-- 微信小程序标准顶部状态栏与安全区 (44px) -->
+<div class="w-full bg-surface shrink-0 pt-3 px-4 pb-1 flex justify-between items-center z-10">
+<span class="text-xs font-semibold text-text-primary tracking-tight">09:41</span>
+<div class="flex items-center space-x-1.5 text-text-primary">
+<!-- 信号 -->
+<svg class="w-3.5 h-3.5 fill-current" viewbox="0 0 24 24">
+<path d="M2 17h3v4H2v-4zm5-5h3v9H7v-9zm5-4h3v13h-3V8zm5-4h3v17h-3V4z"></path>
+</svg>
+<!-- WiFi -->
+<svg class="w-3.5 h-3.5 fill-current" viewbox="0 0 24 24">
+<path d="M12 4C7.31 4 3.07 5.9 0 8.98L12 21 24 8.98C20.93 5.9 16.69 4 12 4zm0 3.32c3.54 0 6.78 1.34 9.24 3.54l-2.02 2.03C17.41 11.39 14.86 10.32 12 10.32s-5.41 1.07-7.22 2.57L2.76 10.86C5.22 8.66 8.46 7.32 12 7.32z"></path>
+</svg>
+<!-- 电池 -->
+<div class="w-5 h-2.5 border border-text-primary rounded-sm p-0.5 flex items-center">
+<div class="w-full h-full bg-text-primary rounded-2xs"></div>
+</div>
+</div>
+</div>
+<!-- TDesign 导航栏 Navbar (H1 货架管理底层) -->
+<header class="w-full bg-surface shrink-0 h-11 border-b border-border-light flex items-center justify-between px-3 z-10">
+<div class="flex items-center space-x-1">
+<button class="w-8 h-8 flex items-center justify-center text-text-primary active:bg-neutral-100 rounded-full transition-colors">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M15 19l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<span class="text-base font-medium text-text-primary tracking-tight">货架管理</span>
+</div>
+<!-- 右侧操作与微信小程序胶囊 -->
+<div class="flex items-center space-x-3">
+<button class="text-sm font-medium text-brand active:opacity-75 transition-opacity px-1 py-0.5">
+      新增货架
+    </button>
+<!-- 微信小程序固定胶囊 -->
+<div class="h-7 w-[82px] border border-[#E5E5E5] rounded-full flex items-center justify-between px-2 bg-surface">
+<svg class="w-4 h-4 text-text-primary" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="6" cy="12" r="1.8"></circle>
+<circle cx="12" cy="12" r="1.8"></circle>
+<circle cx="18" cy="12" r="1.8"></circle>
+</svg>
+<div class="w-[1px] h-3.5 bg-[#EAEAEA]"></div>
+<svg class="w-4 h-4 text-text-primary" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="6"></circle>
+<circle cx="12" cy="12" fill="currentColor" r="2"></circle>
+</svg>
+</div>
+</div>
+</header>
+<!-- 底层页面内容 (与 H1 保持一致) -->
+<main class="flex-1 overflow-y-auto pb-4">
+<div class="bg-surface divide-y divide-border-light border-b border-border-light">
+<!-- 货架 1: A-01 2条样品 -->
+<div class="flex items-center justify-between px-4 py-3.5 bg-surface">
+<div class="flex items-center space-x-3">
+<div class="w-8 h-8 rounded-lg bg-blue-50 text-brand flex items-center justify-center font-semibold text-xs">
+          A
+        </div>
+<div>
+<div class="text-sm font-semibold text-text-primary">A-01</div>
+<div class="text-xs text-text-secondary mt-0.5">2条样品</div>
+</div>
+</div>
+<button class="w-7 h-7 flex items-center justify-center text-text-secondary rounded-full">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="6" cy="12" r="1.5"></circle>
+<circle cx="12" cy="12" r="1.5"></circle>
+<circle cx="18" cy="12" r="1.5"></circle>
+</svg>
+</button>
+</div>
+<!-- 货架 2: A-02 1条样品 -->
+<div class="flex items-center justify-between px-4 py-3.5 bg-surface">
+<div class="flex items-center space-x-3">
+<div class="w-8 h-8 rounded-lg bg-blue-50 text-brand flex items-center justify-center font-semibold text-xs">
+          A
+        </div>
+<div>
+<div class="text-sm font-semibold text-text-primary">A-02</div>
+<div class="text-xs text-text-secondary mt-0.5">1条样品</div>
+</div>
+</div>
+<button class="w-7 h-7 flex items-center justify-center text-text-secondary rounded-full">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="6" cy="12" r="1.5"></circle>
+<circle cx="12" cy="12" r="1.5"></circle>
+<circle cx="18" cy="12" r="1.5"></circle>
+</svg>
+</button>
+</div>
+<!-- 货架 3: B-01 暂无样品 -->
+<div class="flex items-center justify-between px-4 py-3.5 bg-surface">
+<div class="flex items-center space-x-3">
+<div class="w-8 h-8 rounded-lg bg-neutral-100 text-text-secondary flex items-center justify-center font-semibold text-xs">
+          B
+        </div>
+<div>
+<div class="text-sm font-semibold text-text-primary">B-01</div>
+<div class="text-xs text-text-placeholder mt-0.5">暂无样品</div>
+</div>
+</div>
+<button class="w-7 h-7 flex items-center justify-center text-text-secondary rounded-full">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="6" cy="12" r="1.5"></circle>
+<circle cx="12" cy="12" r="1.5"></circle>
+<circle cx="18" cy="12" r="1.5"></circle>
+</svg>
+</button>
+</div>
+</div>
+<div class="px-5 py-3 text-center text-xs text-text-secondary">
+    点击货架右侧操作按钮可编辑、打印条码或删除货架
+  </div>
+</main>
+<!-- 半透明灰色遮罩覆盖底层页面 -->
+<div class="absolute inset-0 bg-black/45 z-20 transition-opacity"></div>
+<!-- TDesign 移动端标准底部抽屉/弹窗 (Popup) -->
+<div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl z-30 shadow-2xl flex flex-col overflow-hidden border-t border-[#f0f0f0]">
+<!-- Popup 顶部指示条与标题栏 -->
+<div class="relative pt-2.5 pb-2 px-4 border-b border-[#f0f0f0] flex flex-col items-center">
+<!-- 弹窗把手横条 -->
+<div class="w-9 h-1 bg-[#dcdcdc] rounded-full mb-2"></div>
+<div class="w-full flex items-center justify-between">
+<h2 class="text-base font-semibold text-text-primary">新增货架</h2>
+<!-- 右上角关闭图标 ✕ -->
+<button aria-label="关闭" class="text-text-placeholder hover:text-text-secondary p-1 active:opacity-70 -mr-1">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- 表单内容区 (仅唯一必填输入项：货架名称) -->
+<div class="p-4 space-y-4 text-sm">
+<div class="space-y-1.5">
+<!-- 带有红色星号 * 货架名称 -->
+<div class="flex items-center justify-between">
+<label class="text-xs font-medium text-text-primary flex items-center">
+<span class="text-red-500 mr-1 font-bold">*</span>
+<span>货架名称</span>
+</label>
+</div>
+<!-- 输入框内已填入文字 "C-01"，右侧带有一键清除小图标 -->
+<div class="relative flex items-center">
+<input class="w-full h-11 px-3.5 pr-9 bg-white border border-brand rounded-lg text-sm text-text-primary font-medium focus:outline-none focus:ring-1 focus:ring-brand shadow-xs" placeholder="请输入货架名称" type="text" value="C-01"/>
+<button class="absolute right-3 w-4 h-4 rounded-full bg-[#d0d0d0] text-white flex items-center justify-center active:opacity-80">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+</div>
+<!-- 辅助提示文字：“货架名称不可重复” -->
+<div class="flex items-center space-x-1 text-xs text-text-secondary pt-0.5 pl-0.5">
+<svg class="w-3.5 h-3.5 text-text-placeholder shrink-0" fill="currentColor" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" fill-rule="evenodd"></path>
+</svg>
+<span>货架名称不可重复</span>
+</div>
+</div>
+</div>
+<!-- 底部操作栏：双按钮排布 (取消浅灰 / 确定主蓝 #0052D9) -->
+<div class="px-4 pt-1 pb-6 bg-white border-t border-[#f5f5f5] flex items-center space-x-3">
+<!-- 取消按钮 (浅灰次级按钮) -->
+<button class="flex-1 h-11 bg-[#f3f3f3] text-text-primary font-medium text-sm rounded-lg active:bg-[#e8e8e8] transition-colors flex items-center justify-center">
+      取消
+    </button>
+<!-- 确定按钮 (TDesign 品牌主蓝 #0052D9 强调按钮) -->
+<button class="flex-1 h-11 bg-brand text-white font-medium text-sm rounded-lg active:bg-brand-active shadow-xs transition-colors flex items-center justify-center">
+      确定
+    </button>
+</div>
+<!-- 底部 iOS Home Indicator 安全区 -->
+<div class="h-3 w-full bg-white flex justify-center pb-1">
+<div class="w-32 h-1 bg-[#1a1a1a]/20 rounded-full"></div>
+</div>
+</div>
+</body></html>

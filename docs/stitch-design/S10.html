@@ -1,0 +1,347 @@
+<!DOCTYPE html><html lang="zh-CN" data-design-static="true"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>S10 搜索无结果</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    }
+    body {
+      background-color: #71717A;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+      padding: 0;
+    }
+    .mobile-container {
+      width: 390px;
+      min-height: 844px;
+      height: 844px;
+      background-color: #F3F3F3;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 24px rgba(0,0,0,0.15);
+    }
+    /* 微信小程序状态栏与胶囊 */
+    .status-bar {
+      height: 44px;
+      padding: 0 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      font-weight: 600;
+      color: #000;
+      background-color: #FFFFFF;
+      z-index: 10;
+    }
+    .status-bar-icons {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .wechat-nav {
+      height: 44px;
+      background-color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      border-bottom: 1px solid #E7E7E7;
+      z-index: 10;
+    }
+    .nav-title-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .nav-title {
+      font-size: 17px;
+      font-weight: 600;
+      color: #181818;
+    }
+    /* 买手姓名小按钮可点查看身份，不要角色选择器/独立个人中心 */
+    .buyer-identity-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #F2F7FF;
+      border: 1px solid #D4E3FC;
+      color: #0052D9;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .capsule-btn {
+      width: 80px;
+      height: 30px;
+      border: 1px solid #E7E7E7;
+      border-radius: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-evenly;
+      background: #FFFFFF;
+    }
+    .capsule-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: #000;
+    }
+    .capsule-circle {
+      width: 14px;
+      height: 14px;
+      border: 1.5px solid #000;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .capsule-inner-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: #000;
+    }
+
+    /* 搜索栏与筛选行 */
+    .search-filter-section {
+      background: #FFFFFF;
+      padding: 12px 16px;
+      border-bottom: 1px solid #EEEEEE;
+    }
+    .search-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .search-input-box {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      background: #F3F3F3;
+      height: 36px;
+      border-radius: 4px;
+      padding: 0 10px;
+      gap: 8px;
+    }
+    .search-input-text {
+      flex: 1;
+      font-size: 14px;
+      color: #181818;
+      font-weight: 500;
+    }
+    .qr-scan-icon-btn {
+      width: 36px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #F3F3F3;
+      border-radius: 4px;
+      color: #333333;
+    }
+
+    .filter-options-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    .filter-group {
+      display: flex;
+      gap: 8px;
+    }
+    .filter-pill {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background: #F2F7FF;
+      color: #0052D9;
+      border: 1px solid #0052D9;
+      font-weight: 500;
+    }
+    .my-only-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #666666;
+    }
+    .checkbox-mock {
+      width: 15px;
+      height: 15px;
+      border: 1.5px solid #CCCCCC;
+      border-radius: 3px;
+      background: #FFFFFF;
+    }
+
+    /* 空状态提示区 (0条) */
+    .empty-content-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 24px;
+      margin-top: -30px;
+    }
+    .t-empty-icon-wrap {
+      width: 100px;
+      height: 100px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .empty-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #181818;
+      margin-bottom: 8px;
+    }
+    .empty-subtext {
+      font-size: 13px;
+      color: #888888;
+      margin-bottom: 24px;
+      text-align: center;
+      line-height: 1.5;
+    }
+    .btn-clear-filters {
+      height: 38px;
+      padding: 0 24px;
+      border: 1px solid #0052D9;
+      background: #FFFFFF;
+      color: #0052D9;
+      font-size: 14px;
+      font-weight: 500;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    /* 底部操作区 (标准全宽新增样品按钮) */
+    .bottom-action-bar {
+      background: #FFFFFF;
+      padding: 12px 16px;
+      border-top: 1px solid #E7E7E7;
+      display: flex;
+      gap: 12px;
+    }
+    .btn-add-sample {
+      flex: 1;
+      height: 44px;
+      background: #0052D9;
+      color: #FFFFFF;
+      font-size: 16px;
+      font-weight: 500;
+      border: none;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+  </style>
+<style id="tdesign-review-corrections">@font-face{font-family:tdesign;src:url(https://tdesign.gtimg.com/icon/0.3.2/fonts/t.woff) format('woff')}body,body *:not(.tdesign-icon):not(svg):not(path):not(circle):not(rect):not(line):not(polyline){font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Arial,sans-serif!important}.tdesign-icon{font-family:tdesign!important;line-height:1;font-style:normal;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}html,body{max-width:100%;overflow-x:hidden}body{background:#f3f3f3}button{box-shadow:none!important}h1,h2,h3{letter-spacing:0!important}</style><style id="mobile-surface-corrections">html{width:100%!important;min-height:100dvh!important}body{width:100%!important;min-width:0!important;max-width:none!important;min-height:100dvh!important;margin:0!important;padding:0!important;display:block!important;background:#f3f3f3!important}body>.mobile-container{height:100dvh!important;min-height:100dvh!important;width:100%!important;max-width:none!important;box-shadow:none!important;border-radius:0!important;margin:0!important}</style></head>
+<body>
+  <div class="mobile-container">
+    <!-- 状态栏 -->
+    <div class="status-bar">
+      <span>09:41</span>
+      <div class="status-bar-icons">
+        <svg width="16" height="12" viewBox="0 0 16 12" fill="none"><rect x="0.5" y="0.5" width="15" height="11" rx="2.5" stroke="#000"></rect><rect x="2" y="2" width="10" height="8" rx="1.5" fill="#000"></rect><path d="M15.5 4.5V7.5" stroke="#000" stroke-linecap="round"></path></svg>
+      </div>
+    </div>
+
+    <!-- 顶栏导航与微信胶囊 -->
+    <div class="wechat-nav">
+      <div class="nav-title-box">
+        <span class="nav-title">样品库</span>
+        <div class="buyer-identity-btn">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0052D9" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          <span>林悦 (买手)</span>
+        </div>
+      </div>
+      <div class="capsule-btn">
+        <div class="capsule-dot"></div>
+        <div class="capsule-circle"><div class="capsule-inner-dot"></div></div>
+      </div>
+    </div>
+
+    <!-- 搜索栏与过滤条件 -->
+    <div class="search-filter-section">
+      <div class="search-bar-row">
+        <div class="search-input-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#888888" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <span class="search-input-text">玻璃水杯</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#999999" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </div>
+        <!-- 扫码入口 -->
+        <div class="qr-scan-icon-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#333333" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect x="7" y="7" width="3" height="3"></rect><rect x="14" y="7" width="3" height="3"></rect><rect x="7" y="14" width="3" height="3"></rect></svg>
+        </div>
+      </div>
+
+      <div class="filter-options-row">
+        <div class="filter-group">
+          <div class="filter-pill">
+            <span>分类: 陶瓷杯</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0052D9" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </div>
+          <div class="filter-pill">
+            <span>状态: 待寄出</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0052D9" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </div>
+        </div>
+        <div class="my-only-box">
+          <div class="checkbox-mock"></div>
+          <span>仅看我的</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中部 TDesign Empty 图标与空状态 (0 条) -->
+    <div class="empty-content-area">
+      <div class="t-empty-icon-wrap">
+        <!-- TDesign 风格标准 Empty 矢量插画 (无营销/真实UI) -->
+        <svg width="84" height="84" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="48" cy="48" r="44" fill="#F7F8FA" stroke="#E7E7E7" stroke-width="2"></circle>
+          <path d="M30 64h36M34 38l7-10h14l7 10" stroke="#BBBBBB" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+          <path d="M28 40h40v24a4 4 0 0 1-4 4H32a4 4 0 0 1-4-4V40z" fill="#FFFFFF" stroke="#999999" stroke-width="2.5" stroke-linejoin="round"></path>
+          <path d="M42 50h12" stroke="#CCCCCC" stroke-width="2.5" stroke-linecap="round"></path>
+          <circle cx="64" cy="34" r="3" fill="#D54941" opacity="0.6"></circle>
+        </svg>
+      </div>
+      <div class="empty-title">暂无符合条件的样品</div>
+      <div class="empty-subtext">
+        当前分类已限制为“陶瓷杯”且状态为“待寄出”，<br>未找到匹配“玻璃水杯”的样品记录（共 0 条）
+      </div>
+      <button class="btn-clear-filters">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0052D9" stroke-width="2"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+        清除筛选
+      </button>
+    </div>
+
+    <!-- 底部操作区 (保留新增样品与扫码入口) -->
+    <div class="bottom-action-bar">
+      <button class="btn-add-sample">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        新增样品
+      </button>
+    </div>
+  </div>
+
+</body></html>

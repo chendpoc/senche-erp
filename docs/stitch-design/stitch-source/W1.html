@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>样品仓储管理系统 - 样品台账</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<style>
+  body, input, select, textarea, button {
+    font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif !important;
+  }
+  .material-symbols-outlined {
+    font-family: 'Material Symbols Outlined' !important;
+  }
+</style>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "outline": "#737686",
+            "on-primary-fixed": "#00174b",
+            "on-surface-variant": "#434654",
+            "inverse-primary": "#b4c5ff",
+            "on-secondary": "#ffffff",
+            "surface-bright": "#fbf9f9",
+            "surface-variant": "#e3e2e2",
+            "tertiary-fixed-dim": "#ffb68d",
+            "primary-container": "#0052d9",
+            "on-surface": "#1b1c1c",
+            "tertiary-fixed": "#ffdbc9",
+            "secondary": "#006c47",
+            "on-primary-fixed-variant": "#003ea8",
+            "background": "#fbf9f9",
+            "secondary-container": "#78fbbb",
+            "on-error": "#ffffff",
+            "surface": "#fbf9f9",
+            "on-secondary-fixed": "#002112",
+            "outline-variant": "#c3c6d7",
+            "surface-dim": "#dbdad9",
+            "on-tertiary": "#ffffff",
+            "primary-fixed-dim": "#b4c5ff",
+            "on-tertiary-fixed-variant": "#763300",
+            "inverse-surface": "#303031",
+            "inverse-on-surface": "#f2f0f0",
+            "on-primary-container": "#cbd6ff",
+            "surface-container-high": "#e9e8e7",
+            "surface-container": "#efeded",
+            "on-tertiary-fixed": "#331200",
+            "surface-container-highest": "#e3e2e2",
+            "on-error-container": "#93000a",
+            "error": "#ba1a1a",
+            "on-secondary-container": "#00734b",
+            "surface-container-low": "#f5f3f3",
+            "secondary-fixed-dim": "#59dea0",
+            "tertiary-container": "#9a4500",
+            "on-tertiary-container": "#ffcdb3",
+            "surface-container-lowest": "#ffffff",
+            "on-primary": "#ffffff",
+            "primary": "#003da6",
+            "primary-fixed": "#dbe1ff",
+            "on-secondary-fixed-variant": "#005234",
+            "tertiary": "#753300",
+            "surface-tint": "#0353da",
+            "secondary-fixed": "#78fbbb",
+            "on-background": "#1b1c1c",
+            "error-container": "#ffdad6"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "16px",
+            "space-sm": "8px",
+            "space-xl": "24px",
+            "gutter": "12px",
+            "space-lg": "16px",
+            "space-md": "12px",
+            "space-xs": "4px"
+          },
+          "fontFamily": {
+            "body-md": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"],
+            "body-sm": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"],
+            "code-mono": ["SF Mono, Menlo, Consolas, monospace"],
+            "title-md": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"],
+            "label-sm": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"],
+            "body-lg": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"],
+            "label-md": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"],
+            "headline-sm": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"],
+            "headline-lg": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"],
+            "headline-md": ["PingFang SC, Microsoft YaHei, system-ui, sans-serif"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "code-mono": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "title-md": ["15px", { "lineHeight": "22px", "fontWeight": "500" }],
+            "label-sm": ["10px", { "lineHeight": "14px", "fontWeight": "400" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "headline-lg": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "headline-md": ["18px", { "lineHeight": "26px", "fontWeight": "600" }]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    /* Custom scrollbar for high-density enterprise tables */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #c3c6d7;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f5f3f3;
+    }
+  </style>
+</head>
+<body class="bg-surface-container-low text-on-surface font-body-md text-body-md antialiased min-h-screen flex" style="max-width: 1440px; margin: 0 auto; overflow-x: hidden;">
+<!-- ==================== SHARED COMPONENT: SideNavBar ==================== -->
+<aside class="fixed left-0 top-0 h-screen w-56 flex flex-col justify-between py-space-md px-space-sm z-30 bg-surface-container-lowest border-r border-outline-variant">
+<div class="flex flex-col gap-space-md">
+<!-- SideNav Header Brand -->
+<div class="flex items-center gap-space-sm px-space-sm py-2"><div class="flex items-center px-2 py-2.5">
+<span class="text-headline-sm font-semibold text-on-surface tracking-tight">样品仓储</span>
+</div></div>
+<!-- Navigation Links -->
+<nav class="flex flex-col gap-1 mt-2">
+<!-- Tab 1: 样品台账 (Active) -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm bg-primary-fixed text-primary font-medium rounded-lg" href="javascript:void(0)">
+<span class="material-symbols-outlined text-primary" data-icon="inventory_2" style="font-variation-settings: 'FILL' 1;">inventory_2</span>
+<span class="text-label-md font-label-md">样品台账</span>
+</a>
+<!-- Tab 2: 签收入库 -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="javascript:void(0)">
+<span class="material-symbols-outlined text-outline" data-icon="move_to_inbox">move_to_inbox</span>
+<span class="text-label-md font-label-md">签收入库</span>
+</a>
+<!-- Tab 3: 基础管理 -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="javascript:void(0)">
+<span class="material-symbols-outlined text-outline" data-icon="settings">settings</span>
+<span class="text-label-md font-label-md">基础管理</span>
+</a>
+<!-- Tab 4: 操作日志 -->
+<a class="flex items-center gap-space-sm px-space-md py-space-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="javascript:void(0)">
+<span class="material-symbols-outlined text-outline" data-icon="history">history</span>
+<span class="text-label-md font-label-md">操作日志</span>
+</a>
+</nav>
+</div>
+<!-- SideNav Footer -->
+</aside>
+<!-- ==================== MAIN CONTENT WRAPPER ==================== -->
+<div class="flex-1 ml-56 flex flex-col min-w-0 bg-[#F3F3F3]">
+<!-- ==================== SHARED COMPONENT: TopNavBar ==================== -->
+<header class="flex justify-between items-center w-full h-12 px-space-lg bg-surface-container-lowest border-b border-outline-variant sticky top-0 z-20"><div class="flex items-center gap-2">
+<span class="text-title-md font-semibold text-on-surface">样品仓储管理系统</span>
+</div>
+<div class="flex items-center gap-2 cursor-pointer">
+<div class="w-7 h-7 rounded-full bg-primary-container text-on-primary flex items-center justify-center font-bold text-xs">
+    周
+  </div>
+<span class="text-label-md text-on-surface font-medium">周宁 (管理员)</span>
+<span class="material-symbols-outlined text-outline text-sm" data-icon="expand_more">expand_more</span>
+</div></header>
+<!-- ==================== WORKSPACE BODY ==================== -->
+<main class="p-space-lg flex flex-col gap-3">
+<!-- Top Action Bar & Page Title -->
+<div class="bg-surface-container-lowest p-4 rounded border border-[#E7E7E7] flex items-center justify-between"><div>
+<h1 class="text-headline-md font-semibold text-on-surface">样品台账</h1>
+</div>
+<div class="flex items-center gap-2 relative">
+<div class="relative inline-block text-left" id="exportMenuWrapper">
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-container text-on-primary hover:bg-[#0041AD] rounded text-body-sm font-medium transition-colors" onclick="toggleExportDropdown()" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="file_download">file_download</span>
+<span>导出Excel</span>
+<span class="material-symbols-outlined text-[16px]" data-icon="arrow_drop_down">arrow_drop_down</span>
+</button>
+<div class="hidden absolute right-0 mt-1 w-36 bg-surface-container-lowest border border-[#E7E7E7] rounded shadow-md z-30 py-1 divide-y divide-[#E7E7E7]" id="exportDropdown">
+<div class="py-1">
+<a class="flex items-center px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container-low transition-colors" href="javascript:void(0)" onclick="executeExport('单条')">单条</a>
+<a class="flex items-center px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container-low transition-colors" href="javascript:void(0)" onclick="executeExport('筛选结果')">筛选结果</a>
+<a class="flex items-center px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container-low transition-colors" href="javascript:void(0)" onclick="executeExport('按分类')">按分类</a>
+</div>
+<div class="py-1">
+<a class="flex items-center px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container-low transition-colors font-medium" href="javascript:void(0)" onclick="executeExport('全部')">全部</a>
+</div>
+</div>
+</div>
+</div></div>
+<!-- Filter Matrix Bar -->
+<section class="bg-surface-container-lowest p-3 rounded border border-[#E7E7E7]">
+<div class="grid grid-cols-12 gap-3 items-center">
+<!-- Search input -->
+<div class="col-span-4 relative">
+<span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-outline text-[18px]" data-icon="search">search</span>
+<input class="w-full pl-8 pr-3 py-1.5 border border-[#E7E7E7] rounded text-body-sm font-body-sm focus:border-primary-container focus:ring-1 focus:ring-primary-container outline-none bg-surface-container-lowest text-on-surface placeholder:text-outline-variant" placeholder="搜索样品名称或编号..." type="text"/>
+</div>
+<!-- Category Cascade Selector -->
+<div class="col-span-3">
+<select class="w-full py-1.5 px-3 border border-[#E7E7E7] rounded text-body-sm font-body-sm bg-surface-container-lowest text-on-surface focus:border-primary-container focus:ring-1 focus:ring-primary-container outline-none">
+<option value="">多级分类: 全部一级分类</option>
+<option value="home">家居日用</option>
+<option selected="" value="kitchen">餐厨用具</option>
+<option value="bath">卫浴布草</option>
+<option value="digital">数码配件</option>
+</select>
+</div>
+<!-- Inbound Status Selector -->
+<div class="col-span-2">
+<select class="w-full py-1.5 px-3 border border-[#E7E7E7] rounded text-body-sm font-body-sm bg-surface-container-lowest text-on-surface focus:border-primary-container focus:ring-1 focus:ring-primary-container outline-none">
+<option value="">入库状态: 全部状态</option>
+<option value="transit">运输中</option>
+<option value="pending">待签收 / 待确认</option>
+<option value="inbound">已签收入库</option>
+<option value="archived">已归档</option>
+</select>
+</div>
+<!-- Storage Location Selector -->
+<div class="col-span-2">
+<select class="w-full py-1.5 px-3 border border-[#E7E7E7] rounded text-body-sm font-body-sm bg-surface-container-lowest text-on-surface focus:border-primary-container focus:ring-1 focus:ring-primary-container outline-none">
+<option value="">货位筛选: 全部区域</option>
+<option value="A">A区 (精品高架)</option>
+<option value="B">B区 (收纳密集架)</option>
+<option value="C">C区 (纺织恒温架)</option>
+<option value="none">待分配 / 无货位</option>
+</select>
+</div>
+<!-- Reset and Query Button -->
+<div class="col-span-1 flex items-center justify-end gap-1">
+<button class="px-2.5 py-1.5 text-body-sm font-body-sm text-outline hover:text-on-surface hover:bg-surface-container-low rounded border border-transparent transition-colors" title="重置筛选" type="button">
+              重置
+            </button>
+<button class="px-3 py-1.5 bg-primary-container text-on-primary text-body-sm font-body-sm font-medium rounded hover:bg-[#0041AD] transition-colors" type="button">
+              查询
+            </button>
+</div>
+</div>
+</section>
+<!-- High-Density Professional Inventory Table Container -->
+<section class="bg-surface-container-lowest rounded border border-[#E7E7E7] overflow-hidden flex flex-col">
+<!-- Table Auxiliary Action Bar -->
+<div class="px-4 py-2 bg-surface-container-low border-b border-[#E7E7E7] flex items-center justify-between text-body-sm font-body-sm"><div class="flex items-center gap-3">
+<span class="text-on-surface-variant">共匹配到 <strong class="text-on-surface font-semibold">3</strong> 个样品批次记录</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1 text-on-surface-variant hover:text-primary text-body-sm" onclick="toastNotification('已刷新列表')" type="button">
+<span class="material-symbols-outlined text-[15px]" data-icon="sync">sync</span>
+    刷新列表
+  </button>
+</div></div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-[#F8F9FA] border-b border-[#E7E7E7] text-label-md font-label-md text-on-surface-variant select-none">
+<th class="py-2.5 px-3 w-12 text-center">
+<input class="rounded border-[#DCDCDC] text-primary focus:ring-0 w-4 h-4 cursor-pointer" type="checkbox"/>
+</th>
+<th class="py-2.5 px-2 w-16 text-center">缩略图</th>
+<th class="py-2.5 px-4 min-w-[220px]">样品名称及编号</th>
+<th class="py-2.5 px-3 min-w-[120px]">分类</th>
+<th class="py-2.5 px-3 min-w-[100px]">提交人(买手)</th>
+<th class="py-2.5 px-3 min-w-[110px]">寄样 / 在库数量</th>
+<th class="py-2.5 px-3 min-w-[110px]">状态</th>
+<th class="py-2.5 px-3 min-w-[100px]">货位格号</th>
+<th class="py-2.5 px-3 min-w-[130px]">更新时间</th>
+<th class="py-2.5 px-4 text-center min-w-[240px]">操作</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-[#E7E7E7] text-body-sm font-body-sm">
+<!-- ROW 1: 白色陶瓷杯 -->
+<tr class="hover:bg-surface-container-low/60 transition-colors">
+<td class="py-2 px-3 text-center">
+<input class="rounded border-[#DCDCDC] text-primary focus:ring-0 w-4 h-4 cursor-pointer" type="checkbox"/>
+</td>
+<td class="py-2 px-2 text-center">
+<div class="w-10 h-10 rounded border border-[#E7E7E7] bg-surface-container-low flex items-center justify-center overflow-hidden mx-auto">
+<img class="w-full h-full object-cover" data-alt="A clean, minimalist high-key photograph of a modern white matte ceramic coffee mug on a neutral light grey stone surface. Studio soft-box lighting with delicate reflections and sharp enterprise product catalogue clarity." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAUJgE2eCZICC26A2vtAlgJwoGG53ynVrCt74EpuOdR__nopMcXhPcYYqdoieo0jlol6WGANisTAiPWzpDk4VRd0x8-q6Tt3UwhDn6BD-bj1x9853uGmLAkaxRmwrx7HnZ3xPpCjNtyrWs9euZHkptSWCOFdPLDEebJ-Ie1Ea0F7gpsfrXmP7niS2QKygaHhe0nuQSDbJBsUQH9IM4Xt9A3_Cu-gXabYmXzVk4Wqs7htM7VvYr0YKsasZIvyHSMB84niiePwrJdCaI"/>
+</div>
+</td>
+<td class="py-2 px-4">
+<div class="flex flex-col">
+<span class="font-medium text-on-surface hover:text-primary cursor-pointer" onclick="openDrawer('白色陶瓷杯', 'YP-202611-0001', '餐厨 / 陶瓷', '林悦', '6', '运输中', '暂未排定', '2026-11-20 14:32:08')">白色陶瓷杯</span>
+<span class="font-code-mono text-code-mono text-outline">YP-202611-0001</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="text-on-surface">餐厨 / 陶瓷</span>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded-full bg-[#E8F3FF] text-[#0052D9] text-xs flex items-center justify-center font-medium">林</span>
+<span>林悦</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-baseline gap-1">
+<span class="font-semibold text-on-surface">6</span>
+<span class="text-outline text-xs">件 / 0件在库</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<!-- Tag: 运输中 -->
+<span class="inline-flex items-center px-2 py-0.5 rounded-[2px] text-xs font-medium bg-[#F2F3FF] text-[#0052D9] border border-[#C0CFFC]">
+                    运输中
+                  </span>
+</td>
+<td class="py-2 px-3">
+<span class="font-code-mono text-outline">-</span>
+</td>
+<td class="py-2 px-3 text-outline text-xs">
+                  2026-11-20 14:32
+                </td>
+<td class="py-2 px-4 text-center">
+<div class="flex items-center justify-center gap-2">
+<button class="text-primary hover:text-[#0041AD] text-body-sm font-body-sm font-medium" onclick="openDrawer('白色陶瓷杯', 'YP-202611-0001', '餐厨 / 陶瓷', '林悦', '6', '运输中', '未分配', '2026-11-20 14:32:08')" type="button">查看档案</button>
+<span class="text-outline-variant">|</span>
+<button class="text-primary hover:text-[#0041AD] text-body-sm font-body-sm font-medium" onclick="openPptModal('白色陶瓷杯', 'YP-202611-0001')" type="button">卖点卡PPT</button>
+<span class="text-outline-variant">|</span>
+<button class="text-on-surface-variant hover:text-on-surface text-body-sm font-body-sm" onclick="toastNotification('打开编辑样品信息表单')" type="button">编辑</button>
+<span class="text-outline-variant">|</span>
+<button class="text-error hover:text-red-700 text-body-sm font-body-sm" onclick="triggerDeleteConfirm('白色陶瓷杯', 'YP-202611-0001')" type="button">删除</button>
+</div>
+</td>
+</tr>
+<!-- ROW 2: 透明收纳盒 -->
+<tr class="hover:bg-surface-container-low/60 transition-colors">
+<td class="py-2 px-3 text-center">
+<input class="rounded border-[#DCDCDC] text-primary focus:ring-0 w-4 h-4 cursor-pointer" type="checkbox"/>
+</td>
+<td class="py-2 px-2 text-center">
+<div class="w-10 h-10 rounded border border-[#E7E7E7] bg-surface-container-low flex items-center justify-center overflow-hidden mx-auto">
+<img class="w-full h-full object-cover" data-alt="A clean industrial product photograph of stackable clear acrylic storage organizers on a white matte backdrop. Bright even studio illumination showcasing transparency and precise structural seams." src="https://lh3.googleusercontent.com/aida-public/AB6AXuD6O-pQALQChMweRNFKFFe2ZMTYpRgG7Gf1f6RT1bvRjqo7Xo-skToIRaEueKGo8D1arxMkXICewHHpTrtCw1hoIeBQrDIGt1zZ_c9KMBYwZQTO1MN5hyAdsVWep37pIwRuZwMOsAeLtTPHmbGapZYk-lNNDn3NaZskQNHCb-DX1SAwjk6RYwObj2-XKufX9U4pBWG_KV3D-NkPwLcFph14jmGa8YTBkkTrNZ8Lf7XMKIJKgTataQytHk79vhHws8k36Iqc9C-5OI4"/>
+</div>
+</td>
+<td class="py-2 px-4">
+<div class="flex flex-col">
+<span class="font-medium text-on-surface hover:text-primary cursor-pointer" onclick="openDrawer('透明收纳盒', 'YP-202611-0002', '日用 / 收纳', '陈嘉', '4', '待确认入库', '待分配', '2026-11-21 09:15:40')">透明收纳盒</span>
+<span class="font-code-mono text-code-mono text-outline">YP-202611-0002</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="text-on-surface">日用 / 收纳</span>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded-full bg-[#FFF0E6] text-[#ED7B2F] text-xs flex items-center justify-center font-medium">陈</span>
+<span>陈嘉</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-baseline gap-1">
+<span class="font-semibold text-on-surface">4</span>
+<span class="text-outline text-xs">件 / 待验收</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<!-- Tag: 待确认入库 / 待签收 -->
+<span class="inline-flex items-center px-2 py-0.5 rounded-[2px] text-xs font-medium bg-[#FEF3EB] text-[#ED7B2F] border border-[#FCD4B6]">
+                    待确认入库
+                  </span>
+</td>
+<td class="py-2 px-3">
+<span class="inline-flex items-center px-1.5 py-0.5 text-xs text-outline bg-surface-container rounded border border-dashed border-outline-variant font-code-mono">待分配</span>
+</td>
+<td class="py-2 px-3 text-outline text-xs">
+                  2026-11-21 09:15
+                </td>
+<td class="py-2 px-4 text-center">
+<div class="flex items-center justify-center gap-2">
+<button class="text-primary hover:text-[#0041AD] text-body-sm font-body-sm font-medium" onclick="openDrawer('透明收纳盒', 'YP-202611-0002', '日用 / 收纳', '陈嘉', '4', '待确认入库', '待分配', '2026-11-21 09:15:40')" type="button">查看档案</button>
+<span class="text-outline-variant">|</span>
+<button class="text-[#00A870] hover:text-green-800 text-body-sm font-body-sm font-medium" onclick="toastNotification('启动入库核验质检流：正在比对4件实物外观')" type="button">入库核验</button>
+<span class="text-outline-variant">|</span>
+<button class="text-on-surface-variant hover:text-on-surface text-body-sm font-body-sm" onclick="toastNotification('打开编辑样品信息表单')" type="button">编辑</button>
+<span class="text-outline-variant">|</span>
+<button class="text-error hover:text-red-700 text-body-sm font-body-sm" onclick="triggerDeleteConfirm('透明收纳盒', 'YP-202611-0002')" type="button">删除</button>
+</div>
+</td>
+</tr>
+<!-- ROW 3: 棉质毛巾 -->
+<tr class="hover:bg-surface-container-low/60 transition-colors">
+<td class="py-2 px-3 text-center">
+<input class="rounded border-[#DCDCDC] text-primary focus:ring-0 w-4 h-4 cursor-pointer" type="checkbox"/>
+</td>
+<td class="py-2 px-2 text-center">
+<div class="w-10 h-10 rounded border border-[#E7E7E7] bg-surface-container-low flex items-center justify-center overflow-hidden mx-auto">
+<img class="w-full h-full object-cover" data-alt="A commercial product close-up of a neatly folded dense organic cotton bath towel in a soothing dove grey tone. Soft clean lighting highlighting the looped terrycloth fabric texture on a clean neutral platform." src="https://lh3.googleusercontent.com/aida-public/AB6AXuC17zZtBGWKdXYrnqJP9-6tY2a7xkW_Vx-xVKasRM4xKP5Msu9X8AD61rETlPcFn1vdvef15DguxMyPm1o0xrseoWANnwD38LCE8O7QT4HM2K3VxAyzaSt0zdgyUz_BMURPb3hY0H-ne_gtgdAduNcwMJyMuitCyQnI8lf-Wj4RwTCLCdm2z9jJHjpc8yQFdrvnUEH4t2A9NN83qich1zric0MYx4pT1ijskrG_dhr4Y29C5eV6Yf57EVy38XAPrftFn94BfkQyoQY"/>
+</div>
+</td>
+<td class="py-2 px-4">
+<div class="flex flex-col">
+<span class="font-medium text-on-surface hover:text-primary cursor-pointer" onclick="openDrawer('棉质毛巾', 'YP-202611-0003', '卫浴 / 纺织', '王欣', '10', '已签收入库', 'A-01-02', '2026-11-21 16:45:12')">棉质毛巾</span>
+<span class="font-code-mono text-code-mono text-outline">YP-202611-0003</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="text-on-surface">卫浴 / 纺织</span>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded-full bg-[#E8F8F2] text-[#00A870] text-xs flex items-center justify-center font-medium">王</span>
+<span>王欣</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-baseline gap-1">
+<span class="font-semibold text-on-surface">10</span>
+<span class="text-outline text-xs">件 / 10件在库</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<!-- Tag: 已签收入库 -->
+<span class="inline-flex items-center px-2 py-0.5 rounded-[2px] text-xs font-medium bg-[#E8F8F2] text-[#00A870] border border-[#A3E7CC]">
+                    已签收入库
+                  </span>
+</td>
+<td class="py-2 px-3">
+<span class="font-code-mono text-xs font-semibold text-primary bg-[#EBF2FF] px-2 py-0.5 rounded border border-[#C6DCFF]">A-01-02</span>
+</td>
+<td class="py-2 px-3 text-outline text-xs">
+                  2026-11-21 16:45
+                </td>
+<td class="py-2 px-4 text-center">
+<div class="flex items-center justify-center gap-2">
+<button class="text-primary hover:text-[#0041AD] text-body-sm font-body-sm font-medium" onclick="openDrawer('棉质毛巾', 'YP-202611-0003', '卫浴 / 纺织', '王欣', '10', '已签收入库', 'A-01-02', '2026-11-21 16:45:12')" type="button">查看档案</button>
+<span class="text-outline-variant">|</span>
+<button class="text-primary hover:text-[#0041AD] text-body-sm font-body-sm font-medium" onclick="openPptModal('棉质毛巾', 'YP-202611-0003')" type="button">卖点卡PPT</button>
+<span class="text-outline-variant">|</span>
+<button class="text-on-surface-variant hover:text-on-surface text-body-sm font-body-sm" onclick="toastNotification('调取货位条形码打印服务: A-01-02 条码已送至局域网标签机')" type="button">打印条码</button>
+<span class="text-outline-variant">|</span>
+<button class="text-error hover:text-red-700 text-body-sm font-body-sm" onclick="triggerDeleteConfirm('棉质毛巾', 'YP-202611-0003')" type="button">删除</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Table Pagination Footer -->
+<div class="p-3 border-t border-[#E7E7E7] bg-surface-container-lowest flex items-center justify-between text-body-sm font-body-sm">
+<div class="flex items-center gap-2 text-outline">
+<span>显示 1 到 3 条，共 3 条</span>
+<select class="border border-[#E7E7E7] rounded px-1.5 py-0.5 text-xs text-on-surface bg-surface-container-lowest">
+<option>10条/页</option>
+<option selected="">20条/页</option>
+<option>50条/页</option>
+</select>
+</div>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 flex items-center justify-center rounded border border-[#E7E7E7] text-outline disabled:opacity-40" disabled="" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="chevron_left">chevron_left</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center rounded bg-primary-container text-on-primary text-xs font-medium" type="button">1</button>
+<button class="w-7 h-7 flex items-center justify-center rounded border border-[#E7E7E7] text-outline disabled:opacity-40" disabled="" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+</div>
+</section>
+</main>
+</div>
+<!-- ==================== DRAWER: SAMPLE ARCHIVE (样品档案抽屉) ==================== -->
+<div class="fixed inset-0 bg-black/40 z-40 hidden transition-opacity" id="drawerOverlay" onclick="closeDrawer()"></div>
+<aside class="fixed right-0 top-0 h-screen bg-surface-container-lowest z-50 transform translate-x-full transition-transform duration-200 ease-in-out border-l border-[#E7E7E7] flex flex-col shadow-2xl" id="sampleDrawer" style="width: 480px; max-width: 480px;">
+<!-- Drawer Header -->
+<div class="px-space-lg py-3.5 border-b border-[#E7E7E7] flex items-center justify-between bg-surface-container-low">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary" data-icon="description">description</span>
+<span class="text-headline-sm font-headline-sm text-on-surface">样品档案全息详情</span>
+</div>
+<button class="text-outline hover:text-on-surface p-1 rounded hover:bg-surface-container" onclick="closeDrawer()" type="button">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+<!-- Drawer Scrollable Content -->
+<div class="flex-1 overflow-y-auto p- space-lg p-5 space-y-5">
+<!-- Basic Status Card -->
+<div class="bg-surface-container-lowest border border-[#E7E7E7] rounded p-4">
+<div class="flex justify-between items-start">
+<div>
+<h3 class="text-headline-sm font-headline-sm text-on-surface" id="drawerSampleName">白色陶瓷杯</h3>
+<p class="text-code-mono font-code-mono text-outline mt-0.5" id="drawerSampleCode">YP-202611-0001</p>
+</div>
+<span class="px-2 py-0.5 rounded-[2px] text-xs font-medium bg-[#F2F3FF] text-[#0052D9] border border-[#C0CFFC]" id="drawerStatusTag">
+            运输中
+          </span>
+</div>
+<div class="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-[#E7E7E7] text-body-sm font-body-sm">
+<div>
+<span class="text-outline">所属分类：</span>
+<span class="text-on-surface font-medium" id="drawerCategory">餐厨 / 陶瓷</span>
+</div>
+<div>
+<span class="text-outline">对接买手：</span>
+<span class="text-on-surface font-medium" id="drawerBuyer">林悦</span>
+</div>
+<div>
+<span class="text-outline">送样总数：</span>
+<span class="text-on-surface font-medium" id="drawerQuantity">6 件</span>
+</div>
+<div>
+<span class="text-outline">库位分配：</span>
+<span class="text-on-surface font-code-mono font-medium" id="drawerLocation">待分配</span>
+</div>
+</div>
+</div>
+<!-- Real-shot Spec & Visuals -->
+<div class="border border-[#E7E7E7] rounded p-4">
+<div class="flex items-center justify-between mb-3">
+<span class="text-title-md font-title-md font-semibold text-on-surface">规格参数与实拍检验</span>
+<span class="text-label-sm font-label-sm text-outline">已存证 2 张高清实拍</span>
+</div>
+<div class="grid grid-cols-2 gap-3 mb-3">
+<div class="border border-[#E7E7E7] rounded p-2 bg-surface-container-low text-center">
+<div class="w-full h-32 rounded overflow-hidden mb-1.5 bg-white">
+<img class="w-full h-full object-cover" data-alt="A macro studio photograph showing the edge and glaze finish of an off-white ceramic coffee cup under bright balanced lighting, clean product photography for warehouse quality inspection." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDbIwWPUOwK82IfV0xTZeUKoHkYzNaOwlzNsVMVQpQGyg64vUogCxoyMXA0c7oH-v9GSjS97V248_Lu7pgonUHPWXlC9Ez7dFy017eEXtXK88tdMoDEDM0VkEy5mElfAMrS1Af68EkgnEr0b1MxhOaCnLNRgov6X3B_YullyHpJRVnKs3zz_jx7GzvHJS2-ZneXVxb_5NhnOxRX-PpWT8Cxv3z8tUGVBYpg1nocWcN8Paenvds6RJ6cSGS5HzTrsRKj6oqHrmuuyrc"/>
+</div>
+<span class="text-xs text-outline">实拍侧角 (微距杯口)</span>
+</div>
+<div class="border border-[#E7E7E7] rounded p-2 bg-surface-container-low text-center">
+<div class="w-full h-32 rounded overflow-hidden mb-1.5 bg-white">
+<img class="w-full h-full object-cover" data-alt="A bottom angle product inspection photograph showing the bottom embossed brand seal and raw unglazed ceramic ring of a white mug, clear enterprise inventory inspection shot." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDnX5ZYKWSYIKganNom1VBp-wefaKqqTqy02UVoIz0810wrk7t6lw0uXWfUt0sGBFRtc7w6NzUeuVl4tMKHjV2EQ_xQghlVqo6pYa_agdeNH-1nMwCPSzdzvQGk7Njx8_-Kn9l8_xSXdb4kDvhkdXbQrLsgw1hFCNDn0j53-F2F1QoB1_8CwarurUtnN3MlawwsdnNhUhU3wFgjUFlizYuWdRfI0xO1C2EVDCIiQZesZKhwsiRUzbk9peqCpoWcUjh9MJbzYN16Emg"/>
+</div>
+<span class="text-xs text-outline">实拍底款 (防伪打标)</span>
+</div>
+</div>
+<div class="bg-surface-container-low p-2.5 rounded text-body-sm font-body-sm text-on-surface-variant flex flex-col gap-1">
+<div class="flex justify-between">
+<span class="text-outline">材质规格：</span>
+<span>高岭土高硅强化瓷 / 哑光釉面</span>
+</div>
+<div class="flex justify-between">
+<span class="text-outline">净重尺寸：</span>
+<span>340g / 容量380ml / 口径82mm</span>
+</div>
+</div>
+</div>
+<!-- Buyer Key Selling Points -->
+<div class="border border-[#E7E7E7] rounded p-4">
+<div class="flex items-center justify-between mb-2">
+<span class="text-title-md font-title-md font-semibold text-on-surface">买手选品卖点卡</span>
+<span class="text-xs text-primary font-medium cursor-pointer" onclick="openPptModal('当前样品', 'YP-CURRENT')">预览PPT &gt;</span>
+</div>
+<div class="text-body-sm font-body-sm text-on-surface space-y-1.5 bg-[#F9FAFC] p-3 rounded border border-[#E7E7E7]">
+<p class="leading-relaxed">1. 采用1280℃高温二次烧成技术，耐热防刮花，不挂茶渍咖啡渍。</p>
+<p class="leading-relaxed">2. 极简工业宽握把手设计，符合手掌受力曲度，握持稳定防烫。</p>
+<p class="leading-relaxed">3. 环保食品级无铅镉认证，满足日系及欧美严苛质检标淮。</p>
+</div>
+</div>
+<!-- Audit Log Trace (留痕记录) -->
+<div class="border border-[#E7E7E7] rounded p-4">
+<span class="text-title-md font-title-md font-semibold text-on-surface block mb-3">操作留痕流水 (审计链)</span>
+<ol class="relative border-l border-[#E7E7E7] ml-2 space-y-3.5 text-body-sm font-body-sm"><li class="ml-4">
+<div class="absolute -left-1.5 mt-1.5 w-3 h-3 rounded-full border-2 border-white bg-primary"></div>
+<p class="font-medium text-on-surface">系统创建待寄送样品台账</p>
+<p class="text-outline text-xs mt-0.5">2026-11-13 10:15:00 · 操作人：林悦 (买手提交)</p>
+</li>
+<li class="ml-4">
+<div class="absolute -left-1.5 mt-1.5 w-3 h-3 rounded-full border-2 border-white bg-outline"></div>
+<p class="font-medium text-on-surface">顺丰快递单号 SF1492049102 揽收中</p>
+<p class="text-outline text-xs mt-0.5">2026-11-13 14:32:08 · 快递寄出</p>
+</li>
+<li class="ml-4">
+<div class="absolute -left-1.5 mt-1.5 w-3 h-3 rounded-full border-2 border-white bg-outline"></div>
+<p class="font-medium text-on-surface">实物实拍核查与档案归档</p>
+<p class="text-outline text-xs mt-0.5">2026-11-14 09:20:00 · 周宁 (管理员)</p>
+</li></ol>
+</div>
+</div>
+<!-- Drawer Footer Actions -->
+<div class="p-3 border-t border-[#E7E7E7] bg-surface-container-low flex items-center justify-end gap-2"><button class="px-5 py-1.5 border border-[#E7E7E7] bg-surface-container-lowest text-on-surface rounded text-body-sm hover:bg-surface-container transition-colors" onclick="closeDrawer()" type="button">
+  关闭
+</button></div>
+</aside>
+<!-- ==================== MODAL: PPT PREVIEW (卖点卡PPT预览与打印入口) ==================== -->
+<div class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/60 p-4" id="pptModal">
+<div class="bg-surface-container-lowest rounded max-w-2xl w-full border border-[#E7E7E7] overflow-hidden flex flex-col shadow-2xl">
+<div class="px-4 py-3 border-b border-[#E7E7E7] flex justify-between items-center bg-surface-container-low">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary" data-icon="slideshow">slideshow</span>
+<span class="text-headline-sm font-headline-sm text-on-surface" id="pptModalTitle">卖点卡PPT预览与选品讲稿</span>
+</div>
+<button class="text-outline hover:text-on-surface" onclick="closePptModal()" type="button">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+<div class="p-6 bg-surface-container-low flex flex-col items-center">
+<!-- 16:9 Presentation Card Simulation -->
+<div class="w-full aspect-[16/9] bg-white border border-[#E7E7E7] rounded p-6 shadow-sm flex flex-col justify-between">
+<div class="flex justify-between items-start border-b border-[#E7E7E7] pb-3">
+<div>
+<span class="text-xs uppercase tracking-wider text-primary font-bold">SAMPLE PITCH CARD</span>
+<h2 class="text-xl font-bold text-on-surface mt-1" id="pptCardName">白色陶瓷杯 · 精选方案</h2>
+<p class="text-xs text-outline font-code-mono" id="pptCardCode">编号: YP-202611-0001</p>
+</div>
+<div class="px-2 py-1 bg-primary text-white text-xs font-semibold rounded">
+              A级推荐品
+            </div>
+</div>
+<div class="grid grid-cols-3 gap-4 my-2">
+<div class="border border-[#E7E7E7] rounded p-2 text-center bg-surface-container-lowest">
+<span class="material-symbols-outlined text-primary mb-1 text-xl" data-icon="verified">verified</span>
+<p class="text-xs font-bold text-on-surface">1280°高温瓷化</p>
+<p class="text-[11px] text-outline mt-0.5">防油污不渗色</p>
+</div>
+<div class="border border-[#E7E7E7] rounded p-2 text-center bg-surface-container-lowest">
+<span class="material-symbols-outlined text-primary mb-1 text-xl" data-icon="pan_tool">pan_tool</span>
+<p class="text-xs font-bold text-on-surface">人体工学握持</p>
+<p class="text-[11px] text-outline mt-0.5">隔热宽弧形把手</p>
+</div>
+<div class="border border-[#E7E7E7] rounded p-2 text-center bg-surface-container-lowest">
+<span class="material-symbols-outlined text-primary mb-1 text-xl" data-icon="eco">eco</span>
+<p class="text-xs font-bold text-on-surface">SGS环保双检</p>
+<p class="text-[11px] text-outline mt-0.5">无铅镉安全级</p>
+</div>
+</div>
+<div class="pt-2 border-t border-[#E7E7E7] flex justify-between items-center text-xs text-outline">
+<span>选品提报部门：餐厨家居采销事业部</span>
+<span>Page 01 / 01</span>
+</div>
+</div>
+</div>
+<div class="px-4 py-3 bg-surface-container-lowest border-t border-[#E7E7E7] flex justify-between items-center">
+<span class="text-xs text-outline flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px]" data-icon="print">print</span>
+          支持彩色标准A4画册模式打印输出
+        </span>
+<div class="flex items-center gap-2">
+<button class="px-3 py-1.5 border border-[#E7E7E7] rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container" onclick="closePptModal()" type="button">
+            关闭
+          </button>
+<button class="px-4 py-1.5 bg-primary-container text-on-primary rounded text-body-sm font-body-sm font-medium hover:bg-[#0041AD] inline-flex items-center gap-1" onclick="window.print()" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="local_printshop">local_printshop</span>
+            打印PPT卡
+          </button>
+</div>
+</div>
+</div>
+</div>
+<!-- ==================== MODAL: ADMIN SECOND CONFIRMATION (删除留痕二次确认) ==================== -->
+<div class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/60 p-4" id="deleteModal">
+<div class="bg-surface-container-lowest rounded max-w-md w-full border border-[#E7E7E7] overflow-hidden flex flex-col shadow-2xl">
+<div class="p-4 border-b border-[#E7E7E7] flex items-center gap-2 text-error">
+<span class="material-symbols-outlined" data-icon="warning">warning</span>
+<h3 class="text-headline-sm font-headline-sm font-semibold text-on-surface">高风险操作：样品删除二次留痕</h3>
+</div>
+<div class="p-4 space-y-3">
+<p class="text-body-sm font-body-sm text-on-surface">
+          您当前正在执行物理删除样品记录：<br/>
+<strong class="text-error font-medium" id="deleteTargetName">白色陶瓷杯 (YP-202611-0001)</strong>
+</p>
+<div class="bg-[#FFF2F2] border border-[#FFCCC7] p-2.5 rounded text-xs text-[#BA1A1A] leading-relaxed">
+<strong>系统规则约束：</strong>管理员执行删除操作将被全量记录至「操作日志」中控审计链路，包括操作人IP、数字凭证与删除原因。
+        </div>
+<div>
+<label class="block text-xs font-medium text-on-surface mb-1">
+            请输入删除原因备注 (必填留痕)：
+          </label>
+<textarea class="w-full p-2 border border-[#E7E7E7] rounded text-body-sm font-body-sm outline-none focus:border-error text-on-surface" id="deleteReasonInput" placeholder="例如：供应商样品错发，已线下报废退回..." rows="2"></textarea>
+</div>
+</div>
+<div class="p-3 bg-surface-container-low border-t border-[#E7E7E7] flex justify-end gap-2">
+<button class="px-3 py-1.5 border border-[#E7E7E7] rounded bg-white text-body-sm font-body-sm text-on-surface hover:bg-surface-container" onclick="closeDeleteConfirm()" type="button">
+          取消
+        </button>
+<button class="px-4 py-1.5 bg-error text-on-error rounded text-body-sm font-body-sm font-medium hover:bg-red-700" onclick="executeDeleteRecord()" type="button">
+          确认删除并记录审计
+        </button>
+</div>
+</div>
+</div>
+<!-- Toast Notification Overlay -->
+<div class="fixed bottom-6 right-6 bg-[#303031] text-[#F2F0F0] px-4 py-2.5 rounded shadow-lg text-body-sm font-body-sm flex items-center gap-2 transform translate-y-16 opacity-0 transition-all duration-200 z-50" id="toast">
+<span class="material-symbols-outlined text-[18px] text-[#59DEA0]" data-icon="check_circle">check_circle</span>
+<span id="toastMessage">操作执行成功</span>
+</div>
+<!-- Micro-interactions Script -->
+<script>
+    // Export dropdown toggle
+    function toggleExportDropdown() {
+      const dropdown = document.getElementById('exportDropdown');
+      dropdown.classList.toggle('hidden');
+    }
+
+    // Close export dropdown when clicking outside
+    document.addEventListener('click', function(e) {
+      const wrapper = document.getElementById('exportMenuWrapper');
+      if (wrapper && !wrapper.contains(e.target)) {
+        document.getElementById('exportDropdown')?.classList.add('hidden');
+      }
+    });
+
+    function executeExport(type) {
+      document.getElementById('exportDropdown')?.classList.add('hidden');
+      toastNotification(`导出指令已提交：【${type}】，正在后台编译数据流...`);
+    }
+
+    // Toast handler
+    let toastTimeout;
+    function toastNotification(msg) {
+      const toast = document.getElementById('toast');
+      const text = document.getElementById('toastMessage');
+      if (toast && text) {
+        text.innerText = msg;
+        toast.classList.remove('translate-y-16', 'opacity-0');
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          toast.classList.add('translate-y-16', 'opacity-0');
+        }, 2800);
+      }
+    }
+
+    // Drawer functions
+    function openDrawer(name, code, category, buyer, qty, status, location, updateTime) {
+      document.getElementById('drawerSampleName').innerText = name;
+      document.getElementById('drawerSampleCode').innerText = code;
+      document.getElementById('drawerCategory').innerText = category;
+      document.getElementById('drawerBuyer').innerText = buyer;
+      document.getElementById('drawerQuantity').innerText = qty + ' 件';
+      document.getElementById('drawerLocation').innerText = location;
+      
+      const tag = document.getElementById('drawerStatusTag');
+      tag.innerText = status;
+      if (status.includes('运输')) {
+        tag.className = "px-2 py-0.5 rounded-[2px] text-xs font-medium bg-[#F2F3FF] text-[#0052D9] border border-[#C0CFFC]";
+      } else if (status.includes('待')) {
+        tag.className = "px-2 py-0.5 rounded-[2px] text-xs font-medium bg-[#FEF3EB] text-[#ED7B2F] border border-[#FCD4B6]";
+      } else {
+        tag.className = "px-2 py-0.5 rounded-[2px] text-xs font-medium bg-[#E8F8F2] text-[#00A870] border border-[#A3E7CC]";
+      }
+
+      document.getElementById('drawerOverlay').classList.remove('hidden');
+      document.getElementById('sampleDrawer').classList.remove('translate-x-full');
+    }
+
+    function closeDrawer() {
+      document.getElementById('drawerOverlay').classList.add('hidden');
+      document.getElementById('sampleDrawer').classList.add('translate-x-full');
+    }
+
+    // PPT Preview Modal
+    function openPptModal(name, code) {
+      document.getElementById('pptCardName').innerText = `${name} · 选品卖点简报`;
+      document.getElementById('pptCardCode').innerText = `样品条码: ${code}`;
+      document.getElementById('pptModal').classList.remove('hidden');
+    }
+
+    function closePptModal() {
+      document.getElementById('pptModal').classList.add('hidden');
+    }
+
+    // Delete Confirmation Modal with audit remark
+    let currentDeleteTarget = '';
+    function triggerDeleteConfirm(name, code) {
+      currentDeleteTarget = `${name} (${code})`;
+      document.getElementById('deleteTargetName').innerText = currentDeleteTarget;
+      document.getElementById('deleteReasonInput').value = '';
+      document.getElementById('deleteModal').classList.remove('hidden');
+    }
+
+    function closeDeleteConfirm() {
+      document.getElementById('deleteModal').classList.add('hidden');
+    }
+
+    function executeDeleteRecord() {
+      const reason = document.getElementById('deleteReasonInput').value.trim();
+      if (!reason) {
+        alert('系统审计要求：必须填写删除原因备注方可核销留痕！');
+        return;
+      }
+      closeDeleteConfirm();
+      toastNotification(`管理员张主管已核准删除【${currentDeleteTarget}】，留痕审计单号已存证`);
+    }
+  </script>
+</body></html>

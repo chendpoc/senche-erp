@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
+<title>入库选择货架 - 样品仓储</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          primary: '#0052D9',
+          'primary-hover': '#0041AD',
+          'primary-light': '#F2F3FF',
+        }
+      }
+    }
+  }
+</script>
+<style>
+  body {
+    -webkit-font-smoothing: antialiased;
+    background-color: #f3f3f3;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
+    touch-action: manipulation;
+  }
+  .safe-bottom {
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+</style>
+</head>
+<body class="bg-[#f3f3f3] text-[#1b1c1c] flex justify-center min-h-screen selection:bg-[#0052D9] selection:text-white">
+<!-- Mobile Viewport Container 390px -->
+<div class="w-full max-w-[390px] min-h-screen bg-[#f3f3f3] flex flex-col relative overflow-hidden">
+<!-- Top Navigation Header -->
+<header class="sticky top-0 z-10 bg-white border-b border-[#efeded] pt-8 pb-2 px-4 flex flex-col">
+<!-- Status Bar Area & Capsule alignment placeholder -->
+<div class="flex items-center justify-between h-[44px]">
+<div class="flex items-center space-x-2">
+<span class="text-[#0052D9] text-[22px] font-bold">⊞</span>
+<span class="text-[18px] font-semibold text-[#1b1c1c] tracking-tight">样品仓储</span>
+<span class="bg-[#efeded] text-[#434654] text-[10px] px-1.5 py-0.5 rounded-[2px] ml-1">周宁 · 管理员</span>
+</div>
+<!-- MiniProgram Capsule Simulation -->
+<div class="w-[87px] h-[32px] rounded-full border border-[#E7E7E7] bg-white flex items-center justify-evenly px-1">
+<div class="flex space-x-1 items-center">
+<div class="w-1.5 h-1.5 rounded-full bg-[#1b1c1c]"></div>
+<div class="w-1.5 h-1.5 rounded-full bg-[#1b1c1c]"></div>
+<div class="w-1.5 h-1.5 rounded-full bg-[#1b1c1c]"></div>
+</div>
+<div class="w-[1px] h-3 bg-[#E7E7E7]"></div>
+<div class="w-3.5 h-3.5 rounded-full border-2 border-[#1b1c1c] flex items-center justify-center">
+<div class="w-1 h-1 rounded-full bg-[#1b1c1c]"></div>
+</div>
+</div>
+</div>
+<!-- Tabs -->
+<div class="flex items-center mt-2 border-b border-[#efeded]">
+<div class="flex-1 py-2 text-center text-[#666666] text-[15px]">样品库</div>
+<div class="flex-1 py-2 text-center text-[#0052D9] text-[16px] font-semibold relative">
+        签收入库
+        <span class="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-[3px] bg-[#0052D9] rounded-full"></span>
+</div>
+<div class="flex-1 py-2 text-center text-[#666666] text-[16px]">操作日志</div>
+</div>
+</header>
+<!-- NoticeBar -->
+<div class="bg-[#FFFBE6] px-4 py-2 border-b border-[#FFE58F] flex items-start space-x-2">
+<svg class="w-4 h-4 text-[#ED7B2F] shrink-0 mt-0.5" fill="currentColor" viewbox="0 0 16 16">
+<path d="M8 1a7 7 0 100 14A7 7 0 008 1zm0 3a.9.9 0 110 1.8A.9.9 0 018 4zm1 7.5a.75.75 0 01-1.5 0v-4a.75.75 0 011.5 0v4z"></path>
+</svg>
+<p class="text-[12px] text-[#784600] leading-snug">
+      注：物流已签收不代表管理员已确认入库，请核验实物后入库。
+    </p>
+</div>
+<!-- Underlying Receipt Check-in Form Page (Active Item: 白色陶瓷杯 350ml) -->
+<main class="flex-1 px-4 pt-3 pb-8 space-y-3">
+<!-- Form Card Container -->
+<div class="bg-white rounded-xl p-4 border border-[#efeded] shadow-sm space-y-3.5">
+<div class="flex items-start justify-between border-b border-[#efeded] pb-3">
+<div>
+<h2 class="text-[16px] font-semibold text-[#1b1c1c]">样品入库核验</h2>
+<p class="text-[12px] text-[#434654] mt-0.5">白色陶瓷杯350ml <span class="text-[#0052D9] font-medium font-mono">(YP-202611-0001)</span></p>
+</div>
+<span class="bg-[#F2F3FF] text-[#0052D9] border border-[#C0CFFC] text-[11px] px-1.5 py-0.5 rounded-[2px]">待核验</span>
+</div>
+<!-- Quantity Comparison Box -->
+<div class="bg-[#F9F9F9] rounded-lg p-3 border border-[#efeded] space-y-3">
+<div class="flex items-center justify-between text-[14px]">
+<span class="text-[#434654]">寄样申报数量</span>
+<span class="text-[16px] font-semibold text-[#1b1c1c]">3 <span class="text-[12px] text-[#434654] font-normal">件 (送样买手：林悦)</span></span>
+</div>
+<div class="h-[0.5px] bg-[#efeded]"></div>
+<div class="flex items-center justify-between">
+<span class="text-[14px] text-[#1b1c1c] font-medium">实收数量</span>
+<!-- Stepper Component (3件) -->
+<div class="inline-flex items-center border border-[#c3c6d7] rounded bg-white overflow-hidden">
+<button class="w-9 h-8 flex items-center justify-center text-[#1b1c1c] active:bg-[#efeded]" type="button">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 16 16"><rect height="2" rx="1" width="16" y="7"></rect></svg>
+</button>
+<div class="w-12 h-8 flex items-center justify-center font-mono text-[15px] font-semibold border-x border-[#c3c6d7] bg-[#FAFAFA]">
+              3
+            </div>
+<button class="w-9 h-8 flex items-center justify-center text-[#0052D9] active:bg-[#efeded]" type="button">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 16 16"><rect height="2" rx="1" width="16" y="7"></rect><rect height="16" rx="1" width="2" x="7"></rect></svg>
+</button>
+</div>
+</div>
+</div>
+<!-- Location Picker Field (Highlighted / Triggered State) -->
+<div>
+<label class="block text-[12px] font-medium text-[#434654] mb-1.5">分配仓储货位</label>
+<div class="flex items-center justify-between bg-[#F2F3FF] border-2 border-[#0052D9] rounded-lg px-3 py-2.5 cursor-pointer">
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-[#0052D9] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"></path>
+<polyline points="9 22 9 12 15 12 15 22"></polyline>
+</svg>
+<span class="text-[14px] text-[#0052D9] font-semibold">请选择货架货位</span>
+</div>
+<svg class="w-4 h-4 text-[#0052D9] transform rotate-90" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<polyline points="9 18 15 12 9 6"></polyline>
+</svg>
+</div>
+</div>
+<!-- Exception Memo -->
+<div>
+<label class="block text-[12px] font-medium text-[#434654] mb-1.5">异常/破损说明 (选填)</label>
+<div class="w-full rounded-lg border border-[#c3c6d7] bg-white p-2.5 text-[13px] text-[#737686] h-16 leading-relaxed">
+          若实物存在少件、外包装变形、破损等异常情况在此填写...
+        </div>
+</div>
+<!-- Operator Stamp -->
+<div class="pt-1 flex items-center justify-between text-[11px] text-[#737686] border-t border-[#efeded]">
+<span>入库执行人：<strong class="text-[#1b1c1c] font-medium">周宁 (管理员)</strong></span>
+<span>核验时间：确认时记录</span>
+</div>
+</div>
+</main>
+<!-- Semi-transparent Dimming Backdrop Overlay -->
+<div class="absolute inset-0 z-40 bg-black/55 backdrop-blur-[0.5px]"></div>
+<!-- TDesign Standard Bottom Popup / ActionSheet for Shelf Selection -->
+<div class="absolute inset-x-0 bottom-0 z-50 bg-white rounded-t-2xl shadow-2xl flex flex-col border-t border-[#efeded]">
+<!-- Drawer Header Drag Handle -->
+<div class="w-10 h-1 bg-[#efeded] rounded-full mx-auto mt-2.5 mb-1"></div>
+<!-- Modal Header -->
+<div class="px-4 py-3 flex items-center justify-between border-b border-[#efeded]">
+<h3 class="text-[16px] font-semibold text-[#1b1c1c]">选择货架</h3>
+<div class="flex items-center space-x-3">
+<!-- Manage Shelf Link Entry -->
+<a class="text-[13px] font-medium text-[#0052D9] hover:underline flex items-center" href="javascript:void(0)">
+<span>管理货架</span>
+<svg class="w-3.5 h-3.5 ml-0.5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<polyline points="9 18 15 12 9 6"></polyline>
+</svg>
+</a>
+<!-- Close Button (✕) -->
+<button class="w-7 h-7 rounded-full flex items-center justify-center text-[#737686] hover:bg-[#efeded] active:scale-95 transition-transform" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M18 6L6 18M6 6l12 12"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- Shelf Radio Selection List -->
+<div class="p-4 space-y-2.5">
+<!-- Item 1: A-01 (Selected) -->
+<label class="flex items-center justify-between p-3.5 rounded-xl border-2 border-[#0052D9] bg-[#F2F3FF] cursor-pointer transition-colors shadow-sm">
+<div class="flex items-center space-x-3">
+<!-- Active Radio Ring with Checkmark -->
+<div class="w-5 h-5 rounded-full bg-[#0052D9] flex items-center justify-center text-white shrink-0">
+<svg class="w-3 h-3" fill="currentColor" viewbox="0 0 16 16">
+<path d="M13.485 3.515a1 1 0 01.03 1.414l-6.5 6.646a1 1 0 01-1.444.004L2.485 8.485a1 1 0 111.414-1.414L6.354 9.53l5.717-5.985a1 1 0 011.414-.03z"></path>
+</svg>
+</div>
+<div>
+<div class="flex items-center space-x-2">
+<span class="text-[15px] font-semibold text-[#0052D9]">A-01 货架</span>
+<span class="bg-[#0052D9] text-white text-[10px] font-medium px-1.5 py-0.5 rounded-[2px]">当前选择</span>
+</div>
+<p class="text-[12px] text-[#434654] mt-0.5">当前存放 <span class="font-semibold text-[#0052D9]">2</span> 件样品 · 容量充足</p>
+</div>
+</div>
+<div class="text-[12px] font-mono font-medium text-[#0052D9] bg-white px-2 py-1 rounded border border-[#C0CFFC]">
+          A-01
+        </div>
+</label>
+<!-- Item 2: A-02 (Unselected) -->
+<label class="flex items-center justify-between p-3.5 rounded-xl border border-[#efeded] bg-[#F9F9F9] hover:bg-white cursor-pointer transition-colors">
+<div class="flex items-center space-x-3">
+<!-- Unchecked Radio Circle -->
+<div class="w-5 h-5 rounded-full border-2 border-[#c3c6d7] bg-white shrink-0"></div>
+<div>
+<div class="flex items-center space-x-2">
+<span class="text-[15px] font-medium text-[#1b1c1c]">A-02 货架</span>
+</div>
+<p class="text-[12px] text-[#737686] mt-0.5">当前存放 <span class="font-medium text-[#1b1c1c]">1</span> 件样品</p>
+</div>
+</div>
+<div class="text-[12px] font-mono text-[#737686] bg-[#efeded] px-2 py-1 rounded">
+          A-02
+        </div>
+</label>
+<!-- Item 3: B-01 (Unselected / Empty) -->
+<label class="flex items-center justify-between p-3.5 rounded-xl border border-[#efeded] bg-[#F9F9F9] hover:bg-white cursor-pointer transition-colors">
+<div class="flex items-center space-x-3">
+<!-- Unchecked Radio Circle -->
+<div class="w-5 h-5 rounded-full border-2 border-[#c3c6d7] bg-white shrink-0"></div>
+<div>
+<div class="flex items-center space-x-2">
+<span class="text-[15px] font-medium text-[#1b1c1c]">B-01 货架</span>
+<span class="bg-[#efeded] text-[#737686] text-[10px] px-1.5 py-0.5 rounded-[2px]">空置</span>
+</div>
+<p class="text-[12px] text-[#737686] mt-0.5">暂无样品 / 空货架</p>
+</div>
+</div>
+<div class="text-[12px] font-mono text-[#737686] bg-[#efeded] px-2 py-1 rounded">
+          B-01
+        </div>
+</label>
+</div>
+<!-- Prompt / Tip Row -->
+<div class="px-4 py-1 text-center">
+<span class="text-[11px] text-[#737686]">提示：点击“确定”将选定货位回填至表单，入库尚未提交</span>
+</div>
+<!-- Bottom Action CTA Buttons -->
+<div class="p-4 pt-2 border-t border-[#efeded] bg-white grid grid-cols-2 gap-3 safe-bottom">
+<button class="w-full h-11 rounded-lg border border-[#c3c6d7] text-[#1b1c1c] text-[15px] font-medium active:bg-[#efeded] transition-colors" type="button">
+        取消
+      </button>
+<button class="w-full h-11 rounded-lg bg-[#0052D9] text-white text-[15px] font-medium active:bg-[#0041AD] transition-colors shadow-sm" type="button">
+        确定
+      </button>
+</div>
+</div>
+</div>
+</body></html>

@@ -1,0 +1,243 @@
+{
+  "project": "4490546124395143594",
+  "screens": [
+    {
+      "page": "A1",
+      "title": "A1 管理员·样品库及档案",
+      "screen": "projects/4490546124395143594/screens/ed9309ce76a84e6c916e404407e2626c",
+      "html": "A1.html",
+      "screenshot": "A1.png"
+    },
+    {
+      "page": "A2",
+      "title": "A2 管理员·签收入库",
+      "screen": "projects/4490546124395143594/screens/3b3778d2bffe440d87447e1a6622705c",
+      "html": "A2.html",
+      "screenshot": "A2.png"
+    },
+    {
+      "page": "B1",
+      "title": "B1 买手·他人样品档案",
+      "screen": "projects/4490546124395143594/screens/c32b31196ecf4d368a56f9c2e645cc10",
+      "html": "B1.html",
+      "screenshot": "B1.png"
+    },
+    {
+      "page": "C1",
+      "title": "C1 分类管理 (Mobile)",
+      "screen": "projects/4490546124395143594/screens/3c22d38c769d4d8b9501a2b7e70c5f18",
+      "html": "C1.html",
+      "screenshot": "C1.png"
+    },
+    {
+      "page": "C2",
+      "title": "C2 分类管理·新增子分类 (Mobile)",
+      "screen": "projects/4490546124395143594/screens/a0de81e66bee4027a4bf2bab8dcc0a93",
+      "html": "C2.html",
+      "screenshot": "C2.png"
+    },
+    {
+      "page": "C3",
+      "title": "C3 删除空分类确认 (Mobile)",
+      "screen": "projects/4490546124395143594/screens/0595e67e60864a609047a12ab732d10e",
+      "html": "C3.html",
+      "screenshot": "C3.png"
+    },
+    {
+      "page": "D1",
+      "title": "D1 管理员·操作日志",
+      "screen": "projects/4490546124395143594/screens/b4216e30a1764cfbb044b6ee7d22d638",
+      "html": "D1.html",
+      "screenshot": "D1.png"
+    },
+    {
+      "page": "D2",
+      "title": "D2 样品·操作记录",
+      "screen": "projects/4490546124395143594/screens/8c45e82560dd419a9f0e2eeeec81acf4",
+      "html": "D2.html",
+      "screenshot": "D2.png"
+    },
+    {
+      "page": "H1",
+      "title": "H1 货架管理 (Mobile)",
+      "screen": "projects/4490546124395143594/screens/5d8c11be63114b49a444ff3125357a2c",
+      "html": "H1.html",
+      "screenshot": "H1.png"
+    },
+    {
+      "page": "H2",
+      "title": "H2 新增货架 (Mobile)",
+      "screen": "projects/4490546124395143594/screens/50e9f053dee9440284a6cb68189b62c4",
+      "html": "H2.html",
+      "screenshot": "H2.png"
+    },
+    {
+      "page": "H3",
+      "title": "H3 删除空货架确认 (Mobile)",
+      "screen": "projects/4490546124395143594/screens/f7867872096e4a8e8183a7d0996ab9b5",
+      "html": "H3.html",
+      "screenshot": "H3.png"
+    },
+    {
+      "page": "H4",
+      "title": "H4 货架二维码 (Mobile)",
+      "screen": "projects/4490546124395143594/screens/ea5101e1e8b8416b9b8d1b5ed3fcdd8b",
+      "html": "H4.html",
+      "screenshot": "H4.png"
+    },
+    {
+      "page": "H5",
+      "title": "H5 入库选择货架 (Mobile)",
+      "screen": "projects/4490546124395143594/screens/bbdcff2586c94abe80a90145b816c5bd",
+      "html": "H5.html",
+      "screenshot": "H5.png"
+    },
+    {
+      "page": "M1",
+      "title": "M1F 买手样品库",
+      "screen": "projects/4490546124395143594/screens/d2039b33f8a746bca2a01fe02d30543f",
+      "html": "M1.html",
+      "screenshot": "M1.png"
+    },
+    {
+      "page": "M2",
+      "title": "M2F 样品填报",
+      "screen": "projects/4490546124395143594/screens/484a51a9388e4873864211ab5822853d",
+      "html": "M2.html",
+      "screenshot": "M2.png"
+    },
+    {
+      "page": "M3",
+      "title": "M3F 买手本人样品档案",
+      "screen": "projects/4490546124395143594/screens/ad23d4f0b97b4985b0929561773c84d9",
+      "html": "M3.html",
+      "screenshot": "M3.png"
+    },
+    {
+      "page": "M4",
+      "title": "M4F 货架样品",
+      "screen": "projects/4490546124395143594/screens/206ad1c98d954dd4a83b49cda721bff7",
+      "html": "M4.html",
+      "screenshot": "M4.png"
+    },
+    {
+      "page": "R0",
+      "title": "R0 微信登录",
+      "screen": "projects/4490546124395143594/screens/1a2c31c4127d4c61a89795ca5aa54bc6",
+      "html": "R0.html",
+      "screenshot": "R0.png"
+    },
+    {
+      "page": "S1",
+      "title": "S1 待寄出·确认寄出",
+      "screen": "projects/4490546124395143594/screens/a9e721e8cc0341569e51c220177794fa",
+      "html": "S1.html",
+      "screenshot": "S1.png"
+    },
+    {
+      "page": "S10",
+      "title": "S10 搜索无结果",
+      "screen": "projects/4490546124395143594/screens/385a2211dacd4ae8a981a0fd818ab255",
+      "html": "S10.html",
+      "screenshot": "S10.png"
+    },
+    {
+      "page": "S11",
+      "title": "S11 图片分组预览",
+      "screen": "projects/4490546124395143594/screens/41d6b646e42c4d85af3f36435a321267",
+      "html": "S11.html",
+      "screenshot": "S11.png"
+    },
+    {
+      "page": "S12",
+      "title": "S12 标记包裹异常",
+      "screen": "projects/4490546124395143594/screens/b80327aa868b43e78472fa29bd8d08fe",
+      "html": "S12.html",
+      "screenshot": "S12.png"
+    },
+    {
+      "page": "S2",
+      "title": "S2 物流流转·待管理员入库",
+      "screen": "projects/4490546124395143594/screens/bbdd9f12a92a45d09c905970ef8f8cc0",
+      "html": "S2.html",
+      "screenshot": "S2.png"
+    },
+    {
+      "page": "S3",
+      "title": "S3 批量入库·逐项确认",
+      "screen": "projects/4490546124395143594/screens/96d2a9e5353c4c4a8aff96fc49a9742f",
+      "html": "S3.html",
+      "screenshot": "S3.png"
+    },
+    {
+      "page": "S4",
+      "title": "S4 删除确认",
+      "screen": "projects/4490546124395143594/screens/0a0ca6948f034ef6b460b596b5f82fda",
+      "html": "S4.html",
+      "screenshot": "S4.png"
+    },
+    {
+      "page": "S5",
+      "title": "S5 管理员编辑",
+      "screen": "projects/4490546124395143594/screens/9068998282f7452b8716e97cb31c3f84",
+      "html": "S5.html",
+      "screenshot": "S5.png"
+    },
+    {
+      "page": "S6",
+      "title": "S6 分类筛选",
+      "screen": "projects/4490546124395143594/screens/b0a81064ea2e47e8a09cf8fb336d5b6b",
+      "html": "S6.html",
+      "screenshot": "S6.png"
+    },
+    {
+      "page": "S7",
+      "title": "S7 样品二维码",
+      "screen": "projects/4490546124395143594/screens/0b74a40818f64299bf9c689a1fb95cc9",
+      "html": "S7.html",
+      "screenshot": "S7.png"
+    },
+    {
+      "page": "S8",
+      "title": "S8 卖点卡预览",
+      "screen": "projects/4490546124395143594/screens/f9591fe5905a421dada8a5b7ee9765be",
+      "html": "S8.html",
+      "screenshot": "S8.png"
+    },
+    {
+      "page": "S9",
+      "title": "S9 删除后审计追溯",
+      "screen": "projects/4490546124395143594/screens/e8c14fac78a1469db1953355d9e17940",
+      "html": "S9.html",
+      "screenshot": "S9.png"
+    },
+    {
+      "page": "W1",
+      "title": "W1 样品台账 (已修正)",
+      "screen": "projects/4490546124395143594/screens/81a2d26b0d58498f90f5e1c88c0a0884",
+      "html": "W1.html",
+      "screenshot": "W1.png"
+    },
+    {
+      "page": "W2",
+      "title": "W2 签收入库 (已修正)",
+      "screen": "projects/4490546124395143594/screens/a1af791accea444e8f6bbe9989e89d82",
+      "html": "W2.html",
+      "screenshot": "W2.png"
+    },
+    {
+      "page": "W3",
+      "title": "W3 基础管理 (已修正)",
+      "screen": "projects/4490546124395143594/screens/d3ad6ea9962d4b9da9a4854a39e25804",
+      "html": "W3.html",
+      "screenshot": "W3.png"
+    },
+    {
+      "page": "W4",
+      "title": "W4 操作日志 (已修正)",
+      "screen": "projects/4490546124395143594/screens/6208d7a5ad7b4450a3cb7874ded157d9",
+      "html": "W4.html",
+      "screenshot": "W4.png"
+    }
+  ]
+}

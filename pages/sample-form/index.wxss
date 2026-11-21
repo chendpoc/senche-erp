@@ -1,0 +1,3 @@
+@import '../../styles/sample.wxss';
+.photo-item { position: relative; }.remove-photo { position: absolute; right: -8rpx; top: -8rpx; background: #3d4b5d; color: white; border: 3rpx solid white; border-radius: 50%; padding: 4rpx; }
+.add-photo { width: 178rpx; height: 178rpx; border: 1rpx dashed #aab9ce; border-radius: 12rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12rpx; color: #748297; font-size: 22rpx; background: #f7f9fc; }.form-error { color: #b82f27; background: #fff0ed; padding: 24rpx; border-radius: 12rpx; }

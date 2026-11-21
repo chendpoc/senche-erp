@@ -1,0 +1,241 @@
+[
+  {
+    "page": "B1",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      551,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "M1",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      739,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "M2",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      360,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "M3",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      465,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "R0",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      739,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S1",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S10",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S2",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S4",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S6",
+    "directory": "stitch_tdesign_v1",
+    "pngSize": null,
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "A1",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      739,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "A2",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      739,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "D1",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "D2",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      601,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "M4",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      739,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S11",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S12",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S3",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S5",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      314,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S7",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S8",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  },
+  {
+    "page": "S9",
+    "directory": "stitch_tdesign_v1 2",
+    "pngSize": [
+      706,
+      1600
+    ],
+    "htmlMatchesCurrent": true,
+    "pngMatchesCurrent": false,
+    "hasStaticMarker": true
+  }
+]

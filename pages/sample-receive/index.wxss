@@ -1,0 +1,2 @@
+@import '../../styles/sample.wxss';
+.selection-heading { margin: 30rpx 0 24rpx; font-size: 25rpx; }.receive-card.selected { border-color: #8cb4ee; }.entry-name { font-size: 28rpx; font-weight: 600; margin-bottom: 8rpx; }.receipt-fields { border-top: 1rpx solid #e8ecf2; margin-top: 26rpx; }.success-state { padding-top: 90rpx; text-align: center; }.success-symbol { color: #008858; margin-bottom: 32rpx; }.return-button { margin: 40rpx 0; }

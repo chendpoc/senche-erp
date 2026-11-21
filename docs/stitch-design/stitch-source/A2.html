@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
+<title>A2 管理员·签收入库</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=PingFang+SC,+Microsoft+YaHei,+system-ui,+sans-serif:wght@100..900&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-surface-variant": "#434654",
+            "inverse-primary": "#b4c5ff",
+            "on-surface": "#1b1c1c",
+            "surface": "#fbf9f9",
+            "surface-bright": "#fbf9f9",
+            "primary": "#0052d9",
+            "on-background": "#1b1c1c",
+            "on-error-container": "#93000a",
+            "error-container": "#ffdad6",
+            "tertiary-fixed-dim": "#ffb68d",
+            "surface-container-high": "#e9e8e7",
+            "on-primary": "#ffffff",
+            "on-tertiary-fixed": "#331200",
+            "surface-container-lowest": "#ffffff",
+            "surface-container": "#efeded",
+            "tertiary-container": "#9a4500",
+            "on-secondary-fixed-variant": "#005234",
+            "inverse-on-surface": "#f2f0f0",
+            "tertiary-fixed": "#ffdbc9",
+            "outline-variant": "#c3c6d7",
+            "on-primary-fixed": "#00174b",
+            "surface-variant": "#e3e2e2",
+            "on-tertiary": "#ffffff",
+            "primary-fixed": "#dbe1ff",
+            "on-primary-container": "#cbd6ff",
+            "on-secondary-fixed": "#002112",
+            "primary-fixed-dim": "#b4c5ff",
+            "background": "#f3f3f3",
+            "on-secondary-container": "#00734b",
+            "primary-container": "#0052d9",
+            "secondary-container": "#78fbbb",
+            "on-tertiary-fixed-variant": "#763300",
+            "secondary-fixed": "#78fbbb",
+            "secondary": "#006c47",
+            "surface-container-highest": "#e3e2e2",
+            "surface-dim": "#dbdad9",
+            "surface-tint": "#0052d9",
+            "outline": "#737686",
+            "inverse-surface": "#303031",
+            "on-primary-fixed-variant": "#003ea8",
+            "surface-container-low": "#f5f3f3",
+            "on-secondary": "#ffffff",
+            "tertiary": "#753300",
+            "on-tertiary-container": "#ffcdb3",
+            "error": "#e34d59",
+            "on-error": "#ffffff",
+            "secondary-fixed-dim": "#59dea0"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.375rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-sm": "8px",
+            "space-xs": "4px",
+            "space-xl": "24px",
+            "gutter": "12px",
+            "margin": "16px",
+            "space-md": "12px",
+            "space-lg": "16px"
+          },
+          "fontFamily": {
+            "code-mono": ["\"SF Mono, Menlo, Consolas, monospace\""],
+            "headline-lg": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "label-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "body-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "label-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "body-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "headline-sm": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "title-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "headline-md": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""],
+            "body-lg": ["\"PingFang SC, Microsoft YaHei, system-ui, sans-serif\""]
+          },
+          "fontSize": {
+            "code-mono": ["13px", {"lineHeight": "18px", "fontWeight": "500"}],
+            "headline-lg": ["20px", {"lineHeight": "28px", "fontWeight": "600"}],
+            "label-md": ["12px", {"lineHeight": "16px", "fontWeight": "500"}],
+            "body-sm": ["12px", {"lineHeight": "18px", "fontWeight": "400"}],
+            "label-sm": ["10px", {"lineHeight": "14px", "fontWeight": "400"}],
+            "body-md": ["14px", {"lineHeight": "20px", "fontWeight": "400"}],
+            "headline-sm": ["16px", {"lineHeight": "24px", "fontWeight": "600"}],
+            "title-md": ["15px", {"lineHeight": "22px", "fontWeight": "500"}],
+            "headline-md": ["18px", {"lineHeight": "26px", "fontWeight": "600"}],
+            "body-lg": ["16px", {"lineHeight": "24px", "fontWeight": "400"}]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      -webkit-font-smoothing: antialiased;
+      background-color: #f3f3f3;
+      touch-action: manipulation;
+    }
+    /* iOS Safe area utility fallback */
+    .safe-top {
+      padding-top: max(44px, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(20px, env(safe-area-inset-bottom));
+    }
+    /* Stepper button disabled */
+    .stepper-btn:active {
+      background-color: #e3e2e2;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-[#f3f3f3] text-on-surface flex justify-center min-h-screen selection:bg-primary selection:text-white">
+<!-- Mobile Viewport Frame (390px fixed container for WeChat MiniProgram simulator) -->
+<div class="w-full max-w-[390px] min-h-screen bg-[#f3f3f3] flex flex-col relative overflow-hidden">
+<!-- Top Navigation Header (TDesign WeChat MP Navigation Bar) -->
+<header class="sticky top-0 z-40 bg-surface-container-lowest border-b border-surface-container pt-8 pb-2 px-margin flex flex-col">
+<!-- Status Bar Area & Capsule alignment placeholder -->
+<div class="flex items-center justify-between h-[44px]">
+<div class="flex items-center space-x-2">
+<span class="material-symbols-outlined text-primary text-[22px]" data-icon="qr_code_scanner">qr_code_scanner</span>
+<span class="text-headline-md font-headline-md text-on-surface tracking-tight">样品仓储</span>
+<span class="bg-surface-container text-on-surface-variant font-label-sm text-label-sm px-1.5 py-0.5 rounded-[2px] ml-1">周宁 · 管理员</span>
+</div>
+<!-- WeChat Native Capsule Simulation (87px * 32px) -->
+<div class="w-[87px] h-[32px] rounded-full border border-[#E7E7E7] bg-white flex items-center justify-evenly px-1">
+<svg class="w-4 h-4 text-on-surface" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="5" cy="12" r="2"></circle>
+<circle cx="12" cy="12" r="2"></circle>
+<circle cx="19" cy="12" r="2"></circle>
+</svg>
+<div class="w-[1px] h-3 bg-[#E7E7E7]"></div>
+<svg class="w-4 h-4 text-on-surface" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="7"></circle>
+<circle cx="12" cy="12" r="2.5"></circle>
+</svg>
+</div>
+</div>
+<!-- Segmented Tabs (TDesign Tabs) -->
+<div class="flex items-center mt-2 border-b border-surface-container">
+<button class="flex-1 py-2 text-center text-on-surface-variant font-title-md text-title-md relative" type="button">
+          样品库
+        </button>
+<button class="flex-1 py-2 text-center text-primary font-headline-sm text-headline-sm relative" type="button">
+          签收入库
+          <span class="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-[3px] bg-primary rounded-full"></span>
+</button>
+</div>
+</header>
+<!-- TDesign NoticeBar -->
+<div class="bg-[#FFFBE6] px-margin py-2 border-b border-[#FFE58F] flex items-start space-x-2">
+<svg class="w-4 h-4 text-[#ED7B2F] shrink-0 mt-0.5" fill="currentColor" viewbox="0 0 16 16">
+<path d="M8 1a7 7 0 100 14A7 7 0 008 1zm0 3a.9.9 0 110 1.8A.9.9 0 018 4zm1 7.5a.75.75 0 01-1.5 0v-4a.75.75 0 011.5 0v4z"></path>
+</svg>
+<p class="font-label-md text-label-md text-[#784600] leading-snug">
+        注：物流已签收不代表管理员已确认入库，请核验实物后入库。
+      </p>
+</div>
+<!-- Main Content Area -->
+<main class="flex-1 px-margin pt-3 pb-24 space-y-3">
+<!-- Batch Action Header Cell -->
+<div class="bg-surface-container-lowest rounded-xl p-3 flex items-center justify-between border border-surface-container">
+<label class="flex items-center space-x-2 cursor-pointer">
+<input checked="" class="w-[18px] h-[18px] rounded-[2px] text-primary focus:ring-0 border-outline-variant cursor-pointer" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">全选待入库 (共 2 件)</span>
+</label>
+<button class="bg-primary text-white font-title-md text-[13px] px-3 py-1.5 rounded-lg active:bg-[#0041ad] transition-colors flex items-center space-x-1" type="button">
+<span>批量确认入库</span>
+<span class="bg-white/20 text-white rounded-full px-1.5 py-0.2 text-label-sm font-label-sm">2</span>
+</button>
+</div>
+<!-- Sample List Card 1 (Marked as Selected) -->
+<div class="bg-surface-container-lowest rounded-xl p-3 border border-surface-container space-y-2.5">
+<div class="flex items-start space-x-2.5">
+<input checked="" class="mt-1 w-[18px] h-[18px] rounded-[2px] text-primary focus:ring-0 border-outline-variant" type="checkbox"/>
+<!-- Sample Thumbnail Image -->
+<div class="w-12 h-12 rounded bg-[#EFEFEF] overflow-hidden shrink-0 border border-surface-container flex items-center justify-center">
+<img class="w-full h-full object-cover" data-alt="A clean top-down product photography of a modern minimalist Japanese matte ceramic mug resting on a pure light grey tabletop with soft studio shadows. The ceramic texture is subtle and organic, fitting high-end warehouse catalog display in an enterprise tracking application. Colors remain neutral white, warm grey, and clean industrial lighting." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBBQvNMBzewd_jmxIC_zzNTVWuZumgljzVtcYNKzyIGNMk_No77x1CM3zDtNuHdbETpU0NvfpIhQQJe7WISExRpW8vuQP9UX8-FGumcADdoNkfalnQKVZGNqbV4xn063Y3PqWEfNNSpCphJI6vCTJg5jpmBdJ0m51HklzlkXvfqGruZOWbxaLHz9s2K82R12cXC9pZvTnOLfLR_-Lt98w69YTOKp3BLTPn5QTvoAFSd82KbKXrjCgwAyfF9pK4hbfA0wU3TLqaLEUY"/>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-1">
+<h3 class="font-title-md text-title-md text-on-surface truncate">日式哑光陶瓷马克杯</h3>
+<span class="shrink-0 bg-[#F2F3FF] text-primary border border-[#C0CFFC] text-label-sm font-label-md px-1.5 py-0.5 rounded-[2px]">运输中</span>
+</div>
+<p class="font-code-mono text-code-mono text-on-surface-variant">YP-202611-0001</p>
+</div>
+</div>
+<!-- Sample Details Grid -->
+<div class="bg-[#F8F8F8] rounded p-2 text-label-md font-body-sm text-on-surface-variant space-y-1">
+<div class="flex justify-between">
+<span>申报数量：<strong class="text-on-surface">2 件</strong></span>
+<span>提交人：买手-林悦</span>
+</div>
+<div class="flex justify-between">
+<span class="truncate">顺丰速运: SF14992837492</span>
+<span class="text-[#0052D9] font-medium shrink-0">已达前台</span>
+</div>
+</div>
+<!-- Action Strip -->
+<div class="flex items-center justify-end space-x-3 pt-1 border-t border-surface-container">
+<button class="text-on-surface-variant font-title-md text-[13px] px-2 py-1 rounded hover:bg-surface-container active:scale-[0.98]" type="button">
+            标记异常
+          </button>
+<button class="bg-primary text-white font-title-md text-[13px] px-3 py-1 rounded active:bg-[#0041AD]" type="button">
+            确认入库
+          </button>
+</div>
+</div>
+<!-- Sample List Card 2 (Active Target for Popup) -->
+<div class="bg-surface-container-lowest rounded-xl p-3 border-2 border-primary/40 space-y-2.5 relative">
+<div class="absolute -top-2 right-3 bg-primary text-white font-label-sm text-[10px] px-1.5 py-0.5 rounded shadow-sm">
+          正在核验
+        </div>
+<div class="flex items-start space-x-2.5">
+<input checked="" class="mt-1 w-[18px] h-[18px] rounded-[2px] text-primary focus:ring-0 border-outline-variant" type="checkbox"/>
+<div class="w-12 h-12 rounded bg-[#EFEFEF] overflow-hidden shrink-0 border border-surface-container flex items-center justify-center">
+<img class="w-full h-full object-cover" data-alt="A crisp, high clarity studio product shot of a transparent acrylic desktop storage organizer with clear geometric drawers, arranged cleanly on an off-white display pedestal. The surface reflections are soft, clean, and modern without glare, emphasizing standard industrial inspection lighting and accurate specimen representation." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA3GZDhlfmxZnIZK2nbkZIXeV6yChCIsWpnEOBu2aXvHphc7zhrxjtKUOV2Y-clRV6RzEgBwG5lMEdUdXCahsYc8DTH47OCCXvnwLTMA5932xW8g-P2NjfcgxVyFAIbIokdTLiyZyPavCTPQ7WoF2XhM3jTMqvDnbEtS-YfPFoKCY8x-eDkk-d96oFgZIVmxt8_XHIRoYx2cgQ_kvg3amjN9z6L5FAK15ge8V1qC_3YS1x84mRVH4kPwqozihZlzBZMUU56TTts4x8"/>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-1">
+<h3 class="font-title-md text-title-md text-on-surface truncate">透明亚克力收纳盒</h3>
+<span class="shrink-0 bg-[#F2F3FF] text-primary border border-[#C0CFFC] text-label-sm font-label-md px-1.5 py-0.5 rounded-[2px]">运输中</span>
+</div>
+<p class="font-code-mono text-code-mono text-on-surface-variant">YP-202611-0002</p>
+</div>
+</div>
+<!-- Sample Details Grid -->
+<div class="bg-[#F8F8F8] rounded p-2 text-label-md font-body-sm text-on-surface-variant space-y-1">
+<div class="flex justify-between">
+<span>申报数量：<strong class="text-on-surface">4 件</strong></span>
+<span>提交人：买手-周明</span>
+</div>
+<div class="flex justify-between">
+<span class="truncate">圆通速递: YT8291039811</span>
+<span class="text-[#0052D9] font-medium shrink-0">已派送至门禁</span>
+</div>
+</div>
+<!-- Action Strip -->
+<div class="flex items-center justify-end space-x-3 pt-1 border-t border-surface-container">
+<button class="text-on-surface-variant font-title-md text-[13px] px-2 py-1 rounded" type="button">
+            标记异常
+          </button>
+<button class="bg-primary text-white font-title-md text-[13px] px-3 py-1 rounded shadow-sm" type="button">
+            确认入库
+          </button>
+</div>
+</div>
+</main>
+<!-- CORE INTERACTION: Bottom Popup Modal for Receipt Check-in -->
+<!-- Backdrop Overlay -->
+<div class="fixed inset-0 z-50 bg-black/60 flex flex-col justify-end backdrop-blur-[0.5px]">
+<!-- Slide-Up Card Container (TDesign ActionSheet/Popup) -->
+<div class="w-full max-w-[390px] mx-auto bg-surface-container-lowest rounded-t-xl overflow-hidden flex flex-col animate-slide-up border-t border-surface-container">
+<!-- Modal Top Drag Bar & Title Area -->
+<div class="px-margin pt-3.5 pb-2 border-b border-surface-container">
+<div class="w-10 h-1 bg-surface-container rounded-full mx-auto mb-2"></div>
+<div class="flex items-start justify-between">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface leading-tight">样品入库核验</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">透明亚克力收纳盒 <span class="font-code-mono text-code-mono text-primary font-medium">(YP-202611-0002)</span></p>
+</div>
+<button class="text-on-surface-variant p-1 rounded-full hover:bg-surface-container" type="button">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M18 6L6 18M6 6l12 12"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- Form Body Content -->
+<div class="p-margin space-y-3.5 max-h-[618px] overflow-y-auto">
+<!-- Read-only Declared Quantity & Actual Stepper (TDesign Stepper) -->
+<div class="bg-[#F9F9F9] rounded-lg p-3 border border-surface-container space-y-3">
+<div class="flex items-center justify-between text-body-md font-body-md">
+<span class="text-on-surface-variant">寄样申报数量</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">4 <span class="text-label-md font-label-md text-on-surface-variant font-normal">件</span></span>
+</div>
+<div class="h-[0.5px] bg-surface-container"></div>
+<div class="flex items-center justify-between">
+<div class="flex flex-col">
+<span class="font-title-md text-title-md text-on-surface font-medium">实收合格数量</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant">核验完好无损入库件数</span>
+</div>
+<!-- TDesign Stepper Component -->
+<div class="inline-flex items-center border border-outline-variant rounded bg-white overflow-hidden">
+<button class="stepper-btn w-9 h-8 flex items-center justify-center text-on-surface active:bg-surface-container transition-colors" type="button">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 16 16">
+<rect height="2" rx="1" width="16" y="7"></rect>
+</svg>
+</button>
+<div class="w-12 h-8 flex items-center justify-center font-code-mono text-[15px] font-semibold border-x border-outline-variant bg-[#FAFAFA]">
+                  4
+                </div>
+<button class="stepper-btn w-9 h-8 flex items-center justify-center text-primary active:bg-surface-container transition-colors" type="button">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 16 16">
+<rect height="2" rx="1" width="16" y="7"></rect>
+<rect height="16" rx="1" width="2" x="7"></rect>
+</svg>
+</button>
+</div>
+</div>
+</div>
+<!-- TDesign Location Picker Cell -->
+<div>
+<label class="block font-label-md text-label-md text-on-surface-variant mb-1.5">分配仓储货位</label>
+<div class="flex items-center justify-between bg-white border border-outline-variant rounded-lg px-3 py-2.5 active:bg-[#F9F9F9] cursor-pointer">
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-primary shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"></path>
+<polyline points="9 22 9 12 15 12 15 22"></polyline>
+</svg>
+<span class="font-body-md text-body-md text-on-surface font-medium">A-01号货架 02层</span>
+<span class="font-code-mono text-code-mono text-on-surface-variant bg-surface-container px-1 py-0.5 rounded text-[11px]">(A-01-02)</span>
+</div>
+<svg class="w-4 h-4 text-outline" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<polyline points="9 18 15 12 9 6"></polyline>
+</svg>
+</div>
+</div>
+<!-- TDesign Textarea: Exception / Memo Input -->
+<div>
+<div class="flex items-center justify-between mb-1.5">
+<label class="font-label-md text-label-md text-on-surface-variant">异常/破损说明 (选填)</label>
+<span class="font-label-sm text-label-sm text-outline">0/100</span>
+</div>
+<div class="relative">
+<textarea class="w-full rounded-lg border border-outline-variant bg-white p-2.5 text-body-md font-body-md text-on-surface placeholder:text-outline/60 focus:border-primary focus:ring-1 focus:ring-primary text-[13px] resize-none" placeholder="若实物存在少件、外包装变形、破损等异常情况在此填写..." rows="2"></textarea>
+</div>
+</div>
+<!-- Operator Stamp & Fact Verification Row -->
+<div class="pt-1 flex items-center justify-between text-label-sm font-label-sm text-on-surface-variant/80 border-t border-surface-container">
+<span>入库执行人：<strong class="text-on-surface font-medium">周宁 (管理员)</strong></span>
+<span>核验时间：<span class="font-code-mono text-[11px]">2026-03-30 15:20</span></span>
+</div>
+</div>
+<!-- Bottom Action CTA Buttons (Strict TDesign Button Specs) -->
+<div class="p-margin pt-2 pb-6 border-t border-surface-container bg-surface-container-lowest grid grid-cols-2 gap-3 safe-bottom">
+<button class="w-full h-11 rounded-lg border border-[#0052D9] text-primary font-title-md text-title-md active:bg-[#F2F3FF] transition-colors" type="button">
+            取消
+          </button>
+<button class="w-full h-11 rounded-lg bg-primary text-white font-title-md text-title-md active:bg-[#0041AD] transition-colors shadow-sm" type="button">
+            确认入库
+          </button>
+</div>
+</div>
+</div>
+<!-- Pinned Bottom Navigation Shell (Filtered to Top Level Ecosystem) -->
+<nav class="fixed bottom-0 left-0 w-full z-40 bg-surface-container-lowest border-t border-surface-container flex justify-around items-center px-margin pt-space-xs pb-[env(safe-area-inset-bottom,20px)] max-w-[390px] left-1/2 -translate-x-1/2">
+<!-- Tab 1: 样品库 -->
+<button class="flex flex-col items-center justify-center text-on-surface-variant py-1 active:scale-[0.96] transition-transform" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="inventory_2">inventory_2</span>
+<span class="text-label-sm font-label-sm mt-0.5">样品库</span>
+</button>
+<!-- Tab 2: 扫码出入 (Active Task Mode) -->
+<button class="flex flex-col items-center justify-center text-primary font-medium py-1 active:scale-[0.96] transition-transform" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="qr_code_scanner" data-weight="fill" style="font-variation-settings: 'FILL' 1;">qr_code_scanner</span>
+<span class="text-label-sm font-label-sm mt-0.5 font-medium">扫码出入</span>
+</button>
+<!-- Tab 3: 运单追踪 -->
+<button class="flex flex-col items-center justify-center text-on-surface-variant py-1 active:scale-[0.96] transition-transform" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="local_shipping">local_shipping</span>
+<span class="text-label-sm font-label-sm mt-0.5">运单追踪</span>
+</button>
+<!-- Tab 4: 工作台 -->
+<button class="flex flex-col items-center justify-center text-on-surface-variant py-1 active:scale-[0.96] transition-transform" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="badge">badge</span>
+<span class="text-label-sm font-label-sm mt-0.5">工作台</span>
+</button>
+</nav>
+</div>
+</body></html>
