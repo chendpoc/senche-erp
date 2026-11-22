@@ -2,15 +2,17 @@ const { createHash, randomUUID } = require('node:crypto');
 const { createWarehouseApi, validateState } = require('./warehouse');
 
 const APP_ID = 'wxdbd4937796c689f8';
+const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
 const DEFAULT_COLLECTION = 'senche_warehouse';
 const DEFAULT_DOCUMENT = 'main';
 function configuredTarget(env = process.env) {
   return {
+    functionName: env.SENCHE_WAREHOUSE_FUNCTION || DEFAULT_FUNCTION_NAME,
     collection: env.SENCHE_WAREHOUSE_COLLECTION || DEFAULT_COLLECTION,
     document: env.SENCHE_WAREHOUSE_DOCUMENT || DEFAULT_DOCUMENT,
   };
 }
-const { collection: COLLECTION, document: DOCUMENT } = configuredTarget();
+const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT } = configuredTarget();
 const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget']);
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
@@ -50,7 +52,7 @@ function checkImages(fields, id, state, openId, prefix) {
 }
 
 function actualTarget(context) {
-  return { functionName: 'sencheWarehouse', envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
+  return { functionName: FUNCTION_NAME, envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
 }
 
 function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report = () => {}, target = actualTarget }) {
@@ -111,6 +113,8 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
         try {
           const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
           if (action === 'getTarget') {
+            const user = data.state.users.find((entry) => entry.id === userId && entry.active);
+            if (user.role !== 'admin') throw new Error('仅管理员可操作');
             result = target(context);
           } else if (action === 'addUser') {
             const fields = args[0];

@@ -45,15 +45,21 @@ test('cloud bootstrap, native identity, shared receipt and membership revocation
   assert.equal((await h.raw(buyer, 'getSample', [sample.id])).code, 'MEMBERSHIP');
 });
 
-test('deployment target keeps defaults, supports isolated overrides and is read-only', async () => {
-  assert.deepEqual(configuredTarget({}), { collection: 'senche_warehouse', document: 'main' });
-  assert.deepEqual(configuredTarget({ SENCHE_WAREHOUSE_COLLECTION: 'e2e_warehouse', SENCHE_WAREHOUSE_DOCUMENT: 'run-space' }), { collection: 'e2e_warehouse', document: 'run-space' });
+test('deployment target keeps defaults, supports isolated overrides and is admin-only read-only', async () => {
+  assert.deepEqual(configuredTarget({}), { functionName: 'sencheWarehouse', collection: 'senche_warehouse', document: 'main' });
+  assert.deepEqual(configuredTarget({
+    SENCHE_WAREHOUSE_FUNCTION: 'sencheWarehouseE2E',
+    SENCHE_WAREHOUSE_COLLECTION: 'e2e_warehouse',
+    SENCHE_WAREHOUSE_DOCUMENT: 'run-space',
+  }), { functionName: 'sencheWarehouseE2E', collection: 'e2e_warehouse', document: 'run-space' });
   const h = harness();
   assert.deepEqual(await h.run(admin, 'getTarget'), { functionName: 'sencheWarehouse', envId: 'isolated-test-env', collection: 'senche_warehouse', document: 'main' });
   assert.equal(h.doc().revision, 0);
   await h.run(admin, 'getSnapshot');
+  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
   const revision = h.doc().revision;
   assert.deepEqual(await h.run(admin, 'getTarget'), { functionName: 'sencheWarehouse', envId: 'isolated-test-env', collection: 'senche_warehouse', document: 'main' });
+  assert.equal((await h.raw(buyer, 'getTarget')).code, 'REJECTED');
   assert.equal((await h.raw(unknown, 'getTarget')).code, 'MEMBERSHIP');
   assert.equal(h.doc().revision, revision);
 });
