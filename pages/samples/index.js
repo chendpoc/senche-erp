@@ -1,10 +1,11 @@
-const api = require('../../services/mock-api');
+const api = require('../../services/warehouse-api');
 const { toast, confirm, detail } = require('../../services/page-utils');
-Page({
+const { prompt, choose, guardPage } = require('../../services/page-utils');
+Page(guardPage({
   data: {
     tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
-    scanVisible: false, logsVisible: false,
+    scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
@@ -17,16 +18,17 @@ Page({
       categoryOptions.push({ label: c.name, path: [c.name] });
       c.children.forEach((child) => categoryOptions.push({ label: `${c.name} / ${child}`, path: [c.name, child] }));
     });
-    this.setData({ ...state, loading: false, categoryOptions, pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
+    this.setData({ ...state, error: '', isCloud: Boolean(api.isCloud), loading: false, categoryOptions, pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     this.applyFilters();
   },
   applyFilters() {
     const { samples, keyword, status, categoryOptions, categoryIndex, onlyMine, user, shelfId } = this.data;
     const query = keyword.trim().toLowerCase();
-    const category = categoryOptions[categoryIndex].path;
-    const filtered = samples.filter((s) => {
-      const text = [s.name, s.code, s.brand, s.supplier, s.ownerName, s.trackingNo].join(' ').toLowerCase();
-      return (!query || text.includes(query)) && (!status || s.status === status) && (!onlyMine || s.ownerId === user.id) && category.every((c, i) => s.category[i] === c) && (!shelfId || (s.receipt && s.receipt.shelfId === shelfId));
+    const category = (categoryOptions[categoryIndex] || categoryOptions[0]).path;
+    const source = shelfId && user.role === 'admin' ? samples.concat(this.data.archivedSamples || []) : samples;
+    const filtered = source.filter((s) => {
+      const text = [s.name, s.code, s.brand, s.supplier, s.ownerName, s.trackingNo, s.typeCode].join(' ').toLowerCase();
+      return (!query || text.includes(query)) && (!status || s.status === status) && (!onlyMine || s.ownerId === user.id) && category.every((c, i) => s.category[i] === c) && (!shelfId || (s.units || []).some((u) => u.status === 'stored' && u.shelfId === shelfId));
     });
     this.setData({ filtered, hasFilters: Boolean(query || status || onlyMine || categoryIndex || shelfId) });
   },
@@ -53,21 +55,73 @@ Page({
     wx.scanCode({
       scanType: ['qrCode'],
       success: async ({ result }) => {
-        const code = result.replace(/^SENCHE:(SAMPLE|SHELF):/, '');
-        const sample = this.data.samples.find((s) => s.code === code);
-        if (sample) { await api.logScan(sample.id); this.closeScan(); detail(sample.id); return; }
-        const shelf = this.data.shelves.find((s) => s.code === code);
-        if (shelf) { this.openShelf({ currentTarget: { dataset: { id: shelf.id } } }); return; }
-        toast('未找到对应样品或货架');
+        try { await this.resolveInput(result); } catch (error) { toast(error.message); }
       },
       fail: (error) => { if (!/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
     });
   },
-  switchRole() {
-    wx.showActionSheet({ itemList: this.data.users.map((u) => `${u.name} · ${u.role === 'admin' ? '管理员' : '买手'}`), success: async ({ tapIndex }) => { await api.switchUser(this.data.users[tapIndex].id); this.resetFilters(); await this.refresh(); toast('演示身份已切换'); } });
+  async copyIdentity() {
+    const openId = await api.identity();
+    wx.setClipboardData({ data: openId });
+  },
+  async switchRole() {
+    const selected = await choose('演示身份',this.data.users.filter((u) => u.active !== false).map((u) => ({label:u.name + ' · ' + (u.role === 'admin' ? '管理员' : '买手'),id:u.id})));
+    if (!selected) return;
+    await api.switchUser(selected.id); this.resetFilters(); await this.refresh(); toast('演示身份已切换');
   },
   showLogs() { this.setData({ logsVisible: true }); },
   closeLogs() { this.setData({ logsVisible: false }); },
-  demos() { wx.navigateTo({ url: '/pages/home/home' }); },
-  async resetData() { if (await confirm('重置演示数据', '将清除本机新增样品、草稿和操作记录，恢复初始演示数据。', '重置')) { await api.reset(); this.resetFilters(); await this.refresh(); toast('演示数据已重置'); } },
-});
+  toggleArchive() { this.setData({ archiveVisible: !this.data.archiveVisible }); },
+  async manageUsers() {
+    const mode = await choose('人员管理', [{ label: '登记微信成员', id: 'add' }, { label: '交接并停用人员', id: 'handover' }]);
+    if (!mode) return;
+    if (mode.id === 'add') {
+      const name = await prompt('人员姓名'); if (!name) return;
+      const role = await choose('角色', [{label:'买手',id:'buyer'},{label:'管理员',id:'admin'}]); if (!role) return;
+      const openId = api.isCloud ? await prompt('成员微信 OpenID', '请成员从自己的小程序复制') : '';
+      if (api.isCloud && !openId) return;
+      await api.addUser({ name, role: role.id, department: '内部人员', openId });
+    } else {
+      const users = this.data.users.filter((u) => u.active !== false);
+      const from = await choose('选择停用人员', users.filter((u) => u.id !== this.data.user.id).map((u) => ({label:u.name,id:u.id}))); if (!from) return;
+      const to = await choose('选择接任人', users.filter((u) => u.id !== from.id).map((u) => ({label:u.name,id:u.id}))); if (!to) return;
+      if (!await confirm('确认交接并停用', '记录和未解决异常一并交接，历史提交人保持不变。')) return;
+      await api.handoverUser(from.id,to.id);
+    }
+    await this.refresh(); toast('人员信息已更新');
+  },
+  async unclaimed() {
+    const carrier = await prompt('未知包裹：快递公司'); if (!carrier) return;
+    const trackingNo = await prompt('快递单号'); if (!trackingNo) return;
+    const note = await prompt('待认领问题说明'); if (!note) return;
+    const who = await choose('指定负责人',this.data.users.filter((u) => u.active !== false).map((u) => ({label:u.name,id:u.id}))); if (!who) return;
+    await api.openUnclaimedParcel({carrier,trackingNo,note,assigneeId:who.id}); await this.refresh();
+  },
+  async claimParcel(e) {
+    const id = e.currentTarget.dataset.id;
+    const ex = this.data.unclaimedExceptions.find((x) => x.id === id);
+    const candidates = this.data.samples.concat(this.data.archivedSamples || []).filter((x) => x.parcelId === ex.parcelId);
+    const sample = await choose('关联同包裹寄样记录',candidates.map((x) => ({label:x.name + ' · ' + x.code,id:x.id})));
+    if (!sample) { toast('请先新增同快递公司及运单的寄样记录'); return; }
+    await api.linkParcelException(id,sample.id); detail(sample.id);
+  },
+  async taskOpen(e) {
+    const task = this.data.tasks.find((x) => x.id === e.currentTarget.dataset.id);
+    if (!task) return;
+    if (task.sampleId) detail(task.sampleId);
+    else if (this.data.user.role === 'admin') await this.claimParcel({currentTarget:{dataset:{id:task.exceptionId}}});
+    else { const note = await prompt('追加包裹认领跟进说明'); if (note) { await api.addExceptionNote(task.exceptionId,note); await this.refresh(); } }
+  },
+  async findCode() { const code = await prompt('输入类型、单件、寄样或货架编号'); if (code) await this.resolveInput(code); },
+  async resolveInput(code) {
+    const result = await api.resolveCode(code);
+    if (!result) { toast('未找到对应编号'); return; }
+    this.closeScan();
+    if (result.sampleId) { wx.navigateTo({url:'/pages/sample-detail/index?id=' + encodeURIComponent(result.sampleId) + (result.unitId ? '&unitId=' + encodeURIComponent(result.unitId) : '')}); return; }
+    if (result.shelfId) { this.openShelf({currentTarget:{dataset:{id:result.shelfId}}}); return; }
+    const rows = result.samples || [];
+    const selected = await choose('合集在库 ' + ((result.type || {}).stockQuantity || 0) + ' 件',rows.map((x) => ({label:x.name + ' · ' + x.code,id:x.id})));
+    if (selected) detail(selected.id);
+  },
+  async resetData() { if (await confirm('重置演示数据', '将重置 V1.4 本地演示样品与操作记录，原版数据和草稿保留。', '重置')) { await api.reset(); this.resetFilters(); await this.refresh(); toast('演示数据已重置'); } },
+}));
