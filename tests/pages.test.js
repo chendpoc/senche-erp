@@ -27,41 +27,248 @@ function harness() {
       }
     }});
   }
-  return {api,page,modals,sheets,notifications,fail:(v) => {fail=v;}};
+  return {api,page,modals,sheets,notifications,store,fail:(v) => {fail=v;}};
 }
 const event = (index,field,value) => ({currentTarget:{dataset:{index,field}},detail:{value}});
+const tick = (index,checked) => ({currentTarget:{dataset:{index}},detail:{checked}});
+const tap = (index) => ({currentTarget:{dataset:{index}}});
+const pick = (value) => ({detail:{value}});
+const confirmTap = {detail:{index:1}};
+const cancelTap = {detail:{index:0}};
+
+// 逐条填件数并选货架；「全部到货」是显式动作，测试也走同一个入口
+function fill(p,index,quantity,{shelf='shelf-a',note=''} = {}) {
+  p.input(event(index,'quantity',String(quantity)));
+  p.openShelf(tap(index)); p.pickShelf(pick(shelf));
+  if (note) p.input(event(index,'note',note));
+}
+async function receiptPage(h,id) {
+  const p = h.page('sample-receive'); p.onLoad(id ? {id} : {}); await p.onShow(); return p;
+}
+const mine = (h,commandId) => h.store.get('senche.samples.prototype.v1.4').receipts.filter((r) => r.commandBy === 'admin' && r.commandId === commandId);
+
+test('select-all never prefills quantities or shelves and cannot write',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h);
+  const before = (await h.api.getSnapshot()).counts.stock;
+  assert.ok(p.data.entries.length > 1);
+  assert.ok(p.data.entries.every((entry) => entry.quantity === '' && entry.shelfId === ''));
+  p.toggleAll();
+  assert.ok(p.data.entries.every((entry) => entry.quantity === '' && entry.shelfId === ''));
+  assert.equal(p.data.selectedCount,p.data.entries.length);
+  await p.submit();
+  assert.equal(p.data.dialogVisible,false);
+  assert.match(p.data.error,/请填写本次实收件数/);
+  assert.equal((await h.api.getSnapshot()).counts.stock,before);
+});
+
+test('explicit all-arrived button fills only after tap',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  assert.equal(p.data.entries[0].quantity,'');
+  p.fillExpected(tap(0));
+  assert.equal(p.data.entries[0].quantity,String(p.data.entries[0].expectedQuantity));
+  assert.equal(p.data.entries[0].shelfId,'');
+});
+
+test('selected row without quantity is blocked',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  const before = (await h.api.getSnapshot()).counts.stock;
+  const expected = p.data.entries[0].expectedQuantity;
+  p.openShelf(tap(0)); p.pickShelf(pick('shelf-a'));
+  await p.submit();
+  assert.match(p.data.error,/请填写本次实收件数/);
+  p.input(event(0,'quantity',String(expected + 1))); await p.submit();
+  assert.match(p.data.error,/本次实收应为 1 至/);
+  p.input(event(0,'quantity','')); p.openShelf(tap(0)); p.pickShelf(pick('')); await p.submit();
+  assert.match(p.data.error,/请填写本次实收件数/);
+  assert.equal((await h.api.getSnapshot()).counts.stock,before);
+});
+
+test('blank quantity is reported as missing instead of out of range',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  const before = (await h.api.getSnapshot()).counts.stock;
+  p.openShelf(tap(0)); p.pickShelf(pick('shelf-a'));
+  for (const blank of ['', '  ', null]) {
+    p.setData({'entries[0].quantity':blank});
+    await p.submit();
+    assert.match(p.data.error,/请填写本次实收件数/);
+    assert.equal(p.data.dialogVisible,false);
+  }
+  assert.equal((await h.api.getSnapshot()).counts.stock,before);
+});
+
+test('filled receipt records exactly the entered quantity',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  const expected = p.data.entries[0].expectedQuantity;
+  fill(p,0,expected - 1,{note:'外箱少 1 件'});
+  await p.submit(); assert.equal(p.data.dialogVisible,true);
+  await p.dialogAction(confirmTap);
+  const got = await h.api.getSample('sample-2');
+  assert.equal(got.units.length,expected - 1);
+  assert.equal(got.sample.remainingQuantity,1);
+  assert.equal(got.exceptions.length,1);
+  assert.equal(p.data.phase,'done'); assert.equal(p.data.partial,true);
+});
 
 test('parcel-selected receiving survives persistence failure and retries once without duplicate units',async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
   const original = (await h.api.getSample('sample-2')).units.length;
-  const p = h.page('sample-receive'); p.onLoad({id:'sample-2'}); await p.onShow();
-  p.input(event(0,'quantity','2')); p.input(event(0,'note','部分到货，余件待补'));
-  h.modals.push({confirm:true}); h.fail(true); await p.submit();
+  const used = []; const real = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = (...args) => { used.push(args[1]); return real(...args); };
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'部分到货，余件待补'});
+  h.fail(true); await p.submit(); await p.dialogAction(confirmTap);
   assert.equal((await h.api.getSample('sample-2')).units.length,original);
   assert.equal(p.data.entries[0].quantity,'2'); assert.equal(p.data.saving,false);
-  const retryId = p.commandId; assert.ok(retryId);
-  h.fail(false); h.modals.push({confirm:true}); await p.submit();
-  assert.equal(p.commandId,retryId);
-  const got = await h.api.getSample('sample-2'); assert.equal(got.units.length,original+2);
+  assert.equal(p.data.phase,'edit');
+  h.fail(false); await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(used.length,2); assert.equal(used[1],used[0]);
+  const got = await h.api.getSample('sample-2'); assert.equal(got.units.length,original + 2);
   assert.equal(got.sample.remainingQuantity,4); assert.equal(p.data.partial,true);
-  h.modals.push({confirm:true}); await p.submit();
-  assert.equal((await h.api.getSample('sample-2')).units.length,original+2);
+  used.length = 0; await p.submit();
+  assert.equal(used.length,0);
+  assert.equal((await h.api.getSample('sample-2')).units.length,original + 2);
 });
 
 test('parcel select-all receives only matching lines and preserves filter on return',async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
-  const p = h.page('sample-receive'); p.onLoad({}); await p.onShow();
+  const p = await receiptPage(h);
   const query = p.data.entries[0].parcelText;
   p.parcelSearch({detail:{value:query}}); p.toggleAll();
   const matching = p.data.entries.filter((v) => v.parcelText === query);
   assert.equal(p.data.selectedCount,matching.length);
   assert.ok(p.data.entries.filter((v) => v.parcelText !== query).every((v) => !v.checked));
+  assert.ok(p.data.entries.every((entry) => entry.quantity === '' && entry.shelfId === ''));
   await p.onShow(); assert.equal(p.data.parcelQuery,query);
-  h.modals.push({confirm:true}); await p.submit();
+  await p.submit();
+  assert.equal(p.data.dialogVisible,false);
+  for (const row of p.data.entries) assert.equal((await h.api.getSample(row.id)).units.length,0);
+  for (const [index,row] of p.data.entries.entries()) {
+    if (row.parcelText !== query) continue;
+    p.fillExpected(tap(index)); p.openShelf(tap(index)); p.pickShelf(pick('shelf-a'));
+  }
+  await p.submit(); await p.dialogAction(confirmTap);
   for (const row of p.data.entries) {
     const got = await h.api.getSample(row.id);
     assert.equal(got.units.length,row.parcelText === query ? row.expectedQuantity : 0);
   }
+});
+
+test('shelf invalidated before confirm is rejected without write',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  const before = (await h.api.getSnapshot()).counts.stock;
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); assert.equal(p.data.dialogVisible,true);
+  // 货架没有删除动作，这里让冻结快照指向服务端已不存在的货架，等价于确认前失效
+  p.setData({'pending.rows[0].shelfId':'shelf-gone'});
+  await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'edit');
+  assert.match(p.data.error,/请选择有效货架/);
+  assert.equal(p.data.saving,false);
+  assert.equal((await h.api.getSnapshot()).counts.stock,before);
+});
+
+test('double confirm taps produce one receipt',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const original = (await h.api.getSample('sample-2')).units.length;
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 2 件'});
+  await p.submit();
+  const commandId = p.commandId;
+  await Promise.all([p.dialogAction(confirmTap),p.dialogAction(confirmTap)]);
+  assert.equal((await h.api.getSample('sample-2')).units.length,original + 2);
+  assert.equal(mine(h,commandId).length,1);
+});
+
+test('own receipt whose response was lost is recovered by operation id',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const original = (await h.api.getSample('sample-2')).units.length;
+  const real = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = async (...args) => { await real(...args); throw new Error('网络中断'); };
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit();
+  const commandId = p.commandId; assert.ok(commandId);
+  await p.dialogAction(confirmTap);
+  // 响应丢了，但按操作编号查到本人这一笔，直接完成态，不判未知也不重写
+  assert.equal(p.data.phase,'done');
+  assert.equal(mine(h,commandId).length,1);
+  h.api.receiveSamples = real;
+  // 之后他人再收剩下的件：既不产生第二笔，也不改写已完成态
+  const mate = await h.api.addUser({name:'管理员二',role:'admin'});
+  await h.api.switchUser(mate.id);
+  await h.api.receiveSamples([{id:'sample-2',quantity:2,shelfId:'shelf-b',note:'缺 4 件'}],'receive-202611230000-other');
+  await h.api.switchUser('admin');
+  assert.equal(p.data.phase,'done');
+  assert.equal(mine(h,commandId).length,1);
+  assert.equal((await h.api.getSample('sample-2')).units.length,original + 4);
+});
+
+test('another administrators receipt never marks my submission as done',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 2 件'});
+  h.fail(true); await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'edit');
+  const carried = p.commandId; assert.ok(carried);
+  h.fail(false);
+  const mate = await h.api.addUser({name:'管理员二',role:'admin'});
+  await h.api.switchUser(mate.id);
+  await h.api.receiveSamples([{id:'sample-2',quantity:2,shelfId:'shelf-b',note:'缺 4 件'}],'receive-202611230000-mate');
+  await h.api.switchUser('admin');
+  await p.verifyAgain();
+  assert.equal(p.data.phase,'edit');
+  assert.equal(p.commandId,carried);
+  assert.equal(mine(h,carried).length,0);
+  assert.equal(p.data.pending.rows[0].quantity,2);
+});
+
+test('note edit after unknown result conflicts instead of silently succeeding',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const real = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = async (...args) => { await real(...args); throw new Error('网络中断'); };
+  const realCheck = h.api.receiptResult.bind(h.api);
+  h.api.receiptResult = async () => ({status:'absent'});
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'外箱少 2 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'edit');
+  const commandId = p.commandId;
+  h.api.receiptResult = realCheck;
+  p.input(event(0,'note','换个说法'));
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'done');
+  assert.match(p.data.conflictMessage,/本次修改未生效/);
+  const receipts = mine(h,commandId);
+  assert.equal(receipts.length,1);
+  assert.equal(receipts[0].note,'外箱少 2 件');
+});
+
+test('edited quantity after unknown result reuses the same operation id',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const used = []; const real = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = async (...args) => { used.push(args[1]); await real(...args); throw new Error('网络中断'); };
+  const realCheck = h.api.receiptResult.bind(h.api);
+  let checks = 0;
+  h.api.receiptResult = async (...args) => { checks += 1; return checks === 1 ? {status:'absent'} : realCheck(...args); };
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 2 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'edit');
+  p.input(event(0,'quantity','3')); p.input(event(0,'note','缺 1 件'));
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(used.length,2);
+  assert.equal(new Set(used).size,1);
+  assert.equal(p.data.phase,'done');
+  assert.match(p.data.conflictMessage,/本次修改未生效/);
+  const receipts = mine(h,used[0]);
+  assert.equal(receipts.length,1);
+  assert.equal(receipts[0].quantity,2);
 });
 
 test('another buyer cannot display full logistics even if a prior tab remained selected',async () => {
