@@ -138,8 +138,11 @@ function registerRunEntities(snapshot, { sampleIds = [], parcelIds = [], command
 }
 
 function assertRunIdAbsent(document, runId) {
-  if (!document || typeof document.payload !== 'string') {
+  if (document && document.state && typeof document.payload !== 'string') {
     throw new Error('run ID 冲突检测必须在脱敏前对原始目标文档执行');
+  }
+  if (!document || typeof document.payload !== 'string') {
+    throw new Error('目标文档尚未初始化，E2E 不代为初始化');
   }
   if (JSON.stringify(document).includes(runId)) throw new Error(`测试目标已包含 ${runId}，请使用新的 run ID`);
 }
@@ -168,6 +171,8 @@ class EvidenceStore {
   }
 
   start() {
+    if (fs.existsSync(this.directory)) throw new Error(`证据目录已存在，拒绝覆盖：${this.directory}`);
+    fs.mkdirSync(this.directory, { recursive: true });
     this.writeJson('manifest.json', this.manifest);
   }
 

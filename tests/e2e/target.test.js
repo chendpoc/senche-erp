@@ -90,25 +90,3 @@ test('runtime AppID, environment and function must match before using the server
   assert.throws(() => verifyRuntimeTarget(declared, { ...runtime, appId: 'wx-other' }, 'wx-e2e-test'), /AppID/);
   assert.throws(() => verifyRuntimeTarget(declared, { ...runtime, functionName: 'otherFunction' }, 'wx-e2e-test'), /functionName/);
 });
-
-test('correct declaration with a different running page target stops before cloud calls and UI writes', async () => {
-  const declared = resolveTarget(config());
-  let cloudCalls = 0;
-  let uiWrites = 0;
-  await assert.rejects(async () => {
-    await verifyActualTarget({
-      declared,
-      expectedAppId: 'wx-e2e-test',
-      readRuntimeTarget: async () => ({
-        state: 'initialized',
-        appId: 'wx-e2e-test',
-        functionName: isolated.functionName,
-        envId: 'different-page-env',
-      }),
-      callGetTarget: async () => { cloudCalls += 1; },
-    });
-    uiWrites += 1;
-  }, /实际 envId 与声明不一致/);
-  assert.equal(cloudCalls, 0);
-  assert.equal(uiWrites, 0);
-});

@@ -133,3 +133,28 @@ test('run ID collision is checked before redaction and evidence manifest exists 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('uninitialized target documents fail with an accurate diagnostic', () => {
+  assert.throws(
+    () => assertRunIdAbsent({ revision: 0 }, 'E2E-uninitialized-001'),
+    /目标文档尚未初始化，E2E 不代为初始化/,
+  );
+});
+
+test('evidence store refuses to overwrite an existing run directory', () => {
+  const root = fs.mkdtempSync(path.join(process.cwd(), '.e2e-evidence-test-'));
+  const target = { runId: 'E2E-duplicate-directory', fingerprint: 'a'.repeat(64) };
+  try {
+    const original = new EvidenceStore(root, target, { statusDetail: 'original' });
+    original.start();
+    original.finish({ status: 'failed', exitCode: 1, failure: 'preserve this run' });
+    const manifestPath = path.join(original.directory, 'manifest.json');
+    const before = fs.readFileSync(manifestPath, 'utf8');
+
+    const duplicate = new EvidenceStore(root, target, { statusDetail: 'replacement' });
+    assert.throws(() => duplicate.start(), /证据目录已存在，拒绝覆盖/);
+    assert.equal(fs.readFileSync(manifestPath, 'utf8'), before);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

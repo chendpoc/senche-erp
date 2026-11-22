@@ -272,7 +272,7 @@ function recordInterruption(signal) {
 (async () => {
   let failed = null;
   store.start();
-  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) process.once(signal, () => recordInterruption(signal));
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) process.once(signal, recordInterruption);
   try {
     if (!appId) throw new Error('缺少 SENCHE_E2E_APPID');
     if (!devtoolsApp) throw new Error('缺少 SENCHE_E2E_DEVTOOLS_APP');
@@ -339,6 +339,7 @@ function recordInterruption(signal) {
     evidence.failure = error.message;
     console.error(error.stack || error.message);
   } finally {
+    for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) process.removeListener(signal, recordInterruption);
     if (failed && preflightPassed) {
       try { await cleanup(); await finalDiff(); } catch (error) {
         failed = failed || error;
