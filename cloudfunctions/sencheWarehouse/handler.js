@@ -13,13 +13,22 @@ function configuredTarget(env = process.env) {
   };
 }
 const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT } = configuredTarget();
-const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget']);
+const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult']);
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
   'linkParcelException', 'addUser', 'handoverUser', 'logScan',
 ]);
 const memberKey = (openId) => createHash('sha256').update(openId).digest('hex');
+// 只放行白名单业务码；其余底层错误码（EPERM、TCB_* 等）一律折成 REJECTED，避免泄漏与误判恢复分支
+const PASS_THROUGH_CODES = new Set(['RECEIPT_CONFLICT']);
+const errorResult = (error) => ({
+  ok: false,
+  code: PASS_THROUGH_CODES.has(error && error.code) ? error.code : 'REJECTED',
+  message: error instanceof TypeError
+    ? '请求参数有误'
+    : (error && typeof error.message === 'string' && error.message) || '请求未完成，请重试',
+});
 const validOpenId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{20,128}$/.test(value);
 
 function emptyWarehouse(openId, adminName) {
@@ -128,7 +137,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
             result = await api[action](...args);
           }
         } catch (error) {
-          return { ok: false, code: 'REJECTED', message: error instanceof TypeError ? '请求参数有误' : error.message };
+          return errorResult(error);
         }
         if (creating) {
           data.createRequests = data.createRequests || {};
@@ -159,4 +168,4 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
   };
 }
 
-module.exports = { createHandler, configuredTarget, APP_ID, COLLECTION, DOCUMENT };
+module.exports = { createHandler, configuredTarget, errorResult, APP_ID, COLLECTION, DOCUMENT };

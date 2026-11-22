@@ -26,7 +26,7 @@ async function call(action, args = []) {
 const api = { isCloud: true };
 [
   'identity', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
-  'shipSample', 'receiveSamples', 'disposeUnits', 'openException', 'addExceptionNote',
+  'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote',
   'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 
