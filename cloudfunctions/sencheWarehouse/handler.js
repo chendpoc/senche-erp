@@ -2,9 +2,16 @@ const { createHash, randomUUID } = require('node:crypto');
 const { createWarehouseApi, validateState } = require('./warehouse');
 
 const APP_ID = 'wxdbd4937796c689f8';
-const COLLECTION = 'senche_warehouse';
-const DOCUMENT = 'main';
-const READS = new Set(['getSnapshot', 'getSample', 'resolveCode']);
+const DEFAULT_COLLECTION = 'senche_warehouse';
+const DEFAULT_DOCUMENT = 'main';
+function configuredTarget(env = process.env) {
+  return {
+    collection: env.SENCHE_WAREHOUSE_COLLECTION || DEFAULT_COLLECTION,
+    document: env.SENCHE_WAREHOUSE_DOCUMENT || DEFAULT_DOCUMENT,
+  };
+}
+const { collection: COLLECTION, document: DOCUMENT } = configuredTarget();
+const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget']);
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
@@ -42,7 +49,11 @@ function checkImages(fields, id, state, openId, prefix) {
   }
 }
 
-function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report = () => {} }) {
+function actualTarget(context) {
+  return { functionName: 'sencheWarehouse', envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
+}
+
+function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report = () => {}, target = actualTarget }) {
   return async function handle(event, context) {
     const { OPENID, APPID } = context;
     if (APPID !== APP_ID || !validOpenId(OPENID)) {
@@ -99,7 +110,9 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
         let result;
         try {
           const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
-          if (action === 'addUser') {
+          if (action === 'getTarget') {
+            result = target(context);
+          } else if (action === 'addUser') {
             const fields = args[0];
             if (!fields || !validOpenId(fields.openId) || data.members[memberKey(fields.openId)]) {
               throw new Error('请填写尚未登记的微信 OpenID');
@@ -142,4 +155,4 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
   };
 }
 
-module.exports = { createHandler, APP_ID, COLLECTION, DOCUMENT };
+module.exports = { createHandler, configuredTarget, APP_ID, COLLECTION, DOCUMENT };

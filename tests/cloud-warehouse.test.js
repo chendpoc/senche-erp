@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createHandler, APP_ID } = require('../cloudfunctions/sencheWarehouse/handler');
+const { createHandler, configuredTarget, APP_ID } = require('../cloudfunctions/sencheWarehouse/handler');
 const admin = 'openid-admin-0000000000000000';
 const buyer = 'openid-buyer-0000000000000000';
 const unknown = 'openid-unknown-00000000000000';
@@ -16,7 +16,7 @@ function harness() {
       return true;
     },
   });
-  const raw = (openId, action, args, appId = APP_ID) => handler({ action, args, role: 'admin', OPENID: admin }, { OPENID: openId, APPID: appId });
+  const raw = (openId, action, args, appId = APP_ID) => handler({ action, args, role: 'admin', OPENID: admin }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' });
   async function run(openId, action, ...args) {
     const result = await raw(openId, action, args);
     assert.equal(result.ok, true, result.message);
@@ -43,6 +43,17 @@ test('cloud bootstrap, native identity, shared receipt and membership revocation
   assert.equal((await h.run(buyer, 'getSample', sample.id)).sample.stockQuantity, 2);
   await h.run(admin, 'handoverUser', member.id, 'admin');
   assert.equal((await h.raw(buyer, 'getSample', [sample.id])).code, 'MEMBERSHIP');
+});
+
+test('deployment target keeps defaults, supports isolated overrides and is read-only', async () => {
+  assert.deepEqual(configuredTarget({}), { collection: 'senche_warehouse', document: 'main' });
+  assert.deepEqual(configuredTarget({ SENCHE_WAREHOUSE_COLLECTION: 'e2e_warehouse', SENCHE_WAREHOUSE_DOCUMENT: 'run-space' }), { collection: 'e2e_warehouse', document: 'run-space' });
+  const h = harness();
+  await h.run(admin, 'getSnapshot');
+  const revision = h.doc().revision;
+  assert.deepEqual(await h.run(admin, 'getTarget'), { functionName: 'sencheWarehouse', envId: 'isolated-test-env', collection: 'senche_warehouse', document: 'main' });
+  assert.equal((await h.raw(unknown, 'getTarget')).code, 'MEMBERSHIP');
+  assert.equal(h.doc().revision, revision);
 });
 
 test('concurrent cloud writes retry without losing records and repeated creation is idempotent', async () => {
