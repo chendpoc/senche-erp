@@ -366,6 +366,64 @@ test('conflict without a receipt record locks the page instead of offering a ret
   assert.deepEqual(attempted,[]);
 });
 
+// 冲突锁按来源保持：absent 只是"这一时刻查不到"，不能作为解除同号冲突锁的依据
+test('conflict lock survives repeated and failed verifications until the original result is found',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  await h.api.receiveSamples([{id:'sample-2',quantity:1,shelfId:'shelf-a',note:'先到 1 件'}],'receive-202611230000-relock');
+  p.commandId = 'receive-202611230000-relock';
+  const realCheck = h.api.receiptResult.bind(h.api);
+  h.api.receiptResult = async () => ({ status: 'absent' });
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'inconsistent');
+  const attempted = []; const real = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = (...args) => { attempted.push(args[1]); return real(...args); };
+  // 连续核实都查不到记录，锁必须跨查询保持，编号不换代
+  await p.verifyAgain(); await p.verifyAgain();
+  assert.equal(p.data.phase,'inconsistent');
+  assert.match(p.data.notice,/数据不一致/);
+  assert.equal(p.commandId,'receive-202611230000-relock');
+  // 查询暂时不可用同样不解锁
+  h.api.receiptResult = async () => { throw new Error('查询不可用'); };
+  await p.verifyAgain();
+  assert.equal(p.data.phase,'inconsistent');
+  assert.equal(p.commandId,'receive-202611230000-relock');
+  assert.deepEqual(attempted,[]);
+  // 查到原结果：按原结果收尾，并明确本次修改未生效
+  h.api.receiptResult = realCheck;
+  await p.verifyAgain();
+  assert.equal(p.data.phase,'done');
+  assert.match(p.data.conflictMessage,/本次修改未生效/);
+  assert.deepEqual(attempted,[]);
+  assert.equal(mine(h,'receive-202611230000-relock').length,1);
+});
+
+// 纯结果未知没有冲突来源，既定恢复路径不能被锁死
+test('plain unknown result still returns to an editable page after verification',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const originalWrite = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = async () => { throw new Error('网络中断'); };
+  h.api.receiptResult = async () => ({ status: 'absent' });
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'edit');
+  const commandId = p.commandId; assert.ok(commandId);
+  await p.verifyAgain();
+  assert.equal(p.data.phase,'edit');
+  assert.equal(p.commandId,commandId);
+  assert.equal(p.data.conflictMessage,'');
+  // 仍可改稿重提，且沿用同一操作编号
+  const used = [];
+  h.api.receiveSamples = async (...args) => { used.push(args[1]); return originalWrite(...args); };
+  p.input(event(0,'note','外箱少 4 件'));
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.deepEqual(used,[commandId]);
+  assert.equal(p.data.phase,'done');
+  assert.equal(mine(h,commandId).length,1);
+});
+
 test('another buyer cannot display full logistics even if a prior tab remained selected',async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('buyer-chen');
   const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); p.data.tab='logistics'; await p.refresh();

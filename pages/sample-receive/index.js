@@ -126,6 +126,8 @@ Page(guardPage({
   async recover(error) {
     const code = error && error.code;
     if (code === 'RECEIPT_CONFLICT') {
+      // 冲突来源跨核实保留：之后无论查多少次、查不查得到，都不能回到可写入态
+      this.conflictSource = 'conflict';
       this.setData({ phase: 'conflict', notice: '该操作编号已被另一份内容占用，正在核对原结果' });
       await this.reconcile(true);
       return;
@@ -145,24 +147,30 @@ Page(guardPage({
   async reconcile(fromConflict) {
     const pending = this.data.pending;
     if (!pending) return;
+    if (fromConflict) this.conflictSource = 'conflict';
     const check = await api.receiptResult(pending.commandId).catch(() => null);
     if (!check) { this.setData({ notice: '暂时无法核实本次收货，可稍后点击「重新核实」' }); return; }
     if (check.status === 'found') {
-      if (fromConflict) this.setData({ conflictMessage: '原提交已落账，本次修改未生效' });
+      // 之前是同号冲突时落账的是原提交：查到原结果也必须说明本次修改没有生效
+      if (this.conflictSource) this.setData({ conflictMessage: '原提交已落账，本次修改未生效' });
+      this.conflictSource = '';
       this.complete(check.result);
       return;
     }
     // 收货痕迹存在却没有原结果时服务端无法按编号重放，同号再写一次就是重复入账：只留只读核实
     if (check.status === 'inconsistent') {
+      this.conflictSource = this.conflictSource || 'inconsistent';
       this.setData({ phase: 'inconsistent', notice: '该操作编号已有收货记录但缺少原结果，请联系管理员核实；本页不再重复写入' });
       this.guardUnload(true);
       return;
     }
-    if (fromConflict) {
+    // 锁态按来源判断，不按当前相位反推：absent 不是解除同号冲突锁的依据，否则下一次就能用同号再写一笔
+    if (this.conflictSource) {
       this.setData({ phase: 'inconsistent', notice: '编号冲突但查不到收货记录，数据不一致，请联系管理员核实；本页不再重复写入' });
       this.guardUnload(true);
       return;
     }
+    // 纯结果未知（没有收到冲突）按既定路径回到可重试的编辑态
     this.setData({ phase: 'edit', notice: '未查到本次收货记录，可重试原内容，或修改后重试（仍使用同一操作编号）' });
     this.guardUnload(false);
     toast('未查到本次收货记录，请确认后重试');
@@ -184,7 +192,7 @@ Page(guardPage({
   },
   verifyAgain() {
     if (this.data.saving) return;
-    return this.reconcile(this.data.phase === 'conflict');
+    return this.reconcile(this.data.phase === 'conflict' || this.conflictSource === 'conflict');
   },
   goBack: backToList,
   toWorkbench() { wx.reLaunch({ url: '/pages/samples/index' }); },
