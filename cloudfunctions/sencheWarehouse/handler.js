@@ -130,7 +130,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           data.createRequests = data.createRequests || {};
           data.createRequests[createKey] = { digest, id: result.id };
         }
-        if (initial || WRITES.has(action)) {
+        if ((initial && action !== 'getTarget') || WRITES.has(action)) {
           const payload = JSON.stringify(data);
           if (Buffer.byteLength(payload, 'utf8') > 384 * 1024) {
             return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };

@@ -49,6 +49,8 @@ test('deployment target keeps defaults, supports isolated overrides and is read-
   assert.deepEqual(configuredTarget({}), { collection: 'senche_warehouse', document: 'main' });
   assert.deepEqual(configuredTarget({ SENCHE_WAREHOUSE_COLLECTION: 'e2e_warehouse', SENCHE_WAREHOUSE_DOCUMENT: 'run-space' }), { collection: 'e2e_warehouse', document: 'run-space' });
   const h = harness();
+  assert.deepEqual(await h.run(admin, 'getTarget'), { functionName: 'sencheWarehouse', envId: 'isolated-test-env', collection: 'senche_warehouse', document: 'main' });
+  assert.equal(h.doc().revision, 0);
   await h.run(admin, 'getSnapshot');
   const revision = h.doc().revision;
   assert.deepEqual(await h.run(admin, 'getTarget'), { functionName: 'sencheWarehouse', envId: 'isolated-test-env', collection: 'senche_warehouse', document: 'main' });
