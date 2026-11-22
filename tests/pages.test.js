@@ -271,6 +271,101 @@ test('edited quantity after unknown result reuses the same operation id',async (
   assert.equal(receipts[0].quantity,2);
 });
 
+test('receipt dialog binds only events the installed dialog emits',() => {
+  const wxml = require('node:fs').readFileSync(require('node:path').join(__dirname,'../pages/sample-receive/index.wxml'),'utf8');
+  const tag = wxml.match(/<t-dialog[\s\S]*?>/)[0];
+  assert.match(tag,/bind:action="dialogAction"/);
+  assert.match(tag,/bind:close="dialogClose"/);
+  assert.doesNotMatch(tag,/visible-change/);
+  // 已安装的 dialog 只在 close/cancel/confirm 上派发事件，没有 visible-change
+  const component = require('node:fs').readFileSync(require('node:path').join(__dirname,'../miniprogram_npm/tdesign-miniprogram/dialog/dialog.js'),'utf8');
+  assert.match(component,/triggerEvent\("close"/);
+});
+
+test('cancelling the receipt dialog returns an editable page that submits again',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const original = (await h.api.getSample('sample-2')).units.length;
+  const p = await receiptPage(h,'sample-2');
+  const expected = p.data.entries[0].expectedQuantity;
+  fill(p,0,expected);
+  await p.submit();
+  assert.equal(p.data.dialogVisible,true); assert.equal(p.data.phase,'pending');
+  await p.dialogAction(cancelTap);
+  assert.equal(p.data.dialogVisible,false); assert.equal(p.data.phase,'edit');
+  assert.equal(p.data.entries[0].quantity,String(expected));
+  // 遮罩/关闭按钮只发 close，同样要回到可提交的编辑态
+  await p.submit(); assert.equal(p.data.dialogVisible,true);
+  p.dialogClose();
+  assert.equal(p.data.dialogVisible,false); assert.equal(p.data.phase,'edit');
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'done');
+  assert.equal((await h.api.getSample('sample-2')).units.length,original + expected);
+});
+
+test('inconsistent verification allows no write and keeps the operation id',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const original = (await h.api.getSample('sample-2')).units.length;
+  const real = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = async (...args) => { await real(...args); throw new Error('网络中断'); };
+  h.api.receiptResult = async () => ({ status: 'inconsistent' });
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'外箱少 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'inconsistent');
+  assert.match(p.data.notice,/缺少原结果/);
+  const commandId = p.commandId; assert.ok(commandId);
+  assert.equal(mine(h,commandId).length,1);
+  const attempted = [];
+  h.api.receiveSamples = (...args) => { attempted.push(args[1]); return real(...args); };
+  p.retryOriginal(); p.editAfterUnknown(); await p.verifyAgain(); await p.submit();
+  assert.deepEqual(attempted,[]);
+  assert.equal(p.data.phase,'inconsistent');
+  assert.equal(p.commandId,commandId);
+  assert.equal(mine(h,commandId).length,1);
+  assert.equal((await h.api.getSample('sample-2')).units.length,original + 2);
+});
+
+test('conflict recovery reports the landed original instead of the rejected edit',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  const expected = p.data.entries[0].expectedQuantity;
+  const real = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = async (...args) => { await real(...args); throw new Error('网络中断'); };
+  const realCheck = h.api.receiptResult.bind(h.api);
+  let checks = 0;
+  h.api.receiptResult = async (...args) => { checks += 1; return checks === 1 ? {status:'absent'} : realCheck(...args); };
+  fill(p,0,expected);
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'edit');
+  const commandId = p.commandId; assert.ok(commandId);
+  h.api.receiveSamples = real;
+  // 原提交已全收落账，改成 2 件再提必冲突；恢复必须按原结果定性，不能按未生效的修改
+  p.input(event(0,'quantity','2')); p.input(event(0,'note','只到 2 件'));
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'done');
+  assert.match(p.data.conflictMessage,/本次修改未生效/);
+  assert.equal(p.data.partial,false);
+  const receipts = mine(h,commandId);
+  assert.equal(receipts.length,1); assert.equal(receipts[0].quantity,expected);
+  assert.equal((await h.api.getSample('sample-2')).sample.remainingQuantity,0);
+});
+
+test('conflict without a receipt record locks the page instead of offering a retry',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  await h.api.receiveSamples([{id:'sample-2',quantity:1,shelfId:'shelf-a',note:'先到 1 件'}],'receive-202611230000-locked');
+  p.commandId = 'receive-202611230000-locked';
+  h.api.receiptResult = async () => ({ status: 'absent' });
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'inconsistent');
+  assert.match(p.data.notice,/数据不一致/);
+  const attempted = []; const real = h.api.receiveSamples.bind(h.api);
+  h.api.receiveSamples = (...args) => { attempted.push(args[1]); return real(...args); };
+  p.retryOriginal(); await p.submit();
+  assert.deepEqual(attempted,[]);
+});
+
 test('another buyer cannot display full logistics even if a prior tab remained selected',async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('buyer-chen');
   const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); p.data.tab='logistics'; await p.refresh();

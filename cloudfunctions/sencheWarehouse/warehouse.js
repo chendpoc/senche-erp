@@ -178,6 +178,10 @@ const api = {
     }
     // 编号格式只约束新操作，排在重放之后，历史短编号仍可重放
     assert(/^[A-Za-z0-9-]{16,96}$/.test(text(commandId)), '收货请求编号无效');
+    // 有收货痕迹却没有原结果时服务端无法按编号定性，再写一次就是重复入账：fail-closed，交给页面核实
+    if (s.receipts.some((r) => r.commandBy === current(s).id && r.commandId === text(commandId))) {
+      conflict('该操作编号已有收货记录但缺少原结果，请联系管理员核实');
+    }
     entries.forEach((e, i) => { const v = row(s, ids[i]); assert(v.status === 'transit' && !v.settled, '该寄样已结算或尚未寄出'); assert(int(e.quantity) && Number(e.quantity) <= remaining(s, v), '本次实收不能超过待收数量，超收请补建记录'); assert(s.shelves.some((sh) => sh.id === text(e.shelfId)), '请选择有效货架'); if (Number(e.quantity) < remaining(s, v)) assert(text(e.note), '请填写少件说明'); });
     const result = entries.map((e, i) => {
       const v = row(s, ids[i]); const receipt = { id: key(s, 'receipt'), sampleId: v.id, quantity: Number(e.quantity), shelfId: text(e.shelfId), receiver: current(s).name, receivedAt: now(), note: text(e.note), commandId: text(commandId), commandBy: current(s).id };

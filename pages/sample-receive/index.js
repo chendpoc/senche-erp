@@ -91,16 +91,22 @@ Page(guardPage({
     if (!this.commandId) this.commandId = 'receive-' + Date.now() + '-' + Math.random().toString(36).slice(2);
     return this.commandId;
   },
-  dialogVisibleChange(e) { if (!e.detail.visible) this.setData({ dialogVisible: false }); },
+  // 已安装的 t-dialog 只发 action/close/confirm/cancel，取消走的也是 action(index 0)
   dialogAction(e) {
     // t-dialog 的 close() 只改组件内部 visible，父页面必须同步置 false，否则同值不触发更新、弹层打不开
-    const index = e.detail.index;
-    this.setData({ dialogVisible: false });
-    if (index === 1) return this.write();
+    const confirm = e.detail.index === 1;
+    // 取消必须回到编辑态：主按钮由 phase 控制，停在 pending 会永久禁用提交
+    this.setData(confirm ? { dialogVisible: false } : { dialogVisible: false, phase: 'edit' });
+    if (confirm) return this.write();
+  },
+  // 遮罩、关闭按钮与 cancel 按钮都只发 close，没有 visible-change；同样回到编辑态
+  dialogClose() {
+    if (!this.data.saving && this.data.phase === 'pending') this.setData({ dialogVisible: false, phase: 'edit' });
   },
   async write() {
     const pending = this.data.pending;
-    if (!pending || this.data.saving) return;
+    // 写入入口只有「确认弹层」与「重试原内容」两条，二者都先进入 pending；其余相位一律不写
+    if (!pending || this.data.saving || this.data.phase !== 'pending') return;
     this.setData({ saving: true, phase: 'submitting', error: '' });
     try {
       const result = await api.receiveSamples(pending.rows.map((row) => ({ id: row.id, quantity: row.quantity, shelfId: row.shelfId, note: row.note })), pending.commandId);
@@ -109,12 +115,13 @@ Page(guardPage({
       await this.recover(error);
     } finally { this.setData({ saving: false }); }
   },
+  // 完成态只描述服务端结果：冲突恢复时落账的是原提交，用被驳回的本地编辑判断待收会误报
   complete(result) {
-    const rows = (this.data.pending && this.data.pending.rows) || [];
-    const partial = rows.some((row) => row.quantity < row.expectedQuantity);
+    const rows = Array.isArray(result) ? result : [];
+    const partial = rows.some((row) => Number(row.remainingQuantity) > 0);
     this.guardUnload(false);
     this.commandId = '';
-    this.setData({ phase: 'done', receivedCount: result.length, partial, pending: null, dialogVisible: false, notice: '', error: '' });
+    this.setData({ phase: 'done', receivedCount: rows.length, partial, pending: null, dialogVisible: false, notice: '', error: '' });
   },
   async recover(error) {
     const code = error && error.code;
@@ -145,13 +152,14 @@ Page(guardPage({
       this.complete(check.result);
       return;
     }
+    // 收货痕迹存在却没有原结果时服务端无法按编号重放，同号再写一次就是重复入账：只留只读核实
     if (check.status === 'inconsistent') {
-      this.setData({ phase: 'unverified', notice: '该操作编号有收货痕迹但缺少原结果，请联系管理员核实后再登记' });
+      this.setData({ phase: 'inconsistent', notice: '该操作编号已有收货记录但缺少原结果，请联系管理员核实；本页不再重复写入' });
       this.guardUnload(true);
       return;
     }
     if (fromConflict) {
-      this.setData({ phase: 'unverified', notice: '编号冲突但查不到收货记录，数据不一致，请待核实' });
+      this.setData({ phase: 'inconsistent', notice: '编号冲突但查不到收货记录，数据不一致，请联系管理员核实；本页不再重复写入' });
       this.guardUnload(true);
       return;
     }
@@ -163,13 +171,14 @@ Page(guardPage({
     if (on && wx.enableAlertBeforeUnload) wx.enableAlertBeforeUnload({ message: '本次收货结果尚未确认，确定离开？' });
     if (!on && wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload();
   },
+  // 重试与改稿只在「查询不可用」的待核实态开放；核实到不一致后同号写入可能重复入账
   retryOriginal() {
-    if (this.data.saving || !this.data.pending) return;
+    if (this.data.saving || this.data.phase !== 'unverified' || !this.data.pending) return;
     this.setData({ phase: 'pending', conflictMessage: '' });
     return this.write();
   },
   editAfterUnknown() {
-    if (this.data.saving) return;
+    if (this.data.saving || this.data.phase !== 'unverified') return;
     this.setData({ phase: 'edit', notice: '', conflictMessage: '' });
     this.guardUnload(false);
   },

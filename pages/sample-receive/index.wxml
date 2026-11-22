@@ -5,8 +5,8 @@
 收货人、实收数量、时间及货位已记录</view><view wx:if="{{conflictMessage}}" class="hint danger">{{conflictMessage}}</view><view class="return-button"><t-button theme="primary" block bind:tap="toWorkbench">返回样品库</t-button></view></view>
   <block wx:else>
     <view class="page-title">签收入库</view><view class="muted">签收人：{{receiver}} · 时间在确认时自动记录</view><view class="hint">核对实物后逐条填写实收件数并选择货架。未到货请取消勾选；数量有差异必须在备注中说明。</view>
-    <view wx:if="{{notice}}" class="hint {{phase === 'unverified' || phase === 'conflict' ? 'danger' : ''}}">{{notice}}</view>
-    <view wx:if="{{phase === 'unverified' || phase === 'conflict'}}" class="panel pending-panel"><view class="muted">冻结内容仍保留：{{pending.count}} 条 · 合计实收 {{pending.total}} 件</view><view class="row pending-actions"><t-button size="small" variant="outline" bind:tap="retryOriginal">重试原内容</t-button><t-button size="small" variant="outline" bind:tap="editAfterUnknown">修改</t-button><t-button size="small" theme="primary" bind:tap="verifyAgain">重新核实</t-button></view></view>
+    <view wx:if="{{notice}}" class="hint {{phase === 'unverified' || phase === 'conflict' || phase === 'inconsistent' ? 'danger' : ''}}">{{notice}}</view>
+    <view wx:if="{{phase === 'unverified' || phase === 'conflict' || phase === 'inconsistent'}}" class="panel pending-panel"><view class="muted">冻结内容仍保留：{{pending.count}} 条 · 合计实收 {{pending.total}} 件</view><view class="row pending-actions"><t-button wx:if="{{phase === 'unverified'}}" size="small" variant="outline" bind:tap="retryOriginal">重试原内容</t-button><t-button wx:if="{{phase === 'unverified'}}" size="small" variant="outline" bind:tap="editAfterUnknown">修改</t-button><t-button size="small" theme="primary" bind:tap="verifyAgain">重新核实</t-button></view></view>
     <view class="panel"><input placeholder="按快递公司或运单号查包裹" value="{{parcelQuery}}" bindinput="parcelSearch" /></view><view wx:if="{{!shelves.length}}" class="hint danger">没有可选货架，不能确认入库</view>
     <view wx:if="{{!entries.length}}" class="panel empty"><t-icon name="check-circle" size="42" /><view class="empty-title">没有待入库样品</view><view class="muted">已入库的样品不会重复显示</view><view class="return-button"><t-button bind:tap="goBack">返回</t-button></view></view>
     <block wx:else><view class="row between selection-heading"><text class="muted">待入库 {{entries.length}} 件样品档案</text><view class="row link" bindtap="toggleAll"><t-icon name="{{allSelected ? 'check-circle-filled' : 'circle'}}" size="20" /><text>{{allSelected ? '取消全选' : '全选'}}</text></view></view>
@@ -21,7 +21,7 @@
       <view wx:if="{{error}}" class="hint danger">{{error}}</view><view class="footer-actions"><view class="grow"><view>已选 <text class="link">{{selectedCount}}</text> 件</view><view class="muted small">确认后同步样品档案</view></view><t-button theme="primary" disabled="{{!selectedCount || saving || !shelves.length || phase !== 'edit'}}" loading="{{saving}}" bind:tap="submit">确认入库</t-button></view>
     </block>
 
-    <t-dialog visible="{{dialogVisible}}" title="核对本次入库" actions="{{actions}}" bind:action="dialogAction" bind:visible-change="dialogVisibleChange">
+    <t-dialog visible="{{dialogVisible}}" title="核对本次入库" actions="{{actions}}" bind:action="dialogAction" bind:close="dialogClose">
       <view slot="content" class="confirm-body">
         <scroll-view type="list" scroll-y style="height: 56vh;">
           <view class="confirm-summary">共 {{pending.count}} 条记录 · 合计实收 {{pending.total}} 件</view>

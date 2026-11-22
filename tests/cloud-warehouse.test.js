@@ -191,6 +191,24 @@ test('validation failure, receipt conflict and revision conflict have distinct c
   assert.equal((await h.raw(admin, 'receiveSamples', [[{ id: sample.id, quantity: 3, shelfId: 'shelf-a' }], C('revision')])).code, 'CONFLICT');
 });
 
+test('receipt traces without a command record refuse any further write', async () => {
+  const { h, sample } = await seed(4);
+  const entries = [{ id: sample.id, quantity: 1, shelfId: 'shelf-a', note: '缺 3 件' }];
+  await h.run(admin, 'receiveSamples', entries, C('orphan'));
+  // 构造数据不一致：收货痕迹在、commands 原结果已丢，服务端无法再按编号定性
+  h.patch((data) => { delete data.state.commands['admin:' + C('orphan')]; });
+  const revision = h.doc().revision;
+  const receipts = JSON.parse(h.doc().payload).state.receipts.length;
+  assert.equal((await h.run(admin, 'receiptResult', C('orphan'))).status, 'inconsistent');
+  const blocked = await h.raw(admin, 'receiveSamples', [entries, C('orphan')]);
+  assert.equal(blocked.code, 'RECEIPT_CONFLICT');
+  const after = JSON.parse(h.doc().payload);
+  assert.equal(after.state.receipts.length, receipts);
+  assert.equal(h.doc().revision, revision);
+  // 状态既没被改写也没被补写，页面下次核实仍然得到同一个结论
+  assert.equal((await h.run(admin, 'receiptResult', C('orphan'))).status, 'inconsistent');
+});
+
 test('same content in a different row order replays the original result', async () => {
   const h = harness();
   await h.run(admin, 'getSnapshot');
