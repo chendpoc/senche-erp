@@ -389,10 +389,11 @@ test('conflict lock survives repeated and failed verifications until the origina
   assert.equal(p.data.phase,'inconsistent');
   const attempted = []; const real = h.api.receiveSamples.bind(h.api);
   h.api.receiveSamples = (...args) => { attempted.push(args[1]); return real(...args); };
-  // 连续核实都查不到记录，锁必须跨查询保持，编号不换代
+  // 连续核实都查不到记录，锁必须跨查询保持，编号不换代；锁来自真实冲突，文案可以且必须称「编号冲突」
   await p.verifyAgain(); await p.verifyAgain();
   assert.equal(p.data.phase,'inconsistent');
   assert.match(p.data.notice,/数据不一致/);
+  assert.match(p.data.notice,/编号冲突/);
   assert.equal(p.commandId,'receive-202611230000-relock');
   // 查询暂时不可用同样不解锁
   h.api.receiptResult = async () => { throw new Error('查询不可用'); };
@@ -602,6 +603,38 @@ test('a plain inconsistent verification locks writing without claiming the edit 
   assert.equal(p.data.phase,'done');
   assert.equal(p.data.conflictMessage,'');
   assert.deepEqual(attempted,[]);
+  assert.equal(mine(h,commandId).length,1);
+});
+
+// 普通未知经 inconsistent 后查到 absent：锁态与编号不变，但文案只能提示记录需核实，不得称「编号冲突」
+test('a plain unknown result that later reads absent asks for verification instead of claiming a number conflict',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const realWrite = h.api.receiveSamples.bind(h.api);
+  // 写入已落账但响应丢失：页面从未收到同号冲突
+  h.api.receiveSamples = async (...args) => { await realWrite(...args); throw new Error('网络中断'); };
+  let checks = 0;
+  // 首次「有收货痕迹但缺原结果」，之后查不到
+  h.api.receiptResult = async () => { checks += 1; return checks === 1 ? { status: 'inconsistent' } : { status: 'absent' }; };
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'inconsistent');
+  const commandId = p.commandId; assert.ok(commandId);
+  assert.equal(mine(h,commandId).length,1);
+  await p.verifyAgain();
+  // 锁态与编号保持：仍只做只读核实
+  assert.equal(p.data.phase,'inconsistent');
+  assert.equal(p.commandId,commandId);
+  assert.doesNotMatch(p.data.notice,/编号冲突/);
+  assert.match(p.data.notice,/需人工核实/);
+  assert.equal(p.data.conflictMessage,'');
+  // 不得因此放开同号写入
+  const attempted = []; const stub = h.api.receiveSamples;
+  h.api.receiveSamples = (...args) => { attempted.push(args[1]); return stub(...args); };
+  p.retryOriginal(); p.editAfterUnknown(); await p.submit();
+  assert.deepEqual(attempted,[]);
+  assert.equal(p.data.phase,'inconsistent');
+  assert.equal(p.commandId,commandId);
   assert.equal(mine(h,commandId).length,1);
 });
 

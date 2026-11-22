@@ -191,7 +191,11 @@ Page(guardPage({
     }
     // 锁态按来源判断，不按当前相位反推：absent 不是解除同号冲突锁的依据，否则下一次就能用同号再写一笔
     if (this.writeLock) {
-      this.setData({ phase: 'inconsistent', notice: '编号冲突但查不到收货记录，数据不一致，请联系管理员核实；本页不再重复写入' });
+      // 文案同样按来源分流：没收到过同号冲突时不能称「编号冲突」，否则普通结果未知会被误报成冲突
+      const conflicting = this.writeLock === 'conflict';
+      this.setData({ phase: 'inconsistent', notice: conflicting
+        ? '编号冲突但查不到收货记录，数据不一致，请联系管理员核实；本页不再重复写入'
+        : '该操作编号的记录需人工核实，数据不一致，请勿重复提交；本页不再重复写入' });
       this.guardUnload(true);
       return;
     }
