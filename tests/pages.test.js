@@ -46,6 +46,16 @@ async function receiptPage(h,id) {
   const p = h.page('sample-receive'); p.onLoad(id ? {id} : {}); await p.onShow(); return p;
 }
 const mine = (h,commandId) => h.store.get('senche.samples.prototype.v1.4').receipts.filter((r) => r.commandBy === 'admin' && r.commandId === commandId);
+// 核实回包的可控顺序：由测试决定哪一次查询先返回，复现乱序到达
+const deferred = () => {
+  const box = {};
+  box.promise = new Promise((resolve,reject) => { box.resolve = resolve; box.reject = reject; });
+  return box;
+};
+const until = async (ready) => {
+  for (let i = 0; i < 100 && !ready(); i += 1) await new Promise((resolve) => setTimeout(resolve,1));
+  assert.ok(ready());
+};
 
 test('select-all never prefills quantities or shelves and cannot write',async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
@@ -421,6 +431,177 @@ test('plain unknown result still returns to an editable page after verification'
   await p.submit(); await p.dialogAction(confirmTap);
   assert.deepEqual(used,[commandId]);
   assert.equal(p.data.phase,'done');
+  assert.equal(mine(h,commandId).length,1);
+});
+
+// 迟到回包：查到原结果先返回后，先前那次「查不到」不得把完成态退回可编辑
+test('a late absent answer never reopens a completed receipt',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const realWrite = h.api.receiveSamples.bind(h.api);
+  const realCheck = h.api.receiptResult.bind(h.api);
+  const writes = [];
+  // 写入已落账但响应丢失：结果未知；首次查询也不可用，页面停在可重新核实的待核实态
+  h.api.receiveSamples = async (...args) => { writes.push(args[1]); await realWrite(...args); throw new Error('网络中断'); };
+  h.api.receiptResult = async () => { throw new Error('查询不可用'); };
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'unverified');
+  const commandId = p.commandId; assert.ok(commandId);
+  assert.equal(mine(h,commandId).length,1);
+  // 两次「重新核实」同时在飞，回包乱序：较新的先返回、较旧的（查不到）后返回
+  const checks = [];
+  h.api.receiptResult = () => { const box = deferred(); checks.push(box); return box.promise; };
+  const older = p.verifyAgain();
+  const newer = p.verifyAgain();
+  await until(() => checks.length === 2);
+  checks[1].resolve(await realCheck(commandId));
+  await newer;
+  assert.equal(p.data.phase,'done');
+  assert.equal(p.commandId,'');
+  checks[0].resolve({ status: 'absent' });
+  await older;
+  // 迟到的「查不到」既不能把 done 退回 edit，也不能改写完成态文案
+  assert.equal(p.data.phase,'done');
+  assert.equal(p.data.notice,'');
+  assert.equal(p.data.error,'');
+  assert.equal(p.commandId,'');
+  assert.ok(!h.notifications.some((t) => /未查到本次收货记录/.test(t)));
+  assert.equal(writes.length,1);
+  assert.equal(mine(h,commandId).length,1);
+});
+
+// 迟到回包：旧核实抛错后返回，同样不能把完成态改成「暂时无法核实」或可编辑
+test('a late failed query after completion cannot downgrade the receipt page',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const realWrite = h.api.receiveSamples.bind(h.api);
+  const realCheck = h.api.receiptResult.bind(h.api);
+  const writes = [];
+  h.api.receiveSamples = async (...args) => { writes.push(args[1]); await realWrite(...args); throw new Error('网络中断'); };
+  h.api.receiptResult = async () => { throw new Error('查询不可用'); };
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'unverified');
+  const commandId = p.commandId;
+  const checks = [];
+  h.api.receiptResult = () => { const box = deferred(); checks.push(box); return box.promise; };
+  const older = p.verifyAgain();
+  const newer = p.verifyAgain();
+  await until(() => checks.length === 2);
+  checks[1].resolve(await realCheck(commandId));
+  await newer;
+  assert.equal(p.data.phase,'done');
+  checks[0].reject(new Error('查询不可用'));
+  await older;
+  assert.equal(p.data.phase,'done');
+  assert.equal(p.data.notice,'');
+  assert.ok(!h.notifications.some((t) => /暂时无法核实/.test(t)));
+  assert.equal(writes.length,1);
+  assert.equal(p.commandId,'');
+  assert.equal(mine(h,commandId).length,1);
+});
+
+// 重复核实：完成后连续核实既不再查询也不改页，编号不复活
+test('repeated verification after completion neither checks nor writes again',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,p.data.entries[0].expectedQuantity);
+  await p.submit();
+  const commandId = p.commandId; assert.ok(commandId);
+  await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'done');
+  assert.equal(p.commandId,'');
+  let checks = 0; const writes = []; const realWrite = h.api.receiveSamples.bind(h.api);
+  h.api.receiptResult = async () => { checks += 1; return { status: 'absent' }; };
+  h.api.receiveSamples = (...args) => { writes.push(args[1]); return realWrite(...args); };
+  await p.verifyAgain(); await p.verifyAgain();
+  assert.equal(checks,0);
+  assert.deepEqual(writes,[]);
+  assert.equal(p.data.phase,'done');
+  assert.equal(p.data.notice,'');
+  assert.equal(p.commandId,'');
+  assert.equal(mine(h,commandId).length,1);
+});
+
+// 旧回包跨操作：退出页面或在途期间改稿重提后，旧回包一律丢弃
+test('a verification in flight is discarded once the page leaves or a new operation starts',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const writes = [];
+  // 每次写入都不落账且响应丢失：页面停在待核实态，可反复核实
+  h.api.receiveSamples = async (...args) => { writes.push(args[1]); throw new Error('网络中断'); };
+  h.api.receiptResult = async () => { throw new Error('查询不可用'); };
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'unverified');
+  const commandId = p.commandId; assert.ok(commandId);
+  const checks = [];
+  h.api.receiptResult = () => { const box = deferred(); checks.push(box); return box.promise; };
+  const leaving = p.verifyAgain();
+  await until(() => checks.length === 1);
+  // 核实请求还在路上就退出页面：回来的结果不得再写页面
+  p.onUnload();
+  checks[0].resolve({ status: 'found', result: [] });
+  await leaving;
+  assert.equal(p.data.phase,'unverified');
+  assert.equal(p.data.pending.rows[0].quantity,2);
+  assert.equal(p.commandId,commandId);
+  assert.equal(writes.length,1);
+
+  // 另一台页面：核实在路上时改稿重提（换操作），旧结果不得改写新的待确认内容
+  const q = await receiptPage(h,'sample-2');
+  h.api.receiptResult = async () => { throw new Error('查询不可用'); };
+  fill(q,0,2,{note:'缺 4 件'});
+  await q.submit(); await q.dialogAction(confirmTap);
+  assert.equal(q.data.phase,'unverified');
+  const checks2 = [];
+  h.api.receiptResult = () => { const box = deferred(); checks2.push(box); return box.promise; };
+  const inflight = q.verifyAgain();
+  await until(() => checks2.length === 1);
+  q.editAfterUnknown();
+  assert.equal(q.data.phase,'edit');
+  q.input(event(0,'note','外箱少 4 件'));
+  await q.submit();
+  assert.equal(q.data.phase,'pending');
+  checks2[0].resolve({ status: 'absent' });
+  await inflight;
+  assert.equal(q.data.phase,'pending');
+  assert.equal(q.data.notice,'');
+  assert.equal(q.data.pending.rows[0].note,'外箱少 4 件');
+  assert.equal(writes.length,2);
+});
+
+// 普通 inconsistent 只锁写入，不声称「修改未生效」：那句提示只属于真实同号冲突
+test('a plain inconsistent verification locks writing without claiming the edit failed',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const realWrite = h.api.receiveSamples.bind(h.api);
+  const realCheck = h.api.receiptResult.bind(h.api);
+  // 写入已落账但响应丢失：页面从未收到同号冲突
+  h.api.receiveSamples = async (...args) => { await realWrite(...args); throw new Error('网络中断'); };
+  let checks = 0;
+  // 首次查不到（普通结果未知），再次查到「有收货痕迹但缺原结果」，最后才取回原结果
+  h.api.receiptResult = async (...args) => { checks += 1; return checks === 1 ? { status: 'absent' } : checks === 2 ? { status: 'inconsistent' } : realCheck(...args); };
+  const p = await receiptPage(h,'sample-2');
+  fill(p,0,2,{note:'缺 4 件'});
+  await p.submit(); await p.dialogAction(confirmTap);
+  assert.equal(p.data.phase,'edit');
+  const commandId = p.commandId; assert.ok(commandId);
+  await p.verifyAgain();
+  assert.equal(p.data.phase,'inconsistent');
+  // 锁住同号写入
+  const attempted = []; const stub = h.api.receiveSamples;
+  h.api.receiveSamples = (...args) => { attempted.push(args[1]); return stub(...args); };
+  p.retryOriginal(); p.editAfterUnknown(); await p.submit();
+  assert.deepEqual(attempted,[]);
+  assert.equal(p.data.phase,'inconsistent');
+  assert.equal(p.commandId,commandId);
+  assert.equal(p.data.conflictMessage,'');
+  // 取回原结果：按原结果收尾，但不得冒充「本次修改未生效」——这里从来没有同号冲突
+  await p.verifyAgain();
+  assert.equal(p.data.phase,'done');
+  assert.equal(p.data.conflictMessage,'');
+  assert.deepEqual(attempted,[]);
   assert.equal(mine(h,commandId).length,1);
 });
 

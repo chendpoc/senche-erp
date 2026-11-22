@@ -14,7 +14,20 @@ Page(guardPage({
     shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
     notice: '', conflictMessage: '', receivedCount: 0, partial: false,
   },
-  onLoad(options) { this.sampleId = options.id || ''; },
+  onLoad(options) {
+    this.sampleId = options.id || '';
+    // 核实请求的序列边界：每次核实递增；完成、换操作或退出页面后，在途回包返回时即失效
+    this.verifyToken = 0;
+    this.unloaded = false;
+    // 写入锁（conflict / inconsistent）与「确实发生过同号冲突」分开记录：只有后者能声称修改未生效
+    this.writeLock = '';
+    this.conflictSeen = false;
+  },
+  onUnload() {
+    this.unloaded = true;
+    this.verifyToken += 1;
+    this.guardUnload(false);
+  },
   async onShow() {
     const state = await api.getSnapshot();
     if (state.user.role !== 'admin') { this.setData({ allowed: false, loading: false }); return; }
@@ -82,6 +95,8 @@ Page(guardPage({
       note: blank(entry.note) ? '' : String(entry.note).trim(),
     }));
     const pending = { commandId: this.carryId(), rows, count: rows.length, total: rows.reduce((n, row) => n + row.quantity, 0), differences: rows.filter((row) => row.quantity !== row.expectedQuantity).length };
+    // 换操作：先前在途的核实回包不得再改写这一次的结果
+    this.verifyToken += 1;
     this.setData({ phase: 'pending', pending, dialogVisible: true, error: '', notice: '', conflictMessage: '' });
   },
   selected() { return this.data.entries.filter((entry) => entry.checked && (!this.data.parcelQuery || entry.parcelText.includes(this.data.parcelQuery))); },
@@ -117,19 +132,25 @@ Page(guardPage({
   },
   // 完成态只描述服务端结果：冲突恢复时落账的是原提交，用被驳回的本地编辑判断待收会误报
   complete(result) {
+    // 完成态由一次核实/写入落定，重复回包不再叠加，也不改写已完成的显示
+    if (this.data.phase === 'done') return;
     const rows = Array.isArray(result) ? result : [];
     const partial = rows.some((row) => Number(row.remainingQuantity) > 0);
+    this.verifyToken += 1;
     this.guardUnload(false);
     this.commandId = '';
+    this.writeLock = '';
+    this.conflictSeen = false;
     this.setData({ phase: 'done', receivedCount: rows.length, partial, pending: null, dialogVisible: false, notice: '', error: '' });
   },
   async recover(error) {
     const code = error && error.code;
     if (code === 'RECEIPT_CONFLICT') {
-      // 冲突来源跨核实保留：之后无论查多少次、查不查得到，都不能回到可写入态
-      this.conflictSource = 'conflict';
+      // 这里才是「确实发生了同号冲突」：写入锁与「修改未生效」的提示都只由它置位，并跨核实保持
+      this.writeLock = 'conflict';
+      this.conflictSeen = true;
       this.setData({ phase: 'conflict', notice: '该操作编号已被另一份内容占用，正在核对原结果' });
-      await this.reconcile(true);
+      await this.reconcile();
       return;
     }
     if (NOT_LANDED.has(code)) {
@@ -141,31 +162,35 @@ Page(guardPage({
     // 网络中断、UNAVAILABLE 等：结果未知，只做只读核实，绝不自动再写一笔
     this.setData({ phase: 'unverified', notice: '本次提交结果未确认，正在按操作编号核实' });
     this.guardUnload(true);
-    await this.reconcile(false);
+    await this.reconcile();
   },
-  // absent 只表示查询时点没有记录，在途请求仍可能落账：编号与冻结内容都保留
-  async reconcile(fromConflict) {
+  // absent 只表示查询时点没有记录，在途请求仍可能落账：编号与冻结内容都保留。
+  // 每个核实请求都带一个序列号；完成、换操作或退出页面后，旧的成功与失败回包一律丢弃
+  async reconcile() {
     const pending = this.data.pending;
     if (!pending) return;
-    if (fromConflict) this.conflictSource = 'conflict';
-    const check = await api.receiptResult(pending.commandId).catch(() => null);
+    this.verifyToken += 1;
+    const token = this.verifyToken;
+    const commandId = pending.commandId;
+    const check = await api.receiptResult(commandId).catch(() => null);
+    if (this.unloaded || this.verifyToken !== token || !this.data.pending || this.data.pending.commandId !== commandId) return;
     if (!check) { this.setData({ notice: '暂时无法核实本次收货，可稍后点击「重新核实」' }); return; }
     if (check.status === 'found') {
-      // 之前是同号冲突时落账的是原提交：查到原结果也必须说明本次修改没有生效
-      if (this.conflictSource) this.setData({ conflictMessage: '原提交已落账，本次修改未生效' });
-      this.conflictSource = '';
+      // 只有真发生过同号冲突时，查到原结果才说明本次修改没有生效
+      if (this.conflictSeen) this.setData({ conflictMessage: '原提交已落账，本次修改未生效' });
       this.complete(check.result);
       return;
     }
     // 收货痕迹存在却没有原结果时服务端无法按编号重放，同号再写一次就是重复入账：只留只读核实
     if (check.status === 'inconsistent') {
-      this.conflictSource = this.conflictSource || 'inconsistent';
+      // 只锁同号写入，不据此声称修改失败：这与同号冲突是两件事
+      this.writeLock = this.writeLock || 'inconsistent';
       this.setData({ phase: 'inconsistent', notice: '该操作编号已有收货记录但缺少原结果，请联系管理员核实；本页不再重复写入' });
       this.guardUnload(true);
       return;
     }
     // 锁态按来源判断，不按当前相位反推：absent 不是解除同号冲突锁的依据，否则下一次就能用同号再写一笔
-    if (this.conflictSource) {
+    if (this.writeLock) {
       this.setData({ phase: 'inconsistent', notice: '编号冲突但查不到收货记录，数据不一致，请联系管理员核实；本页不再重复写入' });
       this.guardUnload(true);
       return;
@@ -182,17 +207,21 @@ Page(guardPage({
   // 重试与改稿只在「查询不可用」的待核实态开放；核实到不一致后同号写入可能重复入账
   retryOriginal() {
     if (this.data.saving || this.data.phase !== 'unverified' || !this.data.pending) return;
+    // 换操作边界：先前在途的核实回包不得再改写这次重试
+    this.verifyToken += 1;
     this.setData({ phase: 'pending', conflictMessage: '' });
     return this.write();
   },
   editAfterUnknown() {
     if (this.data.saving || this.data.phase !== 'unverified') return;
+    this.verifyToken += 1;
     this.setData({ phase: 'edit', notice: '', conflictMessage: '' });
     this.guardUnload(false);
   },
+  // 重复核实由序列号收敛：后发起的核实使先前在途的核实失效，不需要额外的按钮禁用态
   verifyAgain() {
     if (this.data.saving) return;
-    return this.reconcile(this.data.phase === 'conflict' || this.conflictSource === 'conflict');
+    return this.reconcile();
   },
   goBack: backToList,
   toWorkbench() { wx.reLaunch({ url: '/pages/samples/index' }); },
