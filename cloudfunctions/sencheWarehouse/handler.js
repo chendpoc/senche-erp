@@ -1,0 +1,162 @@
+const { createHash, randomUUID } = require('node:crypto');
+const { createWarehouseApi, validateState } = require('./warehouse');
+
+const APP_ID = 'wxdbd4937796c689f8';
+const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
+const DEFAULT_COLLECTION = 'senche_warehouse';
+const DEFAULT_DOCUMENT = 'main';
+function configuredTarget(env = process.env) {
+  return {
+    functionName: env.SENCHE_WAREHOUSE_FUNCTION || DEFAULT_FUNCTION_NAME,
+    collection: env.SENCHE_WAREHOUSE_COLLECTION || DEFAULT_COLLECTION,
+    document: env.SENCHE_WAREHOUSE_DOCUMENT || DEFAULT_DOCUMENT,
+  };
+}
+const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT } = configuredTarget();
+const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget']);
+const WRITES = new Set([
+  'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
+  'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
+  'linkParcelException', 'addUser', 'handoverUser', 'logScan',
+]);
+const memberKey = (openId) => createHash('sha256').update(openId).digest('hex');
+const validOpenId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{20,128}$/.test(value);
+
+function emptyWarehouse(openId, adminName) {
+  return {
+    members: { [memberKey(openId)]: 'admin' },
+    createRequests: {},
+    state: {
+      version: 1.4, sequence: 100, logSequence: 0, userId: 'admin',
+      users: [{ id: 'admin', name: adminName, role: 'admin', department: '样品间', active: true }],
+      shelves: [{ id: 'shelf-a', name: 'A-01', area: '样品间', code: 'SHELF-A-01' }],
+      samples: [], types: [], parcels: [], receipts: [], units: [], exceptions: [], logs: [], commands: {},
+    },
+  };
+}
+
+function imagePath(openId) {
+  return 'senche-warehouse/' + memberKey(openId) + '/';
+}
+
+function checkImages(fields, id, state, openId, prefix) {
+  if (!fields || fields.images === undefined) return;
+  const previous = state.samples.find((sample) => sample.id === id);
+  const existing = (previous && previous.images) || [];
+  if (!Array.isArray(fields.images) || fields.images.length > 9 || fields.images.some((file) =>
+    typeof file !== 'string' || (!existing.includes(file) &&
+      (!prefix || !file.startsWith(prefix + imagePath(openId)) ||
+        !/^[a-f0-9-]{36}\.(jpg|png)$/.test(file.split('/').pop()))))) {
+    throw new Error('请重新上传有效的样品图片');
+  }
+}
+
+function actualTarget(context) {
+  return { functionName: FUNCTION_NAME, envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
+}
+
+function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report = () => {}, target = actualTarget }) {
+  return async function handle(event, context) {
+    const { OPENID, APPID } = context;
+    if (APPID !== APP_ID || !validOpenId(OPENID)) {
+      return { ok: false, code: 'IDENTITY', message: '微信身份校验失败' };
+    }
+    const { action, args = [] } = event || {};
+    if (action === 'identity') return { ok: true, data: OPENID };
+    if ((!READS.has(action) && !WRITES.has(action) && action !== 'uploadImage') || !Array.isArray(args)) {
+      return { ok: false, code: 'ACTION', message: '不支持此操作' };
+    }
+    try {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const doc = await read();
+        if (!doc || !Number.isSafeInteger(doc.revision) || doc.revision < 0) {
+          return { ok: false, code: 'SETUP', message: '仓库尚未配置，请联系管理员' };
+        }
+        const initial = !doc.payload;
+        if (initial && (doc.revision !== 0 || doc.bootstrapOpenId !== OPENID)) {
+          return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库，请联系管理员' };
+        }
+        const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
+        const userId = data.members[memberKey(OPENID)];
+        if (!data.state.users.some((user) => user.id === userId && user.active)) {
+          return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库或已停用，请联系管理员' };
+        }
+        data.state.userId = userId;
+        validateState(data.state);
+        if (action === 'uploadImage') {
+          const [encoded] = args;
+          if (initial || !filePrefix) return { ok: false, code: 'SETUP', message: '云图片存储尚未配置，请联系管理员' };
+          if (typeof encoded !== 'string' || encoded.length > 699052 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+            return { ok: false, code: 'IMAGE', message: '图片大小须在 512 KiB 以内' };
+          }
+          const buffer = Buffer.from(encoded, 'base64');
+          const jpg = buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
+          const png = buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+          if ((!jpg && !png) || buffer.length > 524288) return { ok: false, code: 'IMAGE', message: '仅支持 512 KiB 以内的 JPG 或 PNG' };
+          const fileId = await upload(imagePath(OPENID) + randomUUID() + (jpg ? '.jpg' : '.png'), buffer);
+          return { ok: true, data: { fileId } };
+        }
+
+        const creating = action === 'saveSample' && !args[1];
+        const requestId = args[2];
+        if (creating && (typeof requestId !== 'string' || !/^[A-Za-z0-9-]{16,96}$/.test(requestId))) {
+          return { ok: false, code: 'ACTION', message: '缺少建档请求编号' };
+        }
+        const createKey = creating ? userId + ':' + requestId : '';
+        const digest = creating ? createHash('sha256').update(JSON.stringify(args[0] || {})).digest('hex') : '';
+        const previous = createKey && (data.createRequests || {})[createKey];
+        if (previous) {
+          if (previous.digest !== digest) return { ok: false, code: 'CONFLICT', message: '这次建档请求已用于其他内容' };
+          return { ok: true, data: { id: previous.id } };
+        }
+        let result;
+        try {
+          const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
+          if (action === 'getTarget') {
+            const user = data.state.users.find((entry) => entry.id === userId && entry.active);
+            if (user.role !== 'admin') throw new Error('仅管理员可操作');
+            result = target(context);
+          } else if (action === 'addUser') {
+            const fields = args[0];
+            if (!fields || !validOpenId(fields.openId) || data.members[memberKey(fields.openId)]) {
+              throw new Error('请填写尚未登记的微信 OpenID');
+            }
+            result = await api.addUser(fields);
+            data.members[memberKey(fields.openId)] = result.id;
+          } else {
+            if (action === 'saveSample') checkImages(args[0], args[1], data.state, OPENID, filePrefix);
+            result = await api[action](...args);
+          }
+        } catch (error) {
+          return { ok: false, code: 'REJECTED', message: error instanceof TypeError ? '请求参数有误' : error.message };
+        }
+        if (creating) {
+          data.createRequests = data.createRequests || {};
+          data.createRequests[createKey] = { digest, id: result.id };
+        }
+        if ((initial && action !== 'getTarget') || WRITES.has(action)) {
+          const payload = JSON.stringify(data);
+          if (Buffer.byteLength(payload, 'utf8') > 384 * 1024) {
+            return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };
+          }
+          if (!await commit(doc.revision, payload)) continue;
+        }
+        if (action === 'getSample' && result && result.sample.images.length) {
+          try {
+            result.sample.imageUrls = await temporaryUrls(result.sample.images);
+          } catch (error) {
+            report('image_urls', error);
+            result.sample.imageUrls = result.sample.images.map(() => '');
+          }
+        }
+        return { ok: true, data: result };
+      }
+      return { ok: false, code: 'CONFLICT', message: '仓库数据正在更新，请重试' };
+    } catch (error) {
+      report('warehouse', error);
+      return { ok: false, code: 'UNAVAILABLE', message: '云仓库暂时不可用，请稍后重试' };
+    }
+  };
+}
+
+module.exports = { createHandler, configuredTarget, APP_ID, COLLECTION, DOCUMENT };
