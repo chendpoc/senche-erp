@@ -10,7 +10,7 @@ function harness(initial = new Map()) {
 }
 // 收货编号要求 16-96 位字母数字与连字符；旧短编号的兼容性由最后一条用例单独覆盖
 const cmd = (name) => `receive-202611230000-${name}`;
-const fields = (trackingNo, typeId) => ({ name: '测试杯', brand: '测试', category: ['家居生活', '杯壶器皿'], supplier: '厂家', quantity: 5, carrier: '顺丰速运', trackingNo, images: [], typeId });
+const fields = (trackingNo, typeId) => ({ name: '测试杯', brand: '测试', category: ['家居生活', '杯壶器皿'], spec: '350 mL', supplier: '厂家', quantity: 5, carrier: '顺丰速运', trackingNo, images: [], typeId });
 async function shipped(h, trackingNo = 'SFTEST', typeId) { const v = await h.api.saveSample(fields(trackingNo, typeId)); await h.api.shipSample(v.id); return v; }
 test('type aggregation, parcels, partial receiving, replay, terminal disposal and archive stock', async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');

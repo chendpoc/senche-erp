@@ -6,7 +6,7 @@ const { createHandler, APP_ID } = require('../cloudfunctions/sencheWarehouse/han
 const admin = 'openid-admin-0000000000000000';
 const buyer = 'openid-buyer-0000000000000000';
 const buyer2 = 'openid-buyer2-000000000000000';
-const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], supplier: '厂家', quantity: 2, carrier: '顺丰速运', trackingNo: 'CDPF11-TEST', images: [] };
+const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], spec: '350 mL', supplier: '厂家', quantity: 2, carrier: '顺丰速运', trackingNo: 'CDPF11-TEST', images: [] };
 const SEALED = { status: 'rejectedFinal', reason: 'closedBeforeCommit' };
 
 function defer() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
@@ -91,6 +91,9 @@ test('same-name creation needs an explicit candidate review and writes nothing b
   // 候选行给的是可见辨认字段与已上架可用件，不是任意库存数
   assert.equal(review.candidates[0].availableQuantity, 0);
   assert.equal(review.candidates[0].name, '测试杯');
+  assert.equal(review.candidates[0].spec, '350 mL');
+  assert.equal(review.candidates[0].selectable, true);
+  assert.equal(review.candidates[0].archived, false);
   assert.match(review.candidates[0].code, /^YP-/);
   assert.match(review.reviewToken, /^[0-9a-f]{64}$/);
   assert.equal(h.doc().revision, revision);
@@ -106,8 +109,9 @@ test('a candidate set that changed after review is re-prompted and still writes 
   assert.ok(seeded.id);
   const review = await h.run(buyer, 'saveSample', { ...fields, quantity: 3 }, '', 'create-change-0000002', { intent: 'createNew' });
   assert.equal(review.status, 'needsReview');
-  // 另一位成员确认后建了同名新档案，候选集合随即变化
-  await h.run(admin, 'saveSample', { ...fields, trackingNo: 'OTHER' }, '', 'create-change-0000003', { intent: 'createNew', review: review.reviewToken });
+  // 另一位成员自行核对后也建了同名新档案，候选集合随即变化
+  const own = await h.run(admin, 'saveSample', { ...fields, trackingNo: 'OTHER' }, '', 'create-change-0000003', { intent: 'createNew' });
+  await h.run(admin, 'saveSample', { ...fields, trackingNo: 'OTHER' }, '', 'create-change-0000003', { intent: 'createNew', review: own.reviewToken });
   assert.equal(h.state().types.length, 2);
   const revision = h.doc().revision;
   const stale = await h.run(buyer, 'saveSample', { ...fields, quantity: 3 }, '', 'create-change-0000002', { intent: 'createNew', review: review.reviewToken });
@@ -355,4 +359,199 @@ test('archiving keeps the original terminal fact, its scan ownership and the sto
   assert.equal(replay.id, created.id);
   assert.equal(h.state().samples.length, 1);
   assert.equal(h.state().types.length, 1);
+});
+
+// —— 复评 01a20564 的 P1 项：档案资格、规格、令牌绑定、坏形状与判定顺序 ——
+
+test('an archived or private profile is never offered for a new shipment but keeps its history', async () => {
+  const h = await mount();
+  const created = await h.run(buyer, 'saveSample', { ...fields, quantity: 5 }, '', 'create-profile-0001', { intent: 'createNew' });
+  await h.run(buyer, 'shipSample', created.id);
+  await h.run(admin, 'receiveSamples', [{ id: created.id, quantity: 5, shelfId: 'shelf-a' }], 'receive-profile-00001');
+  const typeId = h.state().types[0].id;
+  const typeCode = h.state().types[0].code;
+  assert.equal(h.state().types[0].spec, '350 mL');
+  await h.run(admin, 'updateType', typeId, { archived: true });
+  // 候选仍提示同名档案存在，但不可选用；确认是不同款或规格后才能新建
+  const review = await h.run(buyer, 'saveSample', { ...fields, spec: '500 mL', quantity: 1 }, '', 'create-profile-0002', { intent: 'createNew' });
+  assert.equal(review.status, 'needsReview');
+  assert.equal(review.candidates[0].id, typeId);
+  assert.equal(review.candidates[0].archived, true);
+  assert.equal(review.candidates[0].selectable, false);
+  const archived = await h.raw(buyer, 'saveSample', [{ ...fields, typeId, quantity: 1 }, '', 'create-profile-0003', { intent: 'useExisting' }]);
+  assert.equal(archived.code, 'REJECTED');
+  assert.match(archived.message, /已归档/);
+  const next = await h.run(buyer, 'saveSample', { ...fields, spec: '500 mL', quantity: 1 }, '', 'create-profile-0002', { intent: 'createNew', review: review.reviewToken });
+  assert.equal(next.typeId !== typeId, true);
+  // 归档档案的既有寄样、扫码与库存归属照常
+  const scan = await h.run(admin, 'resolveCode', typeCode);
+  assert.equal(scan.kind, 'type');
+  assert.equal(scan.units.length, 5);
+  assert.equal((await h.run(admin, 'getSnapshot')).types.find((type) => type.id === typeId).selectable, false);
+});
+
+test('a private colleague profile is invisible in snapshot, candidates, selection and errors', async () => {
+  const h = await mount();
+  const created = await h.run(admin, 'saveSample', fields, '', 'create-private-00001', { intent: 'createNew' });
+  await h.run(admin, 'updateType', created.typeId, { visibility: 'private' });
+  assert.ok(!(await h.run(buyer, 'getSnapshot')).types.some((type) => type.id === created.typeId));
+  assert.ok((await h.run(admin, 'getSnapshot')).types.some((type) => type.id === created.typeId));
+  // 无权档案不出现在候选里，也不影响提示：买家直接建自己的同名档案
+  const create = await h.run(buyer, 'saveSample', { ...fields, spec: '500 mL' }, '', 'create-private-00002', { intent: 'createNew' });
+  assert.ok(create.id);
+  // 直接选用无权档案：与「档案不存在」同一提示，不暴露其存在
+  const denied = await h.raw(buyer, 'saveSample', [{ ...fields, typeId: created.typeId }, '', 'create-private-00003', { intent: 'useExisting' }]);
+  assert.equal(denied.code, 'REJECTED');
+  assert.match(denied.message, /请选择有效的规格档案/);
+  // 档案可见范围只允许管理员修改
+  const buyerPatch = await h.raw(buyer, 'updateType', [created.typeId, { visibility: 'public' }]);
+  assert.equal(buyerPatch.code, 'REJECTED');
+});
+
+test('a confirmed review is bound to the normalized profile and to the current candidate set', async () => {
+  const h = await mount();
+  const seeded = await h.run(admin, 'saveSample', fields, '', 'create-bound-0000001', { intent: 'createNew' });
+  const review = await h.run(buyer, 'saveSample', { ...fields, quantity: 3 }, '', 'create-bound-0000002', { intent: 'createNew' });
+  assert.equal(review.status, 'needsReview');
+  // 同一令牌换成另一个规格：规范化档案资料已变，必须重新核对且零写入
+  const revision = h.doc().revision;
+  const otherSpec = await h.run(buyer, 'saveSample', { ...fields, spec: '500 mL', quantity: 3 }, '', 'create-bound-0000002', { intent: 'createNew', review: review.reviewToken });
+  assert.equal(otherSpec.status, 'needsReview');
+  assert.equal(otherSpec.reason, 'candidatesChanged');
+  assert.equal(h.doc().revision, revision);
+  assert.equal(h.state().types.length, 1);
+  // 候选因权限变化而消失时，已确认集合也必须重新核对
+  await h.run(admin, 'updateType', seeded.typeId, { visibility: 'private' });
+  const afterPolicy = h.doc().revision;
+  const vanished = await h.run(buyer, 'saveSample', { ...fields, quantity: 3 }, '', 'create-bound-0000002', { intent: 'createNew', review: otherSpec.reviewToken });
+  assert.equal(vanished.status, 'needsReview');
+  assert.deepEqual(vanished.candidates, []);
+  assert.equal(vanished.reviewToken, '');
+  assert.equal(h.doc().revision, afterPolicy);
+  // 无候选时再确认一次即可用同一编号新建
+  const created = await h.run(buyer, 'saveSample', { ...fields, quantity: 3 }, '', 'create-bound-0000002', { intent: 'createNew', review: '' });
+  assert.ok(created.id);
+  assert.equal(h.state().samples.length, 2);
+});
+
+test('a review token issued for another member or request number is not accepted', async () => {
+  const h = await mount();
+  await h.run(admin, 'saveSample', fields, '', 'create-token-0000001', { intent: 'createNew' });
+  const review = await h.run(buyer, 'saveSample', { ...fields, quantity: 3 }, '', 'create-token-0000002', { intent: 'createNew' });
+  assert.equal(review.status, 'needsReview');
+  // 换人、换号都不能复用同一个确认令牌
+  const otherMember = await h.run(buyer2, 'saveSample', { ...fields, quantity: 3 }, '', 'create-token-0000002', { intent: 'createNew', review: review.reviewToken });
+  assert.equal(otherMember.status, 'needsReview');
+  const otherNumber = await h.run(buyer, 'saveSample', { ...fields, quantity: 3 }, '', 'create-token-0000003', { intent: 'createNew', review: review.reviewToken });
+  assert.equal(otherNumber.status, 'needsReview');
+  assert.equal(h.state().types.length, 1);
+});
+
+test('unrecognized record shapes are never reported as success nor treated as an empty slot', async () => {
+  const h = await mount();
+  const buyerId = memberId(h, '买手');
+  h.patch((data) => {
+    data.createRequests[`${buyerId}:create-shape-0001`] = { status: 'committed', digestVersion: 99, digest: 'a'.repeat(64), id: 'sample-1' };
+    data.createRequests[`${buyerId}:create-shape-0002`] = { digest: 'b'.repeat(64), id: null };
+    data.createRequests[`${buyerId}:create-shape-0003`] = null;
+    data.createRequests[`${buyerId}:create-shape-0004`] = { status: 'committed', digestVersion: 2, digest: 'c'.repeat(64), id: 42 };
+  });
+  const revision = h.doc().revision;
+  for (const suffix of ['0001', '0002', '0003', '0004']) {
+    assert.deepEqual(await h.run(buyer, 'getCreateRequestResult', `create-shape-${suffix}`), { status: 'pending', reason: 'unverifiable' }, suffix);
+  }
+  // 坏条目不可覆盖：写入前就按无法核实拒绝，零写入
+  const write = await h.raw(buyer, 'saveSample', [fields, '', 'create-shape-0003', { intent: 'createNew' }]);
+  assert.equal(write.code, 'CONFLICT');
+  assert.match(write.message, /无法核实/);
+  assert.equal(h.doc().revision, revision);
+  assert.equal(h.state().samples.length, 0);
+});
+
+test('the original number terminal is reported before the new intent shape is judged', async () => {
+  const h = await mount();
+  const created = await h.run(buyer, 'saveSample', fields, '', 'create-order-0000001', { intent: 'createNew' });
+  const committed = await h.raw(buyer, 'saveSample', [fields, '', 'create-order-0000001', 'bogus']);
+  assert.equal(committed.code, 'CONFLICT');
+  assert.match(committed.message, /按原编号查询结果/);
+  await h.run(buyer, 'sealCreateRequest', 'create-order-0000002');
+  const sealed = await h.raw(buyer, 'saveSample', [fields, '', 'create-order-0000002', 'bogus']);
+  assert.equal(sealed.code, 'CONFLICT');
+  assert.match(sealed.message, /已用于其他内容/);
+  // 只有真正没有终态时才按意图形状拒绝
+  const absent = await h.raw(buyer, 'saveSample', [fields, '', 'create-order-0000003', 'bogus']);
+  assert.equal(absent.code, 'ACTION');
+  assert.match(absent.message, /建档意图无效/);
+  assert.equal(h.state().samples.length, 1);
+  assert.equal(h.state().samples[0].id, created.id);
+});
+
+test('the new profile requires a recognizable specification and keeps it on the archive', async () => {
+  const h = await mount();
+  const revision = h.doc().revision;
+  const missing = await h.raw(buyer, 'saveSample', [{ ...fields, spec: '  ' }, '', 'create-spec-0000001', { intent: 'createNew' }]);
+  assert.equal(missing.code, 'REJECTED');
+  assert.match(missing.message, /请填写可辨认规格/);
+  assert.equal(h.doc().revision, revision);
+  const created = await h.run(buyer, 'saveSample', fields, '', 'create-spec-0000002', { intent: 'createNew' });
+  assert.equal(h.state().types.find((type) => type.id === created.typeId).spec, '350 mL');
+  assert.deepEqual(h.state().types[0].category, ['家居生活', '杯壶器皿']);
+  // 旧档案没有规格字段时显示「规格未登记」，仍可按名称核对
+  h.patch((data) => { delete data.state.types[0].spec; delete data.state.types[0].category; });
+  const state = await h.run(buyer, 'getSnapshot');
+  assert.equal(state.types[0].spec, '');
+});
+
+test('the snapshot advertises the create protocol so an old server is detected', async () => {
+  const h = await mount();
+  const state = await h.run(buyer, 'getSnapshot');
+  assert.equal(state.createProtocol, 2);
+  assert.ok(state.workspace.id && state.workspace.memberId && state.workspace.accountId);
+});
+
+test('the compatibility switch stops old-client creation without a redeploy', async () => {
+  const handlerPath = require.resolve('../cloudfunctions/sencheWarehouse/handler');
+  const original = require.cache[handlerPath];
+  process.env.SENCHE_LEGACY_CREATE = 'block';
+  delete require.cache[handlerPath];
+  let blocked;
+  try {
+    const { createHandler: fresh } = require(handlerPath);
+    let doc = { revision: 0, bootstrapOpenId: admin };
+    const handler = fresh({ read: async () => structuredClone(doc), commit: async (revision, payload) => { if (doc.revision !== revision) return false; doc = { revision: revision + 1, payload }; return true; } });
+    const call = (openId, action, args) => handler({ action, args }, { OPENID: openId, APPID: APP_ID, ENV: 'isolated-test-env' });
+    await call(admin, 'getSnapshot');
+    await call(admin, 'addUser', [{ name: '买手', role: 'buyer', openId: buyer }]);
+    const seed = await call(admin, 'saveSample', [fields, '', 'create-switch-000001', { intent: 'createNew' }]);
+    assert.equal(seed.ok, true, seed.message);
+    blocked = await call(buyer, 'saveSample', [{ ...fields, typeId: seed.data.typeId }, '', 'create-switch-000002']);
+    const explicit = await call(buyer, 'saveSample', [{ ...fields, typeId: seed.data.typeId }, '', 'create-switch-000003', { intent: 'useExisting' }]);
+    assert.equal(explicit.ok, true, explicit.message);
+  } finally {
+    delete process.env.SENCHE_LEGACY_CREATE;
+    require.cache[handlerPath] = original;
+  }
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.message, /升级小程序/);
+});
+
+test('two members with empty candidates: the loser re-reads the new archive and writes nothing', async () => {
+  const h = await mount();
+  const gate = h.gate();
+  const inflight = h.raw(buyer, 'saveSample', [fields, '', 'create-tie-00000001', { intent: 'createNew' }]);
+  await gate.reached.promise;
+  // 另一位成员先落账同名档案，候选集合从空变为一条
+  await h.run(buyer2, 'saveSample', fields, '', 'create-tie-00000002', { intent: 'createNew' });
+  const revision = h.doc().revision;
+  gate.release.resolve();
+  const loser = await inflight;
+  assert.equal(loser.ok, true, loser.message);
+  assert.equal(loser.data.status, 'needsReview');
+  assert.equal(loser.data.reason, 'candidatesFound');
+  assert.equal(loser.data.candidates.length, 1);
+  assert.equal(loser.data.candidates[0].selectable, true);
+  assert.equal(h.doc().revision, revision);
+  assert.equal(h.state().samples.length, 1);
+  assert.equal(h.state().types.length, 1);
+  assert.deepEqual(Object.keys(h.payload().createRequests), [`${memberId(h, '买手二')}:create-tie-00000002`]);
 });

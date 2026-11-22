@@ -689,7 +689,7 @@ test('draft cleanup failure after committed save cannot duplicate the submitted 
   const h = harness(); await h.api.getSnapshot();
   const before = (await h.api.getSnapshot()).samples.length;
   const p = h.page('sample-form'); await p.onLoad({});
-  p.data.form = {...p.data.form,name:'杯子逐件测试',category:['家居生活','杯壶器皿'],supplier:'供应商',quantity:'2',trackingNo:'SF-DRAFT-CLEANUP'};
+  p.data.form = {...p.data.form,name:'杯子逐件测试',category:['家居生活','杯壶器皿'],spec:'350 mL',supplier:'供应商',quantity:'2',trackingNo:'SF-DRAFT-CLEANUP'};
   // 新增寄样默认未选规格档案：显式选「新建规格档案」才算声明意图
   p.typeChange(pick(p.data.types.length - 1));
   assert.equal(p.data.intent,'createNew');

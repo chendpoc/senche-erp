@@ -49,6 +49,12 @@ function validateState(s) {
   assert(s.users.every((u) => ['buyer', 'admin'].includes(u.role) && typeof u.active === 'boolean') && s.users.some((u) => u.active && u.role === 'admin') && s.users.some((u) => u.id === s.userId), '本地人员数据无效');
   const has = (rows, id) => rows.some((v) => v.id === id);
   assert(s.types.every((t) => text(t.code) && Number.isSafeInteger(t.nextUnit) && t.nextUnit >= 0) && new Set(s.types.map((t) => t.code)).size === s.types.length, '本地类型编号无效');
+  // 规格档案的归档／可见范围／规格是可选字段：历史档案缺字段仍按公开、未归档、规格未登记处理
+  assert(s.types.every((t) => (t.spec === undefined || typeof t.spec === 'string') &&
+    (t.archived === undefined || typeof t.archived === 'boolean') &&
+    (t.visibility === undefined || t.visibility === 'public' || t.visibility === 'private') &&
+    (t.ownerId === undefined || t.ownerId === null || text(t.ownerId)) &&
+    (t.category === undefined || (Array.isArray(t.category) && t.category.length <= 2))), '本地规格档案字段无效');
   assert(s.samples.every((v) => text(v.code) && int(v.quantity) && ['pending', 'transit', 'stored'].includes(v.status) && typeof v.settled === 'boolean' && has(s.types, v.typeId) && has(s.parcels, v.parcelId) && has(s.users, v.ownerId) && has(s.users, v.submitterId) && Array.isArray(v.category)), '本地样品引用无效');
   assert(new Set(s.samples.map((v) => v.code)).size === s.samples.length, '本地寄样编号重复');
   assert(s.receipts.every((r) => int(r.quantity) && has(s.samples, r.sampleId) && has(s.shelves, r.shelfId)), '本地收货引用无效');
@@ -68,6 +74,30 @@ function log(s, sample, action, detail, parcelId) {
 function received(s, v) { return s.receipts.filter((r) => r.sampleId === v.id).reduce((n, r) => n + Number(r.quantity), 0); }
 function remaining(s, v) { return v.settled ? 0 : Math.max(0, v.quantity - received(s, v)); }
 function own(s, v) { return current(s).role === 'admin' || v.ownerId === current(s).id; }
+// 规格档案的共享权限：管理员见全部；其余人见公开档案、本人档案与本人已有寄样所属档案
+function typeVisible(s, t, user) {
+  if (!t) return false;
+  const viewer = user || current(s);
+  if (viewer.role === 'admin') return true;
+  if (t.visibility !== 'private') return true;
+  if (t.ownerId === viewer.id) return true;
+  return s.samples.some((v) => v.typeId === t.id && !v.deleted && v.ownerId === viewer.id);
+}
+// 归档只关掉「新寄样选用」：原寄样、扫码与库存归属继续按原档案办理
+function typeSelectable(s, t, user) { return typeVisible(s, t, user) && !t.archived; }
+// 档案分类优先取档案自存的分类；历史档案按在办寄样推导，归档寄样不再贡献档案资料
+function typeCategory(s, t) {
+  if (Array.isArray(t.category) && t.category.length) return t.category.join(' / ');
+  const counts = new Map();
+  for (const sample of s.samples) {
+    if (sample.typeId === t.id && !sample.deleted && Array.isArray(sample.category) && sample.category.length) {
+      const label = sample.category.join(' / ');
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+  }
+  const ranked = [...counts.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1));
+  return ranked.length ? ranked[0][0] : '';
+}
 function exceptionView(s, e) {
   const u = s.users.find((v) => v.id === e.assigneeId);
   return { ...clone(e), assigneeName: u ? u.name : '', notes: clone(e.notes || []) };
@@ -111,7 +141,7 @@ function tasks(s) {
 function snapshot(s) {
   const u = current(s); const samples = s.samples.filter((v) => !v.deleted).map((v) => view(s, v));
   const permittedParcels = s.parcels.filter((p) => u.role === 'admin' || s.samples.some((v) => v.parcelId === p.id && v.ownerId === u.id && !v.deleted) || s.exceptions.some((e) => e.kind === 'unclaimed' && e.parcelId === p.id && e.assigneeId === u.id && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))));
-  return clone({ user: u, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.map((t) => ({ ...t, stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: samples.filter((a) => a.receipt && a.receipt.shelfId === v.id).length, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
+  return clone({ user: u, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'private' ? 'private' : 'public', category: typeCategory(s, t), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: samples.filter((a) => a.receipt && a.receipt.shelfId === v.id).length, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
 }
 function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
@@ -139,7 +169,7 @@ const api = {
   saveSample: async (fields, id) => transaction((s) => {
     let v = id ? row(s, id) : null; if (v) editable(s, v);
     const data = {};
-    ['name', 'brand', 'category', 'quantity', 'supplier', 'description', 'sellingPoints', 'carrier', 'trackingNo', 'images'].forEach((k) => { if (fields[k] !== undefined) data[k] = clone(fields[k]); });
+    ['name', 'brand', 'category', 'spec', 'quantity', 'supplier', 'description', 'sellingPoints', 'carrier', 'trackingNo', 'images'].forEach((k) => { if (fields[k] !== undefined) data[k] = clone(fields[k]); });
     if (current(s).role === 'admin') ['cost', 'contact'].forEach((k) => { if (fields[k] !== undefined) data[k] = fields[k]; });
     const merged = { ...(v || {}), ...data };
     assert(text(merged.name) && text(merged.supplier), '请填写样品名称和厂家');
@@ -151,13 +181,36 @@ const api = {
     const p = parcel(s, merged.carrier, merged.trackingNo);
     if (!v) {
       let t = fields.typeId ? s.types.find((a) => a.id === fields.typeId) : null; assert(!fields.typeId || t, '样品类型不存在');
-      if (!t) { const tid = key(s, 'type'); t = { id: tid, code: `YP-${now().slice(0, 7).replace('-', '')}-${s.sequence}`, name: text(merged.name), nextUnit: 0 }; s.types.push(t); }
+      if (t) {
+        // 选用已有档案：只登记本次寄样，档案的归档状态与共享权限沿用同一判定
+        assert(!t.archived, '该规格档案已归档，不能用于新寄样');
+        assert(typeVisible(s, t), '样品类型不存在');
+      } else {
+        // 新建档案必须有可辨认规格，否则同名档案无法人工区分
+        assert(text(merged.spec), '请填写可辨认规格');
+        const tid = key(s, 'type');
+        t = { id: tid, code: `YP-${now().slice(0, 7).replace('-', '')}-${s.sequence}`, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), ownerId: current(s).id, visibility: 'public', archived: false, nextUnit: 0 };
+        s.types.push(t);
+      }
       const sid = key(s, 'sample'); v = { id: sid, code: `SY-${s.sequence}`, typeId: t.id, submitterId: current(s).id, ownerId: current(s).id, status: 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false }; s.samples.unshift(v);
     } else if (fields.typeId) assert(fields.typeId === v.typeId, '现有寄样记录不能更换类型');
     Object.assign(v, data, { quantity: Number(merged.quantity), parcelId: p.id, carrier: p.carrier, trackingNo: p.trackingNo, updatedAt: now() });
     log(s, v, id ? '修改样品' : '新增样品', '保存公共样品资料'); return view(s, v);
   }),
   deleteSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(!v.deleted, '已归档'); v.deleted = true; v.deletedAt = now(); v.deletedBy = current(s).id; log(s, v, '软删除样品', '归档；库存、异常和历史保留'); }),
+  // 规格档案的归档与可见范围：归档关闭新寄样选用，既有寄样、编号与库存归属不受影响
+  updateType: async (id, fields) => transaction((s) => {
+    admin(s);
+    const t = s.types.find((a) => a.id === id); assert(t, '规格档案不存在');
+    if (fields.archived !== undefined) assert(typeof fields.archived === 'boolean', '归档状态无效');
+    if (fields.visibility !== undefined) assert(fields.visibility === 'public' || fields.visibility === 'private', '可见范围无效');
+    assert(fields.archived !== undefined || fields.visibility !== undefined, '请选择要修改的档案设置');
+    if (fields.archived !== undefined) t.archived = fields.archived;
+    if (fields.visibility !== undefined) t.visibility = fields.visibility;
+    t.updatedAt = now(); t.updatedBy = current(s).id;
+    log(s, null, '修改规格档案', `${t.code} ${t.name}；归档 ${t.archived ? '是' : '否'}；范围 ${t.visibility === 'private' ? '私有' : '公开'}`);
+    return { ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'private' ? 'private' : 'public' };
+  }),
   shipSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(v.status === 'pending', '样品已寄出'); v.status = 'transit'; v.shippedAt = now(); log(s, v, '确认寄出', '包裹已寄出'); return view(s, v); }),
   receiveSamples: async (entries, commandId) => transaction((s) => {
     admin(s); assert(text(commandId), '收货请求缺少操作编号');
@@ -229,6 +282,8 @@ const api = {
     if (unit) { const source = s.samples.find((a) => a.id === unit.sampleId); if (source.deleted && current(s).role !== 'admin') return null; return { kind: 'unit', sampleId: source.id, unitId: unit.id, units: clone([unit]) }; }
     if (v && code === v.id && (!v.deleted || current(s).role === 'admin')) return { kind: 'sample', sampleId: v.id };
     const t = s.types.find((a) => a.code === code || a.id === code); const shelf = s.shelves.find((a) => a.code === code || a.id === code || code === `senche://shelf/${a.id}`);
+    // 私有档案不通过扫码扩大可见范围；归档档案仍按原编号可查，既有寄样、单件与库存归属不变
+    if (t && !typeVisible(s, t)) return null;
     if (!t && !shelf) return v && (!v.deleted || current(s).role === 'admin') ? { kind: 'sample', sampleId: v.id } : null;
     const units = s.units.filter((a) => a.status === 'stored' && (t ? a.typeId === t.id : a.shelfId === shelf.id));
     const result = { kind: t ? 'type' : 'shelf', units: clone(units.map((a) => ({ id: a.id, code: a.code, typeId: a.typeId, shelfId: a.shelfId, status: a.status }))), samples: s.samples.filter((a) => (!a.deleted || current(s).role === 'admin') && (t ? a.typeId === t.id : units.some((un) => un.sampleId === a.id))).map((a) => view(s, a)) };
@@ -240,4 +295,4 @@ const api = {
   return api;
 }
 
-module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current };
+module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, typeVisible, typeSelectable, typeCategory };

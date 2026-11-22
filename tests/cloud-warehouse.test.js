@@ -6,7 +6,7 @@ const admin2 = 'openid-admin-0000000000000002';
 const buyer = 'openid-buyer-0000000000000000';
 const buyer2 = 'openid-buyer2-000000000000000';
 const unknown = 'openid-unknown-00000000000000';
-const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], supplier: '厂家', quantity: 2, carrier: '顺丰速运', trackingNo: 'CLOUD-TEST', images: [] };
+const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], spec: '350 mL', supplier: '厂家', quantity: 2, carrier: '顺丰速运', trackingNo: 'CLOUD-TEST', images: [] };
 
 function defer() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
 
