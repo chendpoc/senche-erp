@@ -1,6 +1,6 @@
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
-const { resolveTarget, verifyServerTarget } = require('./target');
+const { resolveTarget, verifyActualTarget } = require('./target');
 const {
   EvidenceStore,
   diffSnapshots,
@@ -22,9 +22,10 @@ const store = new EvidenceStore(root, target, {
   functionVersion: process.env.SENCHE_E2E_FUNCTION_VERSION || 'unverified',
   project: path.basename(project),
 });
-const evidence = { runId: target.runId, targetFingerprint: target.fingerprint, steps: [], cleanup: null };
 const created = [];
+const evidence = { runId: target.runId, targetFingerprint: target.fingerprint, createdSampleIds: created, steps: [], cleanup: null };
 let devtoolsPid;
+let runtimeTarget;
 let before;
 let preflightPassed = false;
 let stepSequence = 0;
@@ -127,10 +128,20 @@ async function tap(selector) {
   await sleep(300);
 }
 
-async function cloudCommand(action, args) {
-  const fn = `async function(){const r=await wx.cloud.callFunction({name:${JSON.stringify(target.functionName)},config:{env:${JSON.stringify(target.envId)}},data:{action:${JSON.stringify(action)},args:${JSON.stringify(args)}}});return r.result}`;
+function evaluate(fn) {
   const evaluated = ide('automation_evaluate', ['--project', project, '--fn-source', fn]);
   return evaluated?.result?.result ?? evaluated?.result ?? evaluated;
+}
+
+function readRuntimeTarget() {
+  const fn = `function(){const status=require('/services/cloudbase').initialize();const account=wx.getAccountInfoSync();return {...status,appId:account.miniProgram.appId}}`;
+  return evaluate(fn);
+}
+
+async function cloudCommand(action, args, actualTarget = runtimeTarget) {
+  if (!actualTarget) throw new Error('尚未核对运行中小程序的实际调用目标');
+  const fn = `async function(){const r=await wx.cloud.callFunction({name:${JSON.stringify(actualTarget.functionName)},config:{env:${JSON.stringify(actualTarget.envId)}},data:{action:${JSON.stringify(action)},args:${JSON.stringify(args)}}});return r.result}`;
+  return evaluate(fn);
 }
 
 async function createSample(suffix, quantity) {
@@ -215,9 +226,8 @@ async function archiveSample(id) {
 }
 
 async function clientDirectRead() {
-  const fn = `async function(){try{const r=await wx.cloud.database().collection(${JSON.stringify(target.collection)}).doc(${JSON.stringify(target.document)}).get();return {read:true,dataPresent:Boolean(r&&r.data)}}catch(e){return {read:false,errCode:e.errCode||e.code||'',errMsg:e.errMsg||e.message||''}}}`;
-  const evaluated = ide('automation_evaluate', ['--project', project, '--fn-source', fn]);
-  return evaluated?.result?.result ?? evaluated?.result ?? evaluated;
+  const fn = `async function(){try{const r=await wx.cloud.database({env:${JSON.stringify(target.envId)}}).collection(${JSON.stringify(target.collection)}).doc(${JSON.stringify(target.document)}).get();return {read:true,dataPresent:Boolean(r&&r.data)}}catch(e){return {read:false,errCode:e.errCode||e.code||'',errMsg:e.errMsg||e.message||''}}}`;
+  return evaluate(fn);
 }
 
 async function cleanup() {
@@ -246,9 +256,23 @@ async function finalDiff() {
   if (diff.unexpectedChanges.length) throw new Error(`发现非本 run 数据变化：${diff.unexpectedChanges.map((row) => row.key).join(', ')}`);
 }
 
+function recordInterruption(signal) {
+  const exitCode = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 }[signal];
+  evidence.interruption = { signal, recordedAt: new Date().toISOString(), automaticCleanup: false };
+  try {
+    store.writeJson('result.json', evidence);
+    store.updateManifest({ interruptedBy: signal });
+    store.finish({ status: 'interrupted', exitCode, failure: `收到 ${signal}，运行中断，未执行自动清理` });
+  } catch (error) {
+    console.error(`中断证据写入失败：${error.message}`);
+  }
+  process.exit(exitCode);
+}
+
 (async () => {
   let failed = null;
   store.start();
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) process.once(signal, () => recordInterruption(signal));
   try {
     if (!appId) throw new Error('缺少 SENCHE_E2E_APPID');
     if (!devtoolsApp) throw new Error('缺少 SENCHE_E2E_DEVTOOLS_APP');
@@ -258,12 +282,19 @@ async function finalDiff() {
       if (pid.status !== 0) throw new Error('微信开发者工具主进程未运行');
       devtoolsPid = pid.stdout.trim().split('\n')[0];
     }
-    const targetResult = await cloudCommand('getTarget', []);
-    if (!targetResult || !targetResult.ok) throw new Error(`云函数未返回可核对目标：${targetResult && targetResult.message}`);
-    verifyServerTarget(target, targetResult.data);
-    before = store.writeSnapshot('before', readRawDocument());
+    const verified = await verifyActualTarget({
+      declared: target,
+      expectedAppId: appId,
+      readRuntimeTarget,
+      callGetTarget: (actual) => cloudCommand('getTarget', [], actual),
+    });
+    runtimeTarget = verified.runtime;
+    evidence.runtimeTarget = verified.runtime;
+    evidence.serverTarget = verified.server;
+    const beforeDocument = readRawDocument();
+    assertRunIdAbsent(beforeDocument, target.runId);
+    before = store.writeSnapshot('before', beforeDocument);
     store.updateManifest({ startRevision: before.revision });
-    assertRunIdAbsent(before, target.runId);
     evidence.permission = await clientDirectRead();
     preflightPassed = true;
     await checkpoint('隔离目标与运行前基线已核对', { startRevision: before.revision });

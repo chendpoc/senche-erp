@@ -54,6 +54,7 @@ test('sanitization happens recursively with stable per-run hashes and no local p
     assert.equal(serialized.includes(secret), false);
   }
   assert.equal(clean.quantity, 5);
+  assert.equal(clean.project, 'project');
   assert.deepEqual(clean, sanitizeValue(raw, 'run-salt'));
   assert.notDeepEqual(clean, sanitizeValue(raw, 'other-run'));
 });
@@ -95,14 +96,22 @@ test('diff detects pre-existing changes and only accepts explicitly registered r
   assert.deepEqual(diffSnapshots(before, after, owned).unexpectedChanges, []);
 });
 
-test('run ID collision is rejected and evidence manifest exists before completion', () => {
-  const snapshot = prepareSnapshot(documentWith({ parcels: [{ id: 'p1', trackingNo: 'E2E-duplicate-001' }] }), 'salt');
-  assert.throws(() => assertRunIdAbsent(snapshot, 'E2E-duplicate-001'), /新的 run ID/);
+test('run ID collision is checked before redaction and evidence manifest exists before completion', () => {
+  const raw = documentWith({
+    samples: [{ id: 'sample-1', name: 'E2E-duplicate-001 样品' }],
+    logs: [{ id: 'log-1', sampleId: 'sample-1', sampleName: 'E2E-duplicate-001 样品' }],
+  });
+  const snapshot = prepareSnapshot(raw, 'salt');
+  assert.equal(JSON.stringify(snapshot).includes('E2E-duplicate-001 样品'), false);
+  assert.equal(snapshot.state.samples[0].name, snapshot.state.logs[0].sampleName);
+  assert.throws(() => assertRunIdAbsent(snapshot, 'E2E-duplicate-001'), /脱敏前/);
+  assert.throws(() => assertRunIdAbsent(raw, 'E2E-duplicate-001'), /新的 run ID/);
 
   const root = fs.mkdtempSync(path.join(process.cwd(), '.e2e-evidence-test-'));
   try {
     const store = new EvidenceStore(root, { runId: 'E2E-local-evidence', fingerprint: 'a'.repeat(64) }, {
       command: ['node', '/Users/real-user/tests/e2e.js'],
+      project: 'senche-erp-e2e',
       token: 'must-not-leak',
     });
     store.start();
@@ -116,6 +125,7 @@ test('run ID collision is rejected and evidence manifest exists before completio
     assert.equal(final.startRevision, 7);
     assert.equal(final.exitCode, 1);
     assert.equal(final.status, 'failed');
+    assert.equal(final.project, 'senche-erp-e2e');
     const persisted = fs.readFileSync(path.join(store.directory, 'manifest.json'), 'utf8');
     assert.equal(persisted.includes('real-user'), false);
     assert.equal(persisted.includes('must-not-leak'), false);

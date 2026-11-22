@@ -75,6 +75,20 @@ function resolveTarget(env) {
   return { ...target, runId, fingerprint };
 }
 
+function verifyRuntimeTarget(declared, runtimeTarget, expectedAppId) {
+  if (!runtimeTarget || typeof runtimeTarget !== 'object' || Array.isArray(runtimeTarget)) {
+    throw new Error('运行中小程序未返回实际目标');
+  }
+  if (runtimeTarget.state !== 'initialized') throw new Error(`小程序云开发未正确初始化：${runtimeTarget.state || 'unknown'}`);
+  if (typeof expectedAppId !== 'string' || !expectedAppId.trim()) throw new Error('缺少预期的微信小程序 AppID');
+  if (runtimeTarget.appId !== expectedAppId.trim()) throw new Error('运行中小程序 AppID 与声明不一致');
+  for (const key of ['functionName', 'envId']) {
+    if (typeof runtimeTarget[key] !== 'string' || !runtimeTarget[key]) throw new Error(`运行中小程序缺少实际 ${key}`);
+    if (runtimeTarget[key] !== declared[key]) throw new Error(`运行中小程序实际 ${key} 与声明不一致`);
+  }
+  return { appId: runtimeTarget.appId, functionName: runtimeTarget.functionName, envId: runtimeTarget.envId };
+}
+
 function verifyServerTarget(declared, serverTarget) {
   const server = JSON.parse(canonicalTarget(serverTarget));
   if (isSharedTarget(server)) throw new Error('实际云函数指向共享业务主目标，停止运行');
@@ -85,6 +99,13 @@ function verifyServerTarget(declared, serverTarget) {
   return { ...server, fingerprint };
 }
 
+async function verifyActualTarget({ declared, expectedAppId, readRuntimeTarget, callGetTarget }) {
+  const runtime = verifyRuntimeTarget(declared, await readRuntimeTarget(), expectedAppId);
+  const response = await callGetTarget(runtime);
+  if (!response || !response.ok) throw new Error(`云函数未返回可核对目标：${response && response.message}`);
+  return { runtime, server: verifyServerTarget(declared, response.data) };
+}
+
 module.exports = {
   SHARED_TARGET,
   WRITE_ACK,
@@ -92,5 +113,7 @@ module.exports = {
   fingerprintTarget,
   isSharedTarget,
   resolveTarget,
+  verifyRuntimeTarget,
   verifyServerTarget,
+  verifyActualTarget,
 };

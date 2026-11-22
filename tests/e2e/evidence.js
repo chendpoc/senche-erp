@@ -4,9 +4,9 @@ const path = require('node:path');
 
 const SENSITIVE_KEYS = new Set([
   'openid', 'open_id', 'token', 'cookie', 'authorization', 'secret', 'password',
-  'name', 'actor', 'receiver', 'contact', 'department', 'phone', 'mobile', 'avatar',
+  'name', 'sample_name', 'actor', 'receiver', 'contact', 'department', 'phone', 'mobile', 'avatar',
   'owner_name', 'submitter_name', 'assignee_name', 'resolved_by_name', 'path', 'file_path',
-  'project', 'home', 'bootstrap_open_id',
+  'home', 'bootstrap_open_id',
 ]);
 
 function canonicalize(value) {
@@ -37,6 +37,7 @@ function redactString(value) {
 function sanitizeValue(value, salt, key = '') {
   const normalized = normalizedKey(key);
   if (typeof value === 'string') {
+    if (normalized === 'project') return path.basename(value);
     if (SENSITIVE_KEYS.has(normalized)) {
       return `[redacted:${createHash('sha256').update(`${salt}\0${value}`).digest('hex').slice(0, 16)}]`;
     }
@@ -136,8 +137,11 @@ function registerRunEntities(snapshot, { sampleIds = [], parcelIds = [], command
   return owned;
 }
 
-function assertRunIdAbsent(snapshot, runId) {
-  if (JSON.stringify(snapshot).includes(runId)) throw new Error(`测试目标已包含 ${runId}，请使用新的 run ID`);
+function assertRunIdAbsent(document, runId) {
+  if (!document || typeof document.payload !== 'string') {
+    throw new Error('run ID 冲突检测必须在脱敏前对原始目标文档执行');
+  }
+  if (JSON.stringify(document).includes(runId)) throw new Error(`测试目标已包含 ${runId}，请使用新的 run ID`);
 }
 
 class EvidenceStore {

@@ -5,7 +5,9 @@ const {
   WRITE_ACK,
   fingerprintTarget,
   resolveTarget,
+  verifyRuntimeTarget,
   verifyServerTarget,
+  verifyActualTarget,
 } = require('./target');
 
 const isolated = {
@@ -65,4 +67,48 @@ test('server response must prove the same non-shared target', () => {
   assert.throws(() => verifyServerTarget(declared, { ...isolated, document: 'other' }), /不一致/);
   assert.throws(() => verifyServerTarget(declared, { ...isolated, envId: '' }), /envId/);
   assert.throws(() => verifyServerTarget(declared, SHARED_TARGET), /共享业务主目标/);
+});
+
+test('runtime AppID, environment and function must match before using the server target', async () => {
+  const declared = resolveTarget(config());
+  const runtime = { state: 'initialized', appId: 'wx-e2e-test', functionName: isolated.functionName, envId: isolated.envId };
+  assert.deepEqual(verifyRuntimeTarget(declared, runtime, 'wx-e2e-test'), {
+    appId: runtime.appId,
+    functionName: runtime.functionName,
+    envId: runtime.envId,
+  });
+  const verified = await verifyActualTarget({
+    declared,
+    expectedAppId: 'wx-e2e-test',
+    readRuntimeTarget: async () => runtime,
+    callGetTarget: async (actual) => {
+      assert.deepEqual(actual, { appId: runtime.appId, functionName: runtime.functionName, envId: runtime.envId });
+      return { ok: true, data: isolated };
+    },
+  });
+  assert.deepEqual(verified.server, { ...isolated, fingerprint: declared.fingerprint });
+  assert.throws(() => verifyRuntimeTarget(declared, { ...runtime, appId: 'wx-other' }, 'wx-e2e-test'), /AppID/);
+  assert.throws(() => verifyRuntimeTarget(declared, { ...runtime, functionName: 'otherFunction' }, 'wx-e2e-test'), /functionName/);
+});
+
+test('correct declaration with a different running page target stops before cloud calls and UI writes', async () => {
+  const declared = resolveTarget(config());
+  let cloudCalls = 0;
+  let uiWrites = 0;
+  await assert.rejects(async () => {
+    await verifyActualTarget({
+      declared,
+      expectedAppId: 'wx-e2e-test',
+      readRuntimeTarget: async () => ({
+        state: 'initialized',
+        appId: 'wx-e2e-test',
+        functionName: isolated.functionName,
+        envId: 'different-page-env',
+      }),
+      callGetTarget: async () => { cloudCalls += 1; },
+    });
+    uiWrites += 1;
+  }, /实际 envId 与声明不一致/);
+  assert.equal(cloudCalls, 0);
+  assert.equal(uiWrites, 0);
 });
