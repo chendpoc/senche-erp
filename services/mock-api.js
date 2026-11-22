@@ -7,12 +7,10 @@ const USERS = [
   { id: 'buyer-chen', name: '陈嘉', role: 'buyer', department: '食品选品组' },
   { id: 'admin', name: '周宁', role: 'admin', department: '样品间负责人' },
 ];
-const clone = (value) => JSON.parse(JSON.stringify(value));
-const now = () => {
-  const date = new Date();
-  const pad = (v) => String(v).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-};
+// 本地存档与回包都要完整序列化：解析失败时按数据损坏报错，不能静默变成 undefined
+function clone(value) {
+  try { return JSON.parse(JSON.stringify(value)); } catch { throw new Error('本地数据格式异常，请保留数据并联系管理员'); }
+}
 function seedV1() {
   const specs = [
     ['轻量随行保温杯', '山野造物', 0, 0, 'pending', 'buyer-lin', 3, 'SF1438926057812', '28.50', '双层真空保温；轻量杯身；食品接触级内胆'],
@@ -93,6 +91,11 @@ Object.keys(api).forEach((action) => {
   };
 });
 Object.assign(api, {
+  // 本地原型也下发范围与协议标识：页面在每个建档动作前会确认，缺失时按旧版云函数处理
+  getSnapshot: async () => {
+    const state = db(); const user = current(state);
+    return { ...snapshot(state), workspace: { id: '0000000000000000', memberId: user.id, accountId: '0'.repeat(64) }, createProtocol: 2, createPaused: false };
+  },
   switchUser: async (id) => {
     const state = clone(db()); current(state);
     if (!state.users.some((user) => user.id === id && user.active)) throw new Error('该身份不存在或已停用');
@@ -103,4 +106,11 @@ Object.assign(api, {
   clearDraft: async () => { const u = current(db()); wx.removeStorageSync(`${DRAFT_KEY}.${u.id}`); },
   reset: async () => { const s = db(); admin(s); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
 });
+// 建档写入的回包同样带本轮范围：页面在落地前会核对
+const plainSaveSample = api.saveSample;
+api.saveSample = async (...args) => {
+  const result = await plainSaveSample(...args);
+  const { workspace } = await api.getSnapshot();
+  return { ...result, scope: workspace, createProtocol: 2 };
+};
 module.exports = api;

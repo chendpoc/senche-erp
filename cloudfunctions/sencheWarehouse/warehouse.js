@@ -10,7 +10,12 @@ const CATEGORIES = [
   { name: '个护美妆', children: ['身体护理', '护肤彩妆'] },
 ];
 
-const clone = (value) => JSON.parse(JSON.stringify(value));
+// 落库与回包都要完整序列化：解析失败时按数据损坏报错，不能静默变成 undefined
+function clone(value) {
+  try { return JSON.parse(JSON.stringify(value)); } catch { throw new Error('本地数据格式异常，请保留数据并联系管理员'); }
+}
+// 新建规格档案的默认共享范围：档案是仓库内共用资料，新建由买手显式选择「新建规格档案」并在界面说明可见范围
+const NEW_TYPE_VISIBILITY = 'public';
 // 三态比较器：查重后两侧不会相等，但违反比较器约定换引擎就可能翻车
 const byKey = (a, b) => (a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0));
 // 收货操作标识只留在库内用于对账，对买手与重放返回都无意义
@@ -74,23 +79,34 @@ function log(s, sample, action, detail, parcelId) {
 function received(s, v) { return s.receipts.filter((r) => r.sampleId === v.id).reduce((n, r) => n + Number(r.quantity), 0); }
 function remaining(s, v) { return v.settled ? 0 : Math.max(0, v.quantity - received(s, v)); }
 function own(s, v) { return current(s).role === 'admin' || v.ownerId === current(s).id; }
-// 规格档案的共享权限：管理员见全部；其余人见公开档案、本人档案与本人已有寄样所属档案
-function typeVisible(s, t, user) {
+// 共享依据只认档案上明确写出的可见范围：历史档案缺 visibility 时不得默认公开
+function typeShared(s, t, user) {
   if (!t) return false;
   const viewer = user || current(s);
   if (viewer.role === 'admin') return true;
-  if (t.visibility !== 'private') return true;
   if (t.ownerId === viewer.id) return true;
+  return t.visibility === 'public';
+}
+// 查阅资格在共享依据之外，还包括本人既有寄样所属的档案：历史归属与扫码照常，但不因此获得新选资格
+function typeVisible(s, t, user) {
+  if (typeShared(s, t, user)) return true;
+  if (!t) return false;
+  const viewer = user || current(s);
   return s.samples.some((v) => v.typeId === t.id && !v.deleted && v.ownerId === viewer.id);
 }
 // 归档只关掉「新寄样选用」：原寄样、扫码与库存归属继续按原档案办理
-function typeSelectable(s, t, user) { return typeVisible(s, t, user) && !t.archived; }
-// 档案分类优先取档案自存的分类；历史档案按在办寄样推导，归档寄样不再贡献档案资料
-function typeCategory(s, t) {
+function typeSelectable(s, t, user) { return typeShared(s, t, user) && !t.archived; }
+// 档案分类优先取档案自存的分类；历史档案只由有权查阅的在办寄样推导，归档寄样不贡献档案资料
+function typeCategory(s, t, user) {
   if (Array.isArray(t.category) && t.category.length) return t.category.join(' / ');
+  const viewer = user || current(s);
+  const shared = typeShared(s, t, viewer);
   const counts = new Map();
   for (const sample of s.samples) {
-    if (sample.typeId === t.id && !sample.deleted && Array.isArray(sample.category) && sample.category.length) {
+    if (sample.typeId !== t.id || sample.deleted) continue;
+    // 无权查阅他人寄样的成员不能借分类推导看到其资料
+    if (viewer.role !== 'admin' && !shared && sample.ownerId !== viewer.id) continue;
+    if (Array.isArray(sample.category) && sample.category.length) {
       const label = sample.category.join(' / ');
       counts.set(label, (counts.get(label) || 0) + 1);
     }
@@ -105,7 +121,9 @@ function exceptionView(s, e) {
 function view(s, v) {
   const u = current(s); const sensitive = u.role === 'admin'; const logistics = own(s, v);
   const copy = clone(v); const t = s.types.find((a) => a.id === v.typeId);
-  copy.typeCode = t.code;
+  // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露其编号
+  copy.typeCode = typeVisible(s, t, u) ? t.code : '';
+  copy.typeReadable = typeVisible(s, t, u);
   copy.ownerName = s.users.find((a) => a.id === v.ownerId).name;
   copy.submitterName = s.users.find((a) => a.id === v.submitterId).name;
   copy.statusLabel = STATUSES[v.status]; copy.statusTheme = { pending: 'warning', transit: 'primary', stored: 'success' }[v.status];
@@ -141,7 +159,7 @@ function tasks(s) {
 function snapshot(s) {
   const u = current(s); const samples = s.samples.filter((v) => !v.deleted).map((v) => view(s, v));
   const permittedParcels = s.parcels.filter((p) => u.role === 'admin' || s.samples.some((v) => v.parcelId === p.id && v.ownerId === u.id && !v.deleted) || s.exceptions.some((e) => e.kind === 'unclaimed' && e.parcelId === p.id && e.assigneeId === u.id && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))));
-  return clone({ user: u, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'private' ? 'private' : 'public', category: typeCategory(s, t), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: samples.filter((a) => a.receipt && a.receipt.shelfId === v.id).length, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
+  return clone({ user: u, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: samples.filter((a) => a.receipt && a.receipt.shelfId === v.id).length, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
 }
 function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
@@ -182,14 +200,16 @@ const api = {
     if (!v) {
       let t = fields.typeId ? s.types.find((a) => a.id === fields.typeId) : null; assert(!fields.typeId || t, '样品类型不存在');
       if (t) {
-        // 选用已有档案：只登记本次寄样，档案的归档状态与共享权限沿用同一判定
+        // 选用已有档案：只登记本次寄样，档案的归档状态与共享依据沿用同一判定
         assert(!t.archived, '该规格档案已归档，不能用于新寄样');
-        assert(typeVisible(s, t), '样品类型不存在');
+        assert(typeSelectable(s, t), '样品类型不存在');
       } else {
         // 新建档案必须有可辨认规格，否则同名档案无法人工区分
         assert(text(merged.spec), '请填写可辨认规格');
         const tid = key(s, 'type');
-        t = { id: tid, code: `YP-${now().slice(0, 7).replace('-', '')}-${s.sequence}`, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), ownerId: current(s).id, visibility: 'public', archived: false, nextUnit: 0 };
+        // 新建档案默认在仓库内共享：买手已显式选择「新建规格档案」且界面说明可见范围，
+        // 否则同事无法在候选里核对同名档案；可见范围仍由管理员 updateType 收窄
+        t = { id: tid, code: `YP-${now().slice(0, 7).replace('-', '')}-${s.sequence}`, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), ownerId: current(s).id, visibility: NEW_TYPE_VISIBILITY, archived: false, nextUnit: 0 };
         s.types.push(t);
       }
       const sid = key(s, 'sample'); v = { id: sid, code: `SY-${s.sequence}`, typeId: t.id, submitterId: current(s).id, ownerId: current(s).id, status: 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false }; s.samples.unshift(v);
@@ -286,7 +306,11 @@ const api = {
     if (t && !typeVisible(s, t)) return null;
     if (!t && !shelf) return v && (!v.deleted || current(s).role === 'admin') ? { kind: 'sample', sampleId: v.id } : null;
     const units = s.units.filter((a) => a.status === 'stored' && (t ? a.typeId === t.id : a.shelfId === shelf.id));
-    const result = { kind: t ? 'type' : 'shelf', units: clone(units.map((a) => ({ id: a.id, code: a.code, typeId: a.typeId, shelfId: a.shelfId, status: a.status }))), samples: s.samples.filter((a) => (!a.deleted || current(s).role === 'admin') && (t ? a.typeId === t.id : units.some((un) => un.sampleId === a.id))).map((a) => view(s, a)) };
+    // 货架视图也按可见字段过滤：无权查阅的档案不借货架扫码带出编号或寄样资料，本人归属仍可查
+    const reader = current(s);
+    const readable = (sample) => reader.role === 'admin' || sample.ownerId === reader.id ||
+      typeVisible(s, s.types.find((a) => a.id === sample.typeId), reader);
+    const result = { kind: t ? 'type' : 'shelf', units: clone(units.map((a) => ({ id: a.id, code: a.code, typeId: a.typeId, shelfId: a.shelfId, status: a.status }))), samples: s.samples.filter((a) => (!a.deleted || current(s).role === 'admin') && readable(a) && (t ? a.typeId === t.id : units.some((un) => un.sampleId === a.id))).map((a) => view(s, a)) };
     if (t) { result.typeId = t.id; result.type = { ...t, stockQuantity: units.length }; } else result.shelfId = shelf.id;
     return result;
   },
@@ -295,4 +319,4 @@ const api = {
   return api;
 }
 
-module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, typeVisible, typeSelectable, typeCategory };
+module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, typeShared, typeVisible, typeSelectable, typeCategory };

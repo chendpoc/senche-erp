@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createHandler, configuredTarget, errorResult, APP_ID } = require('../cloudfunctions/sencheWarehouse/handler');
+const { createHandler, configuredTarget, errorResult, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
 const admin = 'openid-admin-0000000000000000';
 const admin2 = 'openid-admin-0000000000000002';
 const buyer = 'openid-buyer-0000000000000000';
@@ -24,7 +24,25 @@ function harness({ gated = false } = {}) {
       return true;
     },
   });
-  const raw = (openId, action, args, appId = APP_ID) => handler({ action, args, role: 'admin', OPENID: admin }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' });
+  const accountOf = (openId) => require('node:crypto').createHash('sha256').update(openId).digest('hex');
+  // 真实客户端在每次建档动作里都带本轮确认的范围：harness 自动补上
+  const scopeOf = (openId) => {
+    const data = doc.payload ? JSON.parse(doc.payload) : null;
+    return { id: WORKSPACE_ID, memberId: data ? data.members[accountOf(openId)] : 'admin', accountId: accountOf(openId) };
+  };
+  const withScope = (openId, action, args) => {
+    if (action === 'saveSample' && !args[1] && args[3] && typeof args[3] === 'object' && !args[3].scope) {
+      return [args[0], args[1], args[2], { ...args[3], scope: scopeOf(openId) }];
+    }
+    if (action === 'reviewCreate' && args[2] && typeof args[2] === 'object' && !args[2].scope) {
+      return [args[0], args[1], { ...args[2], scope: scopeOf(openId) }];
+    }
+    if ((action === 'getCreateRequestResult' || action === 'sealCreateRequest') && args.length < 2) {
+      return [args[0], scopeOf(openId)];
+    }
+    return args;
+  };
+  const raw = (openId, action, args, appId = APP_ID) => handler({ action, args: withScope(openId, action, args), role: 'admin', OPENID: admin }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' });
   async function run(openId, action, ...args) {
     const result = await raw(openId, action, args);
     assert.equal(result.ok, true, result.message);

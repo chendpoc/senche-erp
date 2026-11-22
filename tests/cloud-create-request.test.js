@@ -1,11 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { createHandler, APP_ID } = require('../cloudfunctions/sencheWarehouse/handler');
+const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
 
 const admin = 'openid-admin-0000000000000000';
 const buyer = 'openid-buyer-0000000000000000';
 const buyer2 = 'openid-buyer2-000000000000000';
+const accountOf = (openId) => createHash('sha256').update(openId).digest('hex');
 const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], spec: '350 mL', supplier: '厂家', quantity: 2, carrier: '顺丰速运', trackingNo: 'CDPF11-TEST', images: [] };
 const SEALED = { status: 'rejectedFinal', reason: 'closedBeforeCommit' };
 
@@ -25,8 +26,40 @@ function harness() {
       return true;
     },
   });
-  const raw = (openId, action, args) => handler({ action, args }, { OPENID: openId, APPID: APP_ID, ENV: 'isolated-test-env' });
+  const bare = (openId, action, args) => handler({ action, args }, { OPENID: openId, APPID: APP_ID, ENV: 'isolated-test-env' });
+  // 真实客户端在每次建档动作里都带本轮确认的范围：harness 自动补上，缺失与不匹配另用 bare 调用验证
+  const scopeOf = (openId) => {
+    const data = doc.payload ? JSON.parse(doc.payload) : null;
+    return { id: WORKSPACE_ID, memberId: data ? data.members[accountOf(openId)] : 'admin', accountId: accountOf(openId) };
+  };
+  const withScope = (openId, action, args) => {
+    if (action === 'saveSample' && !args[1] && args[3] && typeof args[3] === 'object' && !args[3].scope) {
+      return [args[0], args[1], args[2], { ...args[3], scope: scopeOf(openId) }];
+    }
+    if (action === 'reviewCreate' && args[2] && typeof args[2] === 'object' && !args[2].scope) {
+      return [args[0], args[1], { ...args[2], scope: scopeOf(openId) }];
+    }
+    if ((action === 'getCreateRequestResult' || action === 'sealCreateRequest') && args.length < 2) {
+      return [args[0], scopeOf(openId)];
+    }
+    return args;
+  };
+  const raw = (openId, action, args) => bare(openId, action, withScope(openId, action, args));
+  // 业务字段视图：回包里的本轮范围与协议标识由专门的 echo 用例验证，业务断言不重复
+  const business = (action, data) => {
+    if (!data || typeof data !== 'object' || !['saveSample', 'reviewCreate', 'getCreateRequestResult', 'sealCreateRequest'].includes(action)) return data;
+    const rest = { ...data };
+    delete rest.scope;
+    delete rest.createProtocol;
+    return rest;
+  };
   async function run(openId, action, ...args) {
+    const result = await raw(openId, action, args);
+    assert.equal(result.ok, true, result.message);
+    return business(action, result.data);
+  }
+  // 带范围与协议回显的完整回包：客户端据此确认同一轮范围
+  async function runFull(openId, action, ...args) {
     const result = await raw(openId, action, args);
     assert.equal(result.ok, true, result.message);
     return result.data;
@@ -35,7 +68,42 @@ function harness() {
   const patch = (mutate) => { const data = JSON.parse(doc.payload); mutate(data); doc = { ...doc, payload: JSON.stringify(data) }; };
   const gate = () => { const entry = { reached: defer(), release: defer() }; gates.push(entry); return entry; };
   const payload = () => JSON.parse(doc.payload);
-  return { raw, run, doc: () => doc, state: () => payload().state, payload, patch, gate, control };
+  return { raw, bare, scopeOf, run, runFull, doc: () => doc, state: () => payload().state, payload, patch, gate, control };
+}
+
+// 可注入环境变量的独立部署：不改进程环境，也不动模块缓存
+function sandbox(env, envId = 'isolated-test-env') {
+  let doc = { revision: 0, bootstrapOpenId: admin };
+  const handler = createHandler({
+    read: async () => structuredClone(doc),
+    commit: async (revision, payload) => {
+      if (doc.revision !== revision) return false;
+      doc = { revision: revision + 1, payload };
+      return true;
+    },
+    env,
+  });
+  const value = {
+    call: (openId, action, ...args) => handler({ action, args }, { OPENID: openId, APPID: APP_ID, ENV: envId }),
+    scopeOf: (openId) => {
+      const data = doc.payload ? JSON.parse(doc.payload) : null;
+      return { id: WORKSPACE_ID, memberId: data ? data.members[accountOf(openId)] : 'admin', accountId: accountOf(openId) };
+    },
+    revision: () => doc.revision,
+    revisionAtSeed: doc.revision,
+    createRequests: () => (doc.payload ? JSON.parse(doc.payload).createRequests : {}),
+    // 同一份存量数据换一套部署配置（例如回滚窗口打开停写闸门）
+    reopen: (nextEnv) => {
+      const next = sandbox(nextEnv, envId);
+      next.doc = doc;
+      return next;
+    },
+  };
+  Object.defineProperty(value, 'doc', {
+    get: () => doc,
+    set: (next) => { doc = next; },
+  });
+  return value;
 }
 
 async function mount() {
@@ -174,11 +242,11 @@ test('a legacy in-flight function reading a new success record gets CONFLICT, ne
 
 test('reading the original number is read-only and never initializes the warehouse', async () => {
   const h = harness();
-  const setup = await h.raw(admin, 'getCreateRequestResult', ['create-bootstrap-0001']);
+  const setup = await h.bare(admin, 'getCreateRequestResult', ['create-bootstrap-0001']);
   assert.equal(setup.code, 'SETUP');
   assert.equal(h.doc().revision, 0);
   assert.equal(h.doc().payload, undefined);
-  const sealedSetup = await h.raw(admin, 'sealCreateRequest', ['create-bootstrap-0001']);
+  const sealedSetup = await h.bare(admin, 'sealCreateRequest', ['create-bootstrap-0001']);
   assert.equal(sealedSetup.code, 'SETUP');
   assert.equal(h.doc().payload, undefined);
   await h.run(admin, 'getSnapshot');
@@ -274,7 +342,8 @@ test('seal first makes the stale create refuse without any business write', asyn
   assert.equal((await h.run(buyer, 'sealCreateRequest', 'create-race-00000001')).status, 'rejectedFinal');
   gate.release.resolve();
   const landed = await inFlight;
-  assert.deepEqual(landed, { ok: true, data: SEALED });
+  // 服务端建档回包统一带本轮范围与协议标识：包络断言只比较业务字段
+  assert.deepEqual(landed.data, { ...SEALED, scope: h.scopeOf(buyer), createProtocol: 2 });
   assert.equal(h.state().samples.length, 0);
   assert.equal(h.state().types.length, 0);
   assert.equal(h.doc().revision, revision + 1);
@@ -288,7 +357,7 @@ test('create first makes the stale seal replay the committed shipment', async ()
   const created = await h.run(buyer, 'saveSample', fields, '', 'create-race-00000002', { intent: 'createNew' });
   gate.release.resolve();
   const sealResult = await sealing;
-  assert.deepEqual(sealResult.data, { status: 'committed', id: created.id, canOpen: true });
+  assert.deepEqual(sealResult.data, { status: 'committed', id: created.id, canOpen: true, scope: h.scopeOf(buyer), createProtocol: 2 });
   const requests = h.payload().createRequests;
   assert.equal(Object.keys(requests).length, 1);
   assert.equal(requests[`${memberId(h, '买手')}:create-race-00000002`].status, 'committed');
@@ -510,29 +579,16 @@ test('the snapshot advertises the create protocol so an old server is detected',
 });
 
 test('the compatibility switch stops old-client creation without a redeploy', async () => {
-  const handlerPath = require.resolve('../cloudfunctions/sencheWarehouse/handler');
-  const original = require.cache[handlerPath];
-  process.env.SENCHE_LEGACY_CREATE = 'block';
-  delete require.cache[handlerPath];
-  let blocked;
-  try {
-    const { createHandler: fresh } = require(handlerPath);
-    let doc = { revision: 0, bootstrapOpenId: admin };
-    const handler = fresh({ read: async () => structuredClone(doc), commit: async (revision, payload) => { if (doc.revision !== revision) return false; doc = { revision: revision + 1, payload }; return true; } });
-    const call = (openId, action, args) => handler({ action, args }, { OPENID: openId, APPID: APP_ID, ENV: 'isolated-test-env' });
-    await call(admin, 'getSnapshot');
-    await call(admin, 'addUser', [{ name: '买手', role: 'buyer', openId: buyer }]);
-    const seed = await call(admin, 'saveSample', [fields, '', 'create-switch-000001', { intent: 'createNew' }]);
-    assert.equal(seed.ok, true, seed.message);
-    blocked = await call(buyer, 'saveSample', [{ ...fields, typeId: seed.data.typeId }, '', 'create-switch-000002']);
-    const explicit = await call(buyer, 'saveSample', [{ ...fields, typeId: seed.data.typeId }, '', 'create-switch-000003', { intent: 'useExisting' }]);
-    assert.equal(explicit.ok, true, explicit.message);
-  } finally {
-    delete process.env.SENCHE_LEGACY_CREATE;
-    require.cache[handlerPath] = original;
-  }
+  const blockedWorld = sandbox({ SENCHE_LEGACY_CREATE: 'block' });
+  await blockedWorld.call(admin, 'getSnapshot');
+  await blockedWorld.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  const seed = await blockedWorld.call(admin, 'saveSample', fields, '', 'create-switch-000001', { intent: 'createNew', scope: blockedWorld.scopeOf(admin) });
+  assert.equal(seed.ok, true, seed.message);
+  const blocked = await blockedWorld.call(buyer, 'saveSample', { ...fields, typeId: seed.data.typeId }, '', 'create-switch-000002');
   assert.equal(blocked.ok, false);
   assert.match(blocked.message, /升级小程序/);
+  const explicit = await blockedWorld.call(buyer, 'saveSample', { ...fields, typeId: seed.data.typeId }, '', 'create-switch-000003', { intent: 'useExisting', scope: blockedWorld.scopeOf(buyer) });
+  assert.equal(explicit.ok, true, explicit.message);
 });
 
 test('two members with empty candidates: the loser re-reads the new archive and writes nothing', async () => {
@@ -554,4 +610,138 @@ test('two members with empty candidates: the loser re-reads the new archive and 
   assert.equal(h.state().samples.length, 1);
   assert.equal(h.state().types.length, 1);
   assert.deepEqual(Object.keys(h.payload().createRequests), [`${memberId(h, '买手二')}:create-tie-00000002`]);
+});
+
+// —— 复评 01a2058c-a749：逐动作范围、缺密钥关闭签发、停写闸门、历史档案共享与预核 ——
+
+test('every create action requires the scope confirmed in this round', async () => {
+  const h = await mount();
+  const created = await h.run(buyer, 'saveSample', fields, '', 'create-scope-0000001', { intent: 'createNew' });
+  const scope = h.scopeOf(buyer);
+  const revision = h.doc().revision;
+  // 缺范围、范围缺项，以及工作区／成员／账号任一项不匹配：一律 SCOPE，且零写入
+  const wrong = [
+    undefined,
+    { id: scope.id },
+    { ...scope, id: 'f'.repeat(16) },
+    { ...scope, memberId: 'user-999' },
+    { ...scope, accountId: 'e'.repeat(64) },
+  ];
+  for (const bad of wrong) {
+    const write = await h.bare(buyer, 'saveSample', [{ ...fields, trackingNo: 'SCOPE-MISS' }, '', 'create-scope-0000002', { intent: 'createNew', scope: bad }]);
+    assert.equal(write.code, 'SCOPE', JSON.stringify(bad));
+    const read = await h.bare(buyer, 'getCreateRequestResult', ['create-scope-0000001', bad]);
+    assert.equal(read.code, 'SCOPE', JSON.stringify(bad));
+    const seal = await h.bare(buyer, 'sealCreateRequest', ['create-scope-0000001', bad]);
+    assert.equal(seal.code, 'SCOPE', JSON.stringify(bad));
+    const review = await h.bare(buyer, 'reviewCreate', [fields, 'create-scope-0000003', { intent: 'createNew', scope: bad }]);
+    assert.equal(review.code, 'SCOPE', JSON.stringify(bad));
+  }
+  assert.equal(h.doc().revision, revision);
+  assert.equal(h.state().samples.length, 1);
+  // 每个建档动作的成功回包都带回本轮范围与协议，客户端先核对再落地
+  const full = await h.runFull(buyer, 'getCreateRequestResult', 'create-scope-0000001');
+  assert.deepEqual(full.scope, scope);
+  assert.equal(full.createProtocol, 2);
+  const reviewed = await h.runFull(buyer, 'reviewCreate', { ...fields, name: '另一个样品', spec: '500 mL' }, 'create-scope-0000004', { intent: 'createNew', scope });
+  assert.deepEqual(reviewed.scope, scope);
+  assert.equal(h.state().samples[0].id, created.id);
+});
+
+test('without a configured signing key no new archive can be issued outside test environments', async () => {
+  const deny = sandbox({}, 'production-env');
+  await deny.call(admin, 'getSnapshot');
+  await deny.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  const revision = deny.revision();
+  const denied = await deny.call(buyer, 'saveSample', fields, '', 'create-signing-00001', { intent: 'createNew', scope: deny.scopeOf(buyer) });
+  assert.equal(denied.code, 'SIGNING');
+  assert.match(denied.message, /签名密钥/);
+  assert.equal(deny.revision(), revision);
+  assert.deepEqual(deny.createRequests(), {});
+  // 隔离／测试环境仍可按派生密钥签发，便于本机与灰度前验证
+  const local = sandbox({}, 'isolated-test-env');
+  await local.call(admin, 'getSnapshot');
+  await local.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  const localOk = await local.call(buyer, 'saveSample', fields, '', 'create-signing-00002', { intent: 'createNew', scope: local.scopeOf(buyer) });
+  assert.equal(localOk.ok, true, localOk.message);
+  // 显式配置密钥后生产环境也能签发
+  const trusted = sandbox({ SENCHE_WAREHOUSE_SIGNING_KEY: 'k'.repeat(48) }, 'production-env');
+  await trusted.call(admin, 'getSnapshot');
+  await trusted.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  const trustedOk = await trusted.call(buyer, 'saveSample', fields, '', 'create-signing-00003', { intent: 'createNew', scope: trusted.scopeOf(buyer) });
+  assert.equal(trustedOk.ok, true, trustedOk.message);
+});
+
+test('the stop-write gate refuses new and old client creation while queries and sealing keep working', async () => {
+  const live = sandbox({});
+  await live.call(admin, 'getSnapshot');
+  await live.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  const seed = await live.call(admin, 'saveSample', fields, '', 'create-pause-0000001', { intent: 'createNew', scope: live.scopeOf(admin) });
+  assert.equal(seed.ok, true, seed.message);
+  // 同一个仓库换成带停写闸门的部署：存量数据不变，只是拒绝一切建档
+  const gated = live.reopen({ SENCHE_CREATE_PAUSE: '1' });
+  const state = await gated.call(buyer, 'getSnapshot');
+  assert.equal(state.data.createPaused, true);
+  const revision = gated.revision();
+  const newClient = await gated.call(buyer, 'saveSample', fields, '', 'create-pause-0000002', { intent: 'createNew', scope: gated.scopeOf(buyer) });
+  assert.equal(newClient.code, 'PAUSE');
+  // 旧客户端不发送意图，同样被同一闸门挡住：这是回滚窗口可验证的停写点
+  const oldClient = await gated.call(buyer, 'saveSample', { ...fields, typeId: seed.data.typeId }, '', 'create-pause-0000003');
+  assert.equal(oldClient.code, 'PAUSE');
+  assert.equal(gated.revision(), revision);
+  // 查询与封存照常，便于收敛已有原号
+  const read = await gated.call(buyer, 'getCreateRequestResult', 'create-pause-0000002', gated.scopeOf(buyer));
+  assert.equal(read.ok, true);
+  const sealed = await gated.call(buyer, 'sealCreateRequest', 'create-pause-0000002', gated.scopeOf(buyer));
+  assert.equal(sealed.ok, true);
+  assert.equal(sealed.data.status, 'rejectedFinal');
+});
+
+test('a historical archive without an explicit share is not treated as public', async () => {
+  const h = await mount();
+  const created = await h.run(buyer, 'saveSample', fields, '', 'create-legacyvis-0001', { intent: 'createNew' });
+  await h.run(buyer, 'shipSample', created.id);
+  // 历史档案：没有 visibility／ownerId 字段，靠既有寄样才与买手相关
+  h.patch((data) => { const type = data.state.types[0]; delete type.visibility; delete type.ownerId; });
+  // 同事既看不到这条档案，也不会在候选里看到它
+  assert.ok(!(await h.run(buyer2, 'getSnapshot')).types.some((type) => type.id === created.typeId));
+  const review = await h.run(buyer2, 'reviewCreate', fields, 'create-legacyvis-0002', { intent: 'createNew' });
+  assert.equal(review.status, 'pending');
+  assert.deepEqual(review.candidates, []);
+  // 直接选用与「档案不存在」同一提示
+  const denied = await h.raw(buyer2, 'saveSample', [{ ...fields, typeId: created.typeId }, '', 'create-legacyvis-0003', { intent: 'useExisting' }]);
+  assert.equal(denied.code, 'REJECTED');
+  assert.match(denied.message, /请选择有效的规格档案/);
+  // 本人仍可查阅自己寄样所属的历史档案，但它不得成为再次选用的依据
+  const own = await h.run(buyer, 'getSnapshot');
+  const visible = own.types.find((type) => type.id === created.typeId);
+  assert.ok(visible);
+  assert.equal(visible.selectable, false);
+  assert.equal(visible.shared, false);
+  const reuse = await h.raw(buyer, 'saveSample', [{ ...fields, typeId: created.typeId }, '', 'create-legacyvis-0004', { intent: 'useExisting' }]);
+  assert.equal(reuse.code, 'REJECTED');
+  // 管理员照旧可见，并可显式开放共享
+  assert.ok((await h.run(admin, 'getSnapshot')).types.some((type) => type.id === created.typeId));
+  await h.run(admin, 'updateType', created.typeId, { visibility: 'public' });
+  assert.ok((await h.run(buyer2, 'getSnapshot')).types.some((type) => type.id === created.typeId));
+});
+
+test('the pre-write review reports candidates and field problems without writing', async () => {
+  const h = await mount();
+  await h.run(admin, 'saveSample', fields, '', 'create-pre-00000001', { intent: 'createNew' });
+  const revision = h.doc().revision;
+  const before = h.payload();
+  const review = await h.runFull(buyer, 'reviewCreate', { ...fields, quantity: 3 }, 'create-pre-00000002', { intent: 'createNew', scope: h.scopeOf(buyer) });
+  assert.equal(review.status, 'needsReview');
+  assert.equal(review.candidates.length, 1);
+  assert.match(review.reviewToken, /^[0-9a-f]{64}$/);
+  assert.equal(h.doc().revision, revision);
+  assert.deepEqual(h.payload(), before);
+  // 坏字段在预核阶段就报错：不必等到写槽与正式提交
+  const bad = await h.raw(buyer, 'reviewCreate', [{ ...fields, quantity: 0 }, 'create-pre-00000003', { intent: 'createNew' }]);
+  assert.equal(bad.code, 'REJECTED');
+  assert.match(bad.message, /数量应为1至10000的整数/);
+  // 预核不建流水：原号仍报没有终态
+  assert.deepEqual(await h.run(buyer, 'getCreateRequestResult', 'create-pre-00000002'), { status: 'pending' });
+  assert.equal(h.doc().revision, revision);
 });
