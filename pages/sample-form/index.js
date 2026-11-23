@@ -24,6 +24,8 @@ function echoScope(page, data) {
 }
 const INVALID_REPLY = '服务端回包无法核对，请按原编号核实';
 const UNLOADED_REPLY = '本页已退出，回包不再落地';
+// 等待回包或快照期间页面可能已退出：此后不再写本机槽、不再发请求，也不再导航
+const UNLOADED_STOP = '本页已退出，本次操作不再继续';
 const hasSampleId = (id) => typeof id === 'string' && id.length > 0;
 // 首次保存成功的寄样本体只可能是这三种状态：与只读核实的 pending 区分，其余状态一律不算落地
 const SAVED_STATUSES = ['pending', 'transit', 'stored'];
@@ -65,6 +67,16 @@ function pageAlive(page) {
   return Boolean(page) && !page.data.stale && !page.unloaded;
 }
 
+// 已退出页面的反馈静默收敛：不在已被替换的页面上弹提示，也不把错误写回去
+function pageToast(page, message) {
+  if (!page.unloaded) toast(message);
+}
+function pageError(page, message) {
+  if (page.unloaded) return;
+  page.setData({ error: message });
+  toast(message);
+}
+
 // 每次发出前捕获这一轮的原号与页面归属：回包的消费与清槽都只对这一轮成立
 function captureRound(page) {
   const pending = page.data.pending;
@@ -90,6 +102,8 @@ async function confirmScope(page, options = {}) {
     page.setData({ stale: true });
     return SCOPE_CHANGED;
   }
+  // 快照是这一路最后的异步等待：期间用户可能已返回，此后不得再写槽、发请求或导航
+  if (page.unloaded) return UNLOADED_STOP;
   // 停写只挡写入：核实与结束原号必须在停写期间照常可用，否则窗口内无法收敛
   const paused = Boolean(state.createPaused);
   if (paused !== page.data.createPaused) page.setData({ createPaused: paused });
@@ -148,7 +162,7 @@ function finishPending(page, round) {
   if (!pending) return true;
   try {
     if (typeof api.clearPendingCreate === 'function') api.clearPendingCreate(pending.scope, pending.requestId);
-  } catch { toast('样品已登记，本机原号未能清理'); }
+  } catch { pageToast(page, '样品已登记，本机原号未能清理'); }
   return true;
 }
 
@@ -156,11 +170,13 @@ async function openSaved(page, id, wasNew) {
   // 页面已退出就不再跳转：迟到的回包不得把用户带到别处
   if (!pageAlive(page)) return;
   // 跳转只认可用编号：回包缺编号时留在原页，不带 id=undefined 进详情
-  if (!hasSampleId(id)) { toast('服务端回包缺少样品编号，请按原编号核实'); return; }
-  page.setData({ id });
+  if (!hasSampleId(id)) { pageToast(page, '服务端回包缺少样品编号，请按原编号核实'); return; }
   if (wasNew) {
-    try { await api.clearDraft(); } catch { toast('样品已保存，旧草稿未能清理'); }
+    try { await api.clearDraft(); } catch { pageToast(page, '样品已保存，旧草稿未能清理'); }
+    // 草稿清理自身又是一次异步等待：这段等待里用户可能已返回，导航前必须重新判定页面
+    if (!pageAlive(page)) return;
   }
+  page.setData({ id });
   page.dirty = false; wx.disableAlertBeforeUnload();
   wx.redirectTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}&saved=1` });
 }
@@ -170,7 +186,7 @@ async function landCommitted(page, terminal, round) {
   // 页面已退出就既不清槽也不跳转：重进后按原编号仍能取回这笔已登记的寄样
   if (!pageAlive(page)) return;
   // 只清发出这一轮的原号：页面已换到另一笔待核实提交时不动它，也不把用户带走
-  if (!finishPending(page, round)) { toast('原寄样已登记，但本机记录已变化，请按原编号核对'); return; }
+  if (!finishPending(page, round)) { pageToast(page, '原寄样已登记，但本机记录已变化，请按原编号核对'); return; }
   if (!terminal.canOpen) {
     await confirm('原寄样已登记', '原寄样已登记但当前不可见，请联系样品间核对', '知道了');
     return;
@@ -192,20 +208,20 @@ async function resolvePending(page) {
     return true;
   }
   const blocked = await confirmScope(page);
-  if (blocked) { page.setData({ error: blocked }); toast(blocked); return true; }
+  if (blocked) { pageError(page, blocked); return true; }
   // 发出前捕获本轮：这条回包只对发出时的那条原号有效
   const round = captureRound(page);
   let result;
   try { result = await api.getCreateRequestResult(pending.requestId, page.data.workspace); }
-  catch (error) { toast(noteFailure(page, error, '原编号核查未完成，请稍后重试')); return true; }
+  catch (error) { pageToast(page, noteFailure(page, error, '原编号核查未完成，请稍后重试')); return true; }
   const accepted = await acceptReply(page, result, 'read', round);
   if (!accepted.terminal) { refuseReply(page, accepted); return true; }
   const terminal = accepted.terminal;
   if (terminal.status === 'committed') { await landCommitted(page, terminal, round); return true; }
   if (terminal.status === 'rejectedFinal') {
     // 原号已封存：只能换新编号，且必须在下一步重新生成
-    if (!finishPending(page, round)) { toast('原编号已结束，但本机记录已变化，请按原编号核对'); return true; }
-    toast('上次提交已结束，可重新填写');
+    if (!finishPending(page, round)) { pageToast(page, '原编号已结束，但本机记录已变化，请按原编号核对'); return true; }
+    pageToast(page, '上次提交已结束，可重新填写');
     return false;
   }
   if (terminal.reason === 'unverifiable') {
@@ -229,13 +245,14 @@ async function replayPending(page) {
   const frozen = { fields: pending.fields, intent: pending.intent, review: pending.review || '' };
   // 重放也是一次发送：发出前重新确认同一归属与兼容协议，停写期间保持原号不动
   const blocked = await confirmScope(page, { writing: true });
-  if (blocked) { page.setData({ error: blocked }); toast(blocked); return true; }
+  if (blocked === UNLOADED_STOP) return true;
+  if (blocked) { pageError(page, blocked); return true; }
   const round = captureRound(page);
   let saved;
   try {
     saved = await api.saveSample(frozen.fields, '', pending.requestId, { intent: frozen.intent, review: frozen.review, scope: page.data.workspace });
   } catch (error) {
-    toast(noteFailure(page, error, '原内容未提交，请稍后核对'));
+    pageToast(page, noteFailure(page, error, '原内容未提交，请稍后核对'));
     return true;
   }
   const accepted = await acceptReply(page, saved, 'save', round);
@@ -247,8 +264,8 @@ async function replayPending(page) {
     return true;
   }
   if (terminal.status === 'rejectedFinal') {
-    if (!finishPending(page, round)) { toast('原编号已结束，但本机记录已变化，请按原编号核对'); return true; }
-    toast('原提交已结束，可重新填写');
+    if (!finishPending(page, round)) { pageToast(page, '原编号已结束，但本机记录已变化，请按原编号核对'); return true; }
+    pageToast(page, '原提交已结束，可重新填写');
     return true;
   }
   await landCommitted(page, terminal, round);
@@ -280,7 +297,7 @@ async function sealPending(page) {
   const sure = await confirm('结束原提交', '仅在确认原寄样尚未登记时使用。结束后可用新编号重新填写。', '结束原提交');
   if (!sure) return true;
   const blocked = await confirmScope(page);
-  if (blocked) { page.setData({ error: blocked }); toast(blocked); return true; }
+  if (blocked) { pageError(page, blocked); return true; }
   const round = captureRound(page);
   try {
     const result = await api.sealCreateRequest(pending.requestId, page.data.workspace);
@@ -288,8 +305,8 @@ async function sealPending(page) {
     if (!accepted.terminal) { refuseReply(page, accepted); return true; }
     const terminal = accepted.terminal;
     if (terminal.status === 'rejectedFinal') {
-      if (!finishPending(page, round)) { toast('原编号已结束，但本机记录已变化，请按原编号核对'); return true; }
-      toast('原提交已结束，可重新填写');
+      if (!finishPending(page, round)) { pageToast(page, '原编号已结束，但本机记录已变化，请按原编号核对'); return true; }
+      pageToast(page, '原提交已结束，可重新填写');
       return false;
     }
     if (terminal.status === 'committed') {
@@ -297,10 +314,10 @@ async function sealPending(page) {
       await landCommitted(page, terminal, round);
       return true;
     }
-    toast(terminal.code === 'CAPACITY' ? '暂时无法结束原提交，请稍后重试' : '原提交仍未结束，请稍后核对');
+    pageToast(page, terminal.code === 'CAPACITY' ? '暂时无法结束原提交，请稍后重试' : '原提交仍未结束，请稍后核对');
     return true;
   } catch (error) {
-    toast(noteFailure(page, error, '原提交未结束')); return true;
+    pageToast(page, noteFailure(page, error, '原提交未结束')); return true;
   }
 }
 
@@ -338,6 +355,8 @@ async function send(page, fields) {
   if (creating) {
     // 每次发送前重新确认同一归属与兼容协议：换账号、换仓、云函数回滚或停写都在写槽之前停下
     const blocked = await confirmScope(page, { writing: true });
+    // 快照落地的同时页面可能已退出：此后既不写本机槽，也不发出这次保存
+    if (blocked === UNLOADED_STOP) return { unloaded: true };
     if (blocked) {
       const error = new Error(blocked);
       error.code = blocked === PAUSE_HINT ? 'PAUSE' : 'SCOPE';
@@ -351,6 +370,8 @@ async function send(page, fields) {
     // 落盘之后再捕获本轮：回包消费与清槽都绑到这条原号
     round = captureRound(page);
   }
+  // 发出前最后一道：等待快照或其他异步步骤期间页面可能已退出，任何保存都不再发出
+  if (!pageAlive(page)) return { unloaded: true };
   let saved;
   try {
     saved = await api.saveSample(fields, page.data.id, creating ? requestId : '', creating ? { intent, review, scope: page.data.workspace } : undefined);
@@ -384,15 +405,14 @@ async function send(page, fields) {
 async function preflight(page, fields) {
   // 预核也是一次发出：发出前重新确认同一归属与兼容协议，不靠上一次点击的结果
   const blocked = await confirmScope(page, { writing: true });
-  if (blocked) { page.setData({ error: blocked }); toast(blocked); return 'stop'; }
+  if (blocked) { pageError(page, blocked); return 'stop'; }
   // 发出前捕获本轮：预核回包只对这条原号有效
   const round = captureRound(page);
   let result;
   try {
     result = await api.reviewCreate(fields, page.data.requestId, { intent: 'createNew', review: page.data.reviewToken || '', scope: page.data.workspace });
   } catch (error) {
-    const message = noteFailure(page, error, '建档预核未完成，请稍后重试');
-    if (!page.unloaded) { page.setData({ error: message }); toast(message); }
+    pageError(page, noteFailure(page, error, '建档预核未完成，请稍后重试'));
     return 'stop';
   }
   const accepted = await acceptReply(page, result, 'preflight', round);
@@ -405,9 +425,9 @@ async function preflight(page, fields) {
   if (terminal.status === 'committed') { await landCommitted(page, terminal, round); return 'stop'; }
   if (terminal.status === 'rejectedFinal') {
     // 原号已封存：同号不可再用，下一个编号在下一轮发送前生成
-    if (!finishPending(page, round)) { page.setData({ error: '本机记录已变化，请按原编号核对' }); toast('本机记录已变化，请按原编号核对'); return 'stop'; }
+    if (!finishPending(page, round)) { pageError(page, '本机记录已变化，请按原编号核对'); return 'stop'; }
     page.setData({ requestId: newRequestId() });
-    toast('上次提交已结束，请重新提交');
+    pageToast(page, '上次提交已结束，请重新提交');
     return 'stop';
   }
   if (terminal.status !== 'needsReview') return 'proceed';
@@ -534,7 +554,7 @@ Page(guardPage({
         if (creating) {
           // 逐个动作确认归属与协议：换账号、换仓、云函数回滚或停写都能在发送前发现
           const blocked = await confirmScope(this, { writing: true });
-          if (blocked) { this.setData({ error: blocked }); toast(blocked); return; }
+          if (blocked) { pageError(this, blocked); return; }
           // 发出前先核实原号：只有服务端确认没有终态才继续用同一编号提交
           if (this.data.pending && await resolvePending(this)) return;
           if (!this.data.requestId) this.setData({ requestId: newRequestId() });

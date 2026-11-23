@@ -1201,3 +1201,132 @@ test('a server scope change on the read exit invalidates the page', async () => 
   assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'READ-SCOPE').length, 0);
   assert.deepEqual(h.navigations, []);
 });
+
+// —— 复评 01a20623-60fc：草稿清理后导航、最后一次范围快照后提交、卸载后的失败反馈、编辑页只读索引 ——
+
+test('a reply that arrives after the draft cleanup never redirects', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const sent = { ...fields, name: '草稿清理后退出', trackingNo: 'UNLOAD-AFTER-DRAFT' };
+  h.api.savePendingCreate({ workspace, requestId: 'create-unload-000002', intent: 'createNew', review: '', fields: sent });
+  await h.run(buyer, 'saveSample', sent, '', 'create-unload-000002', { intent: 'createNew' });
+  // 入口检查已经通过，真正被拖住的是草稿清理里的快照，而导航发生在这段等待之后
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realClear = h.api.clearDraft;
+  const realSnapshot = h.api.getSnapshot;
+  h.api.clearDraft = async () => {
+    h.api.getSnapshot = async () => { await gate; return realSnapshot(); };
+    try { return await realClear(); } finally { h.api.getSnapshot = realSnapshot; }
+  };
+  const p = h.page('sample-form');
+  const loading = p.onLoad({});
+  await settle();
+  p.onUnload();
+  release();
+  await loading;
+  h.api.clearDraft = realClear;
+  // 已退出的页面不再导航、不再提示，也不把页面状态改成另一个寄样
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.notifications, []);
+  assert.equal(p.data.id, '');
+  // 寄样本身只有一份：这次未跳转没有造成第二次写入
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'UNLOAD-AFTER-DRAFT').length, 1);
+});
+
+test('a page that unloads during the last scope snapshot never sends the save', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '快照后退出', trackingNo: 'UNLOAD-BEFORE-SAVE' });
+  chooseNewArchive(p);
+  // 预核通过之后、正式保存之前的那次范围快照被拖住
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let hold = false; let gated = false;
+  const realSnapshot = h.api.getSnapshot;
+  h.api.getSnapshot = async () => { if (hold) { hold = false; gated = true; await gate; } return realSnapshot(); };
+  const realReview = h.api.reviewCreate;
+  const realSave = h.api.saveSample;
+  let saves = 0;
+  h.api.reviewCreate = async (...args) => { const reply = await realReview(...args); hold = true; return reply; };
+  h.api.saveSample = async (...args) => { saves += 1; return realSave(...args); };
+  const before = h.state().samples.length;
+  const submitting = p.submit();
+  for (let i = 0; i < 200 && !gated; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(gated);
+  p.onUnload();
+  release();
+  await submitting;
+  h.api.getSnapshot = realSnapshot;
+  h.api.reviewCreate = realReview;
+  h.api.saveSample = realSave;
+  // 快照返回时页面已退出：既不写本机槽，也不发出这次保存
+  assert.equal(saves, 0);
+  assert.equal(h.state().samples.length, before);
+  assert.equal(h.api.readPendingMarker().exists, false);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.notifications, []);
+});
+
+test('a read exit that fails after the page unloaded reports nothing', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  h.api.savePendingCreate({ workspace, requestId: 'create-readfail-0001', intent: 'createNew', review: '', fields: { ...fields, name: '核实失败', trackingNo: 'READ-FAIL' } });
+  // 只读核实被拖住：期间用户返回，放行后这次查询以网络拒绝收场
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realRead = h.api.getCreateRequestResult;
+  h.api.getCreateRequestResult = async (...args) => { await gate; return realRead(...args); };
+  const p = h.page('sample-form');
+  const loading = p.onLoad({});
+  await settle();
+  h.online(false);
+  p.onUnload();
+  release();
+  await loading;
+  h.api.getCreateRequestResult = realRead;
+  // 失败出口按页面有效性收敛：旧页不再弹提示，原号原样保留
+  assert.deepEqual(h.notifications, []);
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-readfail-0001');
+});
+
+test('a save that fails after the page unloaded reports nothing', async () => {
+  const h = await setup();
+  const own = await h.run(buyer, 'saveSample', { ...fields, name: '在办寄样', trackingNo: 'EDIT-FAIL' }, '', 'create-owned-00004', { intent: 'createNew' });
+  const p = h.page('sample-form');
+  await p.onLoad({ id: own.id });
+  // 编辑保存被拖住：期间用户返回，放行后这次保存以网络拒绝收场
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realSave = h.api.saveSample;
+  h.api.saveSample = async () => { await gate; throw new Error('无法连接云仓库，请检查网络后重试'); };
+  const submitting = p.submit();
+  await settle();
+  p.onUnload();
+  release();
+  await submitting;
+  h.api.saveSample = realSave;
+  // 失败出口按页面有效性收敛：旧页面既不弹提示，也不再写页面状态
+  assert.deepEqual(h.notifications, []);
+  assert.equal(p.data.error, '');
+});
+
+test('the edit page only asks the index whether a pending creation exists', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const own = await h.run(buyer, 'saveSample', { ...fields, name: '在办寄样', trackingNo: 'INDEX-EDIT' }, '', 'create-owned-00005', { intent: 'createNew' });
+  h.api.savePendingCreate({ workspace, requestId: 'create-index-000001', intent: 'createNew', review: '', fields: { ...fields, name: '存在性', trackingNo: 'INDEX-PENDING' } });
+  const reads = [];
+  const realGet = global.wx.getStorageSync;
+  global.wx.getStorageSync = (key) => { reads.push(key); return realGet(key); };
+  const p = h.page('sample-form');
+  await p.onLoad({ id: own.id });
+  global.wx.getStorageSync = realGet;
+  // 存在性提示只按索引回答：编辑页不再逐条打开槽内容，也就读不到另一笔待核实提交
+  assert.match(p.data.pendingHint, /新增样品/);
+  assert.ok(reads.includes('senche.cloud.pending.index'), JSON.stringify(reads));
+  assert.deepEqual(reads.filter((key) => key.startsWith('senche.cloud.pending.') && !key.endsWith('.index')), []);
+  assert.equal(p.data.id, own.id);
+  assert.equal(p.data.pending, null);
+});

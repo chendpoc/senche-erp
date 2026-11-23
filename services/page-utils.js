@@ -35,7 +35,13 @@ function guardPage(definition) {
     const fn = definition[key];
     if (typeof fn !== 'function') return;
     definition[key] = function (...args) {
-      const fail = (error) => { const message = error.message || '操作未完成'; this.setData({ error: message, loading: false, busy: false, saving: false }); toast(message); };
+      const fail = (error) => {
+        // 页面已退出：不再写入已被替换的页面，也不在别的页面上弹提示
+        if (this.unloaded) return;
+        const message = error.message || '操作未完成';
+        this.setData({ error: message, loading: false, busy: false, saving: false });
+        toast(message);
+      };
       try { const result = fn.apply(this, args); return result && typeof result.catch === 'function' ? result.catch(fail) : result; } catch (error) { fail(error); }
     };
   });

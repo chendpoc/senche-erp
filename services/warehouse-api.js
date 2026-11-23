@@ -108,12 +108,12 @@ function pendingEntry(entry, expected) {
     verifiable: Boolean(verifiable),
   };
 }
-// 离线只报告存在：不读槽内容、不带原号，避免在错误账号下展示或操作他人请求
+// 离线只报告存在：只看索引、不读槽内容，不带原号，避免在错误账号下展示或操作他人请求
+// 索引在写槽与清槽时同步维护，因此存在性不需要逐条打开记录也能回答；编辑页只读这条提示
 api.readPendingMarker = () => {
   const prefix = `${PENDING_PREFIX}.${miniProgramId()}.${config.envId}.`;
-  const keys = pendingIndex().filter((key) => key.startsWith(prefix));
-  const alive = keys.filter((key) => { try { return Boolean(wx.getStorageSync(key)); } catch { return false; } });
-  return { exists: alive.length > 0, count: alive.length };
+  const count = pendingIndex().filter((key) => key.startsWith(prefix)).length;
+  return { exists: count > 0, count };
 };
 // 只有与本次已验证范围（AppID／环境／工作区／成员／账号）完全匹配的槽可以展示、核实、重放、封存与清理
 api.readPendingCreate = (workspace) => {
