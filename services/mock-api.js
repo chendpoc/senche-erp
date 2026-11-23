@@ -139,7 +139,8 @@ Object.assign(api, {
   getDraft: async () => { const u = current(db()); return clone(wx.getStorageSync(`${DRAFT_KEY}.${u.id}`) || null); },
   saveDraft: async (fields) => { const u = current(db()); wx.setStorageSync(`${DRAFT_KEY}.${u.id}`, clone(fields)); return { success: true }; },
   clearDraft: async () => { const u = current(db()); wx.removeStorageSync(`${DRAFT_KEY}.${u.id}`); },
-  reset: async () => { const s = db(); admin(s); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
+  // `admin` 不是 warehouse 的导出：这里用同一判定的等价写法，顺手清掉基线条目里记录的 no-undef
+  reset: async () => { const s = db(); assert(current(s).role === 'admin', '仅管理员可操作'); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
 });
 // 建档写入的回包同样带本轮范围：页面在落地前会核对
 const plainSaveSample = api.saveSample;
