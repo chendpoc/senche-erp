@@ -1,6 +1,7 @@
+import type { Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 
-const readOnly = (...names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
+const readOnly = (...names: string[]) => Object.fromEntries(names.map((name) => [name, 'readonly' as const]));
 const wechat = readOnly('App', 'Page', 'Component', 'Behavior', 'getApp', 'getCurrentPages', 'wx');
 const common = readOnly('console', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval');
 const node = readOnly(...Object.keys(common), 'process', 'Buffer', 'URL', 'URLSearchParams',
@@ -44,4 +45,4 @@ export default [
       '@typescript-eslint/no-explicit-any': 'error',
     },
   },
-];
+] satisfies Linter.Config[];
