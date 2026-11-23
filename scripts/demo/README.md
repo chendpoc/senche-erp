@@ -6,14 +6,14 @@
 ## 命令
 
 ```bash
-node scripts/demo/cli.cjs plan                  # 生成 + 97 项契约校验 + 容量核算，失败退出码 1
+node scripts/demo/cli.cjs plan                  # 生成 + 契约校验 + 容量核算，失败退出码 1
 node scripts/demo/cli.cjs build --out scripts/demo/.out/seed.json
 node scripts/demo/cli.cjs verify --payload scripts/demo/.out/seed.json \
   --ledger scripts/demo/.out/seed.json.ledger.json
 node scripts/demo/cli.cjs reset-preview --current live.json --seed scripts/demo/.out/seed.json
 node scripts/demo/cli.cjs apply --seed scripts/demo/.out/seed.json --current live.json \
   --identities ids.json --target envId=<环境ID> [--approvals approval.json] [--confirm-write]
-node scripts/demo/cli.cjs selftest              # 8 项离线自证：确定性、幂等、重置守卫
+node scripts/demo/cli.cjs selftest              # 9 项离线自证：确定性、幂等、重置守卫
 ```
 
 `apply` 的 `--current` 必须是当前目标文档快照（`{_id, revision, payload}` 的 JSON），
@@ -44,14 +44,16 @@ node scripts/demo/cli.cjs selftest              # 8 项离线自证：确定性�
 18 单件（在库 15 / 领用 1 / 退样 1 / 报废 1）、6 异常（3 开放 / 3 已结）、41 条日志、
 7 条收货回执。UTF-8 payload 42,211 B，为 384 KiB 上限的 10.7%、75% 准入线的 14.3%。
 
-## 未覆盖（不伪造）
+CDPF-17 候选 `6340d9f` 支持结案后补到。脚本另外重放一件补到和上架，保留原实收 4 件与短少 1 件的结案记录，有效到货 5 件。候选共 19 单件、16 件在库、43 条日志，payload 44,977 B（11.4%），99 项契约校验通过。旧基线保留短少结清场景。
 
-结案后补到 / 有效到货六数（缺 arrivals schema）、借出归还、图片 fileID（需授权上传）、
-运行时新建库位、移位。全部列在 `manifest.cjs` 的 `UNSUPPORTED` 与设计文档第 6 节。
+## 当前缺口
+
+借还、运行时新建库位、移位及目标环境的图片 fileID。导入和重置目前可做离线预检。
 
 ## 边界
 
 - 只改 `scripts/demo/` 与数据文档；不改云函数、共享业务服务、业务页面。
 - 不写真实手机号、邮箱、OpenID；离线身份只用于本地重放。
-- `apply --confirm-write` 在无授权文件、无云端写入器时明确返回 `authorization-required`/
-  `blocked-no-writer`，不谎报成功。
+- `apply` 生成导入预检及数量差异。完整快照相同时返回 `no-op`。要求写入时，未获授权返回
+  `authorization-required`，通过授权预检后返回 `blocked-not-implemented`。
+- `reset-preview` 要求目标带当前演示批次标识，出现种子以外的记录或审计、回执、幂等记录发生变化时拒绝恢复。

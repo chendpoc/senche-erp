@@ -4,12 +4,13 @@
 // A failed check is a hard failure; nothing here writes to any target.
 
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { validateState } = require('../../cloudfunctions/sencheWarehouse/warehouse');
 const { SCENARIOS, USERS, SHELVES, UNSUPPORTED, RUN_ID } = require('./manifest.cjs');
 
 const LIMIT = 384 * 1024;
 const GATE = 0.75;
-const SECTIONS = ['samples', 'units', 'logs', 'commands', 'receipts', 'exceptions', 'parcels', 'types', 'shelves'];
+const SECTIONS = ['samples', 'units', 'logs', 'commands', 'receipts', 'exceptions', 'parcels', 'types', 'shelves', 'arrivals'];
 
 function parsePayload(text, source) {
   let data;
@@ -17,6 +18,9 @@ function parsePayload(text, source) {
     data = JSON.parse(text);
   } catch (error) {
     throw new Error(`${source} 不是有效 JSON：${error.message}`);
+  }
+  if (typeof data?.payload === 'string') {
+    return parsePayload(data.payload, `${source}.payload`);
   }
   if (!data || typeof data.state !== 'object' || !data.state) throw new Error(`${source} 缺少 state`);
   return data;
@@ -38,22 +42,22 @@ const statusCounts = (units) => {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // 六数：申报 / 实收 / 短少 / 有效到货 / 未补足 / 超出待处理。
-// 短少 only exists once a receipt has been settled short; before that the gap is
-// 未补足（待收）. arrivals[] does not exist in the current schema, so 有效到货
-// equals 实收 and 超出待处理 must stay 0. Once CDPF-12 lands this function must
-// read arrivals instead of receipts; see gap G-01.
 function sixNumbers(state, sampleId) {
   const sample = state.samples.find((v) => v.id === sampleId);
   if (!sample) return null;
   const received = state.receipts.filter((r) => r.sampleId === sampleId).reduce((n, r) => n + Number(r.quantity), 0);
   const gap = Math.max(0, sample.quantity - received);
+  const late = state.units.filter((unit) => unit.sampleId === sampleId && unit.arrivalId && unit.status !== 'voided');
+  const shortage = sample.shortCloseSnapshot?.shortage ?? (sample.settled ? gap : 0);
   return {
     declared: sample.quantity,
     received,
-    shortfall: sample.settled ? gap : 0,
-    effectiveArrivals: received,
-    unfilled: sample.settled ? 0 : gap,
-    overReceived: Math.max(0, received - sample.quantity),
+    shortfall: shortage,
+    effectiveArrivals: received + late.length,
+    unfilled: sample.shortCloseSnapshot
+      ? Math.max(0, shortage - late.filter((unit) => unit.arrivalKind === 'replacement').length)
+      : (sample.settled ? 0 : gap),
+    overReceived: late.filter((unit) => unit.arrivalKind === 'excess' && unit.status === 'quarantined').length,
     settled: sample.settled,
     archived: Boolean(sample.deleted),
   };
@@ -72,6 +76,7 @@ function summarize(state) {
     activeSamples: state.samples.filter((v) => !v.deleted).length,
     archivedSamples: state.samples.filter((v) => v.deleted).length,
     receipts: state.receipts.length,
+    arrivals: (state.arrivals || []).length,
     units: state.units.length,
     unitStatus: statusCounts(state.units),
     stock: state.units.filter((u) => u.status === 'stored').length,
@@ -86,7 +91,7 @@ function summarize(state) {
 function budget(text, data) {
   const total = bytes(text);
   const sectionBytes = {};
-  SECTIONS.forEach((key) => { sectionBytes[key] = bytes(data.state[key]); });
+  SECTIONS.forEach((key) => { if (data.state[key] !== undefined) sectionBytes[key] = bytes(data.state[key]); });
   ['members', 'createRequests', 'demo'].forEach((key) => { if (data[key] !== undefined) sectionBytes[key] = bytes(data[key]); });
   return {
     total,
@@ -107,8 +112,10 @@ function verify(text, { ledger } = {}) {
   const add = (name, expected, actual) => checks.push({ name, expected, actual, ok: same(expected, actual) });
 
   // Schema facts the demo relies on.
-  add('demo 标识存在', true, Boolean(data.demo && data.demo.runId === RUN_ID && data.demo.digest));
-  add('成员映射与人员一一对应', state.users.length, Object.keys(data.members).length);
+  const digest = createHash('sha256').update(JSON.stringify(data.state)).digest('hex');
+  add('demo 标识与状态摘要一致', true, data.demo?.runId === RUN_ID && data.demo.digest === digest);
+  add('成员映射与人员一一对应', true,
+    isDeepStrictEqual(Object.values(data.members || {}).sort(), state.users.map((user) => user.id).sort()));
   add('活跃管理员唯一', 1, state.users.filter((u) => u.active && u.role === 'admin').length);
   add('库位配置', SHELVES.map((s) => s.id), state.shelves.map((s) => s.id));
 
@@ -128,7 +135,12 @@ function verify(text, { ledger } = {}) {
     add(`${scenario.key}: 申报数量`, expected.quantity, sample.quantity);
     add(`${scenario.key}: 分次收货`, expected.receipts, receipts);
     add(`${scenario.key}: 结算`, expected.settled, sample.settled);
-    add(`${scenario.key}: 单件状态`, expected.units, statusCounts(units));
+    const hasLateArrival = scenario.key === 'short' && sample.shortCloseSnapshot;
+    add(`${scenario.key}: 单件状态`, hasLateArrival ? { stored: 5 } : expected.units, statusCounts(units));
+    if (hasLateArrival) {
+      add('后补一件保留原始实收与短少', 5, sixNumbers(state, sample.id).effectiveArrivals);
+      add('后补一件已抵补并上架', 1, units.filter((unit) => unit.arrivalKind === 'replacement' && unit.status === 'stored').length);
+    }
     add(`${scenario.key}: 归档`, Boolean(expected.deleted), Boolean(sample.deleted));
     add(`${scenario.key}: 开放异常`, expected.openExceptions, state.exceptions.filter((e) => e.sampleId === sample.id && e.status === 'open').length);
     if (expected.resolvedExceptions !== undefined) {
@@ -148,7 +160,8 @@ function verify(text, { ledger } = {}) {
   });
   add('单件编号规则', 0, badUnitNumber.length);
   const receiptTotal = state.receipts.reduce((n, r) => n + Number(r.quantity), 0);
-  add('单件数等于实收合计', receiptTotal, state.units.length);
+  const arrivalTotal = (state.arrivals || []).reduce((n, row) => n + row.quantity, 0);
+  add('单件数等于常规与后补实收合计', receiptTotal + arrivalTotal, state.units.length);
   add('类型序号等于已建单件', true, state.types.every((t) => t.nextUnit === state.units.filter((u) => u.typeId === t.id).length));
   add('开放异常均有负责人', true, state.exceptions.filter((e) => e.status === 'open').every((e) => state.users.some((u) => u.id === e.assigneeId && u.active)));
   add('停用成员已交接', true, state.users.filter((u) => !u.active).every((u) => !state.samples.some((v) => v.ownerId === u.id)));
@@ -175,7 +188,7 @@ function verify(text, { ledger } = {}) {
     six,
     capacity,
     demo: data.demo,
-    unsupported: UNSUPPORTED,
+    unsupported: UNSUPPORTED.filter((item) => item.key !== 'arrival' || !arrivalTotal),
   };
 }
 
@@ -184,8 +197,12 @@ function verify(text, { ledger } = {}) {
 function rebindMembers(text, identities) {
   const data = parsePayload(text, '种子 payload');
   const { IDENTITIES } = require('./manifest.cjs');
-  const missing = Object.keys(IDENTITIES).filter((slot) => slot !== 'outsider' && !identities[slot]);
+  const slots = Object.keys(IDENTITIES).filter((slot) => slot !== 'outsider');
+  const missing = slots.filter((slot) => typeof identities[slot] !== 'string' || !identities[slot].trim());
   if (missing.length) throw new Error(`缺少身份槽位映射：${missing.join(', ')}`);
+  if (new Set(slots.map((slot) => identities[slot])).size !== slots.length) {
+    throw new Error('各身份槽位必须绑定不同的账号');
+  }
   const userBySlot = {};
   USERS.forEach((user) => { userBySlot[user.slot] = user.name; });
   const byName = new Map(data.state.users.map((u) => [u.name, u.id]));
@@ -207,14 +224,25 @@ function rebindMembers(text, identities) {
 function resetPreview({ currentText, seedText }) {
   const current = parsePayload(currentText, '当前目标文档');
   const seed = parsePayload(seedText, '种子 payload');
+  if (!verify(seedText).ok) return { allowed: false, reasons: ['种子未通过契约校验'] };
   const before = summarize(current.state);
   const after = summarize(seed.state);
-  const seedIds = new Set(seed.state.samples.map((v) => v.id));
-  const seedCodes = new Set(seed.state.samples.map((v) => v.code));
-  const foreign = current.state.samples.filter((v) => !seedIds.has(v.id) && !seedCodes.has(v.code));
   const reasons = [];
   if (!current.demo || current.demo.runId !== seed.demo.runId) reasons.push('目标文档没有本次 run 的 demo 标识，拒绝重置');
-  if (foreign.length) reasons.push(`目标文档含 ${foreign.length} 条非本批样品（${foreign.map((v) => v.code).join('、')}），拒绝自动重置`);
+  for (const key of ['users', 'shelves', 'types', 'parcels', 'samples', 'units', 'exceptions']) {
+    const seeded = new Set(seed.state[key].map((row) => row.id));
+    if (current.state[key].some((row) => !seeded.has(row.id))) {
+      reasons.push(`目标的 ${key} 含种子之外的记录，拒绝自动重置`);
+    }
+  }
+  for (const key of ['logs', 'receipts', 'commands', 'arrivals', 'arrivalCommands']) {
+    if (!isDeepStrictEqual(current.state[key], seed.state[key])) {
+      reasons.push(`恢复种子会改变 ${key} 历史，拒绝自动重置`);
+    }
+  }
+  if (!isDeepStrictEqual(current.createRequests, seed.createRequests)) {
+    reasons.push('恢复种子会改变建档幂等记录，拒绝自动重置');
+  }
   return {
     allowed: reasons.length === 0,
     reasons,

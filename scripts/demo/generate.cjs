@@ -24,6 +24,8 @@ function createHarness() {
   const adminName = USERS.find((user) => user.slot === 'admin').name;
   let doc = { revision: 0, bootstrapOpenId: IDENTITIES.admin, bootstrapName: adminName };
   const handler = createHandler({
+    // This handler instance uses only the in-memory fixture store.
+    allowLegacyEnrollment: true,
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       if (doc.revision !== revision) return false;
@@ -140,7 +142,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
     await call('buyerA', 'addExceptionNote', consumedExc.id, '已联系供方，等待补寄外盒');
     note(ledger, 'consumed', { unitIds: [consumedUnits[0].id], exceptionIds: [consumedExc.id] });
 
-    // 8. 短少结清：申报 5，实收 4，短收 1 结案（后补到缺少 schema）。
+    // 8. 短少结清：保留原始收货与结案记录，再通过候选版的补到命令上架一件。
     const short = await createSample(call, ledger, 'short', 'buyerB', {
       name: '冷萃乌龙茶包', brand: '见山茶事', category: ['食品饮料', '茶饮冲调'],
       supplier: '见山茶事（演示供方）', quantity: 5, carrier: CARRIERS.b, trackingNo: 'YT-DEMO-2002',
@@ -153,6 +155,15 @@ async function buildSeed({ start, stepMinutes } = {}) {
     if (!shortExc) throw new Error('短收异常未生成，schema 行为已变化');
     await call('admin', 'resolveException', shortExc.id, { resolution: '供方确认短少 1 件，按短收结清', shortClose: true });
     note(ledger, 'short', { exceptionIds: [shortExc.id] });
+    const closed = (await call('admin', 'getSample', short.id)).sample;
+    if (closed.shortCloseSnapshot) {
+      await call('admin', 'receiveLateArrival', short.id, { evidenceRef: 'DEMO-LATE-001', quantity: 1 });
+      const afterArrival = await call('admin', 'getSample', short.id);
+      const replacement = afterArrival.units.find((unit) => unit.arrivalKind === 'replacement');
+      if (!replacement) throw new Error('补到未生成抵补单件');
+      await call('admin', 'shelveLateUnit', short.id, replacement.id, 'shelf-b');
+      note(ledger, 'short', { unitIds: [replacement.id] });
+    }
 
     // 9. 退样与报废。
     const dispose = await createSample(call, ledger, 'dispose', 'buyerA', {

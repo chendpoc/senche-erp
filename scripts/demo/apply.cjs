@@ -4,18 +4,19 @@
 // remaining seam (cloud SDK + credentials) instead of pretending success.
 
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { verify, rebindMembers, parsePayload } = require('./verify.cjs');
 
 const TARGET_KEYS = ['appId', 'envId', 'functionName', 'collection', 'document'];
 
 function targetFingerprint(target) {
   const missing = TARGET_KEYS.filter((key) => typeof target[key] !== 'string' || !target[key]);
-  if (missing.length) throw new Error(`目标四元组缺少字段：${missing.join(', ')}`);
-  return createHash('sha256').update(TARGET_KEYS.map((key) => target[key]).join('|')).digest('hex');
+  if (missing.length) throw new Error(`目标缺少字段：${missing.join(', ')}`);
+  return createHash('sha256').update(JSON.stringify(TARGET_KEYS.map((key) => target[key]))).digest('hex');
 }
 
 function collectionDiff(current, target) {
-  const keys = ['samples', 'types', 'parcels', 'receipts', 'units', 'exceptions', 'logs'];
+  const keys = ['users', 'shelves', 'samples', 'types', 'parcels', 'receipts', 'arrivals', 'units', 'exceptions', 'logs'];
   const diff = {};
   keys.forEach((key) => {
     const before = new Set((current.state[key] || []).map((row) => row.id));
@@ -43,12 +44,19 @@ function applyPlan({ seedText, currentText, identities, approvals, target, write
   const bound = rebindMembers(seedText, identities);
   const check = verify(bound);
   result.steps.push({ step: 'rebind-members', ok: check.ok, capacity: check.capacity });
+  if (!check.ok) {
+    return { ...result, status: 'refused', reasons: check.checks.filter((item) => !item.ok).map((item) => item.name) };
+  }
 
   const seed = parsePayload(bound, '重绑定后的种子');
+  const snapshot = JSON.parse(currentText);
+  if (typeof snapshot?.payload === 'string' &&
+      (snapshot._id !== target.document || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0)) {
+    return { ...result, status: 'refused', reasons: ['目标快照的文档 ID 或版本不匹配'] };
+  }
   const current = parsePayload(currentText, '当前目标文档');
   result.mutations = collectionDiff(current, seed);
-  result.idempotent = Boolean(current.demo && current.demo.digest === seed.demo.digest
-    && JSON.stringify(current.members) === JSON.stringify(seed.members));
+  result.idempotent = isDeepStrictEqual(current, seed);
   if (result.idempotent) return { ...result, status: 'no-op', reasons: ['目标已是同版本同成员的本批演示数据'] };
 
   const reasons = [];
@@ -59,7 +67,8 @@ function applyPlan({ seedText, currentText, identities, approvals, target, write
   if (approvals) {
     if (approvals.fingerprint !== result.target.fingerprint) reasons.push('授权文件的目指纹与本次目标不一致');
     if (!Array.isArray(approvals.runIds) || !approvals.runIds.includes(seed.demo.runId)) reasons.push('授权文件未覆盖本次 runId');
-    if (!approvals.expiresAt || Date.parse(approvals.expiresAt) < Date.now()) reasons.push('授权文件缺失或已过期');
+    const expiry = Date.parse(approvals.expiresAt);
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) reasons.push('授权文件到期时间无效或已过期');
   } else reasons.push('未提供授权文件：需要明确的生产/演示目标授权');
   if (reasons.length) {
     return {
@@ -79,19 +88,6 @@ function applyPlan({ seedText, currentText, identities, approvals, target, write
 
   // Remaining seam: the seed is written with an admin database client, not through
   // the business handler. Keep it explicit instead of faking a write.
-  let manager = null;
-  try {
-    manager = require('@cloudbase/manager-node');
-  } catch {
-    manager = null;
-  }
-  if (!manager) {
-    return {
-      ...result,
-      status: 'blocked-no-writer',
-      reasons: ['本地未安装 @cloudbase/manager-node，且本仓库不提交任何云端凭据；需在授权环境用管理员身份执行'],
-    };
-  }
   return {
     ...result,
     status: 'blocked-not-implemented',

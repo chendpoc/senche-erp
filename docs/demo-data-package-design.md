@@ -1,7 +1,7 @@
 # 当天演示数据包：设计与可执行方案
 
 CDPF-18 `todo` 阶段交付，供研发直接实施。核对与实测时间：2026-11-23（北京时间），
-代码基线为本任务分支起点 `728ce5e`（工作树快照）。本轮**未部署、未写云端、未改共享业务代码**。
+初版代码基线为 `728ce5e`。复核版也支持 CDPF-17 的 `6340d9f`，通过真实命令重放短少结案后补到并上架。复核数据见 `scripts/demo/README.md`。验证全程离线。
 用户已确认演示时刻为 2026-11-23 20:00（UTC 12:00）。
 
 配套可运行实现：`scripts/demo/`（`node scripts/demo/cli.cjs plan|build|verify|apply|reset-preview|selftest`）。
@@ -103,9 +103,8 @@ CDPF-12 落地后必须改为读 `arrivals`，并在反例场景验证冲销，�
 5. 写入（授权后）：写前保存目标文档快照；`where({_id, revision})` CAS 提交
    `{ payload, revision+1, bootstrapOpenId: remove }`；写后核对 `revision` 递增、
    `demo.digest` 一致、六数与单件数一致、非成员与停用身份直调被拒。
-   本地缺 `@cloudbase/manager-node` 或凭据时返回 `blocked-no-writer`，**不谎报成功**。
-6. 重置（`reset-preview`）：只在目标带**同一 `runId` 的 demo 标识**、且没有非本批样品时允许；
-   语义是「恢复固定快照」而非「删除」——不按名称扫库、不全库清空、不删日志/回执/人员/共享规格。
+   写入器待实现，当前授权预检通过后请求写入会返回 `blocked-not-implemented`。
+6. 重置（`reset-preview`）要求目标带同批 `runId`。有种子外记录，或恢复会改变历史、回执、幂等记录时，预检拒绝。
    跨批引用、无标识、标识不符一律拒绝（selftest 覆盖三种拒绝与一种允许）。
 
 当前线上既有文档已由真实账号绑定管理员，导入时 `identities.admin` **必须**是该管理员 OpenID，

@@ -15,8 +15,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { buildSeed } = require('./generate.cjs');
 const { verify, resetPreview, parsePayload, rebindMembers } = require('./verify.cjs');
-const { applyPlan } = require('./apply.cjs');
-const { IDENTITIES, RUN_ID, SCENARIOS, UNSUPPORTED } = require('./manifest.cjs');
+const { applyPlan, targetFingerprint } = require('./apply.cjs');
+const { IDENTITIES, RUN_ID, SCENARIOS } = require('./manifest.cjs');
 const cloudConfig = require('../../config/cloudbase');
 
 const OUT_DIR = path.join(__dirname, '.out');
@@ -84,7 +84,7 @@ function summarizeReport({ seed, report }) {
     summary: report.summary,
     scenarios: report.six,
     failures: report.checks.filter((c) => !c.ok),
-    unsupported: UNSUPPORTED,
+    unsupported: report.unsupported,
   };
 }
 
@@ -177,15 +177,24 @@ async function commandSelftest() {
   check('同版本同成员重复导入为 no-op', () => {
     // 真实导入会把成员键重绑定到真实账号；目标已是该结果时必须零变更。
     const bound = rebindMembers(first.payload, identities);
-    const plan = applyPlan({ seedText: first.payload, currentText: bound, identities, target, write: false });
+    const currentText = JSON.stringify({ _id: 'main', revision: 9, payload: bound });
+    const plan = applyPlan({ seedText: first.payload, currentText, identities, target, write: false });
     assert(plan.status === 'no-op', `重复导入状态为 ${plan.status}：${(plan.reasons || []).join('、')}`);
     assert(plan.mutations.samples.added === 0 && plan.mutations.samples.removed === 0, '重复导入仍产生样品变更');
     return { status: plan.status, mutations: plan.mutations.samples };
   });
   check('未经授权目标拒绝写入并给出审核包', () => {
-    const plan = applyPlan({ seedText: first.payload, currentText: first.payload, identities, target, write: true });
-    assert(plan.status === 'no-op' || plan.status === 'authorization-required' || plan.status === 'blocked-no-writer', `状态为 ${plan.status}`);
-    return { status: plan.status, reviewPackage: Boolean(plan.reviewPackage || plan.reasons) };
+    const current = JSON.parse(rebindMembers(first.payload, identities));
+    current.state.samples[0].description = '彩排已修改';
+    const params = { seedText: first.payload, currentText: JSON.stringify(current), identities, target, write: true };
+    const plan = applyPlan(params);
+    assert(plan.status === 'authorization-required' && plan.reviewPackage, `状态为 ${plan.status}`);
+    const approvals = { fingerprint: targetFingerprint(target), runIds: [RUN_ID], expiresAt: 'invalid' };
+    const invalidExpiry = applyPlan({ ...params, approvals });
+    assert(invalidExpiry.status === 'authorization-required', '无效授权时间被接受');
+    const staleSeed = applyPlan({ ...params, seedText: JSON.stringify(current) });
+    assert(staleSeed.status === 'refused', '摘要与内容不一致的种子被接受');
+    return { status: plan.status, invalidExpiry: invalidExpiry.status, staleSeed: staleSeed.status };
   });
   check('无 demo 标识的文档拒绝重置', () => {
     const current = parsePayload(first.payload, '种子 payload');
@@ -196,9 +205,16 @@ async function commandSelftest() {
   });
   check('含非本批样品的文档拒绝自动重置', () => {
     const current = parsePayload(first.payload, '种子 payload');
-    current.state.samples.push({ ...current.state.samples[0], id: 'sample-foreign', code: 'SY-FOREIGN' });
+    current.state.samples.push({ ...current.state.samples[0], id: 'sample-foreign' });
     const preview = resetPreview({ currentText: JSON.stringify(current), seedText: first.payload });
     assert(preview.allowed === false, '含外部样品仍允许重置');
+    return preview.reasons;
+  });
+  check('恢复种子会移除审计时拒绝重置', () => {
+    const current = parsePayload(first.payload, '种子 payload');
+    current.state.logs.push({ ...current.state.logs[0], id: 'log-rehearsal' });
+    const preview = resetPreview({ currentText: JSON.stringify(current), seedText: first.payload });
+    assert(!preview.allowed, '恢复种子会移除彩排审计但仍允许重置');
     return preview.reasons;
   });
   check('同批文档允许恢复固定快照且保留审计', () => {
