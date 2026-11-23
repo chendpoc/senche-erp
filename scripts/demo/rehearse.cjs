@@ -553,7 +553,7 @@ function main(sha) {
 
     // ---- 7. 定向恢复（在同一个导入后的模拟文档上） ----
     const mutated = verify.parsePayload(baseline.payloadText(), '导入后文档');
-    mutated.state.samples[0].detail = '彩排时补充的说明';
+    mutated.state.samples[0].description = '彩排时补充的说明';
     const mutationWrite = baseline.replace({
       expectRevision: 13,
       payloadText: JSON.stringify(mutated),
@@ -563,7 +563,7 @@ function main(sha) {
     add('彩排改动写入同一个模拟文档', { ok: true, from: 13, to: 14 }, { ok: mutationWrite.ok, from: mutationWrite.from, to: mutationWrite.to });
     const mutatedText = baseline.payloadText();
     add('改动确实存在于该文档上', { detailChanged: true, digestChanged: true, logs: EXPECTED.summary.logs, receipts: EXPECTED.summary.receipts }, {
-      detailChanged: verify.parsePayload(mutatedText, '改动后文档').state.samples[0].detail !== verify.parsePayload(bound, '种子').state.samples[0].detail,
+      detailChanged: verify.parsePayload(mutatedText, '改动后文档').state.samples[0].description !== verify.parsePayload(bound, '种子').state.samples[0].description,
       digestChanged: payloadDigest(mutatedText) !== payloadDigest(bound),
       logs: verify.parsePayload(mutatedText, '改动后文档').state.logs.length,
       receipts: verify.parsePayload(mutatedText, '改动后文档').state.receipts.length,
@@ -572,27 +572,36 @@ function main(sha) {
     const restorePreview = verify.resetPreview({ currentText: mutatedText, seedText });
     add('本批范围内的改动允许恢复固定快照', true, restorePreview.allowed);
     add('恢复声明保留审计并要求备份', { keepsAudit: true, backupRequired: true }, { keepsAudit: restorePreview.keepsAudit, backupRequired: restorePreview.backupRequired });
-    const restore = baseline.replace({
-      expectRevision: 14,
+    const restoreDocument = (doc, planned) => doc.replace({
+      expectRevision: planned.revision,
       payloadText: bound,
       actor: 'rehearsal-restore',
-      admit: admissionFor(baseline, { revision: 14, payloadDigest: payloadDigest(mutatedText) }),
+      admit: () => {
+        const admission = admissionFor(doc, planned)();
+        return admission.allowed ? verify.resetPreview({ currentText: doc.payloadText(), seedText: bound }) : admission;
+      },
     });
+    const restore = restoreDocument(baseline, { revision: 14, payloadDigest: payloadDigest(mutatedText) });
     add('恢复写入带版本条件并只涨一个版本', { ok: true, from: 14, to: 15 }, { ok: restore.ok, from: restore.from, to: restore.to });
     const restored = verify.parsePayload(baseline.payloadText(), '恢复后文档');
     add('恢复后与固定快照逐字段相等', true, isDeepStrictEqual(restored, verify.parsePayload(bound, '种子')));
     add('恢复后数据回到种子状态摘要', seedDigest, digestOf(baseline.payloadText(), verify));
-    add('恢复保留审计与回执', { logs: EXPECTED.summary.logs, receipts: EXPECTED.summary.receipts }, {
+    const beforeRestore = verify.parsePayload(mutatedText, '恢复前文档').state;
+    add('恢复保留审计与回执', { logs: EXPECTED.summary.logs, receipts: EXPECTED.summary.receipts, unchanged: true }, {
       logs: restored.state.logs.length, receipts: restored.state.receipts.length,
+      unchanged: isDeepStrictEqual(restored.state.logs, beforeRestore.logs) &&
+        isDeepStrictEqual(restored.state.receipts, beforeRestore.receipts),
     });
 
     const rejected = (label, mutate) => {
       const text = JSON.stringify(mutate(verify.parsePayload(baseline.payloadText(), '恢复后文档')));
-      const decision = verify.resetPreview({ currentText: text, seedText });
+      const doc = createSimulatedTarget({ document: DEMO_TARGET.document, revision: 15, payloadText: text, label });
+      const result = restoreDocument(doc, { revision: 15, payloadDigest: payloadDigest(text) });
       add(`${label}：拒绝恢复且没有模拟写入`, {
-        allowed: false, revision: 15, writes: 3,
+        status: 'admission-denied', revision: 15, writes: 0, unchanged: true,
       }, {
-        allowed: decision.allowed, revision: baseline.revision(), writes: baseline.writeHistory().length,
+        status: result.status, revision: doc.revision(), writes: doc.writeHistory().length,
+        unchanged: doc.payloadText() === text,
       });
     };
     rejected('含种子之外的样品', (data) => { data.state.samples.push({ ...data.state.samples[0], id: 'sample-sim-foreign', code: 'SY-SIM-999' }); return data; });

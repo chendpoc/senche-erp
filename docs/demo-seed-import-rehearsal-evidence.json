@@ -1108,53 +1108,61 @@
       "name": "恢复保留审计与回执",
       "expected": {
         "logs": 43,
-        "receipts": 7
+        "receipts": 7,
+        "unchanged": true
       },
       "actual": {
         "logs": 43,
-        "receipts": 7
+        "receipts": 7,
+        "unchanged": true
       },
       "ok": true
     },
     {
       "name": "含种子之外的样品：拒绝恢复且没有模拟写入",
       "expected": {
-        "allowed": false,
+        "status": "admission-denied",
         "revision": 15,
-        "writes": 3
+        "writes": 0,
+        "unchanged": true
       },
       "actual": {
-        "allowed": false,
+        "status": "admission-denied",
         "revision": 15,
-        "writes": 3
+        "writes": 0,
+        "unchanged": true
       },
       "ok": true
     },
     {
       "name": "恢复会移除审计：拒绝恢复且没有模拟写入",
       "expected": {
-        "allowed": false,
+        "status": "admission-denied",
         "revision": 15,
-        "writes": 3
+        "writes": 0,
+        "unchanged": true
       },
       "actual": {
-        "allowed": false,
+        "status": "admission-denied",
         "revision": 15,
-        "writes": 3
+        "writes": 0,
+        "unchanged": true
       },
       "ok": true
     },
     {
       "name": "缺少本批 demo 标识：拒绝恢复且没有模拟写入",
       "expected": {
-        "allowed": false,
+        "status": "admission-denied",
         "revision": 15,
-        "writes": 3
+        "writes": 0,
+        "unchanged": true
       },
       "actual": {
-        "allowed": false,
+        "status": "admission-denied",
         "revision": 15,
-        "writes": 3
+        "writes": 0,
+        "unchanged": true
       },
       "ok": true
     }
