@@ -13,7 +13,7 @@ const read = (file) => readFileSync(join(root, file), 'utf8');
 
 test('WXML checks real templates and preserves support for WeChat-specific bindings', async () => {
   for (const file of ['pages/samples/index.wxml', 'components/sample-card/index.wxml']) {
-    assert.doesNotMatch((await checkTemplate(read(file), file)).join('\n'), /无法解析/);
+    assert.deepEqual(await checkTemplate(read(file), file), []);
   }
 
   // The built-in popup has a default slot and is used by the sample library.
