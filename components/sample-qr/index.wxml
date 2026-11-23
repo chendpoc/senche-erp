@@ -1,0 +1,33 @@
+<view
+  class="sample-qr"
+  style="width:{{viewSize}}px;height:{{viewSize}}px"
+>
+  <canvas
+    id="qr-canvas"
+    type="2d"
+    class="canvas {{status === 'ready' ? 'is-ready' : 'is-pending'}}"
+    style="width:{{viewSize}}px;height:{{viewSize}}px"
+  />
+  <view
+    wx:if="{{status === 'empty'}}"
+    class="state"
+  >
+    <text class="state-title">样品码待生成</text>
+    <text class="state-hint">服务端发码后自动显示</text>
+  </view>
+  <view
+    wx:elif="{{status === 'failed'}}"
+    class="state"
+  >
+    <text class="state-title">二维码暂不可用</text>
+    <text class="state-hint">{{message}}</text>
+    <view
+      class="retry"
+      bind:tap="retry"
+      role="button"
+      aria-label="重新生成样品二维码"
+    >
+      <text>重试</text>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,9 @@
+.sample-qr { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 12rpx; background: #fff; }
+.canvas { display: block; }
+.is-ready { opacity: 1; }
+.is-pending { opacity: 0; }
+.state { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10rpx; padding: 18rpx; text-align: center; background: #fff; }
+.state-title { font-size: 26rpx; color: #1f2329; }
+.state-hint { font-size: 22rpx; color: #8993a2; }
+.retry { margin-top: 10rpx; padding: 8rpx 26rpx; border: 1rpx solid #0052d9; border-radius: 8rpx; }
+.retry text { font-size: 24rpx; color: #0052d9; }
