@@ -6,6 +6,7 @@ const { choose, guardPage } = require('../../services/page-utils');
 const NEW_TYPE = '__new__';
 const PLACEHOLDER = '请选择已有规格档案或新建';
 const OTHER_SCOPE_HINT = '本机存在其他账号或工作区的待核实寄样提交。切换回原账号并联网后才能核对；本次不会代其提交、重试或结束。';
+const EDIT_PENDING_HINT = '本机存在待核实的寄样提交，属于「新增样品」流程。本页保存不会核实、重放或清理该原编号，请到「新增样品」页处理。';
 const newRequestId = () => 'create-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 const CREATE_PROTOCOL = 2;
 const SCOPE_CHANGED = '当前账号、工作区或云函数版本已变化，请退出并重新进入本页后再操作';
@@ -22,7 +23,10 @@ function echoScope(page, data) {
     Number(data.createProtocol) >= CREATE_PROTOCOL);
 }
 const INVALID_REPLY = '服务端回包无法核对，请按原编号核实';
+const UNLOADED_REPLY = '本页已退出，回包不再落地';
 const hasSampleId = (id) => typeof id === 'string' && id.length > 0;
+// 首次保存成功的寄样本体只可能是这三种状态：与只读核实的 pending 区分，其余状态一律不算落地
+const SAVED_STATUSES = ['pending', 'transit', 'stored'];
 // 回包终态按动作限定形状：committed 必须带可用样品编号，needsReview 只能由保存类回包给出
 // kind 区分三类回包：save（正式保存、冻结重放）其余状态是寄样本体；read（核实、封存）只认三种状态；
 // preflight（预核）只有明确的「无候选」回包才算通过，未知状态不得被当成通过
@@ -50,10 +54,15 @@ function readTerminal(data, kind) {
       : null;
   }
   if (kind === 'save') {
-    // 保存类的其余回包是寄样本体（待寄出／运输中／核收结算）：必须带样品编号才算登记成功
-    return id ? { status: 'committed', id, canOpen: true } : null;
+    // 白名单：首次保存的寄样本体（待寄出／运输中／核收结算）必须带样品编号；未知状态保持原号冻结，等人工核对
+    return SAVED_STATUSES.includes(data.status) && id ? { status: 'committed', id, canOpen: true } : null;
   }
   return null;
+}
+
+// 页面有效性：一经归属变化作废或已退出，就不再落地回包、清槽或跳转
+function pageAlive(page) {
+  return Boolean(page) && !page.data.stale && !page.unloaded;
 }
 
 // 每次发出前捕获这一轮的原号与页面归属：回包的消费与清槽都只对这一轮成立
@@ -61,9 +70,9 @@ function captureRound(page) {
   const pending = page.data.pending;
   return { scope: page.data.workspace, requestId: pending ? pending.requestId : (page.data.requestId || '') };
 }
-// 页面仍停在发出时那一轮：未作废、归属未变、本机待核实原号还是这一条
+// 页面仍停在发出时那一轮：未作废、未退出、归属未变、本机待核实原号还是这一条
 function sameRound(page, round) {
-  if (!round || page.data.stale) return false;
+  if (!round || !pageAlive(page)) return false;
   if (!sameScope(page.data.workspace, round.scope)) return false;
   const pending = page.data.pending;
   return (pending ? pending.requestId : (page.data.requestId || '')) === round.requestId;
@@ -90,6 +99,10 @@ async function confirmScope(page, options = {}) {
 // 回包消费的唯一前置：回显本轮归属与兼容协议，消费时当前归属仍未变化，页面仍停在发出那一轮，终态形状可核对
 // 任一不成立都保持本机槽冻结、不清槽也不换号：回包可能来自已经失效或已被另一条原号取代的那一轮
 async function acceptReply(page, data, kind, round) {
+  // 页面已退出：回包不再落地，也不在别的页面上弹提示；本机槽原样保留，重进后仍能按原号取回
+  if (page.unloaded) return { message: UNLOADED_REPLY };
+  // 页面已经作废：在途回包不得把已失效的一轮写回来
+  if (page.data.stale) return { message: SCOPE_CHANGED };
   if (!echoScope(page, data)) {
     page.setData({ stale: true });
     return { message: '服务端回包与当前范围不一致，请按原编号核实后再操作' };
@@ -109,10 +122,22 @@ async function acceptReply(page, data, kind, round) {
 // 同页动作串行化：核实、封存、预核与发送会分多轮等待回包，期间不接收第二个入口动作
 // 页面已作废时连核实与结束都不恢复，必须退出重进，避免旧页面替新账号操作
 async function runAction(page, action) {
+  // 页面已退出：不再发起任何动作，也不在别的页面上弹提示
+  if (page.unloaded) return;
   if (page.busy) { toast(BUSY_HINT); return; }
   if (page.data.stale) { page.setData({ error: SCOPE_CHANGED }); toast(SCOPE_CHANGED); return; }
   page.busy = true;
   try { await action(); } finally { page.busy = false; }
+}
+// 回包被拒的统一出口：页面已退出就静默丢弃，否则提示原因；两种情况都不动本机槽
+function refuseReply(page, reply) {
+  if (!page.unloaded) toast(reply.message);
+  return reply;
+}
+// 服务端明确回「范围不符」等于本轮归属已失效：五条路径一致作废整页，切回原账号也不恢复操作
+function noteFailure(page, error, fallback) {
+  if (error && error.code === 'SCOPE') page.setData({ stale: true });
+  return (error && error.message) || fallback;
 }
 // 清理只按槽自己记录的固定范围：账号切换后不得用当前范围清掉原账号的槽
 // 并且只清发出那一轮捕获的原号：迟到的回包不得清掉此后另一笔待核实提交
@@ -128,6 +153,8 @@ function finishPending(page, round) {
 }
 
 async function openSaved(page, id, wasNew) {
+  // 页面已退出就不再跳转：迟到的回包不得把用户带到别处
+  if (!pageAlive(page)) return;
   // 跳转只认可用编号：回包缺编号时留在原页，不带 id=undefined 进详情
   if (!hasSampleId(id)) { toast('服务端回包缺少样品编号，请按原编号核实'); return; }
   page.setData({ id });
@@ -140,6 +167,8 @@ async function openSaved(page, id, wasNew) {
 
 // 建档已登记：先清本机槽再打开原寄样；当前不可见时保留原号事实并要求人工核对
 async function landCommitted(page, terminal, round) {
+  // 页面已退出就既不清槽也不跳转：重进后按原编号仍能取回这笔已登记的寄样
+  if (!pageAlive(page)) return;
   // 只清发出这一轮的原号：页面已换到另一笔待核实提交时不动它，也不把用户带走
   if (!finishPending(page, round)) { toast('原寄样已登记，但本机记录已变化，请按原编号核对'); return; }
   if (!terminal.canOpen) {
@@ -168,9 +197,9 @@ async function resolvePending(page) {
   const round = captureRound(page);
   let result;
   try { result = await api.getCreateRequestResult(pending.requestId, page.data.workspace); }
-  catch (error) { toast(error.message || '原编号核查未完成，请稍后重试'); return true; }
+  catch (error) { toast(noteFailure(page, error, '原编号核查未完成，请稍后重试')); return true; }
   const accepted = await acceptReply(page, result, 'read', round);
-  if (!accepted.terminal) { toast(accepted.message); return true; }
+  if (!accepted.terminal) { refuseReply(page, accepted); return true; }
   const terminal = accepted.terminal;
   if (terminal.status === 'committed') { await landCommitted(page, terminal, round); return true; }
   if (terminal.status === 'rejectedFinal') {
@@ -206,12 +235,11 @@ async function replayPending(page) {
   try {
     saved = await api.saveSample(frozen.fields, '', pending.requestId, { intent: frozen.intent, review: frozen.review, scope: page.data.workspace });
   } catch (error) {
-    if (error && error.code === 'SCOPE') page.setData({ stale: true });
-    toast(error.message || '原内容未提交，请稍后核对');
+    toast(noteFailure(page, error, '原内容未提交，请稍后核对'));
     return true;
   }
   const accepted = await acceptReply(page, saved, 'save', round);
-  if (!accepted.terminal) { toast(accepted.message); return true; }
+  if (!accepted.terminal) { refuseReply(page, accepted); return true; }
   const terminal = accepted.terminal;
   if (terminal.status === 'needsReview') {
     // 同名档案已变化：原号冻结的内容不能再重新核定，也就不能借重放新建同名档案
@@ -257,7 +285,7 @@ async function sealPending(page) {
   try {
     const result = await api.sealCreateRequest(pending.requestId, page.data.workspace);
     const accepted = await acceptReply(page, result, 'read', round);
-    if (!accepted.terminal) { toast(accepted.message); return true; }
+    if (!accepted.terminal) { refuseReply(page, accepted); return true; }
     const terminal = accepted.terminal;
     if (terminal.status === 'rejectedFinal') {
       if (!finishPending(page, round)) { toast('原编号已结束，但本机记录已变化，请按原编号核对'); return true; }
@@ -272,8 +300,7 @@ async function sealPending(page) {
     toast(terminal.code === 'CAPACITY' ? '暂时无法结束原提交，请稍后重试' : '原提交仍未结束，请稍后核对');
     return true;
   } catch (error) {
-    if (error && error.code === 'SCOPE') page.setData({ stale: true });
-    toast(error.message || '原提交未结束'); return true;
+    toast(noteFailure(page, error, '原提交未结束')); return true;
   }
 }
 
@@ -330,13 +357,13 @@ async function send(page, fields) {
   } catch (error) {
     // 普通业务拒绝只证明这一次调用没写入：原号与冻结参数一律保留，改稿必须在服务端封存原号之后
     // 服务端回「范围不符」等于本轮归属已失效：整页作废并保持冻结
-    if (error && error.code === 'SCOPE') page.setData({ stale: true });
+    noteFailure(page, error, '');
     throw error;
   }
   if (creating) {
     // 回包消费前统一校验：同一轮归属与兼容协议、当前归属仍未变化、页面仍停在发出那一轮、终态形状
     const accepted = await acceptReply(page, saved, 'save', round);
-    if (!accepted.terminal) { toast(accepted.message); return { unverified: true }; }
+    if (!accepted.terminal) { refuseReply(page, accepted); return { unverified: true }; }
     const terminal = accepted.terminal;
     if (terminal.status === 'needsReview') {
       // 内容已经发出：候选变化只能结束原提交后改稿，不能借同号重选档案或重新核定新建内容
@@ -364,12 +391,16 @@ async function preflight(page, fields) {
   try {
     result = await api.reviewCreate(fields, page.data.requestId, { intent: 'createNew', review: page.data.reviewToken || '', scope: page.data.workspace });
   } catch (error) {
-    page.setData({ error: error.message });
-    toast(error.message || '建档预核未完成，请稍后重试');
+    const message = noteFailure(page, error, '建档预核未完成，请稍后重试');
+    if (!page.unloaded) { page.setData({ error: message }); toast(message); }
     return 'stop';
   }
   const accepted = await acceptReply(page, result, 'preflight', round);
-  if (!accepted.terminal) { page.setData({ error: accepted.message }); toast(accepted.message); return 'stop'; }
+  if (!accepted.terminal) {
+    refuseReply(page, accepted);
+    if (!page.unloaded) page.setData({ error: accepted.message });
+    return 'stop';
+  }
   const terminal = accepted.terminal;
   if (terminal.status === 'committed') { await landCommitted(page, terminal, round); return 'stop'; }
   if (terminal.status === 'rejectedFinal') {
@@ -391,6 +422,8 @@ async function preflight(page, fields) {
 Page(guardPage({
   data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryRanges: [], categoryIndexes: [0, 0], carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
   async onLoad(options) {
+    // 退出后回包即失效：卸载标记参与页面有效性判断
+    this.unloaded = false;
     // 先按本机索引判断是否存在未核实提交：离线只报告存在，不读槽内容、不展示原号
     const marker = typeof api.readPendingMarker === 'function' ? api.readPendingMarker() : { exists: false, count: 0 };
     let state;
@@ -424,16 +457,24 @@ Page(guardPage({
       .concat(usable.map((type) => ({ id: type.id, name: label(type) })), [{ id: NEW_TYPE, name: '＋ 新建规格档案' }]);
     const typeIndex = Math.max(0, types.findIndex((type) => type.id === (form.typeId || '')));
     // 身份与协议已确认：只有匹配本次范围的槽才能展示与操作；其他范围的槽只报告存在
-    const slot = typeof api.readPendingCreate === 'function' ? api.readPendingCreate(state.workspace) : null;
-    const otherScope = Boolean(marker.exists) && !slot;
+    // 建档槽只属于「新增样品」：编辑既有寄样时既不读取也不自动按原号核实，避免接管另一笔待核实提交
+    const slot = !options.id && typeof api.readPendingCreate === 'function' ? api.readPendingCreate(state.workspace) : null;
+    const otherScope = !options.id && Boolean(marker.exists) && !slot;
+    let pendingHint = '';
+    if (otherScope) pendingHint = OTHER_SCOPE_HINT;
+    else if (options.id && marker.exists) pendingHint = EDIT_PENDING_HINT;
     this.setData({
       user: state.user, types, typeIndex, typeLabel: types[typeIndex].name, intent: form.typeId ? 'useExisting' : '',
       locked: Boolean(options.id && form.status !== 'pending'), form, photoPreviews: form.imageUrls || form.images,
       id: options.id || '', loading: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
-      pending: slot, pendingHint: otherScope ? OTHER_SCOPE_HINT : '', createPaused: Boolean(state.createPaused), stale: false,
+      pending: slot, pendingHint, createPaused: Boolean(state.createPaused), stale: false,
       categoryRanges: [state.categories.map((c) => c.name), state.categories[parent].children], categoryIndexes: [parent, child],
     });
     if (slot) await runAction(this, () => resolvePending(this));
+  },
+  // 卸载纳入页面有效性：在途回包返回时不再清槽、不再跳转，也不替页面重建操作入口
+  onUnload() {
+    this.unloaded = true;
   },
   typeChange(e) {
     const typeIndex = Number(e.detail.value);

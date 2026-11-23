@@ -909,10 +909,16 @@ test('saving an edit never clears an unrelated pending creation slot', async () 
   const workspace = (await h.api.getSnapshot()).workspace;
   const own = await h.run(buyer, 'saveSample', { ...fields, name: '在办寄样', trackingNo: 'OWN-EDIT-1' }, '', 'create-owned-00001', { intent: 'createNew' });
   h.api.savePendingCreate({ workspace, requestId: 'create-edit-0000001', intent: 'createNew', review: '', fields: { ...fields, name: '待核实样品', trackingNo: 'EDITED-UNRELATED' } });
+  const reads = [];
+  const realRead = h.api.getCreateRequestResult;
+  h.api.getCreateRequestResult = (...args) => { reads.push(args[0]); return realRead(...args); };
   const p = h.page('sample-form');
-  h.sheets.push(2);            // 打开时按原号核实：先选「稍后处理」
   await p.onLoad({ id: own.id });
-  assert.equal(p.data.pending.requestId, 'create-edit-0000001');
+  h.api.getCreateRequestResult = realRead;
+  // 建档槽只属于新增页：编辑既有寄样时不展示、不按原号核实，只提示到新增页处理
+  assert.equal(p.data.pending, null);
+  assert.match(p.data.pendingHint, /新增样品/);
+  assert.deepEqual(reads, []);
   // 编辑另一笔既有寄样并正常保存：与建档无关，不得清掉那笔待核实原号
   await p.submit();
   assert.ok(h.api.readPendingCreate(workspace));
@@ -1010,4 +1016,188 @@ test('a page invalidated by an account switch never recovers its entries when th
   assert.equal(h.requests()[`${workspace.memberId}:create-stale-000001`], undefined);
   assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'STALE-PAGE').length, 0);
   assert.match(p.data.error, /已变化/);
+});
+
+// —— 复评 01a205f2-0744：正式保存／重放回包白名单、编辑页不接管其他寄样、卸载与服务端 SCOPE ——
+
+test('a formal save only lands a whitelisted sample reply', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '未知保存回包', trackingNo: 'SAVE-UNKNOWN' });
+  chooseNewArchive(p);
+  const realSave = h.api.saveSample;
+  h.api.saveSample = async (...args) => {
+    // 真实 handler 已落账，只有状态被换成不认识的一档：寄样本体白名单之外的形状不算落地
+    const reply = await realSave(...args);
+    return args[1] ? reply : { ...reply, status: 'approved' };
+  };
+  await p.submit();
+  h.api.saveSample = realSave;
+  // 未知形状：不清槽、不跳转，按无法核对作废本页
+  assert.equal(p.data.stale, true);
+  assert.equal(h.api.readPendingCreate(workspace).requestId, p.data.pending.requestId);
+  assert.deepEqual(h.navigations, []);
+  assert.ok(h.notifications.some((title) => /回包无法核对/.test(title)), JSON.stringify(h.notifications));
+  // 服务端其实已落账：重进后按真实回包取回同一笔，不会因为这次未落地多建一份
+  const q = h.page('sample-form');
+  await q.onLoad({});
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'SAVE-UNKNOWN').length, 1);
+  assert.match(h.navigations.at(-1), /sample-detail/);
+  assert.equal(h.api.readPendingCreate(workspace), null);
+});
+
+test('a replay reply outside the sample whitelist keeps the original number', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const frozen = { ...fields, name: '重放未知回包', trackingNo: 'REPLAY-UNKNOWN' };
+  h.api.savePendingCreate({ workspace, requestId: 'create-replay-000001', intent: 'createNew', review: '', fields: frozen });
+  const realSave = h.api.saveSample;
+  h.api.saveSample = async (...args) => {
+    // 冻结重放走同一条保存入口与同一份白名单：未知状态同样不算落地
+    const reply = await realSave(...args);
+    return args[1] ? reply : { ...reply, status: 'sealed' };
+  };
+  const p = h.page('sample-form');
+  h.sheets.push(0);            // 打开时按原号核实：原内容重新提交
+  await p.onLoad({});
+  h.api.saveSample = realSave;
+  assert.equal(p.data.stale, true);
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-replay-000001');
+  assert.deepEqual(h.navigations, []);
+  assert.ok(h.notifications.some((title) => /回包无法核对/.test(title)), JSON.stringify(h.notifications));
+  const q = h.page('sample-form');
+  await q.onLoad({});
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'REPLAY-UNKNOWN').length, 1);
+  assert.match(h.navigations.at(-1), /sample-detail/);
+  assert.equal(h.api.readPendingCreate(workspace), null);
+});
+
+test('opening an edit page never takes over a landed pending creation', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const own = await h.run(buyer, 'saveSample', { ...fields, name: '在办寄样', trackingNo: 'EDIT-HOST' }, '', 'create-owned-00002', { intent: 'createNew' });
+  // B 已落盘并发出、服务端已落账，但回包丢失：本机留着它的原号
+  const sent = { ...fields, name: '已落账B', trackingNo: 'LANDED-B' };
+  h.api.savePendingCreate({ workspace, requestId: 'create-landedB-0001', intent: 'createNew', review: '', fields: sent });
+  await h.run(buyer, 'saveSample', sent, '', 'create-landedB-0001', { intent: 'createNew' });
+  const reads = [];
+  const realRead = h.api.getCreateRequestResult;
+  h.api.getCreateRequestResult = (...args) => { reads.push(args[0]); return realRead(...args); };
+  const p = h.page('sample-form');
+  await p.onLoad({ id: own.id });
+  h.api.getCreateRequestResult = realRead;
+  // 编辑页既不按原号核实 B，也不把页面换成 B 或跳到 B 的详情
+  assert.deepEqual(reads, []);
+  assert.equal(p.data.id, own.id);
+  assert.equal(p.data.form.trackingNo, 'EDIT-HOST');
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-landedB-0001');
+  // 正常保存 A 后 B 的槽仍原样保留；回到新增页仍能按原号取回 B，且只有一份
+  await p.submit();
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-landedB-0001');
+  const q = h.page('sample-form');
+  await q.onLoad({});
+  assert.match(h.navigations.at(-1), new RegExp(h.state().samples.find((sample) => sample.trackingNo === 'LANDED-B').id));
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'LANDED-B').length, 1);
+  assert.equal(h.api.readPendingCreate(workspace), null);
+});
+
+test('a reply that arrives after the page unloaded never redirects', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const sent = { ...fields, name: '退出后回包', trackingNo: 'UNLOADED-REPLY' };
+  h.api.savePendingCreate({ workspace, requestId: 'create-unload-000001', intent: 'createNew', review: '', fields: sent });
+  await h.run(buyer, 'saveSample', sent, '', 'create-unload-000001', { intent: 'createNew' });
+  // 核实的成功回包被拖住：期间用户返回、页面已退出
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realRead = h.api.getCreateRequestResult;
+  h.api.getCreateRequestResult = async (...args) => { await gate; return realRead(...args); };
+  const p = h.page('sample-form');
+  const loading = p.onLoad({});
+  await settle();
+  p.onUnload();
+  release();
+  await loading;
+  h.api.getCreateRequestResult = realRead;
+  // 已退出的页面不再清槽、不再跳转，也不在别的页面上弹提示
+  assert.deepEqual(h.navigations, []);
+  assert.equal(p.data.id, '');
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-unload-000001');
+  assert.deepEqual(h.notifications, []);
+  // 重进后按原号取回这笔已登记的寄样，不会多建
+  const q = h.page('sample-form');
+  await q.onLoad({});
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'UNLOADED-REPLY').length, 1);
+  assert.match(h.navigations.at(-1), /sample-detail/);
+  assert.equal(h.api.readPendingCreate(workspace), null);
+});
+
+test('a server scope change on the pre-flight invalidates the page', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '预核范围失效', trackingNo: 'PREFLIGHT-SCOPE' });
+  chooseNewArchive(p);
+  const realReview = h.api.reviewCreate;
+  h.api.reviewCreate = async (...args) => {
+    // 范围确认之后、请求发出之前账号变化：真实 handler 按新账号比对，回 SCOPE
+    h.setOpenId(admin);
+    return realReview(...args);
+  };
+  const before = h.state().samples.length;
+  await p.submit();
+  h.api.reviewCreate = realReview;
+  assert.equal(p.data.stale, true);
+  assert.match(p.data.error, /已变化/);
+  // 切回原账号也不恢复操作：提交、核实与结束三个入口都不再发出任何请求
+  h.setOpenId(buyer);
+  const revision = h.doc().revision;
+  h.modals.push({ confirm: true });
+  await p.submit();
+  await p.verifyPending();
+  await p.endPending();
+  assert.equal(h.doc().revision, revision);
+  assert.equal(h.state().samples.length, before);
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'PREFLIGHT-SCOPE').length, 0);
+  assert.equal(h.api.readPendingMarker().exists, false);
+  assert.deepEqual(h.navigations, []);
+});
+
+test('a server scope change on the read exit invalidates the page', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  h.api.savePendingCreate({ workspace, requestId: 'create-readscope-00001', intent: 'createNew', review: '', fields: { ...fields, name: '核实范围失效', trackingNo: 'READ-SCOPE' } });
+  const realRead = h.api.getCreateRequestResult;
+  h.api.getCreateRequestResult = async (...args) => {
+    // 只读核实的范围也由服务端判定：账号变化后真实 handler 回 SCOPE
+    h.setOpenId(admin);
+    return realRead(...args);
+  };
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  h.api.getCreateRequestResult = realRead;
+  assert.equal(p.data.stale, true);
+  // 切回原账号也不恢复：三个入口都不再发出请求，原号原样保留
+  h.setOpenId(buyer);
+  const revision = h.doc().revision;
+  const reads = [];
+  h.api.getCreateRequestResult = (...args) => { reads.push(args[0]); return realRead(...args); };
+  let seals = 0;
+  const realSeal = h.api.sealCreateRequest;
+  h.api.sealCreateRequest = (...args) => { seals += 1; return realSeal(...args); };
+  h.modals.push({ confirm: true });
+  await p.verifyPending();
+  await p.endPending();
+  await p.submit();
+  h.api.getCreateRequestResult = realRead;
+  h.api.sealCreateRequest = realSeal;
+  assert.deepEqual(reads, []);
+  assert.equal(seals, 0);
+  assert.equal(h.doc().revision, revision);
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-readscope-00001');
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'READ-SCOPE').length, 0);
+  assert.deepEqual(h.navigations, []);
 });
