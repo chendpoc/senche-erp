@@ -200,18 +200,21 @@
               <view class="receipt-grid">
                 <view class="receipt-quantity">
                   <view class="row between receipt-due">
-                    <text>待收数量</text>
-                    <text class="receipt-count">{{item.expectedQuantity}} 件</text>
+                    <text wx:if="{{selectedCount > 1}}">待收 {{item.expectedQuantity}} 件 / 实收<text class="required">*</text></text>
+                    <block wx:else>
+                      <text>待收数量</text>
+                      <text class="receipt-count">{{item.expectedQuantity}} 件</text>
+                    </block>
                   </view>
                   <view
                     id="receipt-quantity-{{index}}"
                     class="row between receipt-actual"
                   >
-                    <text>实收数量<text class="required">*</text></text>
+                    <text wx:if="{{selectedCount === 1}}">实收数量<text class="required">*</text></text>
                     <view class="receipt-stepper">
                       <t-stepper
                         theme="outline"
-                        size="large"
+                        size="{{selectedCount > 1 ? 'medium' : 'large'}}"
                         disable-input
                         t-class-input="receipt-stepper-readout"
                         value="{{item.quantity || 0}}"
@@ -242,7 +245,7 @@
                     variant="text"
                     data-index="{{index}}"
                     bind:tap="fillExpected"
-                  >全部到货</t-button>
+                  >{{selectedCount > 1 ? '全收' : '全部到货'}}</t-button>
                 </view>
                 <view class="receipt-shelf">
                   <text class="receipt-label">分配入库货架<text class="required">*</text></text>
@@ -274,7 +277,7 @@
                 </view>
                 <t-textarea
                   t-class="receipt-textarea"
-                  t-class-textarea="receipt-textarea-input"
+                  t-class-textarea="{{selectedCount > 1 ? 'receipt-textarea-input receipt-textarea-input-batch' : 'receipt-textarea-input'}}"
                   bordered
                   maxlength="200"
                   placeholder="短收时请填写差异原因"
