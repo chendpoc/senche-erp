@@ -11,6 +11,10 @@ import { checkTemplate } from './wxml.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file) => readFileSync(join(root, file), 'utf8');
+const scopePath = 'tools/quality/wxml-scope.json';
+// An isolated fixture owns its own inventory, so it must not inherit registrations that
+// name this repository's templates: they would name a template the fixture does not have.
+const fixtureScope = () => ({ ...JSON.parse(read(scopePath)), ownUnregisteredTemplates: [] });
 
 test('WXML checks real templates and preserves support for WeChat-specific bindings', async () => {
   for (const file of ['pages/samples/index.wxml', 'components/sample-card/index.wxml']) {
@@ -61,11 +65,24 @@ test('WXML ownership follows subpackages, components, imports and includes', () 
   assert.throws(() => sources([...files, 'pages/unknown/index.wxml'], (file) => contents[file], scope), /WXML 未分类/);
 });
 
+test('a registration that names no present template stays an error', () => {
+  const contents = { 'app.json': JSON.stringify({ pages: ['pages/library/index'] }), 'pages/library/index.wxml': '<view />' };
+  const registered = { ownUnregisteredTemplates: ['components/gone/index.wxml'], mirrorDirectories: [] };
+  assert.throws(() => sources(Object.keys(contents), (file) => contents[file], registered), /未纳入检查树/);
+});
+
 function isolatedRepository(t) {
   const repo = mkdtempSync(join(tmpdir(), 'senche-quality-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const run = (command, args) => spawnSync(command, args, { cwd: repo, encoding: 'utf8', timeout: 70_000 });
+  // Windows resolves npm through the npm.cmd shim, which a shell is needed to launch.
+  const npm = (args) => {
+    const windows = process.platform === 'win32';
+    return spawnSync(windows ? 'npm.cmd' : 'npm', args, {
+      cwd: repo, encoding: 'utf8', timeout: 70_000, shell: windows, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  };
   function write(file, content) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     writeFileSync(join(repo, file), content);
@@ -88,15 +105,16 @@ function isolatedRepository(t) {
     for (const file of ['tools', '.githooks']) {
       cpSync(join(root, file), join(repo, file), { recursive: true, verbatimSymlinks: true });
     }
+    write(scopePath, JSON.stringify(fixtureScope(), null, 2) + '\n');
   }
   function commitWithoutHook(message) {
     git('-c', 'core.hooksPath=/dev/null', 'commit', '-m', message);
     return git('rev-parse', 'HEAD');
   }
   function checkCommittedTree(base) {
-    return run('npm', ['--prefix', 'tools', 'run', 'check', '--', '--tree', 'HEAD', '--base', base]);
+    return npm(['--prefix', 'tools', 'run', 'check', '--', '--tree', 'HEAD', '--base', base]);
   }
-  return { repo, git, run, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree };
+  return { repo, git, run, npm, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree };
 }
 
 test('actual commits use the index, and the CI command rejects violations after skipping the hook', { timeout: 120_000 }, (t) => {
@@ -142,7 +160,6 @@ test('scope cannot shrink against targets with or without quality configuration'
   const initialSource = '9e07c1bfeeef58a3bef5a1ce1b65c1a363654a49';
   git('fetch', '--quiet', '--no-tags', '--depth=1', root, initialSource);
 
-  const scopePath = 'tools/quality/wxml-scope.json';
   const baselinePath = 'tools/quality/baseline.json';
   const cleanScript = 'config/cloudbase.js';
   const legacyScript = 'services/mock-api.js';
@@ -165,7 +182,7 @@ test('scope cannot shrink against targets with or without quality configuration'
 
   installQualityFiles();
   const writeJson = (file, data) => write(file, JSON.stringify(data, null, 2) + '\n');
-  const scope = JSON.parse(read(scopePath));
+  const scope = fixtureScope();
   writeJson(baselinePath, oldBaseline);
   git('add', '.');
   assertExit(run('git', ['commit', '-m', 'Introduce quality configuration']), 0, /Quality OK/);
