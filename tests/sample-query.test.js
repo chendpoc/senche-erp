@@ -38,6 +38,8 @@ function fixture() {
 
 function harness(t, read) {
   const navigations = [];
+  const toasts = [];
+  let camera;
   let refreshEnds = 0;
   const oldPage = global.Page;
   const oldWx = global.wx;
@@ -45,6 +47,8 @@ function harness(t, read) {
   global.Page = (value) => { definition = value; };
   global.wx = {
     navigateTo: ({ url }) => navigations.push(url),
+    showToast: ({ title }) => toasts.push(title),
+    scanCode: (options) => { camera = options; },
     stopPullDownRefresh: () => { refreshEnds += 1; },
   };
   t.mock.method(warehouse, 'getSnapshot', read);
@@ -60,7 +64,7 @@ function harness(t, read) {
     setData(values) { Object.assign(this.data, structuredClone(values)); },
   };
   page.onLoad();
-  return { page, navigations, refreshEnds: () => refreshEnds };
+  return { page, navigations, toasts, camera: () => camera, refreshEnds: () => refreshEnds };
 }
 
 test('keywords are trimmed and support case-insensitive identifiers, brand and supplier', async (t) => {
@@ -86,7 +90,7 @@ test('keyword, state, current stored shelf and owner ID combine by intersection'
   page.onOwnerChange(select('1'));
   assert.deepEqual(ids(page), ['s/1?x=y']);
   assert.equal(page.data.cards[0].locations, 'A-01');
-  assert.equal(page.data.cards[0].stock, 2);
+  assert.equal(page.data.cards[0].stock, 1);
 
   page.onStatusChange(select('3'));
   assert.deepEqual(ids(page), []);
@@ -136,6 +140,69 @@ test('only displayed cards navigate to the existing read route with an encoded s
   page.onHide();
   page.onCardTap(tap('s/1?x=y'));
   assert.deepEqual(navigations, ['/pages/sample-detail/index?id=s%2F1%3Fx%3Dy']);
+});
+
+test('camera and manual input share the resolver for sample, unit, shelf and type labels', async (t) => {
+  const snapshot = fixture();
+  snapshot.types = [{ id: 't1', name: '咖啡礼盒' }];
+  snapshot.samples[0].typeId = 't1';
+  snapshot.samples[1].typeId = 't1';
+  const { page, navigations, toasts, camera } = harness(t, async () => snapshot);
+  const resolved = {
+    'SENCHE:SAMPLE:YP-100': { kind: 'sample', sampleId: 's/1?x=y' },
+    'U-ABC': { kind: 'unit', sampleId: 's/1?x=y', unitId: 'u1' },
+    'senche://shelf/a': { kind: 'shelf', shelfId: 'a', samples: [{ id: 's/1?x=y' }, { id: '4' }, { id: '999' }] },
+    'LX-100': { kind: 'type', typeId: 't1', samples: [{ id: 's/1?x=y' }] },
+  };
+  t.mock.method(warehouse, 'resolveCode', async (code) => resolved[code] ?? null);
+  await page.onShow();
+  page.scanCode();
+  assert.equal(page.data.scanPending, true);
+  await camera().success({ result: 'SENCHE:SAMPLE:YP-100' });
+  page.scanCode();
+  camera().fail({ errMsg: 'scanCode:fail cancel' });
+  assert.equal(page.data.manualOpen, false);
+  assert.deepEqual(toasts, []);
+  page.scanCode();
+  camera().fail({ errMsg: 'scanCode:fail camera denied' });
+  assert.equal(page.data.manualOpen, true);
+  page.onManualChange(select(' U-ABC '));
+  await page.submitManual();
+  assert.deepEqual(navigations, [
+    '/pages/sample-detail/index?id=s%2F1%3Fx%3Dy',
+    '/pages/sample-detail/index?id=s%2F1%3Fx%3Dy&unitId=u1',
+  ]);
+  assert.equal(page.data.manualOpen, false);
+
+  await page.resolveAndOpen('senche://shelf/a');
+  assert.deepEqual(ids(page), ['s/1?x=y', '4']);
+  assert.equal(page.data.cards[0].stock, 1);
+  page.onKeywordChange(select('咖啡'));
+  assert.deepEqual(ids(page), ['s/1?x=y', '4']);
+  await page.resolveAndOpen('LX-100');
+  assert.deepEqual(ids(page), ['s/1?x=y']);
+  assert.equal(page.data.typeLabel, '咖啡礼盒');
+  page.clearType();
+  assert.deepEqual(ids(page), ['s/1?x=y', '2', '3']);
+});
+
+test('scan rejects inaccessible records and ignores the response after leaving the page', async (t) => {
+  const snapshot = { ...fixture(), user: { id: 'lin', role: 'buyer' } };
+  const { page, navigations, toasts } = harness(t, async () => snapshot);
+  let complete;
+  t.mock.method(warehouse, 'resolveCode', (code) => code === 'U-OLD'
+    ? Promise.resolve({ kind: 'unit', sampleId: '4', unitId: 'u5' })
+    : new Promise((resolve) => { complete = resolve; }));
+  await page.onShow();
+  await page.resolveAndOpen('U-OLD');
+  assert.deepEqual(toasts, ['未找到可查看的记录']);
+  const read = page.resolveAndOpen('U-ABC');
+  page.onHide();
+  await page.onShow();
+  complete({ kind: 'unit', sampleId: 's/1?x=y', unitId: 'u1' });
+  await read;
+  assert.deepEqual(navigations, []);
+  assert.equal(page.data.scanPending, false);
 });
 
 test('read failures clear prior results and access refusal differs from a successful empty snapshot', async (t) => {

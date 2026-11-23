@@ -11,6 +11,19 @@
   <block wx:else>
     <view class="panel query-controls">
       <t-search value="{{filters.keyword}}" placeholder="搜索名称、编号、品牌或运单号" clearable bind:change="onKeywordChange" />
+      <view class="row query-scan-actions">
+        <t-button size="small" variant="outline" icon="scan" disabled="{{scanPending}}" bind:tap="scanCode">扫码</t-button>
+        <t-button size="small" variant="text" disabled="{{scanPending || manualOpen}}" bind:tap="openManual">手输编号</t-button>
+        <text wx:if="{{scanPending && !manualOpen}}" class="muted">正在查询…</text>
+      </view>
+      <view wx:if="{{manualOpen}}" class="query-manual">
+        <input class="query-code" placeholder="输入寄样、单件、类型或货架编号" value="{{manualCode}}"
+          confirm-type="search" disabled="{{scanPending}}" bindinput="onManualChange" bindconfirm="submitManual" />
+        <view class="row">
+          <t-button size="small" loading="{{scanPending}}" bind:tap="submitManual">查询编号</t-button>
+          <t-button size="small" variant="text" disabled="{{scanPending}}" bind:tap="closeManual">取消</t-button>
+        </view>
+      </view>
       <view class="query-filters">
         <picker range="{{statusOptions}}" range-key="label" value="{{statusIndex}}" bindchange="onStatusChange">
           <view class="query-filter {{filters.status ? 'is-active' : ''}}">
@@ -57,7 +70,7 @@
       <view class="grow">
         <view class="query-card-name">{{item.name}}</view>
         <view class="muted query-meta">{{item.code}} · {{item.owner}}</view>
-        <view class="muted query-meta">在库 {{item.stock}} 件 · 库位 {{item.locations}}</view>
+        <view class="muted query-meta">{{filters.shelf ? '该货架' : ''}}在库 {{item.stock}} 件 · 库位 {{item.locations}}</view>
         <view class="query-tags">
           <text class="status {{item.status}}">{{item.statusLabel}}</text>
           <text wx:if="{{item.archived}}" class="status query-archived">已归档</text>

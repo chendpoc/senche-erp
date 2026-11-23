@@ -41,9 +41,10 @@ function ownerOptions(samples) {
 }
 
 function projectCard(sample, shelf, shelfNames) {
+  const storedUnits = unitsOf(sample).filter((unit) => storedAt(unit, shelf));
   const locations = new Map();
-  for (const unit of unitsOf(sample)) {
-    if (storedAt(unit, shelf)) locations.set(unit.shelfId, unit.shelfName || shelfNames.get(unit.shelfId) || '未命名货架');
+  for (const unit of storedUnits) {
+    locations.set(unit.shelfId, unit.shelfName || shelfNames.get(unit.shelfId) || '未命名货架');
   }
   return {
     id: sample.id,
@@ -52,7 +53,7 @@ function projectCard(sample, shelf, shelfNames) {
     owner: sample.ownerName || '—',
     status: sample.status,
     statusLabel: sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
-    stock: sample.stockQuantity ?? 0,
+    stock: shelf ? storedUnits.length : (sample.stockQuantity ?? 0),
     locations: Array.from(locations.values()).join('、') || '—',
     image: sample.images?.[0] || '',
     archived: sample.archived,
@@ -130,6 +131,10 @@ Page({
   async loadSnapshot() {
     const revision = ++this._revision;
     this._scanRevision += 1;
+    if (this._scanScope) {
+      this._filters = { ...this._filters, [this._scanScope.filter]: '' };
+      this._scanScope = null;
+    }
     this._scope = null;
     this.setData({ state: 'loading', message: '', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
       typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
@@ -168,6 +173,7 @@ Page({
     this._filters = filters;
     const keyword = normalize(filters.keyword);
     const cards = scope.all.filter((sample) => {
+      if (this._scanScope && !this._scanScope.sampleIds.has(sample.id)) return false;
       if (sample.archived && (filters.type || (!filters.shelf && !exactMatch(sample, keyword)))) return false;
       const trackingVisible = sample.logisticsVisible !== false &&
         (scope.user.role === 'admin' || sample.ownerId === scope.user.id);
@@ -183,6 +189,7 @@ Page({
 
   updateFilter(key, value) {
     if (!this._scope) return;
+    if (this._scanScope?.filter === key && this._filters[key] !== value) this._scanScope = null;
     this._filters = { ...this._filters, [key]: value };
     this.renderResults();
   },
@@ -195,6 +202,7 @@ Page({
   clearType() { this.updateFilter('type', ''); },
 
   resetFilters() {
+    this._scanScope = null;
     this._filters = emptyFilters();
     this.renderResults();
   },
@@ -208,17 +216,21 @@ Page({
   submitManual() { return this.resolveAndOpen(this.data.manualCode); },
 
   scanCode() {
-    if (!this._scope) return;
+    if (!this._scope || this.data.scanPending) return;
     const revision = ++this._scanRevision;
-    this.setData({ scanPending: false });
+    this.setData({ scanPending: true });
     wx.scanCode({
       onlyFromCamera: true,
       scanType: ['barCode', 'qrCode'],
       success: ({ result }) => {
-        if (revision === this._scanRevision) this.resolveAndOpen(result);
+        if (revision !== this._scanRevision) return;
+        this.setData({ scanPending: false });
+        return this.resolveAndOpen(result);
       },
       fail: (error) => {
-        if (revision !== this._scanRevision || /cancel/i.test(error?.errMsg || '')) return;
+        if (revision !== this._scanRevision) return;
+        this.setData({ scanPending: false });
+        if (/cancel/i.test(error?.errMsg || '')) return;
         this.openManual();
         wx.showToast({ title: '无法使用相机，请手输编码', icon: 'none' });
       },
@@ -226,7 +238,7 @@ Page({
   },
 
   async resolveAndOpen(raw) {
-    if (!this._scope) return;
+    if (!this._scope || this.data.scanPending) return;
     const code = String(raw || '').trim();
     if (!code) {
       wx.showToast({ title: '请输入完整编码', icon: 'none' });
@@ -260,13 +272,12 @@ Page({
       this.openDetail(sample.id, result.kind === 'unit' ? result.unitId : '');
       return true;
     }
-    if (result.kind === 'type' && scope.types.has(result.typeId)) {
-      this._filters = { ...emptyFilters(), type: result.typeId };
-    } else if (result.kind === 'shelf' && scope.shelves.has(result.shelfId)) {
-      this._filters = { ...emptyFilters(), shelf: result.shelfId };
-    } else {
-      return false;
-    }
+    const filter = result.kind;
+    const id = filter === 'type' ? result.typeId : result.shelfId;
+    const options = filter === 'type' ? scope.types : filter === 'shelf' ? scope.shelves : null;
+    if (!options?.has(id) || !Array.isArray(result.samples)) return false;
+    this._filters = { ...emptyFilters(), [filter]: id };
+    this._scanScope = { filter, sampleIds: new Set(result.samples.map((sample) => sample.id)) };
     this.closeManual();
     this.renderResults();
     return true;
