@@ -149,3 +149,21 @@ test('the original handler writes nothing when its document is gone — the data
   assert.equal(w.revision(), revision);
   assert.equal(w.state().samples.length, 1);
 });
+
+test('a write through the original handler keeps the sample code mapping intact', async () => {
+  const w = await seeded();
+  const created = await w.run(buyer, 'saveSample', fields, '', 'create-interop-000010', { intent: 'createNew', scope: w.scopeOf(buyer) });
+  const code = await w.run(buyer, 'getOrCreateSampleQr', created.id);
+  assert.match(code.payload, /^SENCHE:SQ1:[0-9a-f]{32}$/);
+  const token = code.payload.slice('SENCHE:SQ1:'.length);
+  assert.equal(w.payload().sampleQrTokens[created.id], token);
+  // 旧版 handler 每次写入都把整份 payload 重写：顶层扩展字段必须原样保留，否则回滚一次就等于作废全部纸签
+  const legacyCreate = await w.callLegacy(buyer, 'saveSample', { ...fields, typeId: created.typeId, trackingNo: 'LEGACY-QR' }, '', 'create-interop-000011');
+  assert.equal(legacyCreate.ok, true, legacyCreate.message);
+  assert.equal(w.payload().sampleQrTokens[created.id], token);
+  // 回滚窗口内旧版解析不认识新码（本轮的已知边界），恢复新版后原纸签照常
+  const legacyScan = await w.callLegacy(buyer, 'resolveCode', code.payload);
+  assert.equal(legacyScan.ok, true, legacyScan.message);
+  assert.equal(legacyScan.data, null);
+  assert.deepEqual(await w.run(buyer, 'resolveCode', code.payload), { kind: 'sample', sampleId: created.id });
+});
