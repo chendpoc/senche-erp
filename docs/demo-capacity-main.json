@@ -1,0 +1,66 @@
+{
+  "offline": true,
+  "limitBytes": 393216,
+  "scenario": "5 units per sample; two receipts (2+3); no images, arrivals, disposal or additional notes",
+  "checkpoints": [
+    {
+      "samples": 8,
+      "units": 40,
+      "logs": 41,
+      "receiptCommands": 16,
+      "bytes": 69856,
+      "sectionBytes": {
+        "samples": 5369,
+        "units": 6561,
+        "logs": 9578,
+        "commands": 40129,
+        "receipts": 3609
+      }
+    },
+    {
+      "samples": 12,
+      "units": 60,
+      "logs": 61,
+      "receiptCommands": 24,
+      "bytes": 104439,
+      "sectionBytes": {
+        "samples": 8062,
+        "units": 9841,
+        "logs": 14285,
+        "commands": 60217,
+        "receipts": 5419
+      }
+    },
+    {
+      "samples": 24,
+      "units": 120,
+      "logs": 121,
+      "receiptCommands": 48,
+      "bytes": 208274,
+      "sectionBytes": {
+        "samples": 16150,
+        "units": 19681,
+        "logs": 28443,
+        "commands": 120505,
+        "receipts": 10855
+      }
+    }
+  ],
+  "stopped": {
+    "code": "CAPACITY",
+    "action": "receiveSamples",
+    "attemptingSample": 46,
+    "samples": 46,
+    "units": 225,
+    "logs": 228,
+    "receiptCommands": 90,
+    "bytes": 391269,
+    "sectionBytes": {
+      "samples": 30773,
+      "units": 36901,
+      "logs": 53745,
+      "commands": 226009,
+      "receipts": 20368
+    }
+  }
+}
