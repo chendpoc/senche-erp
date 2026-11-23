@@ -10,3 +10,35 @@ function backToList() {
   else wx.reLaunch({ url: '/pages/samples/index' });
 }
 module.exports = { toast, confirm, eventValue, detail, backToList };
+
+// Native input prompts keep cancelled actions free of business writes.
+function prompt(title, placeholder = '', value = '') {
+  return new Promise((resolve) => wx.showModal({ title, editable: true, placeholderText: placeholder, content: value, success: (r) => resolve(r.confirm ? String(r.content || '').trim() : null), fail: () => resolve(null) }));
+}
+async function choose(title, items) {
+  if (!items.length) { toast('没有可选项'); return null; }
+  let page = 0;
+  while (true) {
+    const start = page * 4;
+    const choices = items.slice(start,start + 4).map((item) => ({item,label:item.label}));
+    if (page > 0) choices.push({page:page - 1,label:'上一页'});
+    if (start + 4 < items.length) choices.push({page:page + 1,label:'下一页'});
+    const index = await new Promise((resolve) => wx.showActionSheet({alertText:title,itemList:choices.map((i) => i.label),success:(r) => resolve(r.tapIndex),fail:() => resolve(null)}));
+    if (index === null) return null;
+    const selected = choices[index];
+    if (selected.item) return selected.item;
+    page = selected.page;
+  }
+}
+function guardPage(definition) {
+  Object.keys(definition).forEach((key) => {
+    const fn = definition[key];
+    if (typeof fn !== 'function') return;
+    definition[key] = function (...args) {
+      const fail = (error) => { const message = error.message || '操作未完成'; this.setData({ error: message, loading: false, busy: false, saving: false }); toast(message); };
+      try { const result = fn.apply(this, args); return result && typeof result.catch === 'function' ? result.catch(fail) : result; } catch (error) { fail(error); }
+    };
+  });
+  return definition;
+}
+Object.assign(module.exports, { prompt, choose, guardPage });
