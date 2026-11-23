@@ -205,7 +205,7 @@
     <t-dialog
       visible="{{dialogVisible}}"
       class="receipt-dialog"
-      title="{{pending.count > 1 ? '批量确认入库' : '样品入库核验'}}"
+      title="{{pending.count === 1 ? '样品入库核验' : '批量确认入库'}}"
       close-btn
       actions="{{actions}}"
       bind:action="dialogAction"
