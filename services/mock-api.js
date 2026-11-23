@@ -81,6 +81,17 @@ function db() {
 const { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current } = require('../cloudfunctions/sencheWarehouse/warehouse');
 const persist = (state) => { wx.setStorageSync(STORAGE_KEY, clone(state)); memory = state; };
 const api = createWarehouseApi(db, persist);
+// 页面按错误码区分「确定未落账」与「结果未知」，本地实现沿用云函数 handler 的同一套映射
+const PASS_THROUGH_CODES = new Set(['RECEIPT_CONFLICT']);
+Object.keys(api).forEach((action) => {
+  const fn = api[action];
+  api[action] = async (...args) => {
+    try { return await fn(...args); } catch (error) {
+      if (error && !PASS_THROUGH_CODES.has(error.code)) error.code = 'REJECTED';
+      throw error;
+    }
+  };
+});
 Object.assign(api, {
   switchUser: async (id) => {
     const state = clone(db()); current(state);

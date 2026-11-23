@@ -8,6 +8,8 @@ function harness(initial = new Map()) {
   delete require.cache[path];
   return { api: require(path), store, failure: (v) => { fail = v; }, reload: () => { delete require.cache[path]; return require(path); } };
 }
+// 收货编号要求 16-96 位字母数字与连字符；旧短编号的兼容性由最后一条用例单独覆盖
+const cmd = (name) => `receive-202611230000-${name}`;
 const fields = (trackingNo, typeId) => ({ name: '测试杯', brand: '测试', category: ['家居生活', '杯壶器皿'], supplier: '厂家', quantity: 5, carrier: '顺丰速运', trackingNo, images: [], typeId });
 async function shipped(h, trackingNo = 'SFTEST', typeId) { const v = await h.api.saveSample(fields(trackingNo, typeId)); await h.api.shipSample(v.id); return v; }
 test('type aggregation, parcels, partial receiving, replay, terminal disposal and archive stock', async () => {
@@ -15,12 +17,12 @@ test('type aggregation, parcels, partial receiving, replay, terminal disposal an
   const a = await shipped(h); const b = await shipped(h, 'SFTEST', a.typeId);
   assert.equal(a.parcelId, b.parcelId); assert.equal(a.typeId, b.typeId);
   const entries = [{ id: a.id, quantity: 3, shelfId: 'shelf-a', note: '缺2' }];
-  await h.api.receiveSamples(entries, 'first');
+  await h.api.receiveSamples(entries, cmd('first'));
   const first = await h.api.getSample(a.id); assert.equal(first.sample.stockQuantity, 3); assert.equal(first.sample.remainingQuantity, 2); assert.equal(first.exceptions.length, 1);
-  await h.api.receiveSamples(entries, 'first'); assert.equal((await h.api.getSample(a.id)).units.length, 3);
-  await assert.rejects(h.api.receiveSamples([{ ...entries[0], quantity: 2 }], 'first'));
-  await assert.rejects(h.api.receiveSamples([{ ...entries[0], quantity: 4 }], 'over'));
-  await h.api.receiveSamples([{ id: a.id, quantity: 2, shelfId: 'shelf-a' }], 'second');
+  await h.api.receiveSamples(entries, cmd('first')); assert.equal((await h.api.getSample(a.id)).units.length, 3);
+  await assert.rejects(h.api.receiveSamples([{ ...entries[0], quantity: 2 }], cmd('first')));
+  await assert.rejects(h.api.receiveSamples([{ ...entries[0], quantity: 4 }], cmd('over')));
+  await h.api.receiveSamples([{ id: a.id, quantity: 2, shelfId: 'shelf-a' }], cmd('second'));
   await h.api.resolveException(first.exceptions[0].id, { resolution: '已补收' });
   const full = await h.api.getSample(a.id); assert.equal(full.units.length, 5); assert.equal(full.sample.remainingQuantity, 0);
   assert.equal(new Set(full.units.map((u) => u.code)).size, 5); assert.ok(full.units.every((u) => u.code.startsWith(`${a.typeCode}-`)));
@@ -33,13 +35,13 @@ test('type aggregation, parcels, partial receiving, replay, terminal disposal an
 test('all-or-nothing storage failures, duplicate batch, shortclose zero and no extra receipt', async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin'); const a = await shipped(h);
   const before = structuredClone(h.store.get(KEY)); h.failure(true);
-  await assert.rejects(h.api.receiveSamples([{ id: a.id, quantity: 5, shelfId: 'shelf-a' }], 'fail'), /disk full/);
+  await assert.rejects(h.api.receiveSamples([{ id: a.id, quantity: 5, shelfId: 'shelf-a' }], cmd('fail')), /disk full/);
   h.failure(false); assert.deepEqual(h.store.get(KEY), before); assert.equal((await h.api.getSample(a.id)).units.length, 0);
-  await assert.rejects(h.api.receiveSamples([{ id: a.id, quantity: 1, shelfId: 'shelf-a', note: '缺' }, { id: a.id, quantity: 1, shelfId: 'shelf-a', note: '缺' }], 'duplicate'));
+  await assert.rejects(h.api.receiveSamples([{ id: a.id, quantity: 1, shelfId: 'shelf-a', note: '缺' }, { id: a.id, quantity: 1, shelfId: 'shelf-a', note: '缺' }], cmd('duplicate')));
   const e = await h.api.openException(a.id, { kind: 'quantity', note: '未到货' });
   await h.api.resolveException(e.id, { resolution: '确认不再补寄', shortClose: true });
   const v = await h.api.getSample(a.id); assert.equal(v.sample.remainingQuantity, 0); assert.equal(v.sample.historicalGap, 5); assert.equal(v.units.length, 0);
-  await assert.rejects(h.api.receiveSamples([{ id: a.id, quantity: 1, shelfId: 'shelf-a' }], 'late'));
+  await assert.rejects(h.api.receiveSamples([{ id: a.id, quantity: 1, shelfId: 'shelf-a' }], cmd('late')));
 });
 test('unclaimed parcel linking never creates stock; identity handover preserves creator and denies disabled user', async () => {
   const h = harness(); await h.api.getSnapshot(); const a = await shipped(h, 'SFMISSING'); await h.api.switchUser('admin');
@@ -60,7 +62,7 @@ test('buyer privacy, permission guards and identifier whitelist', async () => {
   await h.api.switchUser('buyer-chen'); const other = await h.api.getSample(a.id);
   assert.equal(other.sample.cost, undefined); assert.equal(other.sample.contact, undefined); assert.equal(other.sample.trackingNo, undefined); assert.equal(other.sample.parcelId, undefined); assert.deepEqual(other.logs, []);
   assert.ok(!(await h.api.getSnapshot()).parcels.some((p) => p.trackingNo === 'SECRET'));
-  await assert.rejects(h.api.receiveSamples([{ id: a.id, quantity: 5, shelfId: 'shelf-a' }], 'x'));
+  await assert.rejects(h.api.receiveSamples([{ id: a.id, quantity: 5, shelfId: 'shelf-a' }], cmd('x')));
   await assert.rejects(h.api.disposeUnits(a.id, ['fake'], 'consumed', 'x')); await assert.rejects(h.api.addUser({ name: 'x', role: 'admin' }));
   const b = await h.api.saveSample({ ...fields('SAFE'), ownerId: 'admin', code: 'HACK', units: [{}], role: 'admin' }); assert.equal(b.ownerId, 'buyer-chen'); assert.notEqual(b.code, 'HACK'); assert.equal(b.units.length, 0);
 });
@@ -73,7 +75,7 @@ test('legacy type code resolves complete aggregate and corrupted references neve
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
   const a = (await h.api.getSample('sample-3')).sample;
   const second = await shipped(h, 'REPEAT', a.typeId);
-  await h.api.receiveSamples([{ id: second.id, quantity: 5, shelfId: 'shelf-a' }], 'repeat');
+  await h.api.receiveSamples([{ id: second.id, quantity: 5, shelfId: 'shelf-a' }], cmd('repeat'));
   const result = await h.api.resolveCode(a.typeCode); assert.equal(result.kind, 'type'); assert.equal(result.type.stockQuantity, 9); assert.equal(result.samples.length, 2);
   assert.equal((await h.api.resolveCode(a.id)).kind, 'sample');
   const corrupted = h.store.get(KEY); corrupted.samples[0].typeId = 'missing'; h.store.set(KEY, corrupted); const fresh = h.reload(); await assert.rejects(fresh.getSnapshot(), /引用无效/); assert.equal(h.store.get(KEY).samples[0].typeId, 'missing');
@@ -90,4 +92,23 @@ test('assigned nonowner can follow own exception without logistics; archive task
   await assert.rejects(h.api.addExceptionNote(e.id, '已归档禁止买手处理'));
   await h.api.switchUser('admin'); const pending = (await h.api.getSnapshot()).tasks.filter((t) => t.sampleId === a.id); assert.equal(pending.length, 2); assert.ok(pending.every((t) => t.assigneeId === 'admin' && /管理员接管/.test(t.reason)));
   await h.api.shipSample(a.id); await h.api.addExceptionNote(e.id, '管理员继续处理');
+});
+
+test('legacy short operation id replays with the old fingerprint algorithm', async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const a = await shipped(h, 'SFLEGACY');
+  const entries = [{ id: a.id, quantity: 5, shelfId: 'shelf-a' }];
+  const first = await h.api.receiveSamples(entries, cmd('legacy-anchor'));
+  // 把这笔记录改写成旧形状：无版本号、旧算法指纹、无格式约束的短编号
+  const state = h.store.get(KEY);
+  const key = Object.keys(state.commands).find((k) => k.endsWith('legacy-anchor'));
+  state.commands['admin:legacy'] = { fingerprint: JSON.stringify(entries), result: state.commands[key].result };
+  delete state.commands[key];
+  h.store.set(KEY, state);
+  const reloaded = h.reload();
+  assert.deepEqual(await reloaded.receiveSamples(entries, 'legacy'), first);
+  assert.equal((await reloaded.getSample(a.id)).units.length, 5);
+  // 旧编号仍走旧算法：内容变了就冲突，不会因为编号短而假命中
+  await assert.rejects(reloaded.receiveSamples([{ ...entries[0], quantity: 4, note: '改' }], 'legacy'));
+  assert.equal((await reloaded.getSample(a.id)).units.length, 5);
 });

@@ -2,15 +2,33 @@ const { createHash, randomUUID } = require('node:crypto');
 const { createWarehouseApi, validateState } = require('./warehouse');
 
 const APP_ID = 'wxdbd4937796c689f8';
-const COLLECTION = 'senche_warehouse';
-const DOCUMENT = 'main';
-const READS = new Set(['getSnapshot', 'getSample', 'resolveCode']);
+const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
+const DEFAULT_COLLECTION = 'senche_warehouse';
+const DEFAULT_DOCUMENT = 'main';
+function configuredTarget(env = process.env) {
+  return {
+    functionName: env.SENCHE_WAREHOUSE_FUNCTION || DEFAULT_FUNCTION_NAME,
+    collection: env.SENCHE_WAREHOUSE_COLLECTION || DEFAULT_COLLECTION,
+    document: env.SENCHE_WAREHOUSE_DOCUMENT || DEFAULT_DOCUMENT,
+  };
+}
+const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT } = configuredTarget();
+const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult']);
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
   'linkParcelException', 'addUser', 'handoverUser', 'logScan',
 ]);
 const memberKey = (openId) => createHash('sha256').update(openId).digest('hex');
+// 只放行白名单业务码；其余底层错误码（EPERM、TCB_* 等）一律折成 REJECTED，避免泄漏与误判恢复分支
+const PASS_THROUGH_CODES = new Set(['RECEIPT_CONFLICT']);
+const errorResult = (error) => ({
+  ok: false,
+  code: PASS_THROUGH_CODES.has(error && error.code) ? error.code : 'REJECTED',
+  message: error instanceof TypeError
+    ? '请求参数有误'
+    : (error && typeof error.message === 'string' && error.message) || '请求未完成，请重试',
+});
 const validOpenId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{20,128}$/.test(value);
 
 function emptyWarehouse(openId, adminName) {
@@ -42,7 +60,11 @@ function checkImages(fields, id, state, openId, prefix) {
   }
 }
 
-function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report = () => {} }) {
+function actualTarget(context) {
+  return { functionName: FUNCTION_NAME, envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
+}
+
+function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report = () => {}, target = actualTarget }) {
   return async function handle(event, context) {
     const { OPENID, APPID } = context;
     if (APPID !== APP_ID || !validOpenId(OPENID)) {
@@ -99,7 +121,11 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
         let result;
         try {
           const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
-          if (action === 'addUser') {
+          if (action === 'getTarget') {
+            const user = data.state.users.find((entry) => entry.id === userId && entry.active);
+            if (user.role !== 'admin') throw new Error('仅管理员可操作');
+            result = target(context);
+          } else if (action === 'addUser') {
             const fields = args[0];
             if (!fields || !validOpenId(fields.openId) || data.members[memberKey(fields.openId)]) {
               throw new Error('请填写尚未登记的微信 OpenID');
@@ -111,13 +137,13 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
             result = await api[action](...args);
           }
         } catch (error) {
-          return { ok: false, code: 'REJECTED', message: error instanceof TypeError ? '请求参数有误' : error.message };
+          return errorResult(error);
         }
         if (creating) {
           data.createRequests = data.createRequests || {};
           data.createRequests[createKey] = { digest, id: result.id };
         }
-        if (initial || WRITES.has(action)) {
+        if ((initial && action !== 'getTarget') || WRITES.has(action)) {
           const payload = JSON.stringify(data);
           if (Buffer.byteLength(payload, 'utf8') > 384 * 1024) {
             return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };
@@ -142,4 +168,4 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
   };
 }
 
-module.exports = { createHandler, APP_ID, COLLECTION, DOCUMENT };
+module.exports = { createHandler, configuredTarget, errorResult, APP_ID, COLLECTION, DOCUMENT };

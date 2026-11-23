@@ -6,7 +6,7 @@ async function call(action, args = []) {
   if (status.state !== 'initialized') throw new Error(status.message);
   let response;
   try {
-    response = await wx.cloud.callFunction({ name: 'sencheWarehouse', config: { env: config.envId }, data: { action, args } });
+    response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data: { action, args } });
   } catch (error) {
     const details = error.errMsg || error.message || '';
     if (/FUNCTION_NOT_FOUND|FunctionName parameter|function not found|\b404\b/i.test(details)) {
@@ -26,7 +26,7 @@ async function call(action, args = []) {
 const api = { isCloud: true };
 [
   'identity', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
-  'shipSample', 'receiveSamples', 'disposeUnits', 'openException', 'addExceptionNote',
+  'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote',
   'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 

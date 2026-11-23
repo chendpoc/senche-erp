@@ -1,6 +1,8 @@
 const int = (v) => Number.isSafeInteger(Number(v)) && Number(v) > 0 && Number(v) <= 10000;
 const text = (v) => String(v || '').trim();
 const assert = (v, message) => { if (!v) throw new Error(message); };
+// 编号冲突是唯一需要页面区分处理的业务错误：handler 只透传带此码的错误
+const conflict = (message) => { const error = new Error(message); error.code = 'RECEIPT_CONFLICT'; throw error; };
 const STATUSES = { pending: '待寄出', transit: '运输中', stored: '核收结算' };
 const CATEGORIES = [
   { name: '家居生活', children: ['杯壶器皿', '家纺收纳', '清洁日用'] },
@@ -9,6 +11,16 @@ const CATEGORIES = [
 ];
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+// 三态比较器：查重后两侧不会相等，但违反比较器约定换引擎就可能翻车
+const byKey = (a, b) => (a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0));
+// 收货操作标识只留在库内用于对账，对买手与重放返回都无意义
+const OPERATION_FIELDS = ['commandId', 'commandBy'];
+const stripOperation = (receipt) => {
+  if (!receipt) return receipt;
+  const copy = { ...receipt };
+  OPERATION_FIELDS.forEach((key) => delete copy[key]);
+  return copy;
+};
 const now = () => {
   const date = new Date();
   const pad = (v) => String(v).padStart(2, '0');
@@ -79,6 +91,9 @@ function view(s, v) {
   if (!sensitive) { delete copy.cost; delete copy.contact; }
   if (logistics) copy.parcel = clone(s.parcels.find((a) => a.id === v.parcelId));
   else { delete copy.carrier; delete copy.trackingNo; delete copy.parcelId; copy.receipts = []; if (copy.receipt) copy.receipt = { ...copy.receipt, note: '' }; }
+  // view() 是唯一读出口，两个分支之后统一剔除，首次返回与 commands 重放返回因此逐字节一致
+  copy.receipts = copy.receipts.map(stripOperation);
+  if (copy.receipt) copy.receipt = stripOperation(copy.receipt);
   copy.nextAction = v.status === 'pending' ? `待 ${copy.ownerName} 寄出` : (!v.settled ? '待管理员核收' : '核收已结算');
   return copy;
 }
@@ -146,19 +161,46 @@ const api = {
   shipSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(v.status === 'pending', '样品已寄出'); v.status = 'transit'; v.shippedAt = now(); log(s, v, '确认寄出', '包裹已寄出'); return view(s, v); }),
   receiveSamples: async (entries, commandId) => transaction((s) => {
     admin(s); assert(text(commandId), '收货请求缺少操作编号');
-    const fingerprint = JSON.stringify(entries); const cid = `${current(s).id}:${commandId}`;
-    if (s.commands[cid]) { assert(s.commands[cid].fingerprint === fingerprint, '操作编号已用于其他收货内容'); return s.commands[cid].result; }
-    assert(Array.isArray(entries) && entries.length && new Set(entries.map((e) => e.id)).size === entries.length, '请选择样品，不可重复');
-    entries.forEach((e) => { const v = row(s, e.id); assert(v.status === 'transit' && !v.settled, '该寄样已结算或尚未寄出'); assert(int(e.quantity) && Number(e.quantity) <= remaining(s, v), '本次实收不能超过待收数量，超收请补建记录'); assert(s.shelves.some((sh) => sh.id === e.shelfId), '请选择有效货架'); if (Number(e.quantity) < remaining(s, v)) assert(text(e.note), '请填写少件说明'); });
-    const result = entries.map((e) => {
-      const v = row(s, e.id); const receipt = { id: key(s, 'receipt'), sampleId: v.id, quantity: Number(e.quantity), shelfId: e.shelfId, receiver: current(s).name, receivedAt: now(), note: text(e.note) };
+    const cid = `${current(s).id}:${text(commandId)}`;
+    assert(Array.isArray(entries) && entries.length, '请选择样品，不可重复');
+    // 先按规范化 sampleId 查重，指纹才有确定定义：重复行的相对次序不可判定
+    const ids = entries.map((e) => text(e.id));
+    assert(ids.every(Boolean) && new Set(ids).size === ids.length, '请选择样品，不可重复');
+    const rows = entries.map((e, i) => [ids[i], Number(e.quantity), text(e.shelfId), text(e.note)])
+      .sort(byKey);
+    const fingerprint = JSON.stringify({ v: 2, rows });
+    const record = s.commands[cid];
+    if (record) {
+      // 旧记录只有指纹没有版本号，必须按当时的 JSON.stringify(entries) 原样比对，不能与新指纹混比
+      const expected = record.v === 2 ? fingerprint : JSON.stringify(entries);
+      if (record.fingerprint !== expected) conflict('操作编号已用于其他收货内容');
+      return record.result;
+    }
+    // 编号格式只约束新操作，排在重放之后，历史短编号仍可重放
+    assert(/^[A-Za-z0-9-]{16,96}$/.test(text(commandId)), '收货请求编号无效');
+    // 有收货痕迹却没有原结果时服务端无法按编号定性，再写一次就是重复入账：fail-closed，交给页面核实
+    if (s.receipts.some((r) => r.commandBy === current(s).id && r.commandId === text(commandId))) {
+      conflict('该操作编号已有收货记录但缺少原结果，请联系管理员核实');
+    }
+    entries.forEach((e, i) => { const v = row(s, ids[i]); assert(v.status === 'transit' && !v.settled, '该寄样已结算或尚未寄出'); assert(int(e.quantity) && Number(e.quantity) <= remaining(s, v), '本次实收不能超过待收数量，超收请补建记录'); assert(s.shelves.some((sh) => sh.id === text(e.shelfId)), '请选择有效货架'); if (Number(e.quantity) < remaining(s, v)) assert(text(e.note), '请填写少件说明'); });
+    const result = entries.map((e, i) => {
+      const v = row(s, ids[i]); const receipt = { id: key(s, 'receipt'), sampleId: v.id, quantity: Number(e.quantity), shelfId: text(e.shelfId), receiver: current(s).name, receivedAt: now(), note: text(e.note), commandId: text(commandId), commandBy: current(s).id };
       s.receipts.push(receipt); mint(s, v, receipt); v.receipt = receipt;
       if (received(s, v) === v.quantity) { v.settled = true; v.status = 'stored'; }
       else if (!s.exceptions.some((ex) => ex.sampleId === v.id && ex.kind === 'quantity' && ex.status === 'open')) newException(s, v, { kind: 'quantity', note: receipt.note, assigneeId: v.ownerId });
-      log(s, v, '签收入库', `本次实收 ${e.quantity} 件，货架 ${s.shelves.find((sh) => sh.id === e.shelfId).name}`); return view(s, v);
+      log(s, v, '签收入库', `本次实收 ${e.quantity} 件，货架 ${s.shelves.find((sh) => sh.id === text(e.shelfId)).name}`); return view(s, v);
     });
-    s.commands[cid] = { fingerprint, result }; return result;
+    s.commands[cid] = { v: 2, fingerprint, result }; return result;
   }),
+  // 只读核实：不包 transaction()，查询本身不写库、不涨 revision
+  receiptResult: async (commandId) => {
+    const s = db(); admin(s);
+    assert(text(commandId), '缺少操作编号');
+    const record = s.commands[`${current(s).id}:${text(commandId)}`];
+    if (record) return clone({ status: 'found', result: record.result });
+    const mine = s.receipts.some((r) => r.commandBy === current(s).id && r.commandId === text(commandId));
+    return { status: mine ? 'inconsistent' : 'absent' };
+  },
   disposeUnits: async (sampleId, unitIds, action, reason, destination) => transaction((s) => {
     admin(s); const v = row(s, sampleId);
     assert(['consumed', 'returned', 'scrapped'].includes(action) && text(reason), '请选择处置动作并填写原因');
