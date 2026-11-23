@@ -22,6 +22,11 @@ const handler = createHandler({
     const urls = new Map(result.fileList.map((item) => [item.fileID, item.tempFileURL]));
     return fileList.map((id) => urls.get(id) || '');
   },
+  async getPhoneNumber(code) {
+    const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });
+    return result.phoneInfo;
+  },
+  phoneSecret: process.env.SENCHE_PHONE_BINDING_SECRET,
   filePrefix: process.env.SENCHE_STORAGE_PREFIX,
   report(stage, error) { console.error(stage, error.code || error.errCode || error.name); },
 });

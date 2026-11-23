@@ -25,9 +25,10 @@ async function call(action, args = []) {
 
 const api = { isCloud: true };
 [
-  'identity', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
+  'joinStatus', 'getMembershipAdmin', 'applyMembership', 'createInvite', 'revokeInvite',
+  'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote',
-  'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan',
+  'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 
 api.uploadImages = async (paths, uploaded) => {

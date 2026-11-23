@@ -10,11 +10,14 @@ const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], 
 
 function defer() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
 
-function harness({ gated = false } = {}) {
+function harness({ gated = false, legacyEnrollment = true, getPhoneNumber } = {}) {
   let doc = { revision: 0, bootstrapOpenId: admin };
   const gates = [];
   const control = { failCommit: false };
   const handler = createHandler({
+    allowLegacyEnrollment: legacyEnrollment,
+    getPhoneNumber,
+    phoneSecret: 'offline-test-only-key-not-for-deployment',
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       const gate = gated ? gates.shift() : null;
@@ -363,4 +366,91 @@ test('late original arriving after an edited retry is refused, not double writte
   assert.equal(receipts.length, 1);
   assert.equal(receipts[0].quantity, 4);
   assert.equal(state.units.length, 4);
+});
+
+test('invitation is admission-only until administrator approval, and disabling revokes access before duties are assigned', async () => {
+  let phoneCalls = 0;
+  const h = harness({ legacyEnrollment: false, getPhoneNumber: async () => {
+    phoneCalls += 1;
+    return { countryCode: '86', purePhoneNumber: '13800000000' };
+  } });
+  await h.run(admin, 'getSnapshot');
+  assert.equal((await h.raw(admin, 'addUser', [{ name: 'old route', role: 'admin', openId: buyer }])).code, 'ACTION');
+  assert.equal((await h.raw(buyer, 'loginPhone', ['unused-code'])).code, 'MEMBERSHIP');
+  assert.equal(phoneCalls, 0);
+  const invite = await h.run(admin, 'createInvite');
+  const application = await h.run(buyer, 'applyMembership', invite.token, '采购甲');
+  assert.equal((await h.run(buyer, 'applyMembership', invite.token, '采购甲')).id, application.id);
+  await h.run(admin, 'revokeInvite', invite.id);
+  assert.equal((await h.raw(buyer2, 'applyMembership', [invite.token, '采购乙'])).code, 'REJECTED');
+  assert.equal((await h.raw(buyer, 'getSnapshot', [])).code, 'MEMBERSHIP');
+  await h.run(admin, 'reviewMembership', application.id, 'approve', 'buyer');
+  const snapshot = await h.run(buyer, 'getSnapshot');
+  assert.equal(snapshot.user.role, 'buyer');
+  assert.equal((await h.raw(buyer, 'getMembershipAdmin', [])).code, 'REJECTED');
+  assert.deepEqual(await h.run(buyer, 'loginPhone', 'valid-code'), { phoneVerified: true });
+  assert.equal(phoneCalls, 1);
+  assert.ok(!h.doc().payload.includes('13800000000'));
+  assert.ok(!h.doc().payload.includes(invite.token));
+  const shipment = await h.run(buyer, 'saveSample', fields, '', 'create-admission-test-1');
+  const exception = await h.run(buyer, 'openException', shipment.id, { kind: 'other', note: '核对' });
+  await h.run(admin, 'setMemberActive', snapshot.user.id, false);
+  assert.deepEqual((await h.run(admin, 'getMembershipAdmin')).duties.map(x => x.id), [shipment.id, exception.id]);
+  assert.equal((await h.raw(buyer, 'getSample', [shipment.id])).code, 'MEMBERSHIP');
+  await h.run(admin, 'setMemberActive', snapshot.user.id, true, 'buyer');
+  assert.equal((await h.raw(buyer, 'shipSample', [shipment.id])).code, 'REJECTED');
+  assert.equal((await h.raw(buyer, 'addExceptionNote', [exception.id, '未经指派'])).code, 'REJECTED');
+  await h.run(admin, 'assignMemberDuty', 'sample', shipment.id, 'admin');
+  await h.run(admin, 'assignMemberDuty', 'exception', exception.id, 'admin');
+  const reassigned = (await h.run(admin, 'getSample', shipment.id)).sample;
+  assert.equal(reassigned.ownerId, 'admin');
+  assert.equal(reassigned.submitterId, snapshot.user.id);
+});
+
+test('late arrivals preserve original close, quarantine excess, and correct only the selected physical unit', async () => {
+  const { h, sample } = await seed();
+  await h.run(admin, 'receiveSamples', [{ id: sample.id, quantity: 4, shelfId: 'shelf-a', note: '少一件' }], C('short-close'));
+  const initial = await h.run(admin, 'getSample', sample.id);
+  await h.run(admin, 'resolveException', initial.exceptions[0].id, { resolution: '先按四件结案', shortClose: true });
+  const original = (await h.run(admin, 'getSample', sample.id)).sample.shortCloseSnapshot;
+  const first = { evidenceRef: 'LATE-A', quantity: 1 };
+  assert.equal((await h.raw(buyer, 'receiveLateArrival', [sample.id, first])).code, 'REJECTED');
+  const arrived = await h.run(admin, 'receiveLateArrival', sample.id, first, C('late-a'));
+  assert.equal(arrived.operationId, C('late-a'));
+  const beforeRetry = h.doc().revision;
+  assert.deepEqual(await h.run(admin, 'receiveLateArrival', sample.id, first, C('late-a')), arrived);
+  assert.equal(h.doc().revision, beforeRetry);
+  await h.run(admin, 'receiveLateArrival', sample.id, { evidenceRef: 'LATE-B', carrier: '顺丰速运', trackingNo: 'SUPPLEMENT', quantity: 1 });
+  const subsequent = await h.run(admin, 'getSample', sample.id);
+  const replacement = subsequent.units.find(unit => unit.arrivalKind === 'replacement');
+  const excess = subsequent.units.find(unit => unit.arrivalKind === 'excess');
+  assert.ok(replacement.code.endsWith('-00005'));
+  assert.ok(excess.code.endsWith('-00006'));
+  assert.equal((await h.raw(admin, 'shelveLateUnit', [sample.id, excess.id, 'shelf-a'])).code, 'REJECTED');
+  assert.equal((await h.raw(admin, 'disposeUnits', [sample.id, [excess.id], 'returned', '多到', '商家'])).code, 'REJECTED');
+  await h.run(admin, 'disposeUnits', sample.id, [subsequent.units[0].id], 'consumed', '取样', '');
+  await h.run(admin, 'shelveLateUnit', sample.id, replacement.id, 'shelf-a');
+  const { sample: after } = await h.run(admin, 'getSample', sample.id);
+  assert.deepEqual(after.arrivalSummary, { declaredQty: 5, actualArrivalQty: 6, closedShortageQty: 1,
+    unfilledQty: 0, excessPendingQty: 1, availableQty: 4 });
+  await h.run(admin, 'correctLateUnit', sample.id, replacement.id, 'stored', '误录');
+  const corrected = await h.run(admin, 'getSample', sample.id);
+  assert.deepEqual(corrected.sample.shortCloseSnapshot, original);
+  assert.equal(corrected.sample.remainingQuantity, 0);
+  assert.equal(corrected.sample.arrivalSummary.actualArrivalQty, 5);
+  assert.equal(corrected.sample.arrivalSummary.unfilledQty, 1);
+  assert.equal(corrected.units.find(unit => unit.id === replacement.id).status, 'voided');
+  assert.equal(corrected.units.find(unit => unit.id === excess.id).status, 'quarantined');
+});
+
+test('repeating the same detail operation is read-only and a changed request cannot reuse its receipt', async () => {
+  const { h, sample } = await seed();
+  const fields = { kind: 'other', note: '现场核对' };
+  const args = [sample.id, fields, 'detail-exception-0001'];
+  const result = await h.run(buyer, 'openException', ...args);
+  const revision = h.doc().revision;
+  assert.deepEqual(await h.run(buyer, 'openException', ...args), result);
+  assert.equal(h.doc().revision, revision);
+  assert.equal((await h.raw(buyer, 'openException', [sample.id, { ...fields, note: '另一条' }, args[2]])).code, 'CONFLICT');
+  assert.equal((await h.run(admin, 'getSample', sample.id)).exceptions.length, 1);
 });

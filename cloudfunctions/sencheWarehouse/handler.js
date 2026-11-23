@@ -1,5 +1,6 @@
 const { createHash, randomUUID } = require('node:crypto');
-const { createWarehouseApi, validateState } = require('./warehouse');
+const { createWarehouseApi, validateState, stripSensitiveResult } = require('./warehouse');
+const { membershipAction, readActions, writeActions, publicActions, verifiedPhoneKey } = require('./membership');
 
 const APP_ID = 'wxdbd4937796c689f8';
 const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
@@ -17,7 +18,11 @@ const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', '
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
-  'linkParcelException', 'addUser', 'handoverUser', 'logScan',
+  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan',
+]);
+const DETAIL_WRITE_ARITY = new Map([
+  ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
+  ['receiveLateArrival', 2], ['shelveLateUnit', 3], ['correctLateUnit', 4],
 ]);
 const memberKey = (openId) => createHash('sha256').update(openId).digest('hex');
 // 只放行白名单业务码；其余底层错误码（EPERM、TCB_* 等）一律折成 REJECTED，避免泄漏与误判恢复分支
@@ -64,18 +69,25 @@ function actualTarget(context) {
   return { functionName: FUNCTION_NAME, envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
 }
 
-function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report = () => {}, target = actualTarget }) {
+function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
+  allowLegacyEnrollment = false, report = () => {}, target = actualTarget }) {
   return async function handle(event, context) {
     const { OPENID, APPID } = context;
     if (APPID !== APP_ID || !validOpenId(OPENID)) {
       return { ok: false, code: 'IDENTITY', message: '微信身份校验失败' };
     }
     const { action, args = [] } = event || {};
-    if (action === 'identity') return { ok: true, data: OPENID };
-    if ((!READS.has(action) && !WRITES.has(action) && action !== 'uploadImage') || !Array.isArray(args)) {
+    if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
+    if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action)
+      && action !== 'uploadImage') || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
     }
+    if (['addUser', 'handoverUser'].includes(action) && !allowLegacyEnrollment) {
+      return { ok: false, code: 'ACTION', message: '请通过人员管理办理' };
+    }
     try {
+      let phoneKey;
+      const identity = memberKey(OPENID);
       for (let attempt = 0; attempt < 4; attempt += 1) {
         const doc = await read();
         if (!doc || !Number.isSafeInteger(doc.revision) || doc.revision < 0) {
@@ -86,12 +98,20 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库，请联系管理员' };
         }
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
-        const userId = data.members[memberKey(OPENID)];
-        if (!data.state.users.some((user) => user.id === userId && user.active)) {
+        const userId = data.members[identity];
+        const member = data.state.users.find(user => user.id === userId);
+        if (!member?.active && !publicActions.has(action)) {
           return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库或已停用，请联系管理员' };
         }
-        data.state.userId = userId;
+        if (member?.active) data.state.userId = userId;
         validateState(data.state);
+        if (action === 'loginPhone' && !phoneKey) {
+          try {
+            phoneKey = await verifiedPhoneKey({ code: args[0], secret: phoneSecret, getPhoneNumber });
+          } catch {
+            return { ok: false, code: 'PHONE_AUTH', message: '手机号验证未完成，请重新授权或联系管理员' };
+          }
+        }
         if (action === 'uploadImage') {
           const [encoded] = args;
           if (initial || !filePrefix) return { ok: false, code: 'SETUP', message: '云图片存储尚未配置，请联系管理员' };
@@ -118,10 +138,29 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           if (previous.digest !== digest) return { ok: false, code: 'CONFLICT', message: '这次建档请求已用于其他内容' };
           return { ok: true, data: { id: previous.id } };
         }
+        const arity = DETAIL_WRITE_ARITY.get(action);
+        const detailOperationId = arity === undefined ? undefined : args[arity];
+        let detailReceiptKey;
+        let detailDigest;
+        if (detailOperationId !== undefined) {
+          if (typeof detailOperationId !== 'string' || !/^[A-Za-z0-9-]{16,96}$/.test(detailOperationId)) {
+            return { ok: false, code: 'ACTION', message: '操作编号无效' };
+          }
+          detailReceiptKey = identity + ':' + detailOperationId;
+          detailDigest = memberKey(JSON.stringify([action, ...args.slice(0, arity)]));
+          const receipt = data.detailReceipts?.[detailReceiptKey];
+          if (receipt) {
+            if (receipt !== detailDigest) return { ok: false, code: 'CONFLICT', message: '操作编号已用于其他内容' };
+            return { ok: true, data: { operationId: detailOperationId } };
+          }
+        }
         let result;
         try {
           const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
-          if (action === 'getTarget') {
+          if (readActions.has(action) || writeActions.has(action)) {
+            result = membershipAction(data, action, args, identity, member, phoneKey);
+            validateState(data.state);
+          } else if (action === 'getTarget') {
             const user = data.state.users.find((entry) => entry.id === userId && entry.active);
             if (user.role !== 'admin') throw new Error('仅管理员可操作');
             result = target(context);
@@ -139,11 +178,16 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
         } catch (error) {
           return errorResult(error);
         }
+        if (detailReceiptKey) {
+          data.detailReceipts ||= {};
+          data.detailReceipts[detailReceiptKey] = detailDigest;
+          result = { operationId: detailOperationId };
+        }
         if (creating) {
           data.createRequests = data.createRequests || {};
           data.createRequests[createKey] = { digest, id: result.id };
         }
-        if ((initial && action !== 'getTarget') || WRITES.has(action)) {
+        if ((initial && action !== 'getTarget' && !readActions.has(action)) || WRITES.has(action) || writeActions.has(action)) {
           const payload = JSON.stringify(data);
           if (Buffer.byteLength(payload, 'utf8') > 384 * 1024) {
             return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };
@@ -158,7 +202,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
             result.sample.imageUrls = result.sample.images.map(() => '');
           }
         }
-        return { ok: true, data: result };
+        return { ok: true, data: member?.sensitiveView === true ? result : stripSensitiveResult(result) };
       }
       return { ok: false, code: 'CONFLICT', message: '仓库数据正在更新，请重试' };
     } catch (error) {

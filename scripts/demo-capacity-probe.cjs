@@ -5,6 +5,7 @@ const ADMIN = 'offline-demo-admin-0000000000';
 const BUYER = 'offline-demo-buyer-0000000000';
 let document = { revision: 0, bootstrapOpenId: ADMIN };
 const handle = createHandler({
+  allowLegacyEnrollment: true,
   read: async () => structuredClone(document),
   commit: async (revision, payload) => {
     if (document.revision !== revision) return false;

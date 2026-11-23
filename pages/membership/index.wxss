@@ -1,0 +1,7 @@
+.membership { padding: 32rpx; }
+.section { display: flex; flex-direction: column; gap: 20rpx; padding: 24rpx 0; }
+.title { font-weight: 600; font-size: 34rpx; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 12rpx 0; }
+.muted { color: var(--td-text-color-secondary, #666); font-size: 24rpx; }
+.role { color: var(--td-brand-color, #0052d9); }
+.error { color: var(--td-error-color, #d54941); padding-bottom: 20rpx; }
