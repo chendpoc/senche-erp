@@ -71,22 +71,39 @@ function pickShelf(page, index, value) {
   page.pickShelf({ detail: { value } });
 }
 
-test('receipt editors and fixed actions bind to the bottom popup', () => {
+test('receipt popup binds visibility, editors, dismissal and confirmation', () => {
   const source = readFileSync(require.resolve('../pages/sample-receive/index.wxml'), 'utf8');
   const [list, sheet] = source.split('<t-popup');
+  assert.ok(sheet, 'the receipt popup is missing');
+  const popup = sheet.slice(0, sheet.indexOf('>'));
+  assert.match(popup, /\bvisible="{{dialogVisible}}"/);
+  assert.match(popup, /\bplacement="bottom"/);
+  assert.match(popup, /\bbind:visible-change="receiptVisibilityChange"/);
+  assert.doesNotMatch(popup, /\bbind:(?:action|close)=/);
+
+  const config = require('../pages/sample-receive/index.json');
+  assert.equal(config.usingComponents['t-popup'], 'tdesign-miniprogram/popup/popup');
+  const component = readFileSync(require.resolve('../miniprogram_npm/tdesign-miniprogram/popup/popup.js'), 'utf8');
+  assert.match(component, /triggerEvent\("visible-change",\s*\{\s*visible:\s*(?:false|!1),\s*trigger:\s*"overlay"/);
+
   assert.match(list, /bind:tap="openReceiptSheet"/);
   assert.doesNotMatch(list, /t-stepper|t-textarea|openShelf/);
-  assert.match(sheet, /placement="bottom"[\s\S]*bind:visible-change="receiptVisibilityChange"/);
+  assert.match(sheet, /<view\b[^>]*\bwx:if="{{dialogVisible}}"[^>]*\bclass="receipt-sheet\b/);
+  assert.match(sheet, /<view\b[^>]*\bid="receipt-close"[^>]*\bbind:tap="dialogClose"/);
   assert.match(sheet, /<t-stepper[\s\S]*bind:change="stepQuantity"/);
   assert.match(sheet, /<input[\s\S]*bindinput="input"/);
   assert.match(sheet, /bind:tap="openShelf"/);
   assert.match(sheet, /<t-textarea[\s\S]*bind:change="input"/);
-  assert.match(sheet, /<\/scroll-view>[\s\S]*id="receipt-cancel"[\s\S]*id="receipt-confirm"/);
+  const footer = sheet.match(/<\/scroll-view>\s*<view class="receipt-footer">([\s\S]*)/)?.[1];
+  assert.ok(footer, 'receipt actions belong after the scrolling content');
+  assert.match(footer, /<t-button\b[^>]*\bid="receipt-cancel"[^>]*\bdata-index="\{\{0\}\}"[^>]*\bbind:tap="dialogAction"/);
+  assert.match(footer, /<t-button\b[^>]*\bid="receipt-confirm"[^>]*\bdata-index="\{\{1\}\}"[^>]*\bbind:tap="dialogAction"/);
 });
 
 test('opening starts blank and all dismissal paths retain row drafts without writes', async (t) => {
   const { page, received, restore } = await receiptPage();
   t.after(restore);
+  assert.equal(page.data.dialogVisible, false);
   page.toggleAll();
   page.openReceiptSheet();
   assert.equal(page.data.dialogVisible, true);
@@ -109,6 +126,7 @@ test('opening starts blank and all dismissal paths retain row drafts without wri
     assert.equal(page.data.phase, 'edit');
     assert.equal(received.length, 0);
     page.openReceiptSheet();
+    assert.equal(page.data.dialogVisible, true);
     assert.equal(page.data.entries[0].quantity, 1);
     assert.equal(page.data.entries[0].shelfId, 'a');
     assert.equal(page.data.entries[0].note, '少两件');
@@ -141,6 +159,7 @@ test('confirm validates in the sheet and sends the latest per-row values once', 
   assert.equal(received.length, 0);
   page.input(fieldEvent(1, 'note', '  少两件  '));
   await Promise.all([page.dialogAction(confirm), page.dialogAction(confirm)]);
+  assert.equal(page.data.dialogVisible, false);
   assert.equal(received.length, 1);
   assert.match(received[0].commandId, /^receive-/);
   assert.deepEqual(received[0].rows, [
