@@ -1,0 +1,47 @@
+import tseslint from 'typescript-eslint';
+
+const readOnly = (...names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
+const wechat = readOnly('App', 'Page', 'Component', 'Behavior', 'getApp', 'getCurrentPages', 'wx');
+const common = readOnly('console', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval');
+const node = readOnly(...Object.keys(common), 'process', 'Buffer', 'URL', 'URLSearchParams',
+  'setImmediate', 'clearImmediate', 'structuredClone', 'fetch', 'AbortController', 'TextEncoder', 'TextDecoder');
+
+export default [
+  {
+    files: ['**/*.{js,cjs,mjs,ts,cts,mts}'],
+    linterOptions: { noInlineConfig: true },
+    languageOptions: { sourceType: 'commonjs', globals: common },
+    rules: {
+      'no-undef': 'error',
+      'no-unreachable': 'error',
+      'no-dupe-keys': 'error',
+      'no-duplicate-case': 'error',
+      'no-constant-binary-expression': 'error',
+      'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
+    },
+  },
+  {
+    files: ['app.{js,ts}', '{pages,components,behaviors,config,services,utils}/**/*.{js,ts}'],
+    languageOptions: { globals: wechat },
+  },
+  {
+    files: ['{cloudfunctions,scripts,tests,tools}/**/*.{js,cjs,mjs,ts,cts,mts}'],
+    languageOptions: { globals: node },
+  },
+  {
+    files: ['**/*.{mjs,mts}'],
+    languageOptions: { sourceType: 'module' },
+  },
+  {
+    files: ['**/*.{ts,cts,mts}'],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    rules: {
+      'no-undef': 'off',
+      'no-unused-vars': 'off',
+      'no-dupe-keys': 'off',
+      '@typescript-eslint/no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
+      '@typescript-eslint/no-explicit-any': 'error',
+    },
+  },
+];
