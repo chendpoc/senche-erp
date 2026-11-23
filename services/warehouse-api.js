@@ -1,5 +1,6 @@
 const cloudbase = require('./cloudbase');
 const config = require('../config/cloudbase');
+const { preparePhoto } = require('./sample-photo');
 
 let firstCloudFailure;
 const errorKinds = [
@@ -15,7 +16,7 @@ function describeFailure(action, error, origin) {
   const [kind, , errMsg] = errorKinds.find(([, pattern]) => pattern.test(rawCode + ' ' + details)) ||
     [origin, null, origin === 'business' ? 'warehouse rejected the request' : 'unclassified Cloud SDK failure'];
   // SDK messages can contain inputs, credentials or URLs. Keep only a fixed category and known code shapes.
-  const knownCode = /^-?\d{1,9}$|^(?:FUNCTION(?:S)?|NETWORK|TIMEOUT|DATABASE|PERMISSION|WX|TCB)_[A-Z0-9_]{1,35}$|^(?:TARGET|SIGNING|SETUP|UNAVAILABLE|IMAGE|IMAGE_SIZE|SCOPE)$/.test(rawCode);
+  const knownCode = /^-?\d{1,9}$|^(?:FUNCTION(?:S)?|NETWORK|TIMEOUT|DATABASE|PERMISSION|WX|TCB)_[A-Z0-9_]{1,35}$|^(?:TARGET|SIGNING|SETUP|UNAVAILABLE|IMAGE|IMAGE_SIZE|IMAGE_COMPRESS|SCOPE)$/.test(rawCode);
   const errCode = knownCode ? rawCode : '';
   const rawId = error?.requestId || error?.requestID || details.match(/\brequest\s*id\s*[:=]\s*([\w-]+)/i)?.[1];
   const requestId = typeof rawId === 'string' && /^(?:[a-f0-9]{16,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(rawId) ? rawId : '';
@@ -94,29 +95,20 @@ const api = { isCloud: true };
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
 
-const MAX_IMAGE_BYTES = 512 * 1024;
-api.uploadImages = async (paths, uploaded, beforeSend) => {
+api.uploadImages = async (paths, uploaded, beforeSend, getCanvas) => {
   const files = [];
   for (const path of paths) {
     if (path.startsWith('cloud://')) { files.push(path); continue; }
     if (uploaded.has(path)) { files.push(uploaded.get(path)); continue; }
     let encoding;
     try {
-      encoding = await new Promise((resolve, reject) => {
-        wx.getFileSystemManager().readFile({
-          filePath: path, encoding: 'base64', success: (result) => resolve(result.data), fail: reject,
-        });
-      });
-      if (typeof encoding !== 'string' || !encoding) throw new Error('empty image');
+      encoding = await preparePhoto(path, getCanvas, beforeSend);
     } catch (error) {
-      const diagnostic = describeFailure('readImage', error, 'local');
-      throw Object.assign(new Error('无法读取本机图片，请重新选择这张照片'), { diagnostic });
-    }
-    // Match the uploadImage handler's decoded-byte limit, including base64 padding.
-    const padding = encoding.endsWith('==') ? 2 : Number(encoding.endsWith('='));
-    if (Math.floor(encoding.length * 3 / 4) - padding > MAX_IMAGE_BYTES) {
-      const diagnostic = describeFailure('readImage', { code: 'IMAGE_SIZE' }, 'local');
-      throw Object.assign(new Error('图片超过 512 KiB，请选择较小的 JPG 或 PNG 图片'), { diagnostic });
+      const diagnostic = error?.photoCode
+        ? describeFailure('prepareImage', { errCode: error.errCode ?? error.photoCode }, 'local')
+        : describeFailure('readImage', error, 'local');
+      const message = error?.photoCode ? error.message : '无法读取本机图片，请重新选择这张照片';
+      throw Object.assign(new Error(message), { diagnostic });
     }
     const result = await call('uploadImage', [encoding], beforeSend);
     beforeSend?.();

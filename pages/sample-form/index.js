@@ -547,17 +547,26 @@ Page(guardPage({
   categoryChange(e) { const [p, c] = e.detail.value; this.setData({ categoryIndexes: [p, c], 'form.category': [this.categories[p].name, this.categories[p].children[c]], error: '' }); this.markDirty(); },
   carrierChange(e) { this.setData({ 'form.carrier': this.data.carriers[Number(e.detail.value)] }); this.markDirty(); },
   chooseImages() {
-    if (this.data.form.images.length >= 9) return;
-    wx.chooseMedia({ count: 9 - this.data.form.images.length, mediaType: ['image'], sourceType: ['album', 'camera'],
+    if (this.data.selectingImages || this.data.saving || this.data.form.images.length >= 9) return;
+    this.setData({ selectingImages: true });
+    wx.chooseMedia({ count: 9 - this.data.form.images.length, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['original'],
       success: async ({ tempFiles }) => {
         try {
-        const images = await Promise.all(tempFiles.map((file) => new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({ tempFilePath: file.tempFilePath, success: (result) => resolve(result.savedFilePath), fail: reject }))));
-        // 图片落盘期间页面可能已退出：不再写已卸载的页面，也不改下一个页面的离开提示
-        if (this.unloaded) return;
-        this.setData({ 'form.images': this.data.form.images.concat(images), photoPreviews: (this.data.photoPreviews || []).concat(images) }); this.markDirty();
-        } catch (error) { pageToast(this, error.message || '图片保存未完成'); }
+          const images = await Promise.all(tempFiles.map((file) => new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({ tempFilePath: file.tempFilePath, success: (result) => resolve(result.savedFilePath), fail: reject }))));
+          // 图片落盘期间页面可能已退出：不再写已卸载的页面，也不改下一个页面的离开提示
+          if (this.unloaded) return;
+          this.setData({ 'form.images': this.data.form.images.concat(images), photoPreviews: (this.data.photoPreviews || []).concat(images) }); this.markDirty();
+        } catch (error) {
+          pageToast(this, error.message || '图片保存未完成');
+        } finally {
+          if (!this.unloaded) this.setData({ selectingImages: false });
+        }
       },
-      fail: (error) => { if (!/cancel/.test(error.errMsg)) pageToast(this, '未完成选择，请重新选择图片'); },
+      fail: (error) => {
+        if (this.unloaded) return;
+        this.setData({ selectingImages: false });
+        if (!/cancel/.test(error.errMsg)) pageToast(this, '未完成选择，请重新选择图片');
+      },
     });
   },
   previewImage(e) { wx.previewImage({ current: (this.data.photoPreviews || [])[e.currentTarget.dataset.index], urls: this.data.photoPreviews || [] }); },
@@ -581,7 +590,7 @@ Page(guardPage({
     return '';
   },
   async submit() {
-    if (this.data.saving) return;
+    if (this.data.saving || this.data.selectingImages) return;
     // 同页动作串行：核实、封存或另一次提交还在等回包时不接受本次入口
     await runAction(this, async () => {
       if (this.data.loading || this.data.offline) return;
@@ -609,7 +618,12 @@ Page(guardPage({
           try {
             base.images = await api.uploadImages(base.images, this.uploaded, () => {
               if (this.unloaded) throw new Error(UNLOADED_STOP);
-            });
+            }, () => new Promise((resolve, reject) => {
+              wx.createSelectorQuery().select('#sample-photo-canvas').node((result) => {
+                if (result?.node) resolve(result.node);
+                else reject(new Error('photo canvas unavailable'));
+              }).exec();
+            }));
           } catch (error) {
             const { origin } = error?.diagnostic || {};
             if (origin === 'local') {
