@@ -340,6 +340,7 @@ test('local read and cloud upload failures keep the photo and the same unsent re
   const actual = wx.cloud.callFunction;
   const actions = [];
   wx.getFileSystemManager = () => ({
+    stat({ success }) { success({ stats: { size: 3 } }); },
     readFile({ fail }) { fail({ errCode: 1300002, errMsg: 'private path wxfile://private-photo.jpg' }); },
   });
   wx.cloud.callFunction = async (input) => {
@@ -357,7 +358,10 @@ test('local read and cloud upload failures keep the photo and the same unsent re
   assert.deepEqual(actions, ['getSnapshot']);
   assert.deepEqual(p.data.form, original);
   assert.equal(JSON.parse(p.data.failureDiagnostic).action, 'readImage');
-  wx.getFileSystemManager = () => ({ readFile({ success }) { success({ data: jpeg }); } });
+  wx.getFileSystemManager = () => ({
+    stat({ success }) { success({ stats: { size: 3 } }); },
+    readFile({ success }) { success({ data: jpeg }); },
+  });
   await p.submit();
   assert.match(p.data.error, /图片上传失败/);
   assert.deepEqual(actions, ['getSnapshot', 'getSnapshot', 'uploadImage']);
@@ -374,34 +378,117 @@ test('local read and cloud upload failures keep the photo and the same unsent re
   assert.doesNotMatch(copied, /private-photo|PHOTO-RETRY|openid|create-/);
 });
 
-test('the photo size limit is enforced before upload, and a photo at the limit still saves', async () => {
+test('a small photo selected from the album is saved unchanged after the file is ready', async () => {
   const h = await setup();
   const p = h.page('sample-form');
   await p.onLoad({});
-  fill(p, { name: '大小边界', trackingNo: 'PHOTO-SIZE', images: [photo] });
+  fill(p, { name: '相册选图', trackingNo: 'PHOTO-ALBUM' });
   chooseNewArchive(p);
-  // 512 KiB and 512 KiB + 1 occupy the same number of base64 characters.
-  const bytes = Buffer.alloc(512 * 1024 + 1);
-  bytes.set([255, 216, 255]);
-  let encoded = bytes.toString('base64');
-  wx.getFileSystemManager = () => ({ readFile({ success }) { success({ data: encoded }); } });
+  let finishSave;
+  wx.chooseMedia = ({ success, sizeType, sourceType }) => {
+    assert.deepEqual(sizeType, ['original']);
+    assert.ok(sourceType.includes('album'));
+    return success({ tempFiles: [{ tempFilePath: 'wxfile://album.jpg' }] });
+  };
+  wx.getFileSystemManager = () => ({
+    saveFile({ success }) { finishSave = () => success({ savedFilePath: photo }); },
+    stat({ success }) { success({ stats: { size: 3 } }); },
+    readFile({ success }) { success({ data: jpeg }); },
+  });
   const actual = wx.cloud.callFunction;
-  const uploads = [];
+  const uploaded = [];
   wx.cloud.callFunction = async (input) => {
-    if (input.data.action === 'uploadImage') uploads.push(input.data.args[0].length);
+    if (input.data.action === 'uploadImage') uploaded.push(input.data.args[0]);
+    return actual(input);
+  };
+  p.chooseImages();
+  await p.submit();
+  assert.equal(h.state().samples.length, 1);
+  finishSave();
+  await settle();
+  assert.deepEqual(p.data.form.images, [photo]);
+  await p.submit();
+  assert.deepEqual(uploaded, [jpeg]);
+  assert.equal(h.state().samples.find((sample) => sample.trackingNo === 'PHOTO-ALBUM').images.length, 1);
+});
+
+test('a 5 MB photo is compressed to the actual byte limit and keeps its original request on retry', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '相册大图', trackingNo: 'PHOTO-COMPRESS', images: [photo] });
+  chooseNewArchive(p);
+  const original = structuredClone(p.data.form);
+  let inputSize = 5_000_001;
+  let failCompression = true;
+  const max = 512 * 1024;
+  // Both sizes occupy the same number of base64 characters.
+  const output = Buffer.alloc(max + 1);
+  output.set([255, 216, 255]);
+  const exports = [];
+  const canvas = {
+    getContext: () => ({ fillRect() {}, drawImage() {} }),
+    createImage() {
+      return { width: 4000, height: 3000, set src(path) { assert.equal(path, photo); this.onload(); } };
+    },
+  };
+  wx.createSelectorQuery = () => ({
+    select: () => ({ node: (receive) => ({ exec: () => receive({ node: canvas }) }) }),
+  });
+  wx.canvasToTempFilePath = ({ destWidth, destHeight, quality, fileType, success, fail }) => {
+    if (failCompression) { fail({ errCode: 123 }); return; }
+    exports.push([destWidth, destHeight, quality, fileType]);
+    success({ tempFilePath: quality === 0.88 ? 'too-big' : 'fits' });
+  };
+  wx.getFileSystemManager = () => ({
+    stat({ path, success }) { success({ stats: { size: path === photo ? inputSize : max } }); },
+    readFile({ filePath, success }) {
+      assert.notEqual(filePath, photo, 'large originals are not read as base64');
+      success({ data: (filePath === 'fits' ? output.subarray(0, max) : output).toString('base64') });
+    },
+  });
+  const actual = wx.cloud.callFunction;
+  const uploaded = [];
+  let savedRequest;
+  wx.cloud.callFunction = async (input) => {
+    if (input.data.action === 'uploadImage') {
+      uploaded.push(Buffer.from(input.data.args[0], 'base64').length);
+      assert.ok(Buffer.byteLength(JSON.stringify(input.data)) < 700_000);
+      if (uploaded.length === 1) throw { errCode: -502002 };
+    }
+    if (input.data.action === 'saveSample') savedRequest = input.data.args[2];
     return actual(input);
   };
   await p.submit();
-  assert.match(p.data.error, /512 KiB/);
-  assert.deepEqual(uploads, []);
-  assert.deepEqual(p.data.form.images, [photo]);
-  assert.equal(h.api.readPendingMarker().exists, false);
-  encoded = bytes.subarray(0, -1).toString('base64');
+  assert.match(p.data.error, /超过 5 MB/);
+  assert.deepEqual(exports, []);
+  const requestId = p.data.requestId;
+  inputSize = 5_000_000;
   await p.submit();
-  assert.deepEqual(uploads, [encoded.length]);
-  const saved = h.state().samples.find((sample) => sample.trackingNo === 'PHOTO-SIZE');
-  assert.equal(saved.images.length, 1);
-  assert.ok(saved.images[0].startsWith(imagePrefix));
+  assert.match(p.data.error, /照片处理未完成，请重新提交/);
+  assert.deepEqual(p.data.form, original);
+  assert.equal(p.data.requestId, requestId);
+  assert.equal(JSON.parse(p.data.failureDiagnostic).action, 'prepareImage');
+  assert.deepEqual(uploaded, []);
+  failCompression = false;
+  await p.submit();
+  assert.match(p.data.error, /图片上传失败/);
+  assert.deepEqual(p.data.form, original);
+  assert.equal(p.data.requestId, requestId);
+  assert.equal(h.api.readPendingMarker().exists, false);
+  assert.equal(h.state().samples.length, 1);
+  await p.submit();
+  assert.deepEqual(exports, [
+    [2400, 1800, 0.88, 'jpg'], [2400, 1800, 0.76, 'jpg'],
+    [2400, 1800, 0.88, 'jpg'], [2400, 1800, 0.76, 'jpg'],
+  ]);
+  assert.deepEqual(uploaded, [max, max]);
+  assert.equal(savedRequest, requestId);
+  const saved = h.state().samples.filter((sample) => sample.trackingNo === 'PHOTO-COMPRESS');
+  assert.equal(saved.length, 1);
+  assert.ok(saved[0].images[0].startsWith(imagePrefix));
+  const reopened = await h.api.getSample(saved[0].id);
+  assert.deepEqual(reopened.sample.images, saved[0].images);
 });
 
 test('an ambiguous save result after photo upload is reconciled without reupload or duplicate creation', async () => {
@@ -411,7 +498,10 @@ test('an ambiguous save result after photo upload is reconciled without reupload
   fill(p, { name: '带图保存回包丢失', trackingNo: 'PHOTO-SAVE', images: [photo] });
   chooseNewArchive(p);
   const original = structuredClone(p.data.form);
-  wx.getFileSystemManager = () => ({ readFile({ success }) { success({ data: jpeg }); } });
+  wx.getFileSystemManager = () => ({
+    stat({ success }) { success({ stats: { size: 3 } }); },
+    readFile({ success }) { success({ data: jpeg }); },
+  });
   const actual = wx.cloud.callFunction;
   const writes = [];
   wx.cloud.callFunction = async (input) => {
@@ -1490,7 +1580,10 @@ test('leaving during a local file read prevents the next image upload', async ()
   };
   let finishRead;
   const reading = new Promise((resolve) => {
-    wx.getFileSystemManager = () => ({ readFile({ success }) { finishRead = success; resolve(); } });
+    wx.getFileSystemManager = () => ({
+      stat({ success }) { success({ stats: { size: 3 } }); },
+      readFile({ success }) { finishRead = success; resolve(); },
+    });
   });
   const submitting = p.submit();
   await reading;
