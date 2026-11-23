@@ -2,9 +2,9 @@ const warehouse = require('../../services/warehouse-api');
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
-  { value: 'pending', label: '待入仓' },
+  { value: 'pending', label: '待寄出' },
   { value: 'transit', label: '运输中' },
-  { value: 'stored', label: '已入仓' },
+  { value: 'stored', label: '核收结算' },
 ];
 
 const emptyFilters = () => ({ keyword: '', status: '', shelf: '', owner: '', type: '' });
@@ -34,7 +34,7 @@ function ownerOptions(samples) {
   }
   const counts = new Map();
   for (const name of names.values()) counts.set(name, (counts.get(name) || 0) + 1);
-  return [{ value: '', label: '全部归属人' }, ...Array.from(names, ([value, name]) => ({
+  return [{ value: '', label: '全部负责人' }, ...Array.from(names, ([value, name]) => ({
     value,
     label: counts.get(name) > 1 ? `${name}（${value}）` : name,
   }))];
@@ -62,8 +62,7 @@ function projectCard(sample, shelf, shelfNames) {
 function makeScope(snapshot) {
   const user = snapshot.user;
   const admin = user.role === 'admin';
-  const active = (snapshot.samples || []).filter((sample) => admin || sample.ownerId === user.id)
-    .map((sample) => ({ ...sample, archived: false }));
+  const active = (snapshot.samples || []).map((sample) => ({ ...sample, archived: false }));
   const archived = admin ? (snapshot.archivedSamples || []).map((sample) => ({ ...sample, archived: true })) : [];
   const all = [...active, ...archived];
   return {
@@ -170,7 +169,9 @@ Page({
     const keyword = normalize(filters.keyword);
     const cards = scope.all.filter((sample) => {
       if (sample.archived && (filters.type || (!filters.shelf && !exactMatch(sample, keyword)))) return false;
-      return matches(sample, filters, keyword, scope.user.role === 'admin' || sample.ownerId === scope.user.id);
+      const trackingVisible = sample.logisticsVisible !== false &&
+        (scope.user.role === 'admin' || sample.ownerId === scope.user.id);
+      return matches(sample, filters, keyword, trackingVisible);
     }).map((sample) => projectCard(sample, filters.shelf, scope.shelves));
     this.setData({
       state: 'ready', filters, cards, shelfOptions, ownerOptions: owners, shelfIndex, ownerIndex,
