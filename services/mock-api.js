@@ -1,25 +1,19 @@
-// Frontend-only prototype. No network requests or real identity verification.
-const STORAGE_KEY = 'senche.samples.prototype.v1';
+// Local persistent prototype only; no real authentication or remote backend.
+const STORAGE_KEY = 'senche.samples.prototype.v1.4';
+const OLD_KEY = 'senche.samples.prototype.v1';
 const DRAFT_KEY = 'senche.samples.draft.v1';
-const STATUSES = { pending: '待寄出', transit: '运输中', stored: '已入库' };
 const USERS = [
   { id: 'buyer-lin', name: '林悦', role: 'buyer', department: '家居生活组' },
   { id: 'buyer-chen', name: '陈嘉', role: 'buyer', department: '食品选品组' },
   { id: 'admin', name: '周宁', role: 'admin', department: '样品间负责人' },
 ];
-const CATEGORIES = [
-  { name: '家居生活', children: ['杯壶器皿', '家纺收纳', '清洁日用'] },
-  { name: '食品饮料', children: ['休闲零食', '茶饮冲调'] },
-  { name: '个护美妆', children: ['身体护理', '护肤彩妆'] },
-];
-let memory;
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const now = () => {
   const date = new Date();
   const pad = (v) => String(v).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
-function seed() {
+function seedV1() {
   const specs = [
     ['轻量随行保温杯', '山野造物', 0, 0, 'pending', 'buyer-lin', 3, 'SF1438926057812', '28.50', '双层真空保温；轻量杯身；食品接触级内胆'],
     ['原味燕麦曲奇礼盒', '麦田食集', 1, 0, 'transit', 'buyer-chen', 6, 'SF1438926057836', '19.80', '整粒燕麦；独立小包装；下午茶分享装'],
@@ -48,121 +42,54 @@ function seed() {
     logs: samples.map((s, i) => ({ id: `log-${i + 1}`, sampleId: s.id, sampleName: s.name, action: '新增样品', actor: USERS.find((u) => u.id === s.ownerId).name, time: s.createdAt, detail: `提交 ${s.quantity} 件样品` })),
   };
 }
+let memory;
+function importV1(old) {
+  assert(old && old.version === 1 && Array.isArray(old.samples) && Array.isArray(old.shelves) && Array.isArray(old.logs), '旧数据格式无效，未覆盖原数据');
+  const s = { version: 1.4, sequence: Math.max(Number(old.sequence) || 0, 100), logSequence: Number(old.logSequence) || 0, userId: old.userId, users: USERS.map((u) => ({ ...u, active: true })), shelves: clone(old.shelves), samples: [], types: [], parcels: [], receipts: [], units: [], exceptions: [], logs: clone(old.logs), commands: {} };
+  const ids = new Set();
+  old.samples.forEach((v) => {
+    assert(v && text(v.id) && !ids.has(v.id) && text(v.code) && int(v.quantity) && ['pending', 'transit', 'stored'].includes(v.status) && USERS.some((u) => u.id === v.ownerId) && Array.isArray(v.category), '旧样品数据无效，未覆盖原数据');
+    ids.add(v.id);
+    assert(!s.types.some((t) => t.code === v.code), '旧编号重复，未覆盖原数据');
+    const t = { id: key(s, 'type'), code: v.code, name: v.name, nextUnit: 0 };
+    s.types.push(t);
+    const p = parcel(s, v.carrier, v.trackingNo);
+    const sample = { ...clone(v), typeId: t.id, parcelId: p.id, submitterId: v.ownerId, quantity: Number(v.quantity), settled: v.status === 'stored' };
+    s.samples.push(sample);
+    if (v.receipt) {
+      assert(v.status === 'stored' && int(v.receipt.quantity) && s.shelves.some((sh) => sh.id === v.receipt.shelfId), '旧收货记录无效，未覆盖原数据');
+      const receipt = { ...clone(v.receipt), id: key(s, 'receipt'), sampleId: v.id };
+      s.receipts.push(receipt); mint(s, sample, receipt);
+    } else assert(v.status !== 'stored', '旧入库记录缺失，未覆盖原数据');
+  });
+  assert(s.users.some((u) => u.id === s.userId), '旧身份无效，未覆盖原数据');
+  return s;
+}
 function db() {
   if (!memory) {
     const saved = wx.getStorageSync(STORAGE_KEY);
-    memory = saved && saved.version === 1 && Array.isArray(saved.samples) ? saved : seed();
+    if (saved) {
+      assert(saved.version === 1.4 && ['users', 'samples', 'types', 'parcels', 'receipts', 'units', 'exceptions', 'logs', 'shelves'].every((k) => Array.isArray(saved[k])) && saved.commands, '本地数据格式无效，请保留数据并联系管理员');
+      memory = clone(validateState(saved));
+    } else {
+      const candidate = importV1(wx.getStorageSync(OLD_KEY) || seedV1());
+      validateState(candidate); wx.setStorageSync(STORAGE_KEY, clone(candidate)); memory = candidate;
+    }
   }
   return memory;
 }
-function persist() { wx.setStorageSync(STORAGE_KEY, clone(db())); }
-function user() { return USERS.find((u) => u.id === db().userId); }
-function active(id) { return db().samples.find((s) => s.id === id && !s.deleted); }
-function canEdit(sample) { return user().role === 'admin' || sample.ownerId === user().id; }
-function record(sample, action, detail) {
-  const state = db();
-  state.logSequence += 1;
-  state.logs.unshift({ id: `log-${state.logSequence}`, sampleId: sample.id, sampleName: sample.name, action, actor: user().name, time: now(), detail });
-}
-function view(sample) {
-  const copy = clone(sample);
-  const owner = USERS.find((u) => u.id === copy.ownerId);
-  copy.ownerName = owner.name;
-  copy.statusLabel = STATUSES[copy.status];
-  copy.statusTheme = { pending: 'warning', transit: 'primary', stored: 'success' }[copy.status];
-  copy.canEdit = canEdit(copy);
-  copy.canReceive = user().role === 'admin' && copy.status === 'transit';
-  copy.shelfName = copy.receipt ? db().shelves.find((s) => s.id === copy.receipt.shelfId).name : '待分配';
-  copy.icon = { 家居生活: 'shop', 食品饮料: 'gift', 个护美妆: 'heart' }[copy.category[0]] || 'image';
-  copy.color = { 家居生活: 'blue', 食品饮料: 'orange', 个护美妆: 'green' }[copy.category[0]] || 'blue';
-  copy.sensitiveVisible = user().role === 'admin';
-  if (!copy.sensitiveVisible) { delete copy.cost; delete copy.contact; }
-  return copy;
-}
-function snapshot() {
-  const samples = db().samples.filter((s) => !s.deleted).map(view);
-  return clone({
-    user: user(), users: USERS, categories: CATEGORIES, samples,
-    shelves: db().shelves.map((s) => ({ ...s, count: samples.filter((p) => p.receipt && p.receipt.shelfId === s.id).length })),
-    counts: { total: samples.length, pending: samples.filter((s) => s.status === 'pending').length, transit: samples.filter((s) => s.status === 'transit').length, stored: samples.filter((s) => s.status === 'stored').length, mine: samples.filter((s) => s.ownerId === user().id).length },
-    logs: db().logs.filter((l) => user().role === 'admin' || db().samples.some((s) => s.id === l.sampleId && s.ownerId === user().id)),
-  });
-}
-function requireEdit(sample) {
-  if (!sample || !canEdit(sample)) throw new Error('无样品操作权限');
-}
-function safeFields(fields) {
-  const result = {};
-  ['name', 'brand', 'category', 'quantity', 'supplier', 'description', 'sellingPoints', 'carrier', 'trackingNo', 'images'].forEach((key) => { if (fields[key] !== undefined) result[key] = clone(fields[key]); });
-  if (user().role === 'admin') ['cost', 'contact'].forEach((key) => { if (fields[key] !== undefined) result[key] = fields[key]; });
-  return result;
-}
-function validate(fields) {
-  if (!String(fields.name || '').trim() || !String(fields.supplier || '').trim() || !String(fields.trackingNo || '').trim()) throw new Error('请填写样品名称、厂家与快递单号');
-  if (!Array.isArray(fields.category) || !CATEGORIES.some((c) => c.name === fields.category[0] && c.children.includes(fields.category[1]))) throw new Error('请选择样品分类');
-  if (!Number.isInteger(Number(fields.quantity)) || Number(fields.quantity) < 1) throw new Error('数量应为正整数');
-}
-const api = {
-  getSnapshot: async () => snapshot(),
-  getSample: async (id) => {
-    const sample = active(id);
-    if (!sample) return null;
-    return { sample: view(sample), logs: clone(db().logs.filter((l) => l.sampleId === id)), shelves: clone(db().shelves), user: clone(user()) };
-  },
+const { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current } = require('../cloudfunctions/sencheWarehouse/warehouse');
+const persist = (state) => { wx.setStorageSync(STORAGE_KEY, clone(state)); memory = state; };
+const api = createWarehouseApi(db, persist);
+Object.assign(api, {
   switchUser: async (id) => {
-    if (!USERS.some((u) => u.id === id)) throw new Error('未知演示身份');
-    db().userId = id; persist(); return snapshot();
+    const state = clone(db()); current(state);
+    if (!state.users.some((user) => user.id === id && user.active)) throw new Error('该身份不存在或已停用');
+    state.userId = id; persist(state); return snapshot(state);
   },
-  saveSample: async (fields, id) => {
-    validate(fields);
-    let sample;
-    if (id) {
-      sample = active(id); requireEdit(sample);
-      Object.assign(sample, safeFields(fields), { updatedAt: now() });
-      record(sample, '修改样品', '更新样品档案');
-    } else {
-      const state = db(); state.sequence += 1;
-      const month = now().slice(0, 7).replace('-', '');
-      sample = { ...safeFields(fields), id: `sample-${state.sequence}`, code: `YP-${month}-${String(state.sequence).padStart(4, '0')}`, ownerId: user().id, status: 'pending', createdAt: now(), shippedAt: '', receipt: null, deleted: false };
-      state.samples.unshift(sample); record(sample, '新增样品', `提交 ${sample.quantity} 件样品`);
-    }
-    persist(); return view(sample);
-  },
-  deleteSample: async (id) => {
-    const sample = active(id); requireEdit(sample);
-    sample.deleted = true; record(sample, '删除样品', `移出样品库，保留编号 ${sample.code}`); persist();
-    return { success: true };
-  },
-  shipSample: async (id) => {
-    const sample = active(id); requireEdit(sample);
-    if (sample.status === 'pending') { sample.status = 'transit'; sample.shippedAt = now(); record(sample, '确认寄出', `${sample.carrier} ${sample.trackingNo}`); persist(); }
-    return view(sample);
-  },
-  receiveSamples: async (entries) => {
-    if (user().role !== 'admin') throw new Error('仅管理员可确认入库');
-    // Validate the whole batch before changing any sample.
-    entries.forEach((entry) => {
-      if (!active(entry.id)) throw new Error('样品不存在');
-      if (!db().shelves.some((s) => s.id === entry.shelfId)) throw new Error('请选择货架');
-      if (!Number.isInteger(Number(entry.quantity)) || Number(entry.quantity) < 1) throw new Error('实收数量应为正整数');
-      if (active(entry.id).status === 'pending') throw new Error('样品尚未寄出');
-    });
-    const received = [];
-    entries.forEach((entry) => {
-      const sample = active(entry.id);
-      if (sample.status !== 'transit') return;
-      sample.status = 'stored';
-      sample.receipt = { shelfId: entry.shelfId, quantity: Number(entry.quantity), receiver: user().name, receivedAt: now(), note: String(entry.note || '') };
-      const shelf = db().shelves.find((s) => s.id === entry.shelfId);
-      record(sample, '签收入库', `实收 ${entry.quantity} 件 · 货架 ${shelf.name}${entry.note ? ` · ${entry.note}` : ''}`);
-      received.push(view(sample));
-    });
-    persist(); return received;
-  },
-  logScan: async (id) => { const sample = active(id); if (sample) { record(sample, '扫码查询', '扫描样品码，打开档案'); persist(); } return { success: true }; },
-  getDraft: async () => clone(wx.getStorageSync(`${DRAFT_KEY}.${user().id}`) || null),
-  saveDraft: async (fields) => { wx.setStorageSync(`${DRAFT_KEY}.${user().id}`, clone(fields)); return { success: true }; },
-  clearDraft: async () => { wx.removeStorageSync(`${DRAFT_KEY}.${user().id}`); },
-  reset: async () => { USERS.forEach((u) => wx.removeStorageSync(`${DRAFT_KEY}.${u.id}`)); memory = seed(); persist(); return snapshot(); },
-};
+  getDraft: async () => { const u = current(db()); return clone(wx.getStorageSync(`${DRAFT_KEY}.${u.id}`) || null); },
+  saveDraft: async (fields) => { const u = current(db()); wx.setStorageSync(`${DRAFT_KEY}.${u.id}`, clone(fields)); return { success: true }; },
+  clearDraft: async () => { const u = current(db()); wx.removeStorageSync(`${DRAFT_KEY}.${u.id}`); },
+  reset: async () => { const s = db(); admin(s); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
+});
 module.exports = api;
