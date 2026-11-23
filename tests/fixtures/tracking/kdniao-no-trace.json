@@ -1,0 +1,8 @@
+{
+  "EBusinessID": "1000000",
+  "ShipperCode": "YTO",
+  "LogisticCode": "YT0000000000000",
+  "Success": false,
+  "Reason": "无轨迹信息",
+  "State": "0"
+}

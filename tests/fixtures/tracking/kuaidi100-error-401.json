@@ -1,0 +1,5 @@
+{
+  "result": false,
+  "returnCode": "401",
+  "message": "签名错误，请核对 customer 与 key"
+}
