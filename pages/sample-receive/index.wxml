@@ -1,44 +1,268 @@
-<view class="sample-page">
-  <view wx:if="{{loading}}" class="loading">正在读取待入库样品…</view>
-  <view wx:elif="{{!allowed}}" class="empty"><t-icon name="lock-on" size="44" /><view class="empty-title">仅管理员可确认入库</view><view class="muted">请返回并切换到管理员演示身份</view><view class="return-button"><t-button bind:tap="goBack">返回</t-button></view></view>
-  <view wx:elif="{{phase === 'done'}}" class="success-state"><view class="success-symbol"><t-icon name="check-circle-filled" size="64" /></view><view class="page-title">{{partial ? '本次收货已记录，仍有待收项' : '本次收货已记录'}}</view><view class="muted">{{receivedCount}} 件样品档案已更新
-收货人、实收数量、时间及货位已记录</view><view wx:if="{{conflictMessage}}" class="hint danger">{{conflictMessage}}</view><view class="return-button"><t-button theme="primary" block bind:tap="toWorkbench">返回样品库</t-button></view></view>
+<view class="sample-page receive-page">
+  <view
+    wx:if="{{loading}}"
+    class="loading"
+  >正在读取待入库样品…</view>
+  <view
+    wx:elif="{{!allowed}}"
+    class="empty"
+  >
+    <t-icon
+      name="{{error ? 'error-circle' : 'lock-on'}}"
+      size="44"
+    />
+    <view class="empty-title">{{error ? '无法读取待入库样品' : '仅管理员可确认入库'}}</view>
+    <view
+      wx:if="{{error}}"
+      class="muted"
+    >{{error}}</view>
+    <view class="return-button">
+      <t-button bind:tap="goBack">返回</t-button>
+    </view>
+  </view>
+  <view
+    wx:elif="{{phase === 'done'}}"
+    class="success-state"
+  >
+    <view class="success-symbol">
+      <t-icon
+        name="check-circle-filled"
+        size="64"
+      />
+    </view>
+    <view class="page-title">{{partial ? '本次收货已记录，仍有待收项' : '本次收货已记录'}}</view>
+    <view class="muted">{{receivedCount}} 条记录已更新</view>
+    <view
+      wx:if="{{conflictMessage}}"
+      class="hint danger"
+    >{{conflictMessage}}</view>
+    <view class="return-button">
+      <t-button
+        theme="primary"
+        block
+        bind:tap="toWorkbench"
+      >返回样品库</t-button>
+    </view>
+  </view>
   <block wx:else>
-    <view class="page-title">签收入库</view><view class="muted">签收人：{{receiver}} · 时间在确认时自动记录</view><view class="hint">核对实物后逐条填写实收件数并选择货架。未到货请取消勾选；数量有差异必须在备注中说明。</view>
-    <view wx:if="{{notice}}" class="hint {{phase === 'unverified' || phase === 'conflict' || phase === 'inconsistent' ? 'danger' : ''}}">{{notice}}</view>
-    <view wx:if="{{phase === 'unverified' || phase === 'conflict' || phase === 'inconsistent'}}" class="panel pending-panel"><view class="muted">冻结内容仍保留：{{pending.count}} 条 · 合计实收 {{pending.total}} 件</view><view class="row pending-actions"><t-button wx:if="{{phase === 'unverified'}}" size="small" variant="outline" bind:tap="retryOriginal">重试原内容</t-button><t-button wx:if="{{phase === 'unverified'}}" size="small" variant="outline" bind:tap="editAfterUnknown">修改</t-button><t-button size="small" theme="primary" bind:tap="verifyAgain">重新核实</t-button></view></view>
-    <view class="panel"><input placeholder="按快递公司或运单号查包裹" value="{{parcelQuery}}" bindinput="parcelSearch" /></view><view wx:if="{{!shelves.length}}" class="hint danger">没有可选货架，不能确认入库</view>
-    <view wx:if="{{!entries.length}}" class="panel empty"><t-icon name="check-circle" size="42" /><view class="empty-title">没有待入库样品</view><view class="muted">已入库的样品不会重复显示</view><view class="return-button"><t-button bind:tap="goBack">返回</t-button></view></view>
-    <block wx:else><view class="row between selection-heading"><text class="muted">待入库 {{entries.length}} 件样品档案</text><view class="row link" bindtap="toggleAll"><t-icon name="{{allSelected ? 'check-circle-filled' : 'circle'}}" size="20" /><text>{{allSelected ? '取消全选' : '全选'}}</text></view></view>
-      <view wx:for="{{entries}}" wx:key="id" wx:if="{{item.visible}}" class="panel receive-card {{item.checked ? 'selected' : ''}}">
-        <view class="row entry-head"><t-checkbox value="{{item.id}}" checked="{{item.checked}}" data-index="{{index}}" bind:change="toggle" /><view class="grow"><view class="entry-name">{{item.name}}</view><view class="muted small">{{item.code}} · {{item.parcelText}}</view></view><text class="muted small">待收 {{item.expectedQuantity}} 件</text></view>
-        <view wx:if="{{item.checked}}" class="receipt-fields">
-          <view class="field"><view class="row between"><text class="field-label">本次新增实收（件）<text class="required">*</text></text><t-button size="small" variant="outline" data-index="{{index}}" bind:tap="fillExpected">全部到货</t-button></view><t-input type="number" value="{{item.quantity}}" placeholder="请按实物填写" data-index="{{index}}" data-field="quantity" bind:change="input" /></view>
-          <view class="field" data-index="{{index}}" bind:tap="openShelf"><text class="field-label">入库货架<text class="required">*</text></text><view class="picker-value"><text class="{{item.shelfName ? '' : 'muted'}}">{{item.shelfName || '请选择货架'}}</text><t-icon name="chevron-right" size="18" /></view></view>
-          <view class="field"><text class="field-label">签收备注</text><t-textarea value="{{item.note}}" placeholder="包装情况、数量差异等" maxlength="200" data-index="{{index}}" data-field="note" bind:change="input" /></view>
+    <view
+      wx:if="{{notice}}"
+      class="hint {{phase === 'unverified' || phase === 'conflict' || phase === 'inconsistent' ? 'danger' : ''}}"
+    >{{notice}}</view>
+    <view
+      wx:if="{{phase === 'unverified' || phase === 'conflict' || phase === 'inconsistent'}}"
+      class="panel pending-panel"
+    >
+      <view class="muted">待核实：{{pending.count}} 条 · 实收 {{pending.total}} 件</view>
+      <view class="row pending-actions">
+        <t-button
+          wx:if="{{phase === 'unverified'}}"
+          size="small"
+          variant="outline"
+          bind:tap="retryOriginal"
+        >重试原内容</t-button>
+        <t-button
+          wx:if="{{phase === 'unverified'}}"
+          size="small"
+          variant="outline"
+          bind:tap="editAfterUnknown"
+        >修改</t-button>
+        <t-button
+          size="small"
+          theme="primary"
+          bind:tap="verifyAgain"
+        >重新核实</t-button>
+      </view>
+    </view>
+    <view class="panel parcel-search">
+      <t-icon
+        name="search"
+        size="20"
+      />
+      <input
+        placeholder="搜索快递公司或运单号"
+        value="{{parcelQuery}}"
+        bindinput="parcelSearch"
+      />
+    </view>
+    <view
+      wx:if="{{!shelves.length}}"
+      class="hint danger"
+    >没有可选货架，不能确认入库</view>
+    <view
+      wx:if="{{!entries.length}}"
+      class="panel empty"
+    >
+      <t-icon
+        name="check-circle"
+        size="42"
+      />
+      <view class="empty-title">没有待入库样品</view>
+      <view class="return-button">
+        <t-button bind:tap="goBack">返回</t-button>
+      </view>
+    </view>
+    <block wx:else>
+      <view class="panel row selection-heading">
+        <t-checkbox
+          icon="rectangle"
+          checked="{{allSelected}}"
+          bind:change="toggleAll"
+          label="全选待入库"
+        />
+        <text class="muted">{{entries.length}} 条待入库</text>
+      </view>
+      <view
+        wx:for="{{entries}}"
+        wx:key="id"
+        wx:if="{{item.visible}}"
+        class="panel receive-card {{item.checked ? 'selected' : ''}}"
+      >
+        <view class="row entry-head">
+          <t-checkbox
+            icon="rectangle"
+            value="{{item.id}}"
+            checked="{{item.checked}}"
+            data-index="{{index}}"
+            bind:change="toggle"
+            aria-label="选择{{item.name}}"
+          />
+          <view class="grow">
+            <view class="entry-name">{{item.name}}</view>
+            <view class="muted small">{{item.code}}</view>
+            <view
+              wx:if="{{item.parcelText}}"
+              class="muted small parcel-code"
+            >{{item.parcelText}}</view>
+          </view>
+          <text class="badge due-count">待收 {{item.expectedQuantity}} 件</text>
+        </view>
+        <view
+          wx:if="{{item.checked}}"
+          class="receipt-fields"
+        >
+          <view class="field">
+            <view class="row between">
+              <text class="field-label">本次实收（件）<text class="required">*</text></text>
+              <t-button
+                size="small"
+                variant="outline"
+                data-index="{{index}}"
+                bind:tap="fillExpected"
+              >全部到货</t-button>
+            </view>
+            <t-input
+              type="number"
+              value="{{item.quantity}}"
+              placeholder="填写实收数量"
+              data-index="{{index}}"
+              data-field="quantity"
+              bind:change="input"
+            />
+          </view>
+          <view
+            class="field"
+            data-index="{{index}}"
+            bind:tap="openShelf"
+          >
+            <text class="field-label">入库货架<text class="required">*</text></text>
+            <view class="picker-value">
+              <text class="{{item.shelfName ? '' : 'muted'}}">{{item.shelfName || '请选择货架'}}</text>
+              <t-icon
+                name="chevron-right"
+                size="18"
+              />
+            </view>
+          </view>
+          <view class="field">
+            <text class="field-label">签收备注</text>
+            <t-textarea
+              value="{{item.note}}"
+              placeholder="实收少于待收时须填写差异原因"
+              maxlength="200"
+              data-index="{{index}}"
+              data-field="note"
+              bind:change="input"
+            />
+          </view>
         </view>
       </view>
-      <view wx:if="{{error}}" class="hint danger">{{error}}</view><view class="footer-actions"><view class="grow"><view>已选 <text class="link">{{selectedCount}}</text> 件</view><view class="muted small">确认后同步样品档案</view></view><t-button theme="primary" disabled="{{!selectedCount || saving || !shelves.length || phase !== 'edit'}}" loading="{{saving}}" bind:tap="submit">确认入库</t-button></view>
+      <view
+        wx:if="{{error}}"
+        class="hint danger"
+      >{{error}}</view>
+      <view class="footer-actions">
+        <view class="grow">已选 <text class="link">{{selectedCount}}</text> 条</view>
+        <t-button
+          theme="primary"
+          disabled="{{!selectedCount || saving || !shelves.length || phase !== 'edit'}}"
+          loading="{{saving}}"
+          bind:tap="submit"
+        >{{selectedCount > 1 ? '批量核对' : '核对入库'}}</t-button>
+      </view>
     </block>
 
-    <t-dialog visible="{{dialogVisible}}" title="核对本次入库" actions="{{actions}}" bind:action="dialogAction" bind:close="dialogClose">
-      <view slot="content" class="confirm-body">
-        <scroll-view type="list" scroll-y style="height: 56vh;">
-          <view class="confirm-summary">共 {{pending.count}} 条记录 · 合计实收 {{pending.total}} 件</view>
-          <view wx:for="{{pending.rows}}" wx:key="id" class="confirm-row">
-            <view class="row between"><text class="confirm-name">{{item.name}}</text><text class="muted small">{{item.code}}</text></view>
-            <view class="row between"><text>实收 {{item.quantity}} 件 · 待收 {{item.expectedQuantity}} 件</text><t-tag wx:if="{{item.quantity !== item.expectedQuantity}}" theme="warning" size="small">少 {{item.expectedQuantity - item.quantity}} 件</t-tag></view>
-            <view class="muted small">货架：{{item.shelfName}}{{item.note ? ' · 备注：' + item.note : ''}}</view>
+    <t-dialog
+      visible="{{dialogVisible}}"
+      class="receipt-dialog"
+      title="{{pending.count > 1 ? '批量确认入库' : '样品入库核验'}}"
+      close-btn
+      actions="{{actions}}"
+      bind:action="dialogAction"
+      bind:close="dialogClose"
+    >
+      <scroll-view
+        slot="content"
+        class="confirm-body"
+        scroll-y
+      >
+        <view class="confirm-summary">{{pending.count}} 条记录 · 实收 {{pending.total}} 件</view>
+        <view
+          wx:for="{{pending.rows}}"
+          wx:key="id"
+          class="confirm-row"
+        >
+          <view class="confirm-name">{{item.name}}</view>
+          <view class="muted small">{{item.code}}</view>
+          <view class="row between">
+            <text>实收 {{item.quantity}} 件 · 待收 {{item.expectedQuantity}} 件</text>
+            <t-tag
+              wx:if="{{item.quantity !== item.expectedQuantity}}"
+              theme="warning"
+              size="small"
+            >少 {{item.expectedQuantity - item.quantity}} 件</t-tag>
           </view>
-          <view class="hint danger confirm-warning">确认后立即生成单件编号并计入库存，事后只能通过处置或异常更正。</view>
-        </scroll-view>
-      </view>
+          <view class="row between">
+            <text class="muted small">入库货架</text>
+            <text>{{item.shelfName}}</text>
+          </view>
+          <view
+            wx:if="{{item.note}}"
+            class="muted small"
+          >备注：{{item.note}}</view>
+        </view>
+        <view class="confirm-summary">入库执行人：{{receiver}}</view>
+        <view class="muted small">确认后生成单件编号并计入库存。</view>
+      </scroll-view>
     </t-dialog>
 
-    <t-popup visible="{{shelfVisible}}" placement="bottom" bind:visible-change="shelfVisibleChange">
-      <view class="shelf-panel"><view class="page-title">选择入库货架</view>
-        <scroll-view type="list" scroll-y style="max-height: 50vh;">
-          <t-radio-group value="{{shelfChoice}}" options="{{shelves}}" keys="{{shelfKeys}}" bind:change="pickShelf" />
+    <t-popup
+      visible="{{shelfVisible}}"
+      placement="bottom"
+      bind:visible-change="shelfVisibleChange"
+    >
+      <view class="shelf-panel">
+        <view class="popup-title">选择入库货架</view>
+        <scroll-view
+          class="shelf-options"
+          scroll-y
+        >
+          <t-radio-group
+            value="{{shelfChoice}}"
+            options="{{shelves}}"
+            keys="{{shelfKeys}}"
+            bind:change="pickShelf"
+          />
         </scroll-view>
       </view>
     </t-popup>
