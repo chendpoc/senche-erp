@@ -9,7 +9,11 @@
  * 适配函数和组件同文件，是因为仓库还没有小程序侧的 TypeScript 编译与模块解析
  * 约定（见 docs/sample-qr.md「缺口」）；跨文件 `.ts` require 在开发者工具和
  * Node 里解析规则不同，先不引入这层不确定性。适配函数由 module.exports 暴露，
- * 可直接被 tests/sample-qr.test.js 覆盖。
+ * 可直接被 tests/sample-qr.test.ts 覆盖。
+ *
+ * 两个 vendor require 都必须写文件级路径：Node 支持目录 require（走 index.js），
+ * 微信开发者工具不支持，写 `../../vendor/qrcode` 会在模拟器里直接报
+ * `module 'vendor/qrcode.js' is not defined`。
  */
 
 interface VendorQrCode {
@@ -24,7 +28,7 @@ interface VendorQrCodeConstructor {
   new (typeNumber: number, errorCorrectLevel: number): VendorQrCode;
 }
 
-const QRCode: VendorQrCodeConstructor = require('../../vendor/qrcode');
+const QRCode: VendorQrCodeConstructor = require('../../vendor/qrcode/index');
 const errorCorrectLevels: Record<string, number> = require('../../vendor/qrcode/QRErrorCorrectLevel');
 
 type QrErrorCorrection = 'L' | 'M' | 'Q' | 'H';
@@ -51,6 +55,18 @@ type QrResult = QrMatrix | QrFailure;
 interface QrDrawContext {
   fillStyle: string;
   fillRect(x: number, y: number, width: number, height: number): void;
+}
+
+/** 清屏只需要 clearRect，canvas 2d 和测试替身都满足。 */
+interface QrClearContext {
+  clearRect(x: number, y: number, width: number, height: number): void;
+}
+
+/** 最近一次真正落笔的画布，用于之后进入空态/失败态时把上一张码抹掉。 */
+interface PaintedCanvas {
+  context: QrClearContext;
+  width: number;
+  height: number;
 }
 
 interface QrDrawOptions {
@@ -158,7 +174,7 @@ interface SampleQrData {
 interface CanvasNode {
   width: number;
   height: number;
-  getContext(contextType: '2d'): (QrDrawContext & { scale(x: number, y: number): void }) | null;
+  getContext(contextType: '2d'): (QrDrawContext & QrClearContext & { scale(x: number, y: number): void }) | null;
 }
 
 interface CanvasQuery {
@@ -171,10 +187,12 @@ interface SampleQrInstance {
   data: SampleQrData;
   properties: { payload?: string; size?: number; errorCorrection?: string };
   renderToken: number;
+  paintedCanvas: PaintedCanvas | null;
   setData(values: Partial<SampleQrData>): void;
   createSelectorQuery(): CanvasQuery;
   scheduleRender(): void;
   draw(token: number): void;
+  clearCanvas(token: number): void;
   retry(): void;
 }
 
@@ -212,6 +230,7 @@ const componentOptions = {
   lifetimes: {
     attached(this: SampleQrInstance) {
       this.renderToken = 0;
+      this.paintedCanvas = null;
       this.setData({ viewSize: normalizeSize(this.properties.size) });
       this.scheduleRender();
     },
@@ -225,10 +244,35 @@ const componentOptions = {
       this.renderToken = (this.renderToken || 0) + 1;
       this.draw(this.renderToken);
     },
+    /**
+     * 进入非就绪态时把上一张码从画布上抹掉。
+     *
+     * 只靠 `.is-pending { opacity: 0 }` 不够：微信开发者工具 36.6.0（基础库 3.18.0）
+     * 里已绘制的 canvas 内容仍压在状态面板上层，opacity 和白底面板都盖不住，先出码
+     * 再转空态时上一张码会留在画面上（见 docs/sample-qr.md）。所以显式清屏。
+     *
+     * 用的不是一次新的 selector 查询，而是最近一次真正落笔的 2d 上下文：它随画布
+     * 存活，不受布局时序影响。按位图尺寸清，是因为绘制时按 pixelRatio 缩放过——用户
+     * 坐标下清位图大小至少覆盖整块画布，多清的部分落在画布外，无副作用。
+     * 没画过就跳过：冷启动的空态本来就没有旧码。
+     */
+    clearCanvas(this: SampleQrInstance, token: number) {
+      if (token !== this.renderToken) return;
+      const painted = this.paintedCanvas;
+      this.paintedCanvas = null;
+      if (!painted) return;
+      try {
+        painted.context.clearRect(0, 0, painted.width, painted.height);
+      } catch (error) {
+        // 画布已销毁等情况下清不掉也不改状态：此时也没有可见的旧码。
+      }
+    },
     draw(this: SampleQrInstance, token: number) {
+      if (token !== this.renderToken) return;
       const result = encodeSampleQr(this.properties.payload, this.properties.errorCorrection as QrErrorCorrection);
       if (result.status !== 'ready') {
         this.setData({ status: result.status, message: result.message });
+        this.clearCanvas(token);
         return;
       }
 
@@ -239,6 +283,7 @@ const componentOptions = {
         query = select().in(this).select('#qr-canvas');
       } catch (error) {
         this.setData({ status: 'failed', message: '二维码画布未就绪，请重试' });
+        this.clearCanvas(token);
         return;
       }
       query.fields({ node: true }).exec((rows) => {
@@ -246,6 +291,7 @@ const componentOptions = {
         const node = rows && rows[0] ? rows[0].node : undefined;
         if (!node) {
           this.setData({ status: 'failed', message: '二维码画布未就绪，请重试' });
+          this.clearCanvas(token);
           return;
         }
         const pixelRatio = readPixelRatio();
@@ -256,8 +302,10 @@ const componentOptions = {
         const render = renderQr(context, result, { size });
         if (render.status !== 'ready') {
           this.setData({ status: 'failed', message: render.message });
+          this.clearCanvas(token);
           return;
         }
+        this.paintedCanvas = context ? { context, width: node.width, height: node.height } : null;
         this.setData({ status: 'ready', message: '' });
       });
     },

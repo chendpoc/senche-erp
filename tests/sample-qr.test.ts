@@ -43,6 +43,18 @@ interface QrDrawContext {
   fillRect(x: number, y: number, width: number, height: number): void;
 }
 
+/** 清屏只需要 clearRect，与组件里的消费者一致。 */
+interface QrClearContext {
+  clearRect(x: number, y: number, width: number, height: number): void;
+}
+
+interface QrClearOperation {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 type QrRenderResult =
   | { status: 'ready'; moduleSize: number; symbolSize: number }
   | { status: 'failed'; reason: string; message: string };
@@ -65,7 +77,8 @@ interface CanvasNode {
   available: boolean;
   scales: number[][];
   operations: QrFillOperation[];
-  getContext(type: '2d'): (QrDrawContext & { scale(x: number, y: number): void }) | null;
+  clearOperations: QrClearOperation[];
+  getContext(type: '2d'): (QrDrawContext & QrClearContext & { scale(x: number, y: number): void }) | null;
 }
 
 interface CanvasQuery {
@@ -78,10 +91,12 @@ interface SampleQrInstance {
   data: SampleQrData;
   properties: SampleQrProperties;
   renderToken: number;
+  paintedCanvas: { context: QrClearContext; width: number; height: number } | null;
   setData(values: Partial<SampleQrData>): void;
   createSelectorQuery(): CanvasQuery;
   scheduleRender(): void;
   draw(token: number): void;
+  clearCanvas(token: number): void;
   retry(): void;
 }
 
@@ -98,6 +113,7 @@ interface ComponentOptions {
     retry(this: SampleQrInstance): void;
     scheduleRender(this: SampleQrInstance): void;
     draw(this: SampleQrInstance, token: number): void;
+    clearCanvas(this: SampleQrInstance, token: number): void;
   };
 }
 
@@ -109,7 +125,6 @@ interface SampleQrModule {
   normalizeSize(value: unknown): number;
   componentOptions: ComponentOptions;
 }
-
 interface TestRunner {
   (name: string, fn: () => void): void;
   (name: string, options: { skip?: boolean | string }, fn: () => void): void;
@@ -136,6 +151,14 @@ const assert: {
   notDeepEqual(actual: unknown, expected: unknown): void;
 } = require('node:assert/strict');
 const { createRequire }: { createRequire(id: string): (id: string) => unknown } = require('node:module');
+const fs: {
+  readFileSync(path: string, encoding: 'utf8'): string;
+  statSync(path: string): { isFile(): boolean };
+} = require('node:fs');
+const pathModule: {
+  dirname(path: string): string;
+  resolve(...parts: string[]): string;
+} = require('node:path');
 
 const wechat = globalThis as unknown as WechatGlobals;
 let registered: ComponentOptions | null = null;
@@ -181,6 +204,15 @@ const decodes = (name: string, fn: () => void): void => {
   }
   test(name, { skip: decodeReason }, fn);
 };
+
+/** 文件存在且是普通文件；不存在或是个目录都返回 false。 */
+function isFile(candidate: string): boolean {
+  try {
+    return fs.statSync(candidate).isFile();
+  } catch (error) {
+    return false;
+  }
+}
 
 const DARK = '#000000';
 const LIGHT = '#FFFFFF';
@@ -228,6 +260,7 @@ function canvasNode(): CanvasNode {
     available: true,
     scales: [],
     operations: [],
+    clearOperations: [],
     getContext(type: '2d') {
       assert.equal(type, '2d');
       if (!node.available) return null;
@@ -235,6 +268,9 @@ function canvasNode(): CanvasNode {
         fillStyle: '',
         fillRect(x: number, y: number, width: number, height: number) {
           node.operations.push({ style: this.fillStyle, x, y, width, height });
+        },
+        clearRect(x: number, y: number, width: number, height: number) {
+          node.clearOperations.push({ x, y, width, height });
         },
         scale(x: number, y: number) {
           node.scales.push([x, y]);
@@ -248,17 +284,19 @@ function canvasNode(): CanvasNode {
 interface RenderState {
   node: CanvasNode | null;
   queryThrows: boolean;
+  deferCallback: boolean;
   callback: ((rows: Array<{ node?: CanvasNode }>) => void) | null;
 }
 
 function instance(
   properties: SampleQrProperties,
-  options: { node?: CanvasNode | null; queryThrows?: boolean } = {},
+  options: { node?: CanvasNode | null; queryThrows?: boolean; deferCallback?: boolean } = {},
 ): { inst: SampleQrInstance; state: RenderState } {
   const definition = qr.componentOptions;
   const state: RenderState = {
     node: options.node === undefined ? canvasNode() : options.node,
     queryThrows: Boolean(options.queryThrows),
+    deferCallback: Boolean(options.deferCallback),
     callback: null,
   };
   const inst: SampleQrInstance = Object.assign(
@@ -266,6 +304,7 @@ function instance(
       data: structuredClone(definition.data),
       properties: Object.assign({ payload: '', size: 220, errorCorrection: 'M' }, properties),
       renderToken: 0,
+      paintedCanvas: null,
       setData(this: SampleQrInstance, values: Partial<SampleQrData>) {
         Object.assign(this.data, values);
       },
@@ -284,6 +323,7 @@ function instance(
             return {
               exec(callback: (rows: Array<{ node?: CanvasNode }>) => void) {
                 state.callback = callback;
+                if (state.deferCallback) return;
                 callback(state.node ? [{ node: state.node }] : []);
               },
             };
@@ -453,6 +493,130 @@ it('超容量 payload 显示失败，迟到的旧绘制结果被丢弃', () => {
   assert.equal(inst.data.message, '样品码数据超出二维码容量');
   if (staleCallback) staleCallback([{ node }]);
   assert.equal(inst.data.status, 'failed');
+});
+
+it('先出码再转空态时把上一张码从画布上清掉', () => {
+  const node = canvasNode();
+  const { inst } = instance({ payload: firstPayload }, { node });
+  assert.equal(inst.data.status, 'ready');
+  const painted = node.operations.length;
+  assert.ok(painted > 0, '首次绘制没有落笔');
+  assert.equal(node.clearOperations.length, 0);
+
+  inst.properties.payload = '';
+  inst.scheduleRender();
+
+  assert.equal(inst.data.status, 'empty');
+  assert.equal(inst.data.message, '');
+  // 清的是整块位图（220 px * pixelRatio 2），而不是重画一遍白底。
+  assert.deepEqual(node.clearOperations, [{ x: 0, y: 0, width: 440, height: 440 }]);
+  assert.equal(node.operations.length, painted);
+});
+
+it('先出码再转失败态时把上一张码从画布上清掉', () => {
+  const overflow = canvasNode();
+  const encoded = instance({ payload: firstPayload }, { node: overflow });
+  assert.equal(encoded.inst.data.status, 'ready');
+  encoded.inst.properties.payload = 'x'.repeat(4000);
+  encoded.inst.scheduleRender();
+  assert.equal(encoded.inst.data.status, 'failed');
+  assert.equal(overflow.clearOperations.length, 1);
+
+  // 绘制阶段才失败（画布拿不到上下文）也必须清掉上一张码。
+  const broken = canvasNode();
+  const painted = instance({ payload: firstPayload }, { node: broken });
+  assert.equal(painted.inst.data.status, 'ready');
+  broken.available = false;
+  painted.inst.scheduleRender();
+  assert.equal(painted.inst.data.status, 'failed');
+  assert.equal(painted.inst.data.message, '二维码画布不可用');
+  assert.equal(broken.clearOperations.length, 1);
+});
+
+it('空态和失败态恢复出码后重新画上二维码', () => {
+  const node = canvasNode();
+  const { inst } = instance({ payload: firstPayload }, { node });
+
+  inst.properties.payload = '';
+  inst.scheduleRender();
+  assert.equal(inst.data.status, 'empty');
+  assert.equal(node.clearOperations.length, 1);
+
+  let before = node.operations.length;
+  inst.properties.payload = secondPayload;
+  inst.scheduleRender();
+  assert.equal(inst.data.status, 'ready');
+  assert.equal(inst.data.message, '');
+  assert.equal(node.operations.length - before, darkness(ready(qr.encodeSampleQr(secondPayload))) + 1);
+
+  inst.properties.payload = 'x'.repeat(4000);
+  inst.scheduleRender();
+  assert.equal(inst.data.status, 'failed');
+  assert.equal(node.clearOperations.length, 2);
+
+  before = node.operations.length;
+  inst.properties.payload = firstPayload;
+  inst.retry();
+  assert.equal(inst.data.status, 'ready');
+  assert.equal(node.operations.length - before, darkness(ready(qr.encodeSampleQr(firstPayload))) + 1);
+});
+
+it('迟到的绘制回调不会把旧码带回来', () => {
+  const node = canvasNode();
+  const { inst, state } = instance({ payload: firstPayload }, { node, deferCallback: true });
+  const firstCallback = state.callback;
+  assert.ok(firstCallback, '渲染没有注册绘制回调');
+
+  // 回调还没回来就转空态：不应该清掉没画过的画布，也不应该有任何落笔。
+  inst.properties.payload = '';
+  inst.scheduleRender();
+  assert.equal(inst.data.status, 'empty');
+  if (firstCallback) firstCallback([{ node }]);
+  assert.equal(inst.data.status, 'empty');
+  assert.equal(node.operations.length, 0);
+  assert.equal(node.clearOperations.length, 0);
+
+  // 换成第二个 payload，回调正常回来之后进入就绪态。
+  inst.properties.payload = secondPayload;
+  inst.scheduleRender();
+  const readyCallback = state.callback;
+  assert.ok(readyCallback, '渲染没有注册绘制回调');
+  if (readyCallback) readyCallback([{ node }]);
+  assert.equal(inst.data.status, 'ready');
+  const painted = node.operations.length;
+  assert.ok(painted > 0, '就绪态没有落笔');
+
+  // 清屏之后，更早的回包和重复回包都不能把旧码画回来。
+  inst.properties.payload = '';
+  inst.scheduleRender();
+  assert.equal(inst.data.status, 'empty');
+  assert.equal(node.clearOperations.length, 1);
+
+  if (readyCallback) readyCallback([{ node }]);
+  if (firstCallback) firstCallback([{ node }]);
+  assert.equal(inst.data.status, 'empty');
+  assert.equal(node.operations.length, painted);
+  assert.equal(node.clearOperations.length, 1);
+});
+
+it('组件只用文件级 require 引 vendored 编码器', () => {
+  const componentFile = require.resolve('../components/sample-qr/index.ts');
+  const source: string = fs.readFileSync(componentFile, 'utf8');
+  const requests: string[] = [];
+  const pattern = /require\('([^']*vendor\/qrcode[^']*)'\)/g;
+  let match = pattern.exec(source);
+  while (match) {
+    requests.push(match[1]);
+    match = pattern.exec(source);
+  }
+  assert.deepEqual(requests, ['../../vendor/qrcode/index', '../../vendor/qrcode/QRErrorCorrectLevel']);
+  for (const request of requests) {
+    // Node 支持目录 require（自动走 index.js），开发者工具不支持；写目录会在模拟器
+    // 里报 `module 'vendor/qrcode.js' is not defined`，所以必须指向文件。
+    const target = pathModule.resolve(pathModule.dirname(componentFile), request);
+    const resolved = [target, `${target}.js`, `${target}.ts`].find(isFile);
+    assert.ok(resolved, `${request} 解析不到文件（目录 require 在开发者工具里不成立）`);
+  }
 });
 
 it('组件注册的就是导出的同一份定义', () => {
