@@ -4,8 +4,9 @@
 // Offline only: no cloud SDK, no credentials, no network.
 
 const { createHash } = require('node:crypto');
-const { createHandler, APP_ID, COLLECTION, DOCUMENT } = require('../../cloudfunctions/sencheWarehouse/handler');
+const { createHandler, APP_ID } = require('../../cloudfunctions/sencheWarehouse/handler');
 const { validateState } = require('../../cloudfunctions/sencheWarehouse/warehouse');
+const demoTarget = require('../../config/demo-target.json');
 const { installClock } = require('./clock.cjs');
 const { IDENTITIES, RUN_ID, USERS, SHELVES, UNCLAIMED } = require('./manifest.cjs');
 
@@ -26,6 +27,7 @@ function createHarness() {
   const handler = createHandler({
     // This handler instance uses only the in-memory fixture store.
     allowLegacyEnrollment: true,
+    env: {},
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       if (doc.revision !== revision) return false;
@@ -37,7 +39,7 @@ function createHarness() {
   async function call(slot, action, ...args) {
     const openId = IDENTITIES[slot];
     if (!openId) throw new Error(`未定义离线身份槽位：${slot}`);
-    const response = await handler({ action, args }, { APPID: APP_ID, OPENID: openId });
+    const response = await handler({ action, args }, { APPID: APP_ID, OPENID: openId, ENV: 'isolated-test-env' });
     if (!response.ok) {
       throw Object.assign(new Error(`${slot}.${action} 被拒绝：${response.code} ${response.message}`), { code: response.code });
     }
@@ -58,7 +60,12 @@ function note(ledger, scenarioKey, extras) {
 }
 
 async function createSample(call, ledger, key, slot, fields, requestId) {
-  const sample = await call(slot, 'saveSample', fields, '', requestId);
+  const { workspace: scope } = await call(slot, 'getSnapshot');
+  const intent = { intent: 'createNew', scope };
+  const review = await call(slot, 'reviewCreate', fields, requestId, intent);
+  if (review.status !== 'pending') throw new Error(`演示档案 ${key} 的规格或候选需要重新核对`);
+  const sample = await call(slot, 'saveSample', fields, '', requestId, intent);
+  if (!sample.id) throw new Error(`演示寄样 ${key} 未建档`);
   note(ledger, key, { sampleId: sample.id, code: sample.code, typeCode: sample.typeCode, ownerId: sample.ownerId, quantity: sample.quantity });
   return sample;
 }
@@ -85,7 +92,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
 
     // 3. 待寄出：采购 A 建档，未交寄。
     await createSample(call, ledger, 'pending', 'buyerA', {
-      name: '轻量随行保温杯', brand: '山野造物', category: ['家居生活', '杯壶器皿'],
+      name: '轻量随行保温杯', brand: '山野造物', spec: '350 mL / 银色', category: ['家居生活', '杯壶器皿'],
       supplier: '山野造物（演示供方）', quantity: 3, carrier: CARRIERS.a, trackingNo: 'SF-DEMO-1001',
       description: '演示数据：待寄出场景，尚未交寄。',
       sellingPoints: '双层真空保温；轻量杯身；食品接触级内胆', images: [],
@@ -93,7 +100,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
 
     // 4. 在途：采购 B 建档并确认寄出。
     const transit = await createSample(call, ledger, 'transit', 'buyerB', {
-      name: '原味燕麦曲奇礼盒', brand: '麦田食集', category: ['食品饮料', '休闲零食'],
+      name: '原味燕麦曲奇礼盒', brand: '麦田食集', spec: '原味 / 180 g', category: ['食品饮料', '休闲零食'],
       supplier: '麦田食集（演示供方）', quantity: 4, carrier: CARRIERS.b, trackingNo: 'YT-DEMO-2001',
       description: '演示数据：已寄出未到货，可用于核收与运单查询。',
       sellingPoints: '整粒燕麦；独立小包装；下午茶分享装', images: [],
@@ -102,7 +109,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
 
     // 5. 分次到货：申报 5，首批 2，剩 3 在途并保留开放短少数异常。
     const partial = await createSample(call, ledger, 'partial', 'buyerA', {
-      name: '棉麻抽绳收纳袋', brand: '素物生活', category: ['家居生活', '家纺收纳'],
+      name: '棉麻抽绳收纳袋', brand: '素物生活', spec: '原麻色 / 30 × 40 cm', category: ['家居生活', '家纺收纳'],
       supplier: '素物生活（演示供方）', quantity: 5, carrier: CARRIERS.a, trackingNo: 'SF-DEMO-1002',
       description: '演示数据：分两次到货，首批 2 件已上架。',
       sellingPoints: '天然棉麻；可重复使用；多尺寸组合', images: [],
@@ -112,7 +119,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
 
     // 6. 全收在库：管理员建档（含敏感成本/联系人），分两次收到两个库位。
     const stored = await createSample(call, ledger, 'stored', 'admin', {
-      name: '磨砂玻璃冷水壶', brand: '山野造物', category: ['家居生活', '杯壶器皿'],
+      name: '磨砂玻璃冷水壶', brand: '山野造物', spec: '磨砂 / 1.2 L', category: ['家居生活', '杯壶器皿'],
       supplier: '山野造物（演示供方）', quantity: 4, carrier: CARRIERS.c, trackingNo: 'JD-DEMO-3001',
       description: '演示数据：两库位、四单件全部在库，含管理员敏感字段。',
       sellingPoints: '高硼硅玻璃；大容量；耐冷热温差', images: [],
@@ -129,7 +136,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
 
     // 7. 已领用 + 开放异常跟进。
     const consumed = await createSample(call, ledger, 'consumed', 'buyerA', {
-      name: '白茶香氛洗手液', brand: '植序', category: ['个护美妆', '身体护理'],
+      name: '白茶香氛洗手液', brand: '植序', spec: '白茶 / 300 mL', category: ['个护美妆', '身体护理'],
       supplier: '植序（演示供方）', quantity: 3, carrier: CARRIERS.a, trackingNo: 'SF-DEMO-1003',
       description: '演示数据：已领用 1 件，库存 2 件。',
       sellingPoints: '绵密泡沫；清淡白茶香；按压泵头', images: [],
@@ -144,7 +151,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
 
     // 8. 短少结清：保留原始收货与结案记录，再通过候选版的补到命令上架一件。
     const short = await createSample(call, ledger, 'short', 'buyerB', {
-      name: '冷萃乌龙茶包', brand: '见山茶事', category: ['食品饮料', '茶饮冲调'],
+      name: '冷萃乌龙茶包', brand: '见山茶事', spec: '3 g × 12 袋', category: ['食品饮料', '茶饮冲调'],
       supplier: '见山茶事（演示供方）', quantity: 5, carrier: CARRIERS.b, trackingNo: 'YT-DEMO-2002',
       description: '演示数据：申报 5 件实收 4 件，短少 1 件已结清。',
       sellingPoints: '原叶三角茶包；冷泡热泡均可；便携独立装', images: [],
@@ -167,7 +174,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
 
     // 9. 退样与报废。
     const dispose = await createSample(call, ledger, 'dispose', 'buyerA', {
-      name: '积雪草舒缓面膜', brand: '本初', category: ['个护美妆', '护肤彩妆'],
+      name: '积雪草舒缓面膜', brand: '本初', spec: '25 mL × 5 片', category: ['个护美妆', '护肤彩妆'],
       supplier: '本初（演示供方）', quantity: 3, carrier: CARRIERS.a, trackingNo: 'SF-DEMO-1004',
       description: '演示数据：退样 1 件、报废 1 件、在库 1 件。',
       sellingPoints: '轻薄膜布；舒缓保湿；单片独立包装', images: [],
@@ -181,7 +188,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
 
     // 10. 归档：异常登记、跟进、结案后归档，历史与库存保留。
     const archived = await createSample(call, ledger, 'archived', 'buyerB', {
-      name: '柔软云感洁面巾', brand: '朴日', category: ['家居生活', '清洁日用'],
+      name: '柔软云感洁面巾', brand: '朴日', spec: '20 × 20 cm / 60 抽', category: ['家居生活', '清洁日用'],
       supplier: '朴日（演示供方）', quantity: 2, carrier: CARRIERS.c, trackingNo: 'JD-DEMO-3002',
       description: '演示数据：异常结案后归档，历史与库存保留。',
       sellingPoints: '加厚纹理；干湿两用；抽取便携', images: [],
@@ -209,7 +216,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
     const digest = createHash('sha256').update(JSON.stringify(data.state)).digest('hex');
     data.demo = {
       runId: RUN_ID, version: DEMO_VERSION, digest,
-      generatedBy: 'scripts/demo/generate.cjs', collection: COLLECTION, document: DOCUMENT,
+      generatedBy: 'scripts/demo/generate.cjs', collection: demoTarget.collection, document: demoTarget.document,
     };
     const payload = JSON.stringify(data);
     return { payload, state: data.state, demo: data.demo, ledger, ticks: clock.elapsedTicks() };

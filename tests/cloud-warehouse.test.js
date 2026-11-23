@@ -1,13 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createHandler, configuredTarget, errorResult, APP_ID } = require('../cloudfunctions/sencheWarehouse/handler');
+const { createHandler, configuredTarget, errorResult, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
 const demoTarget = require('../config/demo-target.json');
 const admin = 'openid-admin-0000000000000000';
 const admin2 = 'openid-admin-0000000000000002';
 const buyer = 'openid-buyer-0000000000000000';
 const buyer2 = 'openid-buyer2-000000000000000';
 const unknown = 'openid-unknown-00000000000000';
-const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], supplier: '厂家', quantity: 2, carrier: '顺丰速运', trackingNo: 'CLOUD-TEST', images: [] };
+const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], spec: '350 mL', supplier: '厂家', quantity: 2, carrier: '顺丰速运', trackingNo: 'CLOUD-TEST', images: [] };
 
 function defer() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
 
@@ -30,7 +30,25 @@ function harness({ gated = false, legacyEnrollment = true, getPhoneNumber, ...ad
     ...adapters,
   });
   const invoke = (event, context) => handler(event, context);
-  const raw = (openId, action, args, appId = APP_ID) => invoke({ action, args, role: 'admin', OPENID: admin }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' });
+  const accountOf = (openId) => require('node:crypto').createHash('sha256').update(openId).digest('hex');
+  // 真实客户端在每次建档动作里都带本轮确认的范围：harness 自动补上
+  const scopeOf = (openId) => {
+    const data = doc.payload ? JSON.parse(doc.payload) : null;
+    return { id: WORKSPACE_ID, memberId: data ? data.members[accountOf(openId)] : 'admin', accountId: accountOf(openId) };
+  };
+  const withScope = (openId, action, args) => {
+    if (action === 'saveSample' && !args[1] && args[3] && typeof args[3] === 'object' && !args[3].scope) {
+      return [args[0], args[1], args[2], { ...args[3], scope: scopeOf(openId) }];
+    }
+    if (action === 'reviewCreate' && args[2] && typeof args[2] === 'object' && !args[2].scope) {
+      return [args[0], args[1], { ...args[2], scope: scopeOf(openId) }];
+    }
+    if ((action === 'getCreateRequestResult' || action === 'sealCreateRequest') && args.length < 2) {
+      return [args[0], scopeOf(openId)];
+    }
+    return args;
+  };
+  const raw = (openId, action, args, appId = APP_ID) => invoke({ action, args: withScope(openId, action, args || []), role: 'admin', OPENID: admin }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' });
   async function run(openId, action, ...args) {
     const result = await raw(openId, action, args);
     assert.equal(result.ok, true, result.message);
@@ -45,11 +63,21 @@ function harness({ gated = false, legacyEnrollment = true, getPhoneNumber, ...ad
 // 编号规则要求 16-96 位字母数字与连字符，业务用例统一用这个前缀
 const C = (name) => 'receive-202611230000-' + name;
 
+// 合规客户端的建档：声明意图后提交，服务端要求核对候选时先核对再确认新建
+async function create(h, openId, fields, requestId, intent = { intent: 'createNew' }) {
+  const first = await h.raw(openId, 'saveSample', [fields, '', requestId, intent]);
+  if (first.ok && first.data && first.data.status === 'needsReview') {
+    return h.run(openId, 'saveSample', fields, '', requestId, { ...intent, review: first.data.reviewToken });
+  }
+  assert.equal(first.ok, true, first.message);
+  return first.data;
+}
+
 async function seed(quantity = 5, requestId = 'create-receipt-0001') {
   const h = harness();
   await h.run(admin, 'getSnapshot');
   await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
-  const sample = await h.run(buyer, 'saveSample', { ...fields, quantity }, '', requestId);
+  const sample = await create(h, buyer, { ...fields, quantity }, requestId);
   await h.run(buyer, 'shipSample', sample.id);
   return { h, sample };
 }
@@ -64,7 +92,7 @@ test('cloud bootstrap, native identity, shared receipt and membership revocation
   assert.equal((await h.raw(unknown, 'reset')).code, 'ACTION');
   const member = await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
   assert.equal(member.openId, undefined);
-  const sample = await h.run(buyer, 'saveSample', fields, '', 'create-cloud-test-01');
+  const sample = await create(h, buyer, fields, 'create-cloud-test-01');
   await h.run(buyer, 'shipSample', sample.id);
   const entries = [{ id: sample.id, quantity: 2, shelfId: 'shelf-a' }];
   assert.equal((await h.raw(buyer, 'receiveSamples', [entries, 'bad'])).code, 'REJECTED');
@@ -136,7 +164,9 @@ test('demo keeps uploaded and previously stored image references inside the auth
   });
   const invoke = (action, ...args) => h.invoke(demoEvent(action, args), demoContext);
   const jpg = Buffer.from([255, 216, 255]).toString('base64');
-  assert.equal((await invoke('getSnapshot')).ok, true);
+  const snapshot = await invoke('getSnapshot');
+  assert.equal(snapshot.ok, true);
+  assert.notEqual(snapshot.data.workspace.id, WORKSPACE_ID);
   const result = await invoke('uploadImage', jpg);
   assert.equal(result.ok, true);
   assert.match(uploadedPath, /^senche-demo\/20261123\/[0-9a-f]{64}\/[0-9a-f-]{36}\.jpg$/);
@@ -144,7 +174,8 @@ test('demo keeps uploaded and previously stored image references inside the auth
   assert.equal((await invoke('uploadImage', jpg)).code, 'IMAGE');
   const good = result.data.fileId;
   const outside = good.replace(release.imageDirectory, 'senche-warehouse/');
-  const created = await invoke('saveSample', { ...fields, images: [good] }, '', 'demo-create-with-image');
+  const created = await invoke('saveSample', { ...fields, images: [good] }, '', 'demo-create-with-image',
+    { intent: 'createNew', scope: snapshot.data.workspace });
   assert.equal(created.ok, true, created.message);
   h.patch((data) => { data.state.samples[0].images = [outside, good]; });
   const detail = await invoke('getSample', created.data.id);
@@ -157,11 +188,11 @@ test('concurrent cloud writes retry without losing records and repeated creation
   const h = harness();
   await h.run(admin, 'getSnapshot');
   const results = await Promise.all([
-    h.run(admin, 'saveSample', fields, '', 'create-concurrent-a'),
-    h.run(admin, 'saveSample', { ...fields, name: '第二件' }, '', 'create-concurrent-b'),
+    create(h, admin, fields, 'create-concurrent-a'),
+    create(h, admin, { ...fields, name: '第二件' }, 'create-concurrent-b'),
   ]);
   assert.notEqual(results[0].id, results[1].id);
-  const replay = await h.run(admin, 'saveSample', fields, '', 'create-concurrent-a');
+  const replay = await h.run(admin, 'saveSample', fields, '', 'create-concurrent-a', { intent: 'createNew' });
   assert.equal(replay.id, results[0].id);
   assert.equal((await h.run(admin, 'getSnapshot')).samples.length, 2);
   assert.equal((await h.raw(admin, 'saveSample', [{ ...fields, name: '修改输入' }, '', 'create-concurrent-a'])).code, 'CONFLICT');
@@ -279,8 +310,8 @@ test('same content in a different row order replays the original result', async 
   const h = harness();
   await h.run(admin, 'getSnapshot');
   await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
-  const a = await h.run(buyer, 'saveSample', { ...fields, quantity: 2, trackingNo: 'ORDER-A' }, '', 'create-order-a-001');
-  const b = await h.run(buyer, 'saveSample', { ...fields, quantity: 3, trackingNo: 'ORDER-B' }, '', 'create-order-b-001');
+  const a = await create(h, buyer, { ...fields, quantity: 2, trackingNo: 'ORDER-A' }, 'create-order-a-001');
+  const b = await create(h, buyer, { ...fields, quantity: 3, trackingNo: 'ORDER-B' }, 'create-order-b-001');
   await h.run(buyer, 'shipSample', a.id);
   await h.run(buyer, 'shipSample', b.id);
   const first = await h.run(admin, 'receiveSamples', [{ id: a.id, quantity: 2, shelfId: 'shelf-a' }, { id: b.id, quantity: 3, shelfId: 'shelf-a' }], C('order'));
@@ -343,7 +374,7 @@ test('absent is only a snapshot: the late in-flight write is still found afterwa
   const h = harness({ gated: true });
   await h.run(admin, 'getSnapshot');
   await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
-  const sample = await h.run(buyer, 'saveSample', { ...fields, quantity: 5 }, '', 'create-late-0001');
+  const sample = await create(h, buyer, { ...fields, quantity: 5 }, 'create-late-0001');
   await h.run(buyer, 'shipSample', sample.id);
   const entries = [{ id: sample.id, quantity: 2, shelfId: 'shelf-a', note: '缺 3 件' }];
   const baseline = h.doc().revision;
@@ -369,7 +400,7 @@ test('same content retry after a late landing replays with one receipt', async (
   const h = harness({ gated: true });
   await h.run(admin, 'getSnapshot');
   await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
-  const sample = await h.run(buyer, 'saveSample', { ...fields, quantity: 5 }, '', 'create-late-0002');
+  const sample = await create(h, buyer, { ...fields, quantity: 5 }, 'create-late-0002');
   await h.run(buyer, 'shipSample', sample.id);
   const entries = [{ id: sample.id, quantity: 2, shelfId: 'shelf-a', note: '缺 3 件' }];
   const gate = h.gate();
@@ -388,7 +419,7 @@ test('edited retry after a late landing conflicts and reports the original as la
   const h = harness({ gated: true });
   await h.run(admin, 'getSnapshot');
   await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
-  const sample = await h.run(buyer, 'saveSample', { ...fields, quantity: 5 }, '', 'create-late-0003');
+  const sample = await create(h, buyer, { ...fields, quantity: 5 }, 'create-late-0003');
   await h.run(buyer, 'shipSample', sample.id);
   const entries = [{ id: sample.id, quantity: 2, shelfId: 'shelf-a', note: '缺 3 件' }];
   const gate = h.gate();
@@ -413,7 +444,7 @@ test('late original arriving after an edited retry is refused, not double writte
   const h = harness({ gated: true });
   await h.run(admin, 'getSnapshot');
   await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
-  const sample = await h.run(buyer, 'saveSample', { ...fields, quantity: 5 }, '', 'create-late-0004');
+  const sample = await create(h, buyer, { ...fields, quantity: 5 }, 'create-late-0004');
   await h.run(buyer, 'shipSample', sample.id);
   const entries = [{ id: sample.id, quantity: 2, shelfId: 'shelf-a', note: '缺 3 件' }];
   const gate = h.gate();
@@ -455,7 +486,7 @@ test('invitation is admission-only until administrator approval, and disabling r
   assert.equal(phoneCalls, 1);
   assert.ok(!h.doc().payload.includes('13800000000'));
   assert.ok(!h.doc().payload.includes(invite.token));
-  const shipment = await h.run(buyer, 'saveSample', fields, '', 'create-admission-test-1');
+  const shipment = await create(h, buyer, fields, 'create-admission-test-1');
   const exception = await h.run(buyer, 'openException', shipment.id, { kind: 'other', note: '核对' });
   await h.run(admin, 'setMemberActive', snapshot.user.id, false);
   assert.deepEqual((await h.run(admin, 'getMembershipAdmin')).duties.map(x => x.id), [shipment.id, exception.id]);

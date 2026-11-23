@@ -145,11 +145,20 @@ async function cloudCommand(action, args, actualTarget = runtimeTarget) {
   return evaluate(fn);
 }
 
+// 建档必须先显式声明档案意图：选「＋ 新建规格档案」并填写可辨认规格，不能省略选档直接提交
+async function chooseNewArchive() {
+  const options = await waitFor('规格档案选项', () => data('types'), (rows) => Array.isArray(rows) && rows.length > 1);
+  ide('automation_element_action', ['--project', project, '--selector', 'picker[data-field="typeId"]', '--action', 'trigger', '--type', 'change', '--detail', JSON.stringify({ value: options.length - 1 })]);
+  await waitFor('建档意图', () => data('intent'), (value) => value === 'createNew');
+}
+
 async function createSample(suffix, quantity) {
   const name = `【${target.runId}】合寄${suffix}`;
   await navigate('/pages/sample-form/index');
   await waitFor('建档表单', () => data('form'), (form) => form && Array.isArray(form.category));
+  await chooseNewArchive();
   await input('input[data-field="name"]', name);
+  await input('input[data-field="spec"]', `E2E-${suffix}-350mL`);
   await input('input[data-field="quantity"]', quantity);
   await input('input[data-field="supplier"]', 'E2E真实云端验收专用');
   await input('input[data-field="trackingNo"]', trackingNo);

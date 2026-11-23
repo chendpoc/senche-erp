@@ -6,6 +6,7 @@ const BUYER = 'offline-demo-buyer-0000000000';
 let document = { revision: 0, bootstrapOpenId: ADMIN };
 const handle = createHandler({
   allowLegacyEnrollment: true,
+  env: {},
   read: async () => structuredClone(document),
   commit: async (revision, payload) => {
     if (document.revision !== revision) return false;
@@ -14,7 +15,7 @@ const handle = createHandler({
   },
 });
 async function call(identity, action, ...args) {
-  const response = await handle({ action, args }, { APPID: APP_ID, OPENID: identity, ENV: 'offline-only' });
+  const response = await handle({ action, args }, { APPID: APP_ID, OPENID: identity, ENV: 'offline-test-env' });
   if (!response.ok) throw Object.assign(new Error(response.message), { code: response.code, action });
   return response.data;
 }
@@ -33,15 +34,16 @@ function measure() {
 (async () => {
   await call(ADMIN, 'getSnapshot');
   await call(ADMIN, 'addUser', { name: '演示采购', role: 'buyer', openId: BUYER });
+  const { workspace: scope } = await call(BUYER, 'getSnapshot');
   const checkpoints = [];
   let stopped;
   for (let index = 1; index <= 200; index += 1) {
     try {
       const sample = await call(BUYER, 'saveSample', {
-        name: `离线容量样品${index}`, category: ['家居生活', '杯壶器皿'],
+        name: `离线容量样品${index}`, category: ['家居生活', '杯壶器皿'], spec: '350 mL',
         supplier: '模拟供方', quantity: 5, carrier: '模拟快递',
         trackingNo: `OFFLINE-${index}`, images: [],
-      }, '', `offline-create-request-${index}`);
+      }, '', `offline-create-request-${index}`, { intent: 'createNew', scope });
       await call(BUYER, 'shipSample', sample.id);
       await call(ADMIN, 'receiveSamples', [{ id: sample.id, quantity: 2, shelfId: 'shelf-a', note: '本次到两件，其余在途' }], `offline-receipt-first-${index}`);
       await call(ADMIN, 'receiveSamples', [{ id: sample.id, quantity: 3, shelfId: 'shelf-a' }], `offline-receipt-second-${index}`);

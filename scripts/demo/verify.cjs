@@ -154,6 +154,14 @@ function verify(text, { ledger } = {}) {
 
   // Referential and numbering invariants beyond validateState.
   const typeById = new Map(state.types.map((t) => [t.id, t]));
+  add('每条寄样关联带明确规格的档案', true, state.samples.every((sample) => {
+    const type = typeById.get(sample.typeId);
+    return typeof type?.spec === 'string' && type.spec.trim() !== '' && sample.spec === type.spec;
+  }));
+  const committedIds = Object.values(data.createRequests || {})
+    .filter((entry) => entry.status === 'committed' && entry.digestVersion === 2)
+    .map((entry) => entry.id).sort();
+  add('每条演示寄样对应一个新版建档回执', state.samples.map((sample) => sample.id).sort(), committedIds);
   const badUnitNumber = state.units.filter((u) => {
     const type = typeById.get(u.typeId);
     return !type || !new RegExp(`^${type.code}-\\d{5}$`).test(u.code);
