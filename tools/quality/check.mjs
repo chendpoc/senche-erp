@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ESLint } from 'eslint';
-import { bootstrapScope, sources } from './scope.mjs';
+import { bootstrapScope, isQualitySource, sources } from './scope.mjs';
 import { checkTemplate } from './wxml.mjs';
 
 const baselinePath = 'tools/quality/baseline.json';
@@ -20,7 +20,7 @@ const hash = (source) => createHash('sha256').update(source).digest('hex');
 const paths = (list) => new Set(list.split('\0').filter(Boolean));
 const treePaths = (ref) => paths(git(['ls-tree', '--name-only', '-r', '-z', ref]));
 
-function checkScope(files, current, baseFiles, readBase, previousBaseline) {
+function checkScope(files, current, baseFiles, readBase, previousBaseline, changedPaths) {
   // A pre-adoption target must not inherit exclusions from the change being checked.
   const previousScope = baseFiles.has(scopePath)
     ? JSON.parse(readBase(scopePath))
@@ -28,9 +28,30 @@ function checkScope(files, current, baseFiles, readBase, previousBaseline) {
   const previous = sources(baseFiles, readBase, previousScope);
   const checked = new Set([...current.templates, ...current.scripts]);
   const previouslyChecked = new Set([...previous.templates, ...previous.scripts, ...Object.keys(previousBaseline ?? {})]);
-  return [...previouslyChecked].filter((file) => files.has(file) && !checked.has(file)).map(
+  const problems = [...previouslyChecked].filter((file) => files.has(file) && !checked.has(file)).map(
     (file) => `${file}: 检查范围不得缩小；文件仍存在，必须保留在质量检查范围内。`,
   );
+  // An edited move may have no detectable rename relationship. In a tree that
+  // removes checked files, an excluded source write cannot be treated as independent.
+  if ([...previouslyChecked].some((file) => !files.has(file))) {
+    for (const file of changedPaths()) {
+      if (files.has(file) && isQualitySource(file) && !checked.has(file)) {
+        problems.push(`${file}: 删除受检文件时不得同时新增或修改范围外源码；请纳入检查或拆分无关修改。`);
+      }
+    }
+  }
+  return problems;
+}
+
+function changedSourcePaths(base, tree, files, baseFiles) {
+  const revisions = tree ? [base, tree] : [base];
+  const changed = paths(git(['diff', '--no-renames', '--name-only', '-z', ...revisions, '--']));
+  if (!tree) {
+    for (const file of files) {
+      if (!baseFiles.has(file)) changed.add(file);
+    }
+  }
+  return changed;
 }
 
 async function check() {
@@ -50,7 +71,8 @@ async function check() {
   const baseFiles = report ? new Set() : treePaths(base);
   const readBase = (file) => readBlob(base, file);
   const previous = baseFiles.has(baselinePath) ? JSON.parse(readBase(baselinePath)) : null;
-  const problems = report ? [] : checkScope(files, current, baseFiles, readBase, previous);
+  const problems = report ? [] : checkScope(files, current, baseFiles, readBase, previous,
+    () => changedSourcePaths(base, tree, files, baseFiles));
   const debt = {};
 
   function inspect(file, content, messages) {

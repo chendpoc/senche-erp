@@ -4,6 +4,9 @@ import { parseTemplate } from './wxml.mjs';
 
 const external = /(?:^|\/)(?:miniprogram_npm|node_modules|vendor|dist|build|coverage)\//;
 const localComponent = /^(?:\/|\.\/|\.\.\/)/;
+const script = /\.(?:[cm]?js|[cm]?ts)$/;
+
+export const isQualitySource = (file) => file.endsWith('.wxml') || script.test(file);
 
 function resolve(from, target) {
   return path.normalize(target.startsWith('/') ? target.slice(1) : path.join(path.dirname(from), target));
@@ -86,7 +89,7 @@ export function sources(files, read, { ownUnregisteredTemplates, mirrorDirectori
     if (file.endsWith('.wxml') && !templates.has(file) && !isMirror(file)) {
       throw new Error(`WXML 未分类: ${file}。请注册入口或登记自有独立模板。`);
     }
-    if (!/\.(?:[cm]?js|[cm]?ts)$/.test(file)) continue;
+    if (!script.test(file)) continue;
     if (!isMirror(file) || ownStems.has(file.replace(/\.[^.]+$/, ''))) scripts.push(file);
   }
   return { templates: [...templates].sort(), scripts: scripts.sort() };

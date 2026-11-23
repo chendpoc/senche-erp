@@ -146,11 +146,13 @@ test('scope cannot shrink against targets with or without quality configuration'
   const baselinePath = 'tools/quality/baseline.json';
   const cleanScript = 'config/cloudbase.js';
   const legacyScript = 'services/mock-api.js';
+  const mirrorScript = 'pages/action-sheet/mock-api.js';
   const obsoleteScript = 'utils/gulpError.js';
   const retiredTemplate = 'pages/retired/index.wxml';
   write('app.json', '{"pages":["pages/library/index","pages/retired/index"]}\n');
   write('pages/library/index.wxml', '<view />\n');
   write(retiredTemplate, '<view />\n');
+  write('pages/action-sheet/demo.wxml', '<view />\n');
   write(cleanScript, 'module.exports = {};\n');
   const oldBaseline = {};
   for (const file of [legacyScript, obsoleteScript]) {
@@ -170,8 +172,9 @@ test('scope cannot shrink against targets with or without quality configuration'
   const afterAdoption = git('rev-parse', 'HEAD');
   assertExit(checkCommittedTree(beforeAdoption), 0, /Quality OK/);
 
-  function checkRejection(message, expected) {
+  function checkRejection(message, expected, checkDiff) {
     git('add', '.');
+    checkDiff?.(git('diff', '--cached', '--find-renames', '--name-status'));
     assertExit(run('git', ['commit', '-m', message]), 1, expected);
     commitWithoutHook(message);
     for (const base of [beforeAdoption, afterAdoption]) {
@@ -198,6 +201,29 @@ test('scope cannot shrink against targets with or without quality configuration'
     write('app.json', '{"pages":["pages/library/index"]}\n');
     writeJson(scopePath, { ...scope, mirrorDirectories: [...scope.mirrorDirectories, 'pages/retired'] });
     checkRejection('Hide unregistered but retained template', /pages\/retired\/index\.wxml: 检查范围不得缩小/);
+  });
+  git('reset', '--hard', afterAdoption);
+
+  function moveLegacyScript() {
+    git('mv', legacyScript, mirrorScript);
+    writeJson(baselinePath, { [obsoleteScript]: oldBaseline[obsoleteScript] });
+  }
+
+  await t.test('an exact rename into an excluded mirror is rejected', () => {
+    moveLegacyScript();
+    checkRejection('Move service to mirror', /pages\/action-sheet\/mock-api\.js: 删除受检文件时/, (diff) => {
+      assert.match(diff, /^R100\tservices\/mock-api\.js\tpages\/action-sheet\/mock-api\.js$/m);
+    });
+  });
+  git('reset', '--hard', afterAdoption);
+
+  await t.test('a rewritten move into a mirror is rejected even when Git reports an addition and a deletion', () => {
+    moveLegacyScript();
+    write(mirrorScript, 'reviewUndefinedFunction();\n');
+    checkRejection('Rewrite service in mirror', /pages\/action-sheet\/mock-api\.js: 删除受检文件时/, (diff) => {
+      assert.match(diff, /^A\tpages\/action-sheet\/mock-api\.js$/m);
+      assert.match(diff, /^D\tservices\/mock-api\.js$/m);
+    });
   });
   git('reset', '--hard', afterAdoption);
 
