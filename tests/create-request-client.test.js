@@ -784,13 +784,17 @@ test('verify and seal replies without a usable sample id keep the original numbe
   assert.deepEqual(h.navigations, []);
   assert.ok(h.api.readPendingCreate(workspace));
   assert.equal(p.data.stale, true);
-  // 封存回包同样缺编号：不得据此把原号关掉或当成已登记
+  // 封存回包同样缺编号：不得据此把原号关掉或当成已登记（页面已作废，重进后用独立入口结束）
+  const q = h.page('sample-form');
+  h.sheets.push(2);            // 重进时按原号核实：先选「稍后处理」
+  await q.onLoad({});
   const realSeal = h.api.sealCreateRequest;
   h.api.sealCreateRequest = async () => ({ status: 'committed', scope: workspace, createProtocol: 2 });
   h.modals.push({ confirm: true });
-  await p.endPending();
+  await q.endPending();
   h.api.sealCreateRequest = realSeal;
   assert.deepEqual(h.navigations, []);
+  assert.equal(q.data.stale, true);
   assert.ok(h.api.readPendingCreate(workspace));
   assert.equal(h.requests()[`${workspace.memberId}:create-noidterm-01`], undefined);
 });
@@ -838,4 +842,172 @@ test('an ordinary rejection after the formal send keeps the original number and 
   await p.submit();
   assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'REJECTED-KEEP').length, 1);
   assert.equal(h.api.readPendingMarker().exists, false);
+});
+
+// —— 复评 01a205e3-298f：按动作限定回包形状、编辑保存不碰建档槽、令牌冻结、同页串行与迟到核实 ——
+
+// 让出足够多轮微任务：页面动作在真实 handler 上要经过多次 await 才会停在注入的闸门处
+const settle = async (rounds = 4) => { for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+
+test('the pre-flight only continues on its explicit pass reply', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '预核未知回包', trackingNo: 'PREFLIGHT-UNKNOWN' });
+  chooseNewArchive(p);
+  const realReview = h.api.reviewCreate;
+  const realSave = h.api.saveSample;
+  let reviews = 0;
+  let sends = 0;
+  h.api.reviewCreate = async (...args) => {
+    reviews += 1;
+    // 真实 handler 的预核回包只把状态换成不认识的一档：既不是通过，也不是候选或终态
+    return { ...(await realReview(...args)), status: 'approved' };
+  };
+  h.api.saveSample = (...args) => { sends += 1; return realSave(...args); };
+  await p.submit();
+  h.api.reviewCreate = realReview;
+  h.api.saveSample = realSave;
+  // 未知状态不算预核通过：不得绕过预核直接正式提交
+  assert.equal(reviews, 1);
+  assert.equal(sends, 0);
+  assert.equal(p.data.stale, true);
+  assert.ok(h.notifications.some((title) => /回包无法核对/.test(title)), JSON.stringify(h.notifications));
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'PREFLIGHT-UNKNOWN').length, 0);
+  assert.equal(h.api.readPendingMarker().exists, false);
+});
+
+test('a sealed reply that also carries a sample id keeps the original number', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const frozen = { ...fields, name: '矛盾终态', trackingNo: 'SEAL-WITH-ID' };
+  h.api.savePendingCreate({ workspace, requestId: 'create-sealid-000001', intent: 'createNew', review: '', fields: frozen });
+  const realRead = h.api.getCreateRequestResult;
+  h.api.getCreateRequestResult = async (...args) => {
+    // 真实 handler 的核实：该原号没有任何终态；回包被拼成同时带封存与样品编号的矛盾形状
+    const reply = await realRead(...args);
+    return { ...reply, status: 'rejectedFinal', id: h.state().samples[0].id };
+  };
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  h.api.getCreateRequestResult = realRead;
+  // 既不清槽也不当成封存放行：服务端仍无该原号的终态
+  assert.ok(h.api.readPendingCreate(workspace));
+  assert.equal(h.requests()[`${workspace.memberId}:create-sealid-000001`], undefined);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(p.data.stale, true);
+  // 重进后按真实回包核实：仍停在同一原号上，没有被当成「已结束」
+  const q = h.page('sample-form');
+  h.sheets.push(2);
+  await q.onLoad({});
+  assert.equal(q.data.pending.requestId, 'create-sealid-000001');
+  assert.ok(h.api.readPendingCreate(workspace));
+});
+
+test('saving an edit never clears an unrelated pending creation slot', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const own = await h.run(buyer, 'saveSample', { ...fields, name: '在办寄样', trackingNo: 'OWN-EDIT-1' }, '', 'create-owned-00001', { intent: 'createNew' });
+  h.api.savePendingCreate({ workspace, requestId: 'create-edit-0000001', intent: 'createNew', review: '', fields: { ...fields, name: '待核实样品', trackingNo: 'EDITED-UNRELATED' } });
+  const p = h.page('sample-form');
+  h.sheets.push(2);            // 打开时按原号核实：先选「稍后处理」
+  await p.onLoad({ id: own.id });
+  assert.equal(p.data.pending.requestId, 'create-edit-0000001');
+  // 编辑另一笔既有寄样并正常保存：与建档无关，不得清掉那笔待核实原号
+  await p.submit();
+  assert.ok(h.api.readPendingCreate(workspace));
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-edit-0000001');
+  assert.equal(h.requests()[`${workspace.memberId}:create-edit-0000001`], undefined);
+  assert.match(h.navigations.at(-1), /sample-detail/);
+});
+
+test('the review token belongs to the frozen slot parameters', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const frozen = { ...fields, name: '令牌冻结', trackingNo: 'TOKEN-FROZEN' };
+  const first = 'a'.repeat(64);
+  h.api.savePendingCreate({ workspace, requestId: 'create-token-000001', intent: 'createNew', review: first, fields: frozen });
+  // 同号、同字段、同意图但换核对令牌：等于把已发出的原号指向另一份核对结果，本机拒绝
+  assert.throws(
+    () => h.api.savePendingCreate({ workspace, requestId: 'create-token-000001', intent: 'createNew', review: 'b'.repeat(64), fields: frozen }),
+    /修改前请先按原编号核对/,
+  );
+  assert.equal(h.api.readPendingCreate(workspace).review, first);
+});
+
+test('a late verification never clears the number that replaced it nor creates a second shipment', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  h.api.savePendingCreate({ workspace, requestId: 'create-lateA-000001', intent: 'createNew', review: '', fields: { ...fields, name: '迟到核实A', trackingNo: 'LATE-A' } });
+  const p = h.page('sample-form');
+  h.sheets.push(2);            // 打开时按原号核实：先选「稍后处理」
+  await p.onLoad({});
+  assert.equal(p.data.pending.requestId, 'create-lateA-000001');
+  // A 的核实被服务端拖住：期间同页不得再发起结束或新提交
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realRead = h.api.getCreateRequestResult;
+  h.api.getCreateRequestResult = async (...args) => { await gate; return realRead(...args); };
+  const verifying = p.verifyPending();
+  await settle();
+  assert.equal(p.busy, true);
+  const before = h.state().samples.length;
+  fill(p, { name: '迟到核实B', trackingNo: 'LATE-B' });
+  chooseNewArchive(p);
+  await p.endPending();
+  await p.submit();
+  assert.ok(h.notifications.filter((title) => /上一个操作仍在进行/.test(title)).length >= 2, JSON.stringify(h.notifications));
+  assert.equal(h.state().samples.length, before);
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-lateA-000001');
+  // 复现复审探针的页面状态：A 的槽已被另一笔 B 取代（串行化已挡住这条路径，绑定仍须兜住）
+  h.api.clearPendingCreate(p.data.pending.scope, 'create-lateA-000001');
+  const replaced = h.api.savePendingCreate({ workspace, requestId: 'create-lateB-000001', intent: 'createNew', review: '', fields: { ...fields, name: '迟到核实B', trackingNo: 'LATE-B' } });
+  p.setData({ pending: replaced, requestId: replaced.requestId });
+  // 服务端另一条路径把 A 真的封存：迟到的那次核实会拿到真实 rejectedFinal
+  const sealed = await h.call(buyer, 'sealCreateRequest', 'create-lateA-000001', workspace);
+  assert.equal(sealed.ok, true);
+  release();
+  await verifying;
+  // A 的回包不得清掉 B 的槽，也不得凭空补建第二份寄样
+  assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-lateB-000001');
+  assert.equal(p.data.pending.requestId, 'create-lateB-000001');
+  assert.deepEqual(h.requests()[`${workspace.memberId}:create-lateA-000001`], { status: 'rejectedFinal', reason: 'closedBeforeCommit' });
+  assert.equal(h.requests()[`${workspace.memberId}:create-lateB-000001`], undefined);
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'LATE-B').length, 0);
+  assert.deepEqual(h.navigations, []);
+  assert.ok(h.notifications.some((title) => /不属于当前这一轮/.test(title)), JSON.stringify(h.notifications));
+});
+
+test('a page invalidated by an account switch never recovers its entries when the account returns', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  h.api.savePendingCreate({ workspace, requestId: 'create-stale-000001', intent: 'createNew', review: '', fields: { ...fields, name: '作废页', trackingNo: 'STALE-PAGE' } });
+  const p = h.page('sample-form');
+  h.sheets.push(2);
+  await p.onLoad({});
+  h.setOpenId(admin);
+  fill(p, { name: '作废页', trackingNo: 'STALE-PAGE' });
+  chooseNewArchive(p);
+  await p.submit();
+  assert.equal(p.data.stale, true);
+  // 切回原账号也不恢复操作：核实、结束与提交三个入口都要求退出重进
+  h.setOpenId(buyer);
+  const reads = [];
+  const realRead = h.api.getCreateRequestResult;
+  h.api.getCreateRequestResult = (...args) => { reads.push(args[0]); return realRead(...args); };
+  const realSeal = h.api.sealCreateRequest;
+  let seals = 0;
+  h.api.sealCreateRequest = (...args) => { seals += 1; return realSeal(...args); };
+  h.modals.push({ confirm: true });
+  await p.verifyPending();
+  await p.endPending();
+  await p.submit();
+  h.api.getCreateRequestResult = realRead;
+  h.api.sealCreateRequest = realSeal;
+  assert.deepEqual(reads, []);
+  assert.equal(seals, 0);
+  assert.ok(h.api.readPendingCreate(workspace));
+  assert.equal(h.requests()[`${workspace.memberId}:create-stale-000001`], undefined);
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'STALE-PAGE').length, 0);
+  assert.match(p.data.error, /已变化/);
 });

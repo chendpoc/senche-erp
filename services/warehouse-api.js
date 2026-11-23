@@ -132,12 +132,14 @@ api.savePendingCreate = ({ workspace, requestId, intent, review, fields }) => {
   if (existing && existing.requestId !== requestId) throw new Error('上次寄样提交仍待核实，请先核对原编号');
   const nextIntent = intent || '';
   const nextReview = review || '';
-  const sameContent = Boolean(existing) && JSON.stringify([existing.fields, existing.intent]) === JSON.stringify([fields, nextIntent]);
-  // 原号一旦发出就冻结原参数：改内容或改意图都必须先在服务端结束原号
+  // 核对令牌也是冻结参数：同号换令牌等于把已发出的原号指向另一份核对结果
+  const sameContent = Boolean(existing) &&
+    JSON.stringify([existing.fields, existing.intent, existing.review]) === JSON.stringify([fields, nextIntent, nextReview]);
+  // 原号一旦发出就冻结原参数：改内容、改意图或换核对令牌都必须先在服务端结束原号
   if (existing && !sameContent) throw new Error('原编号已发出但结果未知，修改前请先按原编号核对');
   const entry = {
     v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
-    // 同一内容的重发累加次数：核对令牌变化不重置，便于看出该号被发送过几次
+    // 同一内容的重发累加次数：内容、意图与令牌都不变才算同一次重发，便于看出该号被发送过几次
     attempts: sameContent ? existing.attempts + 1 : 1,
   };
   wx.setStorageSync(key, entry);
