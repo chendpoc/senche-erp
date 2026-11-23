@@ -1,6 +1,5 @@
 <view
-  class="card"
-  bindtap="open"
+  class="card" bindtap="open"
   hover-class="pressed"
   role="button"
   aria-label="查看{{sample.name}}"
