@@ -775,4 +775,17 @@ test('a read exit never serializes an archive the viewer may not read', async ()
   assert.ok(mine.units.every((unit) => unit.typeId === created.typeId && unit.code.startsWith(`${typeCode}-`)));
   const ownScan = await h.run(buyer, 'resolveCode', `senche://shelf/${shelf.id}`);
   assert.ok(ownScan.units.some((unit) => unit.typeId === created.typeId && unit.code.startsWith(`${typeCode}-`)));
+  // 单件扫码与寄样视图、货架扫码共用同一查阅规则：同事、本人、管理员三侧分别断言
+  const realUnit = h.state().units.find((unit) => unit.sampleId === created.id);
+  const peerUnit = await h.run(buyer2, 'resolveCode', realUnit.code);
+  assert.equal(peerUnit.kind, 'unit');
+  assert.equal(peerUnit.sampleId, created.id);
+  assert.equal(peerUnit.units[0].typeId, '');
+  assert.equal(peerUnit.units[0].code, '');
+  const ownUnit = await h.run(buyer, 'resolveCode', realUnit.code);
+  assert.equal(ownUnit.units[0].typeId, created.typeId);
+  assert.equal(ownUnit.units[0].code, realUnit.code);
+  const adminUnit = await h.run(admin, 'resolveCode', realUnit.code);
+  assert.equal(adminUnit.units[0].typeId, created.typeId);
+  assert.equal(adminUnit.units[0].code, realUnit.code);
 });

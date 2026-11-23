@@ -3,7 +3,7 @@
   <view wx:elif="{{unavailable}}" class="empty"><view class="empty-title">当前样品不可编辑</view><view class="muted">买手只能编辑自己提交的样品</view><t-button bind:tap="goBack">返回</t-button></view>
   <block wx:else>
     <view class="page-title">{{id ? '编辑样品' : '新增样品'}}</view>
-    <view wx:if="{{pending}}" class="panel"><text class="field-label">待核实的原寄样提交</text><view class="muted small">{{pending.verifiable ? (pending.unresolved ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实、原样重发或结束原提交；改稿前请先结束原提交。' : '原编号 ' + pending.requestId + '。服务端已确认上一次调用未写入，可核对后继续使用同一编号。') : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view></view>
+    <view wx:if="{{pending}}" class="panel"><text class="field-label">待核实的原寄样提交</text><view class="muted small">{{pending.verifiable ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实、原样重发或结束原提交；改稿前请先结束原提交。' : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view><view class="pending-actions"><t-button size="extra-small" variant="outline" disabled="{{saving}}" bind:tap="verifyPending">核实原编号</t-button><t-button size="extra-small" variant="outline" disabled="{{saving}}" bind:tap="endPending">结束原提交</t-button></view></view>
     <view wx:if="{{pendingHint}}" class="panel"><text class="field-label">其他范围的待核实提交</text><view class="muted small">{{pendingHint}}</view></view>
     <view wx:if="{{offline}}" class="panel"><text class="field-label">无法连接云仓库</text><view class="muted small">联网并确认为同一账号后可核对原编号；离线期间不会发送提交、重试或结束操作。</view></view>
     <view wx:if="{{stale}}" class="panel"><text class="field-label">本页已失效</text><view class="muted small">当前账号、工作区或云函数版本已变化，本页不再发送任何操作。请退出并重新进入后再核对原编号。</view></view>

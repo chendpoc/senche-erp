@@ -105,8 +105,6 @@ function pendingEntry(entry, expected) {
     v: entry.v, requestId: entry.requestId, fields: entry.fields || {}, scope: entry.scope || null,
     intent: entry.intent || '', review: entry.review || '',
     attempts: Number.isSafeInteger(entry.attempts) ? entry.attempts : 0,
-    // 缺字段一律按「结果未知」处理：不得用一次零写入回包证明旧调用已终止
-    unresolved: entry.unresolved !== false,
     verifiable: Boolean(verifiable),
   };
 }
@@ -135,32 +133,16 @@ api.savePendingCreate = ({ workspace, requestId, intent, review, fields }) => {
   const nextIntent = intent || '';
   const nextReview = review || '';
   const sameContent = Boolean(existing) && JSON.stringify([existing.fields, existing.intent]) === JSON.stringify([fields, nextIntent]);
-  // 结果未知的调用仍在途：改内容或改意图都可能让最后落账的不是操作者核对过的那份
-  if (existing && !sameContent && existing.unresolved) throw new Error('原编号已发出但结果未知，修改前请先按原编号核对');
+  // 原号一旦发出就冻结原参数：改内容或改意图都必须先在服务端结束原号
+  if (existing && !sameContent) throw new Error('原编号已发出但结果未知，修改前请先按原编号核对');
   const entry = {
     v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
     // 同一内容的重发累加次数：核对令牌变化不重置，便于看出该号被发送过几次
     attempts: sameContent ? existing.attempts + 1 : 1,
-    // 落盘即「即将发出／已发出」：每次写槽都重新冻结，只有观察到本次回包的零写入才能解开
-    unresolved: true,
   };
   wx.setStorageSync(key, entry);
   rememberKey(key);
   return pendingEntry(entry, scope);
-};
-// 只有观察到本次回包的零写入才能清未知标记；结果未知或写盘失败一律保持冻结
-api.markPendingCreate = (workspace, requestId, patch = {}) => {
-  const scope = pendingScope(workspace);
-  if (!scope) return null;
-  const key = pendingKey(scope);
-  const entry = pendingEntry(wx.getStorageSync(key), scope);
-  if (!entry || entry.requestId !== requestId) return entry;
-  const stored = wx.getStorageSync(key);
-  wx.setStorageSync(key, {
-    ...stored,
-    unresolved: patch.unresolved === undefined ? entry.unresolved : Boolean(patch.unresolved),
-  });
-  return pendingEntry(wx.getStorageSync(key), scope);
 };
 // 清理只认槽自己记录的固定范围，不用「最近一次使用」这类可变范围
 api.clearPendingCreate = (scope, requestId) => {

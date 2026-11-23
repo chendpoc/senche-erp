@@ -148,7 +148,7 @@ function view(s, v) {
   // view() 是唯一读出口，两个分支之后统一剔除，首次返回与 commands 重放返回因此逐字节一致
   copy.receipts = copy.receipts.map(stripOperation);
   if (copy.receipt) copy.receipt = stripOperation(copy.receipt);
-  copy.nextAction = v.status === 'pending' ? `待 ${copy.ownerName} 寄出` : (!v.settled ? '待管理员核收' : '核收已结算');
+  copy.nextAction = v.status === 'pending' ? `待 ${copy.ownerName} 寄出` : (v.settled ? '核收已结算' : '待管理员核收');
   return copy;
 }
 function tasks(s) {
@@ -305,7 +305,13 @@ const api = {
   resolveCode: async (code) => {
     const s = db(); current(s); code = text(code).replace(/^SENCHE:(SAMPLE|SHELF|TYPE|UNIT):/, '');
     const v = s.samples.find((a) => a.code === code || a.id === code); const unit = s.units.find((a) => a.code === code || a.id === code);
-    if (unit) { const source = s.samples.find((a) => a.id === unit.sampleId); if (source.deleted && current(s).role !== 'admin') return null; return { kind: 'unit', sampleId: source.id, unitId: unit.id, units: clone([unit]) }; }
+    if (unit) {
+      const source = s.samples.find((a) => a.id === unit.sampleId); const readerForUnit = current(s);
+      if (source.deleted && readerForUnit.role !== 'admin') return null;
+      // 单件扫码与寄样视图、货架扫码同一规则：无权查阅档案时不带出档案标识与带前缀的单件编号
+      const hidden = typeFieldsHidden(s, unit.typeId, readerForUnit);
+      return { kind: 'unit', sampleId: source.id, unitId: unit.id, units: clone([{ ...unit, code: hidden ? '' : unit.code, typeId: hidden ? '' : unit.typeId }]) };
+    }
     if (v && code === v.id && (!v.deleted || current(s).role === 'admin')) return { kind: 'sample', sampleId: v.id };
     const t = s.types.find((a) => a.code === code || a.id === code); const shelf = s.shelves.find((a) => a.code === code || a.id === code || code === `senche://shelf/${a.id}`);
     // 私有档案不通过扫码扩大可见范围；归档档案仍按原编号可查，既有寄样、单件与库存归属不变
