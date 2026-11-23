@@ -26,7 +26,7 @@ function imports(wxml) {
   return references;
 }
 
-export function sources(files, read, { ownUnregisteredTemplates, mirrorDirectories }) {
+function reachableTemplates(files, read, ownUnregisteredTemplates) {
   const inventory = new Set(files);
   const app = JSON.parse(read('app.json'));
   const templates = new Set();
@@ -56,6 +56,28 @@ export function sources(files, read, { ownUnregisteredTemplates, mirrorDirectori
     for (const src of imports(read(template))) pending.add(resolve(template, src));
   }
 
+  return templates;
+}
+
+export function bootstrapScope(files, read) {
+  const legacyRoot = (file) => {
+    const [root, directory, ...rest] = file.split('/');
+    if (root === 'demos') return root;
+    if ((root === 'pages' || root === 'components') && rest.length) return `${root}/${directory}`;
+    return null;
+  };
+  const ownedRoots = new Set([...reachableTemplates(files, read, [])].map(legacyRoot));
+  const mirrorDirectories = new Set();
+  for (const file of files) {
+    if (!file.endsWith('.wxml')) continue;
+    const directory = legacyRoot(file);
+    if (directory && !ownedRoots.has(directory)) mirrorDirectories.add(directory);
+  }
+  return { ownUnregisteredTemplates: [], mirrorDirectories: [...mirrorDirectories] };
+}
+
+export function sources(files, read, { ownUnregisteredTemplates, mirrorDirectories }) {
+  const templates = reachableTemplates(files, read, ownUnregisteredTemplates);
   const isMirror = (file) => mirrorDirectories.some((dir) => file.startsWith(dir + '/'));
   const ownStems = new Set([...templates].map((file) => file.slice(0, -'.wxml'.length)));
   const scripts = [];

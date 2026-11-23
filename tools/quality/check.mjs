@@ -1,14 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ESLint } from 'eslint';
-import { sources } from './scope.mjs';
+import { bootstrapScope, sources } from './scope.mjs';
 import { checkTemplate } from './wxml.mjs';
 
 const baselinePath = 'tools/quality/baseline.json';
+const scopePath = 'tools/quality/wxml-scope.json';
 const initialSource = '9e07c1bfeeef58a3bef5a1ce1b65c1a363654a49';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const gitRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trimEnd();
@@ -16,25 +17,40 @@ const git = (args) => execFileSync('git', args, { cwd: gitRoot, encoding: 'utf8'
 const readBlob = (ref, file) => git(['show', `${ref}:${file}`]);
 const hash = (source) => createHash('sha256').update(source).digest('hex');
 
-function baseBaseline(base) {
-  const files = git(['ls-tree', '--name-only', '-r', '-z', base, '--', baselinePath]).split('\0');
-  return files.includes(baselinePath) ? JSON.parse(readBlob(base, baselinePath)) : null;
+const paths = (list) => new Set(list.split('\0').filter(Boolean));
+const treePaths = (ref) => paths(git(['ls-tree', '--name-only', '-r', '-z', ref]));
+
+function checkScope(files, current, baseFiles, readBase, previousBaseline) {
+  // A pre-adoption target must not inherit exclusions from the change being checked.
+  const previousScope = baseFiles.has(scopePath)
+    ? JSON.parse(readBase(scopePath))
+    : bootstrapScope(treePaths(initialSource), (file) => readBlob(initialSource, file));
+  const previous = sources(baseFiles, readBase, previousScope);
+  const checked = new Set([...current.templates, ...current.scripts]);
+  const previouslyChecked = new Set([...previous.templates, ...previous.scripts, ...Object.keys(previousBaseline ?? {})]);
+  return [...previouslyChecked].filter((file) => files.has(file) && !checked.has(file)).map(
+    (file) => `${file}: 检查范围不得缩小；文件仍存在，必须保留在质量检查范围内。`,
+  );
 }
 
 async function check() {
   const { values: { base = 'HEAD', tree, report } } = parseArgs({
     options: { base: { type: 'string' }, tree: { type: 'string' }, report: { type: 'boolean' } },
   });
-  const list = tree
-    ? git(['ls-tree', '--name-only', '-r', '-z', tree])
-    : git(['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
-  const files = [...new Set(list.split('\0').filter(Boolean))];
+  const files = tree ? treePaths(tree) : paths(git(['ls-files', '-z', '--cached', '--others', '--exclude-standard']));
+  if (!tree) {
+    for (const file of files) {
+      if (!existsSync(join(root, file))) files.delete(file);
+    }
+  }
   const read = tree ? (file) => readBlob(tree, file) : (file) => readFileSync(join(root, file), 'utf8');
-  const scope = JSON.parse(read('tools/quality/wxml-scope.json'));
-  const { templates, scripts } = sources(files, read, scope);
+  const current = sources(files, read, JSON.parse(read(scopePath)));
+  const { templates, scripts } = current;
   const baseline = report ? {} : JSON.parse(read(baselinePath));
-  const previous = report ? {} : baseBaseline(base);
-  const problems = [];
+  const baseFiles = report ? new Set() : treePaths(base);
+  const readBase = (file) => readBlob(base, file);
+  const previous = baseFiles.has(baselinePath) ? JSON.parse(readBase(baselinePath)) : null;
+  const problems = report ? [] : checkScope(files, current, baseFiles, readBase, previous);
   const debt = {};
 
   function inspect(file, content, messages) {
@@ -65,11 +81,11 @@ async function check() {
   }
   for (const [file, digest] of Object.entries(baseline)) {
     if (debt[file] !== digest) {
-      problems.push(`${file}: 存量基线已过期或文件不在检查范围，请移除此条目。`);
+      problems.push(`${file}: 存量基线已过期，请在修复或删除文件后移除此条目。`);
     }
     const allowed = previous
       ? Object.hasOwn(previous, file) && previous[file] === digest
-      : files.includes(file) && hash(readBlob(initialSource, file)) === digest && hash(readBlob(base, file)) === digest;
+      : files.has(file) && baseFiles.has(file) && hash(readBlob(initialSource, file)) === digest && hash(readBase(file)) === digest;
     if (!allowed) problems.push(`${file}: 存量基线不得新增或更新豁免。`);
   }
   if (problems.length) throw new Error(problems.join('\n'));

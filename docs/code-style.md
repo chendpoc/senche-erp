@@ -8,7 +8,7 @@ npm --prefix tools run hooks:install
 npm --prefix tools run check
 ```
 
-`hooks:install` 将此仓库的 `core.hooksPath` 设为 `.githooks`。如果本地已有自定义 hooks，请先记录原值并在本地串接。pre-commit 用暂存树的工具、锁文件、配置和源码执行检查，依赖安装在临时目录，复用 npm 缓存。部分暂存时，用 `git diff --cached` 核对本次提交的内容。普通 `check` 读取本地工作树。Actions 独立检查 PR 的合并树（或 main 的提交树），用 PR 目标提交（或 push 前的提交）校验存量基线。
+`hooks:install` 将此仓库的 `core.hooksPath` 设为 `.githooks`。如果本地已有自定义 hooks，请先记录原值并在本地串接。pre-commit 用暂存树的工具、锁文件、配置和源码执行检查，依赖安装在临时目录，复用 npm 缓存。部分暂存时，用 `git diff --cached` 核对本次提交的内容。普通 `check` 读取本地工作树。Actions 独立检查 PR 的合并树（或 main 的提交树），用 PR 目标提交（或 push 前的提交）校验检查范围和存量基线。
 
 ```sh
 npm --prefix tools run test:quality
@@ -29,6 +29,8 @@ node --test tests/*.test.js tests/e2e/*.test.js
 PR #5 合并提交 `9e07c1bfeeef58a3bef5a1ce1b65c1a363654a49` 有 490 个跟踪的 WXML。`app.json` 注册了样品库、样品档案、样品登记和签收入库，样品库引用样品卡，共 5 个自有模板。`tools/quality/wxml-scope.json` 记录剩余 TDesign 镜像和示例目录，包括 `pages/home/`、`pages/action-sheet/`、`components/demo-block/`、`demos/`。其中 394 个是示例或镜像模板，91 个在跟踪的 `miniprogram_npm/`。工具也排除 `vendor/`、第三方依赖和构建产物目录。
 
 检查从 `app.json` 主包及分包入口开始，跟随本地 `usingComponents`、组件默认实现及 WXML 的 `import` / `include`。新增独立自有模板需登记到 `ownUnregisteredTemplates`。入口可达的自有模板和同名脚本优先纳入，即使引用位于示例目录。
+
+hook 和 CI 都按对照提交的入口及范围配置计算原检查清单。仍存在的受检文件必须继续受检，移出入口的自有模板若保留，需登记到 `ownUnregisteredTemplates`。目标提交尚无质量配置时，从上述固定主分支提交推导旧镜像目录，再按目标提交自己的入口算出原检查清单。实际删除的文件可退出范围，同时清理其存量基线条目。
 
 JS/TS 使用 ESLint 检查未定义 JS 变量、不可达代码、重复键、未使用变量等语义规则。TS 使用专用解析器及规则，类型检查和编译随云函数迁移接入。WXML 布局和 JS/TS 语义分别检查。
 
