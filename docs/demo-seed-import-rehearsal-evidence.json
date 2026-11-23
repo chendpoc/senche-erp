@@ -1,0 +1,946 @@
+{
+  "ok": true,
+  "sha": "a0e5c7066f22bad047ef46738bdf43ea1296af1c",
+  "shaSubject": "Integrate merged archive deduplication into the isolated demo",
+  "tree": "scripts/demo/.out/pinned-a0e5c7066f22",
+  "runId": "demo-20261123",
+  "target": {
+    "appId": "wxdbd4937796c689f8",
+    "envId": "cloud1-d1gwqdgc1e2160a77",
+    "functionName": "sencheWarehouseDemo",
+    "collection": "senche_demo_warehouse",
+    "document": "demo-20261123",
+    "fingerprint": "a5aa78e211f9518980ac30a669d54a171a65574536724ca576cc625dc3450f7b",
+    "imageDirectory": "senche-demo/20261123/",
+    "isolated": true
+  },
+  "sharedTarget": {
+    "appId": "wxdbd4937796c689f8",
+    "envId": "cloud1-d1gwqdgc1e2160a77",
+    "functionName": "sencheWarehouse",
+    "collection": "senche_warehouse",
+    "document": "main",
+    "fingerprint": "c1d72ea26c4bb0b4590c464da9d7424a87d593f599ae06884530eff2f753cda7"
+  },
+  "expected": {
+    "digest": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+    "bytes": 46863,
+    "summary": {
+      "users": 4,
+      "activeUsers": 3,
+      "admins": 1,
+      "buyers": 2,
+      "shelves": 3,
+      "types": 8,
+      "parcels": 9,
+      "samples": 8,
+      "activeSamples": 7,
+      "archivedSamples": 1,
+      "receipts": 7,
+      "arrivals": 1,
+      "units": 19,
+      "unitStatus": {
+        "stored": 16,
+        "consumed": 1,
+        "returned": 1,
+        "scrapped": 1
+      },
+      "stock": 16,
+      "exceptions": 6,
+      "openExceptions": 3,
+      "resolvedExceptions": 3,
+      "logs": 43,
+      "commands": 7
+    },
+    "six": [
+      {
+        "code": "SY-155",
+        "name": "柔软云感洁面巾",
+        "declared": 2,
+        "received": 2,
+        "shortfall": 0,
+        "effectiveArrivals": 2,
+        "unfilled": 0,
+        "overReceived": 0,
+        "settled": true,
+        "archived": true
+      },
+      {
+        "code": "SY-148",
+        "name": "积雪草舒缓面膜",
+        "declared": 3,
+        "received": 3,
+        "shortfall": 0,
+        "effectiveArrivals": 3,
+        "unfilled": 0,
+        "overReceived": 0,
+        "settled": true,
+        "archived": false
+      },
+      {
+        "code": "SY-137",
+        "name": "冷萃乌龙茶包",
+        "declared": 5,
+        "received": 4,
+        "shortfall": 1,
+        "effectiveArrivals": 5,
+        "unfilled": 0,
+        "overReceived": 0,
+        "settled": true,
+        "archived": false
+      },
+      {
+        "code": "SY-129",
+        "name": "白茶香氛洗手液",
+        "declared": 3,
+        "received": 3,
+        "shortfall": 0,
+        "effectiveArrivals": 3,
+        "unfilled": 0,
+        "overReceived": 0,
+        "settled": true,
+        "archived": false
+      },
+      {
+        "code": "SY-119",
+        "name": "磨砂玻璃冷水壶",
+        "declared": 4,
+        "received": 4,
+        "shortfall": 0,
+        "effectiveArrivals": 4,
+        "unfilled": 0,
+        "overReceived": 0,
+        "settled": true,
+        "archived": false
+      },
+      {
+        "code": "SY-112",
+        "name": "棉麻抽绳收纳袋",
+        "declared": 5,
+        "received": 2,
+        "shortfall": 0,
+        "effectiveArrivals": 2,
+        "unfilled": 3,
+        "overReceived": 0,
+        "settled": false,
+        "archived": false
+      },
+      {
+        "code": "SY-109",
+        "name": "原味燕麦曲奇礼盒",
+        "declared": 4,
+        "received": 0,
+        "shortfall": 0,
+        "effectiveArrivals": 0,
+        "unfilled": 4,
+        "overReceived": 0,
+        "settled": false,
+        "archived": false
+      },
+      {
+        "code": "SY-106",
+        "name": "轻量随行保温杯",
+        "declared": 3,
+        "received": 0,
+        "shortfall": 0,
+        "effectiveArrivals": 0,
+        "unfilled": 3,
+        "overReceived": 0,
+        "settled": false,
+        "archived": false
+      }
+    ]
+  },
+  "baseline": {
+    "document": "demo-20261123",
+    "revision": 12,
+    "note": "模拟导入前状态：人员与库位已存在、业务数据为空、无本批 demo 标识"
+  },
+  "simulated": {
+    "writtenRevision": 13,
+    "restoredRevision": 14,
+    "conflictRevision": 13,
+    "writes": [
+      {
+        "actor": "rehearsal-import",
+        "from": 12,
+        "to": 13
+      },
+      {
+        "actor": "rehearsal-restore",
+        "from": 13,
+        "to": 14
+      }
+    ]
+  },
+  "checks": [
+    {
+      "name": "固定 SHA 的演示目标与预演目标一致",
+      "expected": {
+        "appId": "wxdbd4937796c689f8",
+        "envId": "cloud1-d1gwqdgc1e2160a77",
+        "functionName": "sencheWarehouseDemo",
+        "collection": "senche_demo_warehouse",
+        "document": "demo-20261123",
+        "imageDirectory": "senche-demo/20261123/"
+      },
+      "actual": {
+        "appId": "wxdbd4937796c689f8",
+        "envId": "cloud1-d1gwqdgc1e2160a77",
+        "functionName": "sencheWarehouseDemo",
+        "collection": "senche_demo_warehouse",
+        "document": "demo-20261123",
+        "imageDirectory": "senche-demo/20261123/"
+      },
+      "ok": true
+    },
+    {
+      "name": "数据包摘要",
+      "expected": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+      "actual": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+      "ok": true
+    },
+    {
+      "name": "数据包字节数",
+      "expected": 46863,
+      "actual": 46863,
+      "ok": true
+    },
+    {
+      "name": "数据包通过固定 SHA 的全部契约校验",
+      "expected": {
+        "ok": true,
+        "failed": []
+      },
+      "actual": {
+        "ok": true,
+        "failed": []
+      },
+      "ok": true
+    },
+    {
+      "name": "数据包在 384 KiB 的 75% 准入线内",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "样品 / 单件 / 日志 / 异常 / 回执 / 补到 数量",
+      "expected": {
+        "users": 4,
+        "activeUsers": 3,
+        "admins": 1,
+        "buyers": 2,
+        "shelves": 3,
+        "types": 8,
+        "parcels": 9,
+        "samples": 8,
+        "activeSamples": 7,
+        "archivedSamples": 1,
+        "receipts": 7,
+        "arrivals": 1,
+        "units": 19,
+        "unitStatus": {
+          "stored": 16,
+          "consumed": 1,
+          "returned": 1,
+          "scrapped": 1
+        },
+        "stock": 16,
+        "exceptions": 6,
+        "openExceptions": 3,
+        "resolvedExceptions": 3,
+        "logs": 43,
+        "commands": 7
+      },
+      "actual": {
+        "users": 4,
+        "activeUsers": 3,
+        "admins": 1,
+        "buyers": 2,
+        "shelves": 3,
+        "types": 8,
+        "parcels": 9,
+        "samples": 8,
+        "activeSamples": 7,
+        "archivedSamples": 1,
+        "receipts": 7,
+        "arrivals": 1,
+        "units": 19,
+        "unitStatus": {
+          "stored": 16,
+          "consumed": 1,
+          "returned": 1,
+          "scrapped": 1
+        },
+        "stock": 16,
+        "exceptions": 6,
+        "openExceptions": 3,
+        "resolvedExceptions": 3,
+        "logs": 43,
+        "commands": 7
+      },
+      "ok": true
+    },
+    {
+      "name": "种子 payload 自带的 demo 标识与状态摘要一致",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "单件数等于常规实收＋结案后补到",
+      "expected": 19,
+      "actual": 19,
+      "ok": true
+    },
+    {
+      "name": "每条寄样都有追溯日志",
+      "expected": 0,
+      "actual": 0,
+      "ok": true
+    },
+    {
+      "name": "隔离目标与共享目标的指纹不同",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "隔离目标通过目标隔离守卫",
+      "expected": {
+        "isolated": true,
+        "reasons": []
+      },
+      "actual": {
+        "isolated": true,
+        "reasons": []
+      },
+      "ok": true
+    },
+    {
+      "name": "守卫拒绝共享集合",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "守卫拒绝共享文档名",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "守卫拒绝共享函数",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "无身份映射时拒绝",
+      "expected": "refused",
+      "actual": "refused",
+      "ok": true
+    },
+    {
+      "name": "身份槽位重复绑定被拒绝",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "身份槽位缺失被拒绝",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "目标快照文档 ID 不符时拒绝",
+      "expected": "refused",
+      "actual": "refused",
+      "ok": true
+    },
+    {
+      "name": "目标快照版本非法时拒绝",
+      "expected": "refused",
+      "actual": "refused",
+      "ok": true
+    },
+    {
+      "name": "摘要与内容不一致的种子被拒绝",
+      "expected": "refused",
+      "actual": "refused",
+      "ok": true
+    },
+    {
+      "name": "未授权时不写入并给出审核包",
+      "expected": "authorization-required",
+      "actual": "authorization-required",
+      "ok": true
+    },
+    {
+      "name": "审核包包含目标指纹、摘要、差异与写后核对项",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "授权指纹不符时拒绝",
+      "expected": "authorization-required",
+      "actual": "authorization-required",
+      "ok": true
+    },
+    {
+      "name": "授权未覆盖本次 runId 时拒绝",
+      "expected": "authorization-required",
+      "actual": "authorization-required",
+      "ok": true
+    },
+    {
+      "name": "授权已过期时拒绝",
+      "expected": "authorization-required",
+      "actual": "authorization-required",
+      "ok": true
+    },
+    {
+      "name": "目标存在未映射成员时拒绝并说明撤销访问",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "已授权但未确认写入时为 dry-run",
+      "expected": "dry-run",
+      "actual": "dry-run",
+      "ok": true
+    },
+    {
+      "name": "已授权确认写入时停在写入器缺口",
+      "expected": "blocked-not-implemented",
+      "actual": "blocked-not-implemented",
+      "ok": true
+    },
+    {
+      "name": "预检差异覆盖全部待导入业务数据",
+      "expected": {
+        "samples": 8,
+        "units": 19,
+        "logs": 43,
+        "receipts": 7,
+        "exceptions": 6,
+        "arrivals": 1
+      },
+      "actual": {
+        "samples": 8,
+        "units": 19,
+        "logs": 43,
+        "receipts": 7,
+        "exceptions": 6,
+        "arrivals": 1
+      },
+      "ok": true
+    },
+    {
+      "name": "写入前置准入通过",
+      "expected": {
+        "allowed": true,
+        "reasons": []
+      },
+      "actual": {
+        "allowed": true,
+        "reasons": []
+      },
+      "ok": true
+    },
+    {
+      "name": "预检返回的差异与状态可用于授权",
+      "expected": "dry-run",
+      "actual": "dry-run",
+      "ok": true
+    },
+    {
+      "name": "带版本条件的模拟写入成功且只涨一个版本",
+      "expected": {
+        "ok": true,
+        "from": 12,
+        "to": 13
+      },
+      "actual": {
+        "ok": true,
+        "from": 12,
+        "to": 13
+      },
+      "ok": true
+    },
+    {
+      "name": "写后读数：版本递增",
+      "expected": 13,
+      "actual": 13,
+      "ok": true
+    },
+    {
+      "name": "写后读数：摘要与种子一致",
+      "expected": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+      "actual": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+      "ok": true
+    },
+    {
+      "name": "写后读数：契约校验通过",
+      "expected": {
+        "ok": true,
+        "failed": []
+      },
+      "actual": {
+        "ok": true,
+        "failed": []
+      },
+      "ok": true
+    },
+    {
+      "name": "写后读数：样品 / 单件 / 日志 / 异常 / 回执 / 补到 数量",
+      "expected": {
+        "users": 4,
+        "activeUsers": 3,
+        "admins": 1,
+        "buyers": 2,
+        "shelves": 3,
+        "types": 8,
+        "parcels": 9,
+        "samples": 8,
+        "activeSamples": 7,
+        "archivedSamples": 1,
+        "receipts": 7,
+        "arrivals": 1,
+        "units": 19,
+        "unitStatus": {
+          "stored": 16,
+          "consumed": 1,
+          "returned": 1,
+          "scrapped": 1
+        },
+        "stock": 16,
+        "exceptions": 6,
+        "openExceptions": 3,
+        "resolvedExceptions": 3,
+        "logs": 43,
+        "commands": 7
+      },
+      "actual": {
+        "users": 4,
+        "activeUsers": 3,
+        "admins": 1,
+        "buyers": 2,
+        "shelves": 3,
+        "types": 8,
+        "parcels": 9,
+        "samples": 8,
+        "activeSamples": 7,
+        "archivedSamples": 1,
+        "receipts": 7,
+        "arrivals": 1,
+        "units": 19,
+        "unitStatus": {
+          "stored": 16,
+          "consumed": 1,
+          "returned": 1,
+          "scrapped": 1
+        },
+        "stock": 16,
+        "exceptions": 6,
+        "openExceptions": 3,
+        "resolvedExceptions": 3,
+        "logs": 43,
+        "commands": 7
+      },
+      "ok": true
+    },
+    {
+      "name": "写后读数：六数与预检一致",
+      "expected": [
+        {
+          "code": "SY-155",
+          "name": "柔软云感洁面巾",
+          "declared": 2,
+          "received": 2,
+          "shortfall": 0,
+          "effectiveArrivals": 2,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": true
+        },
+        {
+          "code": "SY-148",
+          "name": "积雪草舒缓面膜",
+          "declared": 3,
+          "received": 3,
+          "shortfall": 0,
+          "effectiveArrivals": 3,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": false
+        },
+        {
+          "code": "SY-137",
+          "name": "冷萃乌龙茶包",
+          "declared": 5,
+          "received": 4,
+          "shortfall": 1,
+          "effectiveArrivals": 5,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": false
+        },
+        {
+          "code": "SY-129",
+          "name": "白茶香氛洗手液",
+          "declared": 3,
+          "received": 3,
+          "shortfall": 0,
+          "effectiveArrivals": 3,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": false
+        },
+        {
+          "code": "SY-119",
+          "name": "磨砂玻璃冷水壶",
+          "declared": 4,
+          "received": 4,
+          "shortfall": 0,
+          "effectiveArrivals": 4,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": false
+        },
+        {
+          "code": "SY-112",
+          "name": "棉麻抽绳收纳袋",
+          "declared": 5,
+          "received": 2,
+          "shortfall": 0,
+          "effectiveArrivals": 2,
+          "unfilled": 3,
+          "overReceived": 0,
+          "settled": false,
+          "archived": false
+        },
+        {
+          "code": "SY-109",
+          "name": "原味燕麦曲奇礼盒",
+          "declared": 4,
+          "received": 0,
+          "shortfall": 0,
+          "effectiveArrivals": 0,
+          "unfilled": 4,
+          "overReceived": 0,
+          "settled": false,
+          "archived": false
+        },
+        {
+          "code": "SY-106",
+          "name": "轻量随行保温杯",
+          "declared": 3,
+          "received": 0,
+          "shortfall": 0,
+          "effectiveArrivals": 0,
+          "unfilled": 3,
+          "overReceived": 0,
+          "settled": false,
+          "archived": false
+        }
+      ],
+      "actual": [
+        {
+          "code": "SY-155",
+          "name": "柔软云感洁面巾",
+          "declared": 2,
+          "received": 2,
+          "shortfall": 0,
+          "effectiveArrivals": 2,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": true
+        },
+        {
+          "code": "SY-148",
+          "name": "积雪草舒缓面膜",
+          "declared": 3,
+          "received": 3,
+          "shortfall": 0,
+          "effectiveArrivals": 3,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": false
+        },
+        {
+          "code": "SY-137",
+          "name": "冷萃乌龙茶包",
+          "declared": 5,
+          "received": 4,
+          "shortfall": 1,
+          "effectiveArrivals": 5,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": false
+        },
+        {
+          "code": "SY-129",
+          "name": "白茶香氛洗手液",
+          "declared": 3,
+          "received": 3,
+          "shortfall": 0,
+          "effectiveArrivals": 3,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": false
+        },
+        {
+          "code": "SY-119",
+          "name": "磨砂玻璃冷水壶",
+          "declared": 4,
+          "received": 4,
+          "shortfall": 0,
+          "effectiveArrivals": 4,
+          "unfilled": 0,
+          "overReceived": 0,
+          "settled": true,
+          "archived": false
+        },
+        {
+          "code": "SY-112",
+          "name": "棉麻抽绳收纳袋",
+          "declared": 5,
+          "received": 2,
+          "shortfall": 0,
+          "effectiveArrivals": 2,
+          "unfilled": 3,
+          "overReceived": 0,
+          "settled": false,
+          "archived": false
+        },
+        {
+          "code": "SY-109",
+          "name": "原味燕麦曲奇礼盒",
+          "declared": 4,
+          "received": 0,
+          "shortfall": 0,
+          "effectiveArrivals": 0,
+          "unfilled": 4,
+          "overReceived": 0,
+          "settled": false,
+          "archived": false
+        },
+        {
+          "code": "SY-106",
+          "name": "轻量随行保温杯",
+          "declared": 3,
+          "received": 0,
+          "shortfall": 0,
+          "effectiveArrivals": 0,
+          "unfilled": 3,
+          "overReceived": 0,
+          "settled": false,
+          "archived": false
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "写后读数：成员映射覆盖四个槽位且不含未登记身份",
+      "expected": {
+        "count": 4,
+        "userIds": [
+          "admin",
+          "user-101",
+          "user-102",
+          "user-103"
+        ],
+        "outsiderMember": false
+      },
+      "actual": {
+        "count": 4,
+        "userIds": [
+          "admin",
+          "user-101",
+          "user-102",
+          "user-103"
+        ],
+        "outsiderMember": false
+      },
+      "ok": true
+    },
+    {
+      "name": "写后读数：容量仍在上限内",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "同版本同成员重复导入为 no-op",
+      "expected": "no-op",
+      "actual": "no-op",
+      "ok": true
+    },
+    {
+      "name": "重复导入不产生写入：revision 与摘要不变",
+      "expected": {
+        "revision": 13,
+        "digest": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+        "writes": 1
+      },
+      "actual": {
+        "revision": 13,
+        "digest": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+        "writes": 1
+      },
+      "ok": true
+    },
+    {
+      "name": "版本冲突时停止写入",
+      "expected": {
+        "ok": false,
+        "status": "revision-conflict",
+        "actualRevision": 13
+      },
+      "actual": {
+        "ok": false,
+        "status": "revision-conflict",
+        "actualRevision": 13
+      },
+      "ok": true
+    },
+    {
+      "name": "版本冲突后不覆盖他人写入",
+      "expected": {
+        "revision": 13,
+        "digest": "6a4da63d53e7ebfda2e43a342d63b4a82007eea72e79f73a1b60be84f5b7656c",
+        "writes": 1
+      },
+      "actual": {
+        "revision": 13,
+        "digest": "6a4da63d53e7ebfda2e43a342d63b4a82007eea72e79f73a1b60be84f5b7656c",
+        "writes": 1
+      },
+      "ok": true
+    },
+    {
+      "name": "写入前置准入同样拦住版本漂移",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "本批范围内的改动允许恢复固定快照",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "恢复声明保留审计并要求备份",
+      "expected": {
+        "keepsAudit": true,
+        "backupRequired": true
+      },
+      "actual": {
+        "keepsAudit": true,
+        "backupRequired": true
+      },
+      "ok": true
+    },
+    {
+      "name": "恢复写入带版本条件并只涨一个版本",
+      "expected": {
+        "ok": true,
+        "from": 13,
+        "to": 14
+      },
+      "actual": {
+        "ok": true,
+        "from": 13,
+        "to": 14
+      },
+      "ok": true
+    },
+    {
+      "name": "恢复后回到固定快照",
+      "expected": {
+        "digest": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+        "logs": 43,
+        "deepEqual": true
+      },
+      "actual": {
+        "digest": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+        "logs": 43,
+        "deepEqual": true
+      },
+      "ok": true
+    },
+    {
+      "name": "含种子之外样品时拒绝恢复",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "恢复会移除审计时拒绝",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "缺少本批 demo 标识时拒绝恢复",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    }
+  ],
+  "gaps": [
+    {
+      "key": "isolation-guard",
+      "detail": "固定 SHA 的 apply 仍会为共享目标 sencheWarehouse/senche_warehouse/main 生成预检（状态 authorization-required）；隔离只能靠调用方传对 --target，写入器落地前必须加上 writeGate 的目标隔离判定"
+    },
+    {
+      "key": "snapshot-parse",
+      "detail": "非法快照 JSON 直接抛出（Expected property name or '}' in JSON at position 1 (line 1 column 2)）而不是返回 refused；真实导入应把它归为拒绝原因"
+    },
+    {
+      "key": "unsupported",
+      "detail": "数据包明确不覆盖：借出 / 归还（无独立借还模型与命令；不得用领用冒充）；样品图片（需授权目标环境真实上传取得 fileID；不得用公网占位图）；运行时新建库位（无库位命令；本次以配置种子提供 3 个库位）；移位（无移位命令；本次不提供）"
+    }
+  ],
+  "blockers": [
+    {
+      "key": "identities",
+      "detail": "真实身份绑定：admin/buyerA/buyerB/disabled 四个槽位需填真实 OpenID，admin 必须与云端既有管理员一致；未登记账号不得入库。目前账号 B 尚不是演示仓库成员。"
+    },
+    {
+      "key": "images",
+      "detail": "图片引用：种子不含 fileID，需在授权桶 senche-demo/20261123/ 上传后回填，或确认演示不含图片。"
+    },
+    {
+      "key": "current-revision",
+      "detail": "专用文档 senche_demo_warehouse/demo-20261123 的当前 revision 必须在写入前现场读取；导入是整文档替换，会移除文档里不在种子内的行（含两账号烟测行）。"
+    },
+    {
+      "key": "exclusive-window",
+      "detail": "导入与两账号真机测试不能同时进行：先导出测试证据再导入，或导入后再开测，避免互相覆盖。"
+    },
+    {
+      "key": "writer",
+      "detail": "受控写入器未实现：apply 授权预检通过后返回 blocked-not-implemented，缺少写前备份、revision CAS 与写后核对的云端适配层。"
+    },
+    {
+      "key": "authorization",
+      "detail": "需要授权文件：目标指纹、runId、到期时间、批准人与理由，缺一项即停在写前。"
+    }
+  ]
+}
