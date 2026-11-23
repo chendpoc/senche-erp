@@ -7,7 +7,7 @@ const path = require('node:path');
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
 
 // 原样 main@4d48cf0 的两份源码：哈希不符就说明快照被改写，回归失去意义
-const FIXTURE = path.join(__dirname, 'fixtures', 'legacy-4d48cf0');
+const FIXTURE = path.join(path.dirname(module.filename), 'fixtures', 'legacy-4d48cf0');
 const SNAPSHOT = {
   'handler.js.txt': '0f575cfe4739bf902cb7be9bcfc5b5d519b46718dca26e0ccc153d92e195c147',
   'warehouse.js.txt': 'abe1a7751ab18fbb2ddbb39fca54b2f45bdabd1136fc6b10bdfe29031491f439',
