@@ -12,18 +12,27 @@ const photo = 'wxfile://private-photo.jpg';
 const jpeg = Buffer.from([255, 216, 255]).toString('base64');
 
 // 页面级 harness：wx 存储与云调用都是真实的，云函数是本机内存文档上的真实 handler
-function harness() {
+function harness(release) {
   let doc = { revision: 0, bootstrapOpenId: admin };
   let online = true;
   let failWrites = false;
   let appId = APP_ID;
   let openId = admin;
   const store = new Map();
+  const photos = new Map();
+  const prefix = release ? 'cloud://' + release.envId + '.bucket/' : imagePrefix;
+  const envId = release?.envId || 'isolated-test-env';
   const modals = []; const sheets = []; const notifications = []; const navigations = []; const seenModals = [];
   const handler = createHandler({
     allowLegacyEnrollment: true,
-    filePrefix: imagePrefix,
-    upload: async (path) => imagePrefix + path,
+    demoRelease: release,
+    imageDirectory: release?.imageDirectory,
+    target: release ? () => release : undefined,
+    env: release ? { SENCHE_DEMO_DIRECT_UPLOAD: '1', SENCHE_WAREHOUSE_SIGNING_KEY: 'direct-upload-fixture' } : undefined,
+    filePrefix: prefix,
+    upload: async (path, bytes) => { photos.set(prefix + path, bytes); return prefix + path; },
+    download: async (id) => photos.get(id),
+    temporaryUrls: async (ids) => ids.map((id) => photos.has(id) ? 'https://example.test/photo' : ''),
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       if (doc.revision !== revision) return false;
@@ -48,7 +57,7 @@ function harness() {
       init() {},
       callFunction: async ({ data }) => {
         if (!online) throw new Error('network down');
-        return { result: await handler(data, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' }) };
+        return { result: await handler(data, { OPENID: openId, APPID: appId, ENV: envId }) };
       },
     },
   };
@@ -62,7 +71,7 @@ function harness() {
     if (action === 'saveSample' && !scoped[1] && scoped[3] && typeof scoped[3] === 'object' && !scoped[3].scope) scoped[3] = { ...scoped[3], scope };
     if (action === 'reviewCreate' && scoped[2] && typeof scoped[2] === 'object' && !scoped[2].scope) scoped[2] = { ...scoped[2], scope };
     if ((action === 'getCreateRequestResult' || action === 'sealCreateRequest') && scoped.length < 2) scoped[1] = scope;
-    return handler({ action, args: scoped }, { OPENID: who, APPID: APP_ID, ENV: 'isolated-test-env' });
+    return handler({ action, args: scoped, sourceSha: release?.sourceSha }, { OPENID: who, APPID: APP_ID, ENV: envId });
   };
   async function run(who, action, ...args) {
     const result = await call(who, action, ...args);
@@ -93,7 +102,7 @@ function harness() {
   }
   const payload = () => JSON.parse(doc.payload);
   return {
-    api, page, run, call, store, modals, sheets, notifications, navigations, seenModals,
+    api, page, run, call, store, photos, prefix, modals, sheets, notifications, navigations, seenModals,
     doc: () => doc, state: () => payload().state, requests: () => payload().createRequests,
     online: (value) => { online = value; },
     failWrites: (value) => { failWrites = value; },
@@ -489,6 +498,82 @@ test('a 5 MB photo is compressed to the actual byte limit and keeps its original
   assert.ok(saved[0].images[0].startsWith(imagePrefix));
   const reopened = await h.api.getSample(saved[0].id);
   assert.deepEqual(reopened.sample.images, saved[0].images);
+});
+
+test('demo streams the original near-5 MB photo to storage and retries against one sample', async (t) => {
+  const release = { ...require('../config/demo-target.json'), sourceSha: 'a'.repeat(40) };
+  const oldConfig = { ...config };
+  Object.assign(config, release);
+  t.after(() => {
+    for (const key of Object.keys(release)) delete config[key];
+    Object.assign(config, oldConfig);
+  });
+  const h = harness(release);
+  await h.api.getSnapshot();
+  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  h.setOpenId(buyer);
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '直传标签图', trackingNo: 'PHOTO-DIRECT', images: [photo] });
+  chooseNewArchive(p);
+  const original = structuredClone(p.data.form);
+  const bytes = Buffer.alloc(4_999_999, 12);
+  bytes.set([255, 216, 255]);
+  wx.getFileSystemManager = () => ({
+    stat({ success }) { success({ stats: { size: bytes.length } }); },
+    readFile({ filePath, encoding, length, success }) {
+      assert.equal(filePath, photo);
+      assert.equal(encoding, undefined);
+      assert.equal(length, 8);
+      success({ data: Uint8Array.from(bytes.subarray(0, 8)).buffer });
+    },
+  });
+  let uploads = 0;
+  wx.cloud.uploadFile = async ({ cloudPath, filePath, config: target }) => {
+    assert.equal(target.env, release.envId);
+    assert.equal(filePath, photo);
+    assert.ok(cloudPath.startsWith(release.imageDirectory + 'incoming/' + accountOf(buyer) + '/'));
+    if (++uploads === 1) throw { errCode: -502002 };
+    const fileID = h.prefix + cloudPath;
+    h.photos.set(fileID, bytes);
+    return { fileID };
+  };
+  const actual = wx.cloud.callFunction;
+  let saves = 0;
+  let savedId;
+  wx.cloud.callFunction = async (input) => {
+    const { action, args } = input.data;
+    assert.notEqual(action, 'uploadImage');
+    assert.ok(Buffer.byteLength(JSON.stringify(args)) < 4096);
+    const response = await actual(input);
+    if (action === 'saveSample') {
+      assert.equal(++saves, 1);
+      assert.equal(args[2], p.data.requestId);
+      assert.match(args[0].images[0], /\/direct\//);
+      assert.equal(response.result.ok, true, response.result.message);
+      savedId = response.result.data.id;
+      throw { errCode: -502002 };
+    }
+    return response;
+  };
+  await p.submit();
+  const requestId = p.data.requestId;
+  assert.ok(requestId);
+  assert.deepEqual(p.data.form, original);
+  assert.equal(JSON.parse(p.data.failureDiagnostic).action, 'uploadFile');
+  assert.equal(h.state().samples.length, 0);
+  await p.submit();
+  assert.equal(p.data.pending.requestId, requestId);
+  assert.match(p.data.error, /保存结果未确认/);
+  await p.submit();
+  assert.equal(saves, 1);
+  assert.equal(uploads, 2);
+  assert.equal(h.state().samples.length, 1);
+  assert.equal(h.api.readPendingMarker().exists, false);
+  h.setOpenId(admin);
+  const reopened = await h.api.getSample(savedId);
+  assert.deepEqual(reopened.sample.imageUrls, ['https://example.test/photo']);
+  assert.deepEqual(h.photos.get(reopened.sample.images[0]), bytes);
 });
 
 test('an ambiguous save result after photo upload is reconciled without reupload or duplicate creation', async () => {

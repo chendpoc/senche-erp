@@ -1,11 +1,36 @@
 const cloud = require('wx-server-sdk');
+const https = require('node:https');
 const { createHandler, configuredTarget } = require('./handler');
+const { MAX_PHOTO_BYTES } = require('./photo-upload');
 const demoRelease = require('./demo-release.json');
 const deployment = demoRelease || configuredTarget();
 const runningFunction = process.env.SCF_FUNCTIONNAME;
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const database = cloud.database();
 const collection = () => database.collection(deployment.collection);
+function readPhotoUrl(url) {
+  return new Promise((resolve, reject) => {
+    const request = https.get(url, { timeout: 5000 }, async (response) => {
+      if (response.statusCode !== 200 || Number(response.headers['content-length']) > MAX_PHOTO_BYTES) {
+        response.destroy();
+        resolve(null);
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      try {
+        for await (const chunk of response) {
+          size += chunk.length;
+          if (size > MAX_PHOTO_BYTES) { response.destroy(); resolve(null); return; }
+          chunks.push(chunk);
+        }
+        resolve(Buffer.concat(chunks, size));
+      } catch (error) { reject(error); }
+    });
+    request.on('timeout', () => request.destroy(new Error('photo download timed out')));
+    request.on('error', reject);
+  });
+}
 const handler = createHandler({
   demoRelease,
   imageDirectory: demoRelease ? demoRelease.imageDirectory : undefined,
@@ -25,6 +50,13 @@ const handler = createHandler({
   },
   async upload(path, fileContent) {
     return (await cloud.uploadFile({ cloudPath: path, fileContent })).fileID;
+  },
+  async download(fileID) {
+    const { fileList } = await cloud.getTempFileURL({ fileList: [{ fileID, maxAge: 60 }] });
+    const file = fileList.find((item) => item.fileID === fileID);
+    if (file?.status !== 0 || !file.tempFileURL) return null;
+    // Only use the platform-issued URL. Do not follow redirects or accept a client-provided URL.
+    return readPhotoUrl(file.tempFileURL);
   },
   async temporaryUrls(fileList) {
     const result = await cloud.getTempFileURL({ fileList });

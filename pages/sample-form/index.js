@@ -388,7 +388,7 @@ async function send(page, fields) {
   if (!pageAlive(page)) return { unloaded: true };
   let saved;
   try {
-    saved = await api.saveSample(fields, page.data.id, creating ? requestId : '', creating ? { intent, review, scope: page.data.workspace } : undefined);
+    saved = await api.saveSample(fields, page.data.id, requestId, creating ? { intent, review, scope: page.data.workspace } : undefined);
   } catch (error) {
     // 普通业务拒绝只证明这一次调用没写入：原号与冻结参数一律保留，改稿必须在服务端封存原号之后
     // 服务端回「范围不符」等于本轮归属已失效：整页作废并保持冻结
@@ -609,9 +609,9 @@ Page(guardPage({
           if (blocked) { pageError(this, blocked); return; }
           // 发出前先核实原号：只有服务端确认没有终态才继续用同一编号提交
           if (this.data.pending && await resolvePending(this)) return;
-          if (!this.data.requestId) this.setData({ requestId: newRequestId() });
         }
         if (this.unloaded) return;
+        if (!this.data.requestId) this.setData({ requestId: newRequestId() });
         const base = { ...this.data.form, supplier: this.data.form.supplier.trim(), trackingNo: this.data.form.trackingNo.trim(), spec: this.data.form.spec.trim(), quantity: Number(this.data.form.quantity) };
         if (api.uploadImages) {
           this.uploaded = this.uploaded || new Map();
@@ -623,7 +623,7 @@ Page(guardPage({
                 if (result?.node) resolve(result.node);
                 else reject(new Error('photo canvas unavailable'));
               }).exec();
-            }));
+            }), { requestId: this.data.requestId, sampleId: this.data.id, scope: this.data.workspace });
           } catch (error) {
             const { origin } = error?.diagnostic || {};
             if (origin === 'local') {
