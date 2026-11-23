@@ -118,19 +118,25 @@ function exceptionView(s, e) {
   const u = s.users.find((v) => v.id === e.assigneeId);
   return { ...clone(e), assigneeName: u ? u.name : '', notes: clone(e.notes || []) };
 }
+// 档案标识与带档案编号前缀的单件编号按同一查阅资格脱敏：读出口（寄样视图、货架扫码）共用这一处规则
+function typeFieldsHidden(s, typeId, viewer) {
+  return !typeVisible(s, s.types.find((row) => row.id === typeId), viewer);
+}
 function view(s, v) {
   const u = current(s); const sensitive = u.role === 'admin'; const logistics = own(s, v);
   const copy = clone(v); const t = s.types.find((a) => a.id === v.typeId);
-  // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露其编号
-  copy.typeCode = typeVisible(s, t, u) ? t.code : '';
-  copy.typeReadable = typeVisible(s, t, u);
+  // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露档案关联 ID 与编号
+  const typeReadable = typeVisible(s, t, u);
+  copy.typeCode = typeReadable ? t.code : '';
+  copy.typeId = typeReadable ? v.typeId : '';
+  copy.typeReadable = typeReadable;
   copy.ownerName = s.users.find((a) => a.id === v.ownerId).name;
   copy.submitterName = s.users.find((a) => a.id === v.submitterId).name;
   copy.statusLabel = STATUSES[v.status]; copy.statusTheme = { pending: 'warning', transit: 'primary', stored: 'success' }[v.status];
   copy.canEdit = own(s, v); copy.canReceive = sensitive && v.status === 'transit' && !v.settled;
   copy.sensitiveVisible = sensitive; copy.logisticsVisible = logistics;
   copy.receivedQuantity = received(s, v); copy.remainingQuantity = remaining(s, v); copy.receivableQuantity = copy.remainingQuantity; copy.historicalGap = v.quantity - copy.receivedQuantity;
-  copy.units = s.units.filter((a) => a.sampleId === v.id).map((a) => ({ ...a, shelfName: (s.shelves.find((b) => b.id === a.shelfId) || {}).name || '', statusLabel: { stored: '在库', consumed: '已消耗', returned: '已退样', scrapped: '已报废' }[a.status] }));
+  copy.units = s.units.filter((a) => a.sampleId === v.id).map((a) => ({ ...a, ...(typeReadable ? {} : { typeId: '', code: '' }), shelfName: (s.shelves.find((b) => b.id === a.shelfId) || {}).name || '', statusLabel: { stored: '在库', consumed: '已消耗', returned: '已退样', scrapped: '已报废' }[a.status] }));
   copy.stockQuantity = copy.units.filter((a) => a.status === 'stored').length;
   copy.receipts = clone(s.receipts.filter((a) => a.sampleId === v.id));
   copy.exceptions = s.exceptions.filter((a) => a.sampleId === v.id && (logistics || a.assigneeId === u.id)).map((a) => { const e = exceptionView(s, a); if (!logistics) delete e.parcelId; return e; });
@@ -310,7 +316,11 @@ const api = {
     const reader = current(s);
     const readable = (sample) => reader.role === 'admin' || sample.ownerId === reader.id ||
       typeVisible(s, s.types.find((a) => a.id === sample.typeId), reader);
-    const result = { kind: t ? 'type' : 'shelf', units: clone(units.map((a) => ({ id: a.id, code: a.code, typeId: a.typeId, shelfId: a.shelfId, status: a.status }))), samples: s.samples.filter((a) => (!a.deleted || current(s).role === 'admin') && readable(a) && (t ? a.typeId === t.id : units.some((un) => un.sampleId === a.id))).map((a) => view(s, a)) };
+    const result = { kind: t ? 'type' : 'shelf', units: clone(units.map((a) => {
+      // 单件编号带档案编号前缀：与寄样视图同一规则，无权查阅时只留物理归属，不留档案标识
+      const hidden = typeFieldsHidden(s, a.typeId, reader);
+      return { id: a.id, code: hidden ? '' : a.code, typeId: hidden ? '' : a.typeId, shelfId: a.shelfId, status: a.status };
+    })), samples: s.samples.filter((a) => (!a.deleted || current(s).role === 'admin') && readable(a) && (t ? a.typeId === t.id : units.some((un) => un.sampleId === a.id))).map((a) => view(s, a)) };
     if (t) { result.typeId = t.id; result.type = { ...t, stockQuantity: units.length }; } else result.shelfId = shelf.id;
     return result;
   },

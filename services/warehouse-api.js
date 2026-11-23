@@ -141,8 +141,8 @@ api.savePendingCreate = ({ workspace, requestId, intent, review, fields }) => {
     v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
     // 同一内容的重发累加次数：核对令牌变化不重置，便于看出该号被发送过几次
     attempts: sameContent ? existing.attempts + 1 : 1,
-    // 新槽默认按「可能已发出」处理：只有观察到本次零写入的回包才能清掉未知标记
-    unresolved: existing ? existing.unresolved : true,
+    // 落盘即「即将发出／已发出」：每次写槽都重新冻结，只有观察到本次回包的零写入才能解开
+    unresolved: true,
   };
   wx.setStorageSync(key, entry);
   rememberKey(key);

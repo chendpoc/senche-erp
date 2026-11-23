@@ -8,28 +8,32 @@ const PLACEHOLDER = '请选择已有规格档案或新建';
 const OTHER_SCOPE_HINT = '本机存在其他账号或工作区的待核实寄样提交。切换回原账号并联网后才能核对；本次不会代其提交、重试或结束。';
 const newRequestId = () => 'create-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 const CREATE_PROTOCOL = 2;
-const SCOPE_CHANGED = '当前账号、工作区或云函数版本已变化，请重新进入页面后核对原编号';
+const SCOPE_CHANGED = '当前账号、工作区或云函数版本已变化，请退出并重新进入本页后再操作';
+const PAUSE_HINT = '建档已暂停，请联系管理员后再提交；原编号仍可核实或结束';
 
-// 每个建档动作都只对同一轮确认的范围有效：工作区、成员、已验证账号与协议版本任一变化都停下
+// 页面打开时确认的归属是固定的：工作区、成员与已验证账号一次写下，之后任何动作都只对这一轮有效
 function sameScope(a, b) {
   return Boolean(a && b && a.id === b.id && a.memberId === b.memberId && a.accountId === b.accountId);
 }
-// 回包也要带同一轮范围：没有回显或范围不同都当无法核实，不清槽也不换号
+// 回包也要带同一轮归属与兼容协议：缺回显、范围不同或协议过低都当无法核实，不清槽也不换号
 function echoScope(page, data) {
-  return Boolean(data && data.scope && sameScope(data.scope, page.data.workspace));
+  return Boolean(data && data.scope && sameScope(data.scope, page.data.workspace) &&
+    Number(data.createProtocol) >= CREATE_PROTOCOL);
 }
-// 逐动作确认：发送、核实、重放、封存之前重取快照，页面打开后换账号或云函数回滚都能发现
-async function confirmScope(page) {
+// 逐动作确认：每次发送与落地前重取快照。范围变化后整页作废并要求重进，不把新范围写回旧页面
+async function confirmScope(page, options = {}) {
   const confirmed = page.data.workspace;
   if (!confirmed) return SCOPE_CHANGED;
   let state;
   try { state = await api.getSnapshot(); } catch { return '无法确认当前账号范围，请联网后重试'; }
-  if (!sameScope(state.workspace, confirmed) || !(state.createProtocol >= CREATE_PROTOCOL)) {
-    page.setData({ workspace: state.workspace || null });
+  if (!sameScope(state.workspace, confirmed) || !(Number(state.createProtocol) >= CREATE_PROTOCOL)) {
+    page.setData({ stale: true });
     return SCOPE_CHANGED;
   }
-  if (state.createPaused) return '建档已暂停，请联系管理员后再提交';
-  return '';
+  // 停写只挡写入：核实与结束原号必须在停写期间照常可用，否则窗口内无法收敛
+  const paused = Boolean(state.createPaused);
+  if (paused !== page.data.createPaused) page.setData({ createPaused: paused });
+  return paused && options.writing ? PAUSE_HINT : '';
 }
 
 // 以下流程写在模块作用域：页面方法只做入口，内部步骤不经过 guardPage，错误按调用链上抛
@@ -52,7 +56,7 @@ async function openSaved(page, id, wasNew) {
   wx.redirectTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}&saved=1` });
 }
 
-// 原号只读核实：先验槽形状与范围，再按服务端终态处理；一次零写入回包不足以证明旧调用已终止
+// 原号只读核实：先验槽形状与归属，再按服务端终态处理；一次零写入回包不足以证明旧调用已终止
 async function resolvePending(page) {
   const pending = page.data.pending;
   if (!pending) return false;
@@ -107,14 +111,18 @@ async function replayPending(page) {
   if (!pending || typeof api.saveSample !== 'function') return true;
   const frozen = { fields: pending.fields, intent: pending.intent, review: pending.review || '' };
   for (let round = 0; round < 2; round += 1) {
+    // 重放也是一次发送：发出前重新确认同一归属与兼容协议，停写期间保持原号不动
+    const blocked = await confirmScope(page, { writing: true });
+    if (blocked) { page.setData({ error: blocked }); toast(blocked); return true; }
     let saved;
     try {
       saved = await api.saveSample(frozen.fields, '', pending.requestId, { intent: frozen.intent, review: frozen.review, scope: page.data.workspace });
     } catch (error) {
+      if (error && error.code === 'SCOPE') page.setData({ stale: true });
       toast(error.message || '原内容未提交，请稍后核对');
       return true;
     }
-    if (!echoScope(page, saved)) { toast('服务端回包与当前范围不一致，请稍后核对原编号'); return true; }
+    if (!echoScope(page, saved)) { page.setData({ stale: true }); toast('服务端回包与当前范围不一致，请稍后核对原编号'); return true; }
     if (saved && saved.status === 'needsReview') {
       // 同名档案已变化：原号冻结的内容不能再重新核定，也就不能借重放新建同名档案
       await recheckFrozen(page, saved);
@@ -159,7 +167,7 @@ async function sealPending(page) {
   if (blocked) { page.setData({ error: blocked }); toast(blocked); return true; }
   try {
     const result = await api.sealCreateRequest(pending.requestId, page.data.workspace);
-    if (!echoScope(page, result)) { toast('服务端回包与当前范围不一致，请稍后核对原编号'); return true; }
+    if (!echoScope(page, result)) { page.setData({ stale: true }); toast('服务端回包与当前范围不一致，请稍后核对原编号'); return true; }
     if (result.status === 'rejectedFinal') { finishPending(page); toast('原提交已结束，可重新填写'); return false; }
     if (result.status === 'committed') {
       // 建档在竞争中先赢下终态：立即按当前权限处理原寄样，不能再提示「仍未结束」
@@ -170,26 +178,17 @@ async function sealPending(page) {
     }
     toast(result.code === 'CAPACITY' ? '暂时无法结束原提交，请稍后重试' : '原提交仍未结束，请稍后核对');
     return true;
-  } catch (error) { toast(error.message || '原提交未结束'); return true; }
+  } catch (error) {
+    if (error && error.code === 'SCOPE') page.setData({ stale: true });
+    toast(error.message || '原提交未结束'); return true;
+  }
 }
 
 // 候选只作可见范围内的核对提示；确认后才带上服务端签发的快照继续新建
-// 返回 'selected'（改选已有档案）、{token}（继续新建或按原号重放）或 null（取消）
-async function reviewCandidates(page, result, options = {}) {
+// 只在预核（尚未发出）阶段使用：已发出的原号交给 recheckFrozen，不允许同号重选
+// 返回 'selected'（改选已有档案）、{token}（继续新建）或 null（取消）
+async function reviewCandidates(page, result) {
   const rows = Array.isArray(result.candidates) ? result.candidates : [];
-  if (options.frozen) {
-    // 冻结重放时先把现有候选逐行给人看：只给一句「继续」不足以让人核对同名档案
-    const lines = rows.length
-      ? rows.map((row) => `${row.name} · ${row.spec || '规格未登记'} · ${row.code} · 可用 ${row.availableQuantity} 件${row.selectable ? '（可选）' : '（已归档或不可选）'}`).join('\n')
-      : '同名档案已不存在或已不可选。';
-    await confirm('同名档案现状', lines, '知道了');
-    const replay = await choose('原内容仍按原编号提交', [
-      { label: '按原编号原样重新提交', token: true },
-      { label: '稍后处理', later: true },
-    ]);
-    if (!replay || replay.later) return null;
-    return { token: result.reviewToken || '' };
-  }
   // 已归档或无权的同名档案只提示存在，不提供选用
   const usable = rows.filter((row) => row.selectable);
   const items = usable.map((row) => ({ label: `${row.name} · ${row.spec || '规格未登记'} · ${row.code} · 可用 ${row.availableQuantity} 件`, typeId: row.id }));
@@ -217,38 +216,58 @@ async function send(page, fields) {
   const intent = creating ? page.data.intent : '';
   const review = creating && intent === 'createNew' ? page.data.reviewToken || '' : '';
   const requestId = page.data.requestId;
-  if (creating && typeof api.savePendingCreate === 'function') {
-    // 同步持久化原号与冻结参数：写盘失败直接抛出，没有本机原号就不发送
-    const stored = api.savePendingCreate({ workspace: page.data.workspace, requestId, intent, review, fields });
-    page.setData({ pending: stored });
+  if (creating) {
+    // 每次发送前重新确认同一归属与兼容协议：换账号、换仓、云函数回滚或停写都在写槽之前停下
+    const blocked = await confirmScope(page, { writing: true });
+    if (blocked) {
+      const error = new Error(blocked);
+      error.code = blocked === PAUSE_HINT ? 'PAUSE' : 'SCOPE';
+      throw error;
+    }
+    if (typeof api.savePendingCreate === 'function') {
+      // 同步落盘再发：槽里写的已经是「已发出、结果未知」；写盘失败直接抛出，没有本机原号就不发送
+      const stored = api.savePendingCreate({ workspace: page.data.workspace, requestId, intent, review, fields });
+      page.setData({ pending: stored });
+    }
   }
   let saved;
   try {
     saved = await api.saveSample(fields, page.data.id, creating ? requestId : '', creating ? { intent, review, scope: page.data.workspace } : undefined);
   } catch (error) {
+    // 服务端回「范围不符」等于本轮归属已失效：整页作废并保持冻结，不当成本次零写入
+    const staleScope = Boolean(error && error.code === 'SCOPE');
+    if (staleScope) page.setData({ stale: true });
     if (creating && typeof api.markPendingCreate === 'function') {
-      const observed = ZERO_WRITE_CODES.includes(error && error.code);
+      const observed = !staleScope && ZERO_WRITE_CODES.includes(error && error.code);
       const marked = api.markPendingCreate(page.data.workspace, requestId, { unresolved: !observed });
       page.setData({ pending: marked || page.data.pending });
     }
     throw error;
   }
-  if (creating && typeof api.markPendingCreate === 'function') {
-    // 拿到成功回包也先按「可能已写入」冻结；真正的终态由下一次核实或打开原寄样决定
-    const marked = api.markPendingCreate(page.data.workspace, requestId, { unresolved: false });
-    page.setData({ pending: marked || page.data.pending });
-  }
-  if (creating && !echoScope(page, saved)) {
-    toast('服务端回包与当前范围不一致，请按原编号核对后再提交');
-    return { unverified: true };
-  }
-  if (saved && saved.status === 'needsReview') return { review: saved };
-  if (saved && saved.status === 'rejectedFinal') { finishPending(page); return {}; }
-  if (saved && saved.status === 'committed') {
-    finishPending(page);
-    if (!saved.canOpen) { await confirm('原寄样已登记', '原寄样已登记但当前不可见，请联系样品间核对', '知道了'); return {}; }
-    await openSaved(page, saved.id, creating);
-    return {};
+  if (creating) {
+    // 先核对回包的同轮归属与兼容协议，再动本机槽：不可核实的回包不得解冻、清槽或换号
+    if (!echoScope(page, saved)) {
+      page.setData({ stale: true });
+      toast('服务端回包与当前范围不一致，请按原编号核对后再提交');
+      return { unverified: true };
+    }
+    if (saved && saved.status === 'needsReview') {
+      // 内容已经发出：候选变化只能结束原提交后改稿，不能借同号重选档案或重新核定新建内容
+      await recheckFrozen(page, saved);
+      return {};
+    }
+    if (saved && saved.status === 'rejectedFinal') { finishPending(page); return {}; }
+    if (saved && saved.status === 'committed') {
+      finishPending(page);
+      if (!saved.canOpen) { await confirm('原寄样已登记', '原寄样已登记但当前不可见，请联系样品间核对', '知道了'); return {}; }
+      await openSaved(page, saved.id, true);
+      return {};
+    }
+    if (!saved || typeof saved.id !== 'string' || !saved.id) {
+      // 既不是终态也没有回样品编号：按结果未知留在原号上，不能当成已登记
+      toast('服务端回包缺少样品编号，请按原编号核对');
+      return { unverified: true };
+    }
   }
   finishPending(page);
   await openSaved(page, saved.id, creating);
@@ -258,6 +277,9 @@ async function send(page, fields) {
 // 正式写之前先做一次预核：服务端在同一份状态上校验字段、授权与候选，零写入
 // 返回 'proceed'（可以发送）、'resume'（表单已被候选核对改动，重进循环）或 'stop'
 async function preflight(page, fields) {
+  // 预核也是一次发出：发出前重新确认同一归属与兼容协议，不靠上一次点击的结果
+  const blocked = await confirmScope(page, { writing: true });
+  if (blocked) { page.setData({ error: blocked }); toast(blocked); return 'stop'; }
   let result;
   try {
     result = await api.reviewCreate(fields, page.data.requestId, { intent: 'createNew', review: page.data.reviewToken || '', scope: page.data.workspace });
@@ -267,7 +289,7 @@ async function preflight(page, fields) {
     return 'stop';
   }
   if (!echoScope(page, result)) {
-    page.setData({ error: SCOPE_CHANGED, workspace: null });
+    page.setData({ error: SCOPE_CHANGED, stale: true });
     toast(SCOPE_CHANGED);
     return 'stop';
   }
@@ -298,7 +320,7 @@ async function preflight(page, fields) {
 }
 
 Page(guardPage({
-  data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryRanges: [], categoryIndexes: [0, 0], carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0 },
+  data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryRanges: [], categoryIndexes: [0, 0], carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
   async onLoad(options) {
     // 先按本机索引判断是否存在未核实提交：离线只报告存在，不读槽内容、不展示原号
     const marker = typeof api.readPendingMarker === 'function' ? api.readPendingMarker() : { exists: false, count: 0 };
@@ -339,7 +361,7 @@ Page(guardPage({
       user: state.user, types, typeIndex, typeLabel: types[typeIndex].name, intent: form.typeId ? 'useExisting' : '',
       locked: Boolean(options.id && form.status !== 'pending'), form, photoPreviews: form.imageUrls || form.images,
       id: options.id || '', loading: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
-      pending: slot, pendingHint: otherScope ? OTHER_SCOPE_HINT : '',
+      pending: slot, pendingHint: otherScope ? OTHER_SCOPE_HINT : '', createPaused: Boolean(state.createPaused), stale: false,
       categoryRanges: [state.categories.map((c) => c.name), state.categories[parent].children], categoryIndexes: [parent, child],
     });
     if (slot) await resolvePending(this);
@@ -388,6 +410,8 @@ Page(guardPage({
   async submit() {
     if (this.data.saving) return;
     if (this.data.offline) { toast('无法连接云仓库，请检查网络后重试'); return; }
+    // 归属在校验或发送中变化过：整页已作废，必须重新进入后再核对
+    if (this.data.stale) { this.setData({ error: SCOPE_CHANGED }); toast(SCOPE_CHANGED); return; }
     const error = this.validate();
     if (error) { this.setData({ error }); toast(error); return; }
     const creating = !this.data.id;
@@ -398,8 +422,8 @@ Page(guardPage({
     this.setData({ saving: true, error: '' });
     try {
       if (creating) {
-        // 逐个动作确认范围与协议：换账号、换仓、云函数回滚或停写都能在发送前发现
-        const blocked = await confirmScope(this);
+        // 逐个动作确认归属与协议：换账号、换仓、云函数回滚或停写都能在发送前发现
+        const blocked = await confirmScope(this, { writing: true });
         if (blocked) { this.setData({ error: blocked }); toast(blocked); return; }
         // 发出前先核实原号：只有服务端确认没有终态才继续用同一编号提交
         if (this.data.pending && await resolvePending(this)) return;
@@ -418,12 +442,9 @@ Page(guardPage({
           if (verdict === 'resume') continue;
           if (verdict !== 'proceed') return;
         }
-        const outcome = await send(this, fields);
-        if (outcome.unverified) return;
-        if (!outcome.review) return;
-        const picked = await reviewCandidates(this, outcome.review);
-        if (!picked) return;
-        if (picked !== 'selected') this.setData({ reviewToken: picked.token });
+        // 正式发送只发一次：终态、候选变化或不可核实的回包都在 send 内收敛，不在本循环里换号重发
+        await send(this, fields);
+        return;
       }
       this.setData({ error: '候选核对未完成，请稍后重试' });
       toast('候选核对未完成，请稍后重试');
