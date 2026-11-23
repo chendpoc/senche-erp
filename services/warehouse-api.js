@@ -1,48 +1,158 @@
 const cloudbase = require('./cloudbase');
 const config = require('../config/cloudbase');
+const { preparePhoto } = require('./sample-photo');
 
-async function call(action, args = []) {
+let firstCloudFailure;
+const errorKinds = [
+  ['function-not-found', /FUNCTION_NOT_FOUND|FunctionName parameter|function not found|\b404\b/i, 'function not found'],
+  ['permission', /permission denied|PERMISSION_DENIED|unauthori[sz]ed|forbidden/i, 'permission denied'],
+  ['timeout', /timed? ?out|timeout/i, 'timeout'],
+  ['network', /network|连接失败|请求失败/i, 'network failure'],
+  ['target-mismatch', /\bTARGET\b/, 'release target mismatch'],
+];
+function describeFailure(action, error, origin) {
+  const details = String(error?.errMsg || error?.message || '').slice(0, 2048);
+  const rawCode = String(error?.errCode ?? error?.code ?? '').trim();
+  const [kind, , errMsg] = errorKinds.find(([, pattern]) => pattern.test(rawCode + ' ' + details)) ||
+    [origin, null, origin === 'business' ? 'warehouse rejected the request' : 'unclassified Cloud SDK failure'];
+  // SDK messages can contain inputs, credentials or URLs. Keep only a fixed category and known code shapes.
+  const knownCode = /^-?\d{1,9}$|^(?:FUNCTION(?:S)?|NETWORK|TIMEOUT|DATABASE|PERMISSION|WX|TCB)_[A-Z0-9_]{1,35}$|^(?:TARGET|SIGNING|SETUP|UNAVAILABLE|IMAGE|IMAGE_SIZE|IMAGE_COMPRESS|SCOPE)$/.test(rawCode);
+  const errCode = knownCode ? rawCode : '';
+  const rawId = error?.requestId || error?.requestID || details.match(/\brequest\s*id\s*[:=]\s*([\w-]+)/i)?.[1];
+  const requestId = typeof rawId === 'string' && /^(?:[a-f0-9]{16,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(rawId) ? rawId : '';
+  return {
+    at: new Date().toISOString(), action, functionName: config.functionName, envId: config.envId,
+    sourceSha: config.sourceSha || '', origin, kind, errCode, errMsg, requestId,
+  };
+}
+
+function retainFirstCloudFailure(diagnostic) {
+  if (!firstCloudFailure) {
+    firstCloudFailure = diagnostic;
+    console.warn('senche.cloud.firstFailure', { ...firstCloudFailure });
+  }
+}
+
+async function invoke(action, args, beforeSend) {
   const status = cloudbase.initialize();
   if (status.state !== 'initialized') throw new Error(status.message);
   let response;
+  beforeSend?.();
   try {
-    response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data: { action, args } });
+    const data = { action, args };
+    if (config.sourceSha) data.sourceSha = config.sourceSha;
+    response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data });
   } catch (error) {
-    const details = error.errMsg || error.message || '';
-    if (/FUNCTION_NOT_FOUND|FunctionName parameter|function not found|\b404\b/i.test(details)) {
-      throw new Error('仓库云函数尚未部署，请联系管理员');
-    }
-    throw new Error('无法连接云仓库，请检查网络后重试');
+    const diagnostic = describeFailure(action, error, 'sdk');
+    retainFirstCloudFailure(diagnostic);
+    const message = diagnostic.kind === 'function-not-found'
+      ? '仓库云函数尚未部署，请联系管理员'
+      : '无法连接云仓库，请检查网络后重试';
+    throw Object.assign(new Error(message), { diagnostic });
   }
-  const result = response.result;
+  const result = response?.result;
   if (!result || !result.ok) {
+    const rejected = result?.ok === false;
     const error = new Error((result && result.message) || '云仓库返回异常');
     error.code = result && result.code;
+    error.diagnostic = describeFailure(action, {
+      code: error.code, requestId: response?.requestID || response?.requestId,
+    }, rejected ? 'business' : 'protocol');
+    if (!rejected || ['TARGET', 'SIGNING', 'SETUP', 'UNAVAILABLE'].includes(error.code)) {
+      retainFirstCloudFailure(error.diagnostic);
+    }
     throw error;
   }
   return result.data;
 }
 
+let demoCheck;
+async function checkDemoRelease() {
+  if (config.sourceSha) {
+    demoCheck ||= invoke('checkRelease', []).then((actual) => {
+      if (!actual || ['appId', 'envId', 'functionName', 'collection', 'document', 'imageDirectory', 'sourceSha']
+        .some((key) => actual[key] !== config[key])) {
+        const diagnostic = describeFailure('checkRelease', { code: 'TARGET' }, 'protocol');
+        retainFirstCloudFailure(diagnostic);
+        throw Object.assign(new Error('演示仓库版本或云端目标不一致，请联系管理员'), { diagnostic });
+      }
+      return actual;
+    }).catch((error) => {
+      demoCheck = undefined;
+      throw error;
+    });
+    return demoCheck;
+  }
+}
+
+async function call(action, args = [], beforeSend) {
+  await checkDemoRelease();
+  return invoke(action, args, beforeSend);
+}
+
 const api = { isCloud: true };
 [
-  'identity', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
+  'joinStatus', 'getMembershipAdmin', 'applyMembership', 'createInvite', 'revokeInvite',
+  'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote',
-  'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan',
+  'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan',
   'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
+api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
 
-api.uploadImages = async (paths, uploaded) => {
+async function uploadDirectPhoto(filePath, submission, beforeSend) {
+  const args = [submission.requestId, submission.sampleId, submission.scope];
+  const grant = await call('reserveSamplePhoto', args, beforeSend);
+  if (typeof grant?.cloudPath !== 'string' || typeof grant.fileId !== 'string' ||
+      !grant.cloudPath.startsWith(config.imageDirectory + 'incoming/' + submission.scope.accountId + '/') ||
+      !grant.fileId.startsWith('cloud://' + config.envId + '.') ||
+      !grant.fileId.endsWith('/' + grant.cloudPath)) {
+    const diagnostic = describeFailure('reserveSamplePhoto', {}, 'protocol');
+    throw Object.assign(new Error('图片上传目标未通过校验'), { diagnostic });
+  }
+  beforeSend?.();
+  let uploaded;
+  try {
+    uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath, config: { env: config.envId } });
+  } catch (error) {
+    const diagnostic = describeFailure('uploadFile', error, 'sdk');
+    retainFirstCloudFailure(diagnostic);
+    throw Object.assign(new Error('图片上传失败，请重试'), { diagnostic });
+  }
+  if (uploaded?.fileID !== grant.fileId) {
+    const diagnostic = describeFailure('uploadFile', {}, 'protocol');
+    throw Object.assign(new Error('图片存储目标未通过校验'), { diagnostic });
+  }
+  return call('finalizeSamplePhoto', [...args, uploaded.fileID], beforeSend);
+}
+
+api.uploadImages = async (paths, uploaded, beforeSend, getCanvas, submission) => {
   const files = [];
+  if (paths.every((path) => path.startsWith('cloud://'))) return paths.slice();
+  const direct = (await checkDemoRelease())?.directPhotoUpload === true;
   for (const path of paths) {
     if (path.startsWith('cloud://')) { files.push(path); continue; }
-    if (uploaded.has(path)) { files.push(uploaded.get(path)); continue; }
-    const encoding = await new Promise((resolve, reject) => {
-      wx.getFileSystemManager().readFile({
-        filePath: path, encoding: 'base64', success: (result) => resolve(result.data), fail: reject,
-      });
-    });
-    const { fileId } = await call('uploadImage', [encoding]);
-    uploaded.set(path, fileId);
+    const cacheKey = direct ? JSON.stringify([submission.requestId, path]) : path;
+    if (uploaded.has(cacheKey)) { files.push(uploaded.get(cacheKey)); continue; }
+    let photo;
+    try {
+      photo = await preparePhoto(path, getCanvas, beforeSend, direct);
+    } catch (error) {
+      const diagnostic = error?.photoCode
+        ? describeFailure('prepareImage', { errCode: error.errCode ?? error.photoCode }, 'local')
+        : describeFailure('readImage', error, 'local');
+      const message = error?.photoCode ? error.message : '无法读取本机图片，请重新选择这张照片';
+      throw Object.assign(new Error(message), { diagnostic });
+    }
+    const result = direct ? await uploadDirectPhoto(photo, submission, beforeSend)
+      : await call('uploadImage', [photo], beforeSend);
+    beforeSend?.();
+    const fileId = result?.fileId;
+    if (typeof fileId !== 'string' || !fileId.startsWith('cloud://')) {
+      const diagnostic = describeFailure(direct ? 'finalizeSamplePhoto' : 'uploadImage', {}, 'protocol');
+      throw Object.assign(new Error('云仓库未返回有效的图片编号'), { diagnostic });
+    }
+    uploaded.set(cacheKey, fileId);
     files.push(fileId);
   }
   return files;
@@ -50,7 +160,8 @@ api.uploadImages = async (paths, uploaded) => {
 
 async function draftKey() {
   const { user } = await api.getSnapshot();
-  return 'senche.cloud.draft.' + config.envId + '.' + user.id;
+  const scope = config.sourceSha ? [config.envId, config.functionName, config.document].join('.') : config.envId;
+  return 'senche.cloud.draft.' + scope + '.' + user.id;
 }
 api.getDraft = async () => wx.getStorageSync(await draftKey()) || null;
 api.saveDraft = async (form) => wx.setStorageSync(await draftKey(), form);

@@ -1,11 +1,6 @@
 {
-  "pages/sample-detail/index.wxml": "843d5b3b16cc2024e9ad2ae400e4521c900b3cbe5006a5ecb3f026946a44c522",
-  "pages/sample-form/index.wxml": "2c88798b1f34f3af7f751b5465efa861805075ee10732ebddbdb73dc60eace18",
   "pages/sample-receive/index.wxml": "3ab8ef30e73a27e5981a998975b26e028a5f8cd70c997c1997d14febcfc98ea6",
   "services/mock-api.js": "015b4489a18a6a5a41d36c22ffee9a594426b0c8204dfdb6dfa59e09be53a685",
-  "tests/e2e/cloud-ui.e2e.js": "d9ef4235d1b74ea6f3adea8f2174407ad8e793c4c110a3ec3120db945162d070",
   "tests/e2e/cloud-ui.test.js": "d94fecd7b260cbcd897b7ecbe9c99c96af49db6056f121663a27e76571099a5c",
-  "tests/legacy-interop.test.js": "8b488df2b8c9d335d66961a4b51afd56f3f6f77ec471a56df86074e717507dc8",
-  "tests/pages.test.js": "bfaa444be7bad0930ed5cc00687efe7491b83e139bed5520d29a2b019a6b16ab",
   "utils/gulpError.js": "f9979076d4617e3f2cb4a6696662126ad9a9246b900b3407af6faa2afeb1a554"
 }

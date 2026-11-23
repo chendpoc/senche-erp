@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// __dirname 不在质量检查的 CommonJS 全局清单里，用同一语义的 module.filename 推导。
+const here = require('node:path').dirname(module.filename);
 function harness() {
   const store = new Map(); const modals = []; const sheets = []; const notifications = [];
   let fail = false;
@@ -30,7 +32,6 @@ function harness() {
   return {api,page,modals,sheets,notifications,store,fail:(v) => {fail=v;}};
 }
 const event = (index,field,value) => ({currentTarget:{dataset:{index,field}},detail:{value}});
-const tick = (index,checked) => ({currentTarget:{dataset:{index}},detail:{checked}});
 const tap = (index) => ({currentTarget:{dataset:{index}}});
 const pick = (value) => ({detail:{value}});
 const confirmTap = {detail:{index:1}};
@@ -282,13 +283,13 @@ test('edited quantity after unknown result reuses the same operation id',async (
 });
 
 test('receipt dialog binds only events the installed dialog emits',() => {
-  const wxml = require('node:fs').readFileSync(require('node:path').join(__dirname,'../pages/sample-receive/index.wxml'),'utf8');
+  const wxml = require('node:fs').readFileSync(require('node:path').join(here,'../pages/sample-receive/index.wxml'),'utf8');
   const tag = wxml.match(/<t-dialog[\s\S]*?>/)[0];
   assert.match(tag,/bind:action="dialogAction"/);
   assert.match(tag,/bind:close="dialogClose"/);
   assert.doesNotMatch(tag,/visible-change/);
   // 已安装的 dialog 只在 close/cancel/confirm 上派发事件，没有 visible-change
-  const component = require('node:fs').readFileSync(require('node:path').join(__dirname,'../miniprogram_npm/tdesign-miniprogram/dialog/dialog.js'),'utf8');
+  const component = require('node:fs').readFileSync(require('node:path').join(here,'../miniprogram_npm/tdesign-miniprogram/dialog/dialog.js'),'utf8');
   assert.match(component,/triggerEvent\("close"/);
 });
 
@@ -693,8 +694,8 @@ test('draft cleanup failure after committed save cannot duplicate the submitted 
   // 新增寄样默认未选规格档案：显式选「新建规格档案」才算声明意图
   p.typeChange(pick(p.data.types.length - 1));
   assert.equal(p.data.intent,'createNew');
-  wx.removeStorageSync = () => {throw new Error('draft locked');};
-  let destination; wx.redirectTo = (v) => {destination=v.url;};
+  global.wx.removeStorageSync = () => {throw new Error('draft locked');};
+  let destination; global.wx.redirectTo = (v) => {destination=v.url;};
   await p.submit();
   assert.ok(p.data.id); assert.match(destination,/sample-detail/);
   assert.equal((await h.api.getSnapshot()).samples.length,before+1);
@@ -712,4 +713,34 @@ test('assigned non-owner buyer sees actionable exception while full logistics re
   h.modals.push({confirm:true,content:'已核对规格一致'});
   await p.exceptionNote({currentTarget:{dataset:{id:exception.id}}});
   assert.equal(p.data.exceptions.find((e) => e.id === exception.id).notes.at(-1).note,'已核对规格一致');
+});
+
+test('detail reopens with the original operation after an uncertain response and forwards its original scope', async () => {
+  const h = harness();
+  await h.api.getSnapshot();
+  await h.api.switchUser('admin');
+  h.api.isCloud = true;
+  const originalGet = h.api.getSample;
+  h.api.getSample = async id => ({ ...(await originalGet(id)), detailScope: 'workspace-admin-scope' });
+  const sent = [];
+  h.api.openException = async (...args) => {
+    sent.push(args);
+    if (sent.length === 1) throw new Error('回包丢失');
+    return { operationId: args[2] };
+  };
+  const first = h.page('sample-detail');
+  first.onLoad({ id: 'sample-3' });
+  await first.refresh();
+  await first.sendDetailOperation('openException', ['sample-3', { kind: 'other', note: '核对' }], '异常已登记');
+  assert.equal(first.data.retryWrite, true);
+  first.onUnload();
+  const reopened = h.page('sample-detail');
+  reopened.onLoad({ id: 'sample-3' });
+  await reopened.refresh();
+  assert.equal(reopened.data.retryWrite, true);
+  await reopened.retryDetailOperation();
+  assert.deepEqual(sent[0], sent[1]);
+  assert.equal(sent[1][3], 'workspace-admin-scope');
+  assert.equal(reopened.data.retryWrite, false);
+  assert.ok(![...h.store.keys()].some(key => key.startsWith('senche.detail.v1:')));
 });

@@ -12,13 +12,21 @@ Page(guardPage({
   async onShow() { await this.refresh(); },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   async refresh() {
-    const state = await api.getSnapshot();
+    let state;
+    try {
+      state = await api.getSnapshot();
+    } catch (error) {
+      if (!['MEMBERSHIP', 'IDENTITY'].includes(error.code)) throw error;
+      this.setData({ user: {}, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
+        loading: false, accessDenied: true, error: error.message });
+      return;
+    }
     const categoryOptions = [{ label: '全部分类', path: [] }];
     state.categories.forEach((c) => {
       categoryOptions.push({ label: c.name, path: [c.name] });
       c.children.forEach((child) => categoryOptions.push({ label: `${c.name} / ${child}`, path: [c.name, child] }));
     });
-    this.setData({ ...state, error: '', isCloud: Boolean(api.isCloud), loading: false, categoryOptions, pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
+    this.setData({ ...state, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     this.applyFilters();
   },
   applyFilters() {
@@ -60,10 +68,7 @@ Page(guardPage({
       fail: (error) => { if (!/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
     });
   },
-  async copyIdentity() {
-    const openId = await api.identity();
-    wx.setClipboardData({ data: openId });
-  },
+  openMembership() { wx.navigateTo({ url: '/pages/membership/index' }); },
   async switchRole() {
     const selected = await choose('演示身份',this.data.users.filter((u) => u.active !== false).map((u) => ({label:u.name + ' · ' + (u.role === 'admin' ? '管理员' : '买手'),id:u.id})));
     if (!selected) return;
@@ -73,14 +78,16 @@ Page(guardPage({
   closeLogs() { this.setData({ logsVisible: false }); },
   toggleArchive() { this.setData({ archiveVisible: !this.data.archiveVisible }); },
   async manageUsers() {
+    if (api.isCloud) {
+      wx.navigateTo({ url: '/pages/membership/index?mode=admin' });
+      return;
+    }
     const mode = await choose('人员管理', [{ label: '登记微信成员', id: 'add' }, { label: '交接并停用人员', id: 'handover' }]);
     if (!mode) return;
     if (mode.id === 'add') {
       const name = await prompt('人员姓名'); if (!name) return;
       const role = await choose('角色', [{label:'买手',id:'buyer'},{label:'管理员',id:'admin'}]); if (!role) return;
-      const openId = api.isCloud ? await prompt('成员微信 OpenID', '请成员从自己的小程序复制') : '';
-      if (api.isCloud && !openId) return;
-      await api.addUser({ name, role: role.id, department: '内部人员', openId });
+      await api.addUser({ name, role: role.id, department: '内部人员' });
     } else {
       const users = this.data.users.filter((u) => u.active !== false);
       const from = await choose('选择停用人员', users.filter((u) => u.id !== this.data.user.id).map((u) => ({label:u.name,id:u.id}))); if (!from) return;

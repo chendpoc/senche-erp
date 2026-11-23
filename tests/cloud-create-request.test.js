@@ -17,6 +17,7 @@ function harness() {
   const gates = [];
   const control = { alwaysConflict: false };
   const handler = createHandler({
+    allowLegacyEnrollment: true,
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       const gate = gates.shift();
@@ -75,6 +76,7 @@ function harness() {
 function sandbox(env, envId = 'isolated-test-env') {
   let doc = { revision: 0, bootstrapOpenId: admin };
   const handler = createHandler({
+    allowLegacyEnrollment: true,
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       if (doc.revision !== revision) return false;
