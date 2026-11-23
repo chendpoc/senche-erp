@@ -3,11 +3,12 @@
 // commit, never against this branch's copy of the demo scripts, so the rehearsal
 // exercises the exact guard/generator that the integration branch fixed:
 //
-//   node scripts/demo/rehearse.cjs [--sha <sha>] [--out <file>] [--refresh]
+//   node scripts/demo/rehearse.cjs [--sha <sha>] [--out <file>]
 //
 // Offline: no network, no credentials, no cloud SDK. "Writing" happens only in the
-// in-memory simulated demo document below, which models the two guarantees the
-// future import writer must provide (revision compare-and-swap, read-back).
+// in-memory simulated demo document below, which models the guarantees the future
+// import writer must provide: full-tuple target admission evaluated inside the write
+// entry on a fresh read, revision compare-and-swap, and read-back.
 // Expected numbers and the digest are contract values for the pinned SHA; when the
 // data package changes on purpose, update EXPECTED together with the doc.
 
@@ -53,6 +54,9 @@ const SHARED_TARGET = {
   document: 'main',
 };
 const IMAGE_DIRECTORY = 'senche-demo/20261123/';
+// The authorized target is the whole tuple, not a prefix match: a different AppID or
+// environment is another cloud account, and another `demo-*` document is another run.
+const TARGET_FIELDS = ['appId', 'envId', 'functionName', 'collection', 'document'];
 
 // Simulated identity slots. Not real accounts and never written anywhere; apply
 // only hashes them into member keys, exactly like the real import does.
@@ -62,12 +66,6 @@ const SIM_IDENTITIES = {
   buyerB: 'sim-openid-buyer-b-001',
   disabled: 'sim-openid-disabled-01',
   outsider: 'sim-openid-outsider-01',
-};
-
-const ISOLATION = {
-  functionName: DEMO_TARGET.functionName,
-  collection: DEMO_TARGET.collection,
-  documentPrefix: 'demo-',
 };
 
 function parseArgs(argv) {
@@ -87,23 +85,76 @@ function git(args, options = {}) {
   return execFileSync('git', args, { cwd: REPO_ROOT, maxBuffer: 1 << 28, ...options });
 }
 
-// Extract the pinned commit into a scratch tree. `git archive` is the only source,
-// so the rehearsal cannot accidentally read this branch's demo scripts instead.
-function extractPinned(sha, { refresh }) {
-  const dir = path.join(OUT_ROOT, `pinned-${sha.slice(0, 12)}`);
-  const marker = path.join(dir, 'scripts', 'demo', 'manifest.cjs');
-  if (!refresh && fs.existsSync(marker)) return dir;
+// Rebuild the pinned commit into a scratch tree from real Git objects on every run,
+// then verify it against the commit's own tree object. A directory left over from an
+// earlier run is deleted first, so there is no cache whose provenance could be stale.
+function extractPinned(sha) {
   try {
     git(['cat-file', '-e', `${sha}^{commit}`], { stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (error) {
     const detail = String(error.stderr || error.message).trim();
     throw new Error(`固定 SHA ${sha} 在本地对象库中不可用（${detail}）。先 git fetch origin，或用 --sha 指定已存在的提交；不得改用其他基线冒充。`);
   }
+  const dir = path.join(OUT_ROOT, `pinned-${sha.slice(0, 12)}`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const tar = git(['archive', '--format=tar', sha]);
   execFileSync('tar', ['-xf', '-', '-C', dir], { input: tar, maxBuffer: 1 << 28 });
-  return dir;
+  const verification = verifySnapshot(dir, sha);
+  return { dir, verification: { ...verification, tamperDetected: proveTamperDetection(dir, sha, verification) } };
+}
+
+// Complete provenance check: the file set and every blob hash must equal the commit's
+// tree, so an edited or stale extraction cannot pass as the pinned source.
+function verifySnapshot(dir, sha) {
+  const entries = String(git(['ls-tree', '-r', '-z', '--full-tree', sha], { encoding: 'utf8' }))
+    .split('\0')
+    .filter(Boolean)
+    .map((line) => {
+      const tab = line.indexOf('\t');
+      const [, , blob] = line.slice(0, tab).split(' ');
+      return { blob, file: line.slice(tab + 1) };
+    });
+  const expected = new Set(entries.map((entry) => entry.file));
+  const problems = [];
+  let bytes = 0;
+  entries.forEach((entry) => {
+    const file = path.join(dir, entry.file);
+    if (!fs.existsSync(file)) { problems.push(`${entry.file} 缺失`); return; }
+    const content = fs.readFileSync(file);
+    bytes += content.length;
+    const blob = createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${content.length}\0`), content])).digest('hex');
+    if (blob !== entry.blob) problems.push(`${entry.file} 内容与提交树不一致`);
+  });
+  const walk = (relative) => {
+    fs.readdirSync(path.join(dir, relative)).forEach((name) => {
+      const next = relative ? `${relative}/${name}` : name;
+      if (fs.statSync(path.join(dir, next)).isDirectory()) walk(next);
+      else if (!expected.has(next)) problems.push(`${next} 不在提交树中`);
+    });
+  };
+  walk('');
+  if (problems.length) {
+    throw new Error(`固定 SHA ${sha} 的解包快照与提交树不一致：${problems.slice(0, 5).join('；')}`);
+  }
+  return { files: entries.length, bytes, treeOk: true };
+}
+
+// The check above is only evidence if it can fail: one edited byte in the freshly
+// extracted tree must be rejected. The original bytes are restored immediately.
+function proveTamperDetection(dir, sha) {
+  const file = path.join(dir, 'scripts', 'demo', 'verify.cjs');
+  const original = fs.readFileSync(file);
+  fs.writeFileSync(file, Buffer.concat([original, Buffer.from('\n// tamper probe\n')]));
+  try {
+    verifySnapshot(dir, sha);
+  } catch (error) {
+    if (/不一致/.test(error.message)) return true;
+    throw error;
+  } finally {
+    fs.writeFileSync(file, original);
+  }
+  throw new Error('快照被篡改后仍通过校验：逐 blob 校验无效，来源证据不可用');
 }
 
 function loadPinned(treeDir) {
@@ -134,27 +185,35 @@ function readJsonFile(file, label) {
   }
 }
 
+// Digest of the generated state only: this is the package's own contract value
+// (payload.demo.digest), compared against EXPECTED.
 const digestOf = (payloadText, verify) => createHash('sha256')
   .update(JSON.stringify(verify.parsePayload(payloadText, 'payload').state)).digest('hex');
 
+// Digest of the entire document payload: state + members + createRequests + demo
+// marker. The plan side and the write side each read the document themselves, so a
+// drift in members or the demo marker is caught too, not only in business rows.
+const payloadDigest = (payloadText) => createHash('sha256')
+  .update(JSON.stringify(parseJson(payloadText, 'payload'))).digest('hex');
+
 function targetIsolation(target) {
-  const reasons = [];
-  if (target.functionName !== ISOLATION.functionName) reasons.push(`函数名应为 ${ISOLATION.functionName}，实际 ${target.functionName}`);
-  if (target.collection !== ISOLATION.collection) reasons.push(`集合应为 ${ISOLATION.collection}，实际 ${target.collection}`);
-  if (!String(target.document || '').startsWith(ISOLATION.documentPrefix)) reasons.push(`文档应以 ${ISOLATION.documentPrefix} 开头，实际 ${target.document}`);
+  const reasons = TARGET_FIELDS
+    .filter((field) => target?.[field] !== DEMO_TARGET[field])
+    .map((field) => `${field} 应为 ${DEMO_TARGET[field]}，实际 ${target?.[field]}`);
   return { isolated: reasons.length === 0, reasons };
 }
 
-// Pre-write admission for the real import. The rehearsal judges every simulated
-// write with this function, so the doc and the code cannot drift apart.
-function writeGate({ target, planRevision, currentRevision, planDigest, currentDigest, capacity, approvals, runId, now }) {
+// Pre-write admission for the real import. Both payload digests are inputs from
+// separate reads: the plan snapshot the caller planned against, and a read taken at
+// write time. Judging the write with this function keeps doc and code in one place.
+function writeGate({ target, planRevision, currentRevision, planPayloadDigest, currentPayloadDigest, capacity, approvals, runId, now }) {
   const reasons = [];
   const isolation = targetIsolation(target);
-  if (!isolation.isolated) reasons.push(`目标不是隔离演示目标：${isolation.reasons.join('；')}`);
+  if (!isolation.isolated) reasons.push(`目标不是授权的隔离演示目标：${isolation.reasons.join('；')}`);
   if (!Number.isSafeInteger(planRevision) || planRevision !== currentRevision) {
     reasons.push(`预检之后文档版本已变化：预检基于 revision ${planRevision}，实际 ${currentRevision}`);
   }
-  if (planDigest !== currentDigest) reasons.push('预检所读快照的 payload 摘要与写入前不一致');
+  if (planPayloadDigest !== currentPayloadDigest) reasons.push('预检所读快照的完整 payload 摘要与写入前不同');
   if (!capacity?.withinGate) reasons.push('数据包超出 384 KiB 的 75% 准入线');
   if (approvals) {
     if (approvals.fingerprint !== capacity?.fingerprint) reasons.push('授权文件的目标指纹与本次写入目标不一致');
@@ -176,14 +235,23 @@ function createSimulatedTarget({ document, revision, payloadText, label }) {
     revision: () => doc.revision,
     payloadText: () => doc.payload,
     writeHistory: () => history.slice(),
-    // Same contract the real writer must offer: refuse unless the caller states the
-    // revision it planned against, and bump exactly one revision on success.
-    replace({ expectRevision, payloadText: next, actor }) {
+    // Same contract the real writer must offer: admission runs inside the write entry
+    // on a fresh read, the caller must state the revision it planned against, and a
+    // successful write bumps exactly one revision. A denied admission leaves both the
+    // revision and the write history untouched.
+    replace({ expectRevision, payloadText: next, actor, admit }) {
+      if (typeof admit !== 'function') {
+        return { ok: false, status: 'refused', reasons: ['模拟写入必须经过写前准入判定'], revision: doc.revision, writes: history.length };
+      }
+      const admission = admit();
+      if (!admission.allowed) {
+        return { ok: false, status: 'admission-denied', reasons: admission.reasons, revision: doc.revision, writes: history.length };
+      }
       if (!Number.isSafeInteger(expectRevision)) {
-        return { ok: false, status: 'refused', reasons: ['写入必须声明期望 revision'] };
+        return { ok: false, status: 'refused', reasons: ['写入必须声明期望 revision'], revision: doc.revision, writes: history.length };
       }
       if (expectRevision !== doc.revision) {
-        return { ok: false, status: 'revision-conflict', reason: `期望 revision ${expectRevision}，实际 ${doc.revision}`, actualRevision: doc.revision };
+        return { ok: false, status: 'revision-conflict', reason: `期望 revision ${expectRevision}，实际 ${doc.revision}`, actualRevision: doc.revision, writes: history.length };
       }
       const from = doc.revision;
       doc = { _id: doc._id, revision: from + 1, payload: next };
@@ -201,8 +269,9 @@ function createSimulatedTarget({ document, revision, payloadText, label }) {
   };
 }
 
-function main(flags, sha) {
-  const treeDir = extractPinned(sha, { refresh: flags.refresh === true });
+function main(sha) {
+  const snapshot = extractPinned(sha);
+  const treeDir = snapshot.dir;
   const modules = loadPinned(treeDir);
   const { apply, verify, manifest, generate } = modules;
   const runId = manifest.RUN_ID;
@@ -219,7 +288,10 @@ function main(flags, sha) {
     const report = verify.verify(verify.rebindMembers(seedText, SIM_IDENTITIES));
     const bound = verify.rebindMembers(seedText, SIM_IDENTITIES);
 
-    // ---- 1. 固定 SHA、目标与数据包契约 ----
+    // ---- 1. 固定 SHA 快照、目标与数据包契约 ----
+    add('固定 SHA 快照与提交树逐 blob 一致（每次运行从 Git 对象重建）', true, snapshot.verification.treeOk);
+    add('快照被篡改时同一校验会失败', true, snapshot.verification.tamperDetected);
+
     const pinnedTargetFile = path.join(treeDir, 'config', 'demo-target.json');
     if (fs.existsSync(pinnedTargetFile)) {
       const pinnedTarget = readJsonFile(pinnedTargetFile, '固定 SHA 的演示目标配置');
@@ -245,13 +317,19 @@ function main(flags, sha) {
     add('单件数等于常规实收＋结案后补到', seedData.state.units.length, totalReceipts + totalArrivals);
     add('每条寄样都有追溯日志', 0, seedData.state.samples.filter((s) => !seedData.state.logs.some((l) => l.sampleId === s.id)).length);
 
-    // ---- 2. 隔离演示目标 ----
+    // ---- 2. 隔离演示目标（完整授权目标，逐字段相等） ----
     const demoFingerprint = apply.targetFingerprint(DEMO_TARGET);
     const sharedFingerprint = apply.targetFingerprint(SHARED_TARGET);
     add('隔离目标与共享目标的指纹不同', true, demoFingerprint !== sharedFingerprint);
     add('隔离目标通过目标隔离守卫', { isolated: true, reasons: [] }, targetIsolation(DEMO_TARGET));
-    [['共享集合', SHARED_TARGET], ['共享文档名', { ...DEMO_TARGET, document: 'main' }], ['共享函数', { ...DEMO_TARGET, functionName: 'sencheWarehouse' }]]
-      .forEach(([label, target]) => add(`守卫拒绝${label}`, false, targetIsolation(target).isolated));
+    [
+      ['共享集合', { ...DEMO_TARGET, collection: SHARED_TARGET.collection }],
+      ['共享函数', { ...DEMO_TARGET, functionName: SHARED_TARGET.functionName }],
+      ['共享文档名', { ...DEMO_TARGET, document: SHARED_TARGET.document }],
+      ['错误的 AppID', { ...DEMO_TARGET, appId: 'wx0000000000000000' }],
+      ['错误的环境', { ...DEMO_TARGET, envId: 'cloud1-0000000000000000' }],
+      ['同前缀的其他演示文档', { ...DEMO_TARGET, document: 'demo-20261124' }],
+    ].forEach(([label, target]) => add(`守卫拒绝${label}`, false, targetIsolation(target).isolated));
 
     // ---- 3. 导入护栏（负例，全部只读） ----
     const admin = seedData.state.users.find((u) => u.active && u.role === 'admin');
@@ -274,6 +352,9 @@ function main(flags, sha) {
     // 导入前的专用演示文档：人员与库位已存在，业务数据尚未导入，也没有本批 demo 标识。
     const baselinePayload = JSON.stringify({ state: baselineState, members: {}, createRequests: {} });
     const baseline = createSimulatedTarget({ document: DEMO_TARGET.document, revision: 12, payloadText: baselinePayload, label: '导入前的专用演示文档（模拟）' });
+    // 计划快照：正式导入前独立读出的一份文档快照，预检差异与写前准入都以它为准。
+    const planSnapshotText = baseline.snapshotText();
+    const planSnapshot = { revision: baseline.revision(), payloadDigest: payloadDigest(baseline.payloadText()) };
     const approvals = {
       fingerprint: demoFingerprint,
       runIds: [runId],
@@ -282,7 +363,7 @@ function main(flags, sha) {
       reason: '离线预演',
     };
     const plan = (overrides = {}) => apply.applyPlan({
-      seedText, currentText: baseline.snapshotText(), identities: SIM_IDENTITIES, target: DEMO_TARGET, write: false, ...overrides,
+      seedText, currentText: planSnapshotText, identities: SIM_IDENTITIES, target: DEMO_TARGET, write: false, ...overrides,
     });
     const status = (overrides) => plan(overrides).status;
 
@@ -328,7 +409,7 @@ function main(flags, sha) {
     const sharedSnapshot = JSON.stringify({ _id: SHARED_TARGET.document, revision: 30, payload: baselinePayload });
     const sharedPlan = apply.applyPlan({ seedText, currentText: sharedSnapshot, identities: SIM_IDENTITIES, target: SHARED_TARGET, write: false });
     if (sharedPlan.status !== 'refused') {
-      gaps.push({ key: 'isolation-guard', detail: `固定 SHA 的 apply 仍会为共享目标 ${SHARED_TARGET.functionName}/${SHARED_TARGET.collection}/${SHARED_TARGET.document} 生成预检（状态 ${sharedPlan.status}）；隔离只能靠调用方传对 --target，写入器落地前必须加上 writeGate 的目标隔离判定` });
+      gaps.push({ key: 'isolation-guard', detail: `固定 SHA 的 apply 仍会为共享目标 ${SHARED_TARGET.functionName}/${SHARED_TARGET.collection}/${SHARED_TARGET.document} 生成预检（状态 ${sharedPlan.status}）；本预演的 writeGate 已按完整目标五元组判定并接进模拟写入口，但云端写入器落地前必须复用同一判定` });
     }
     try {
       apply.applyPlan({ seedText, currentText: '{not json', identities: SIM_IDENTITIES, target: DEMO_TARGET, write: false });
@@ -337,7 +418,7 @@ function main(flags, sha) {
       gaps.push({ key: 'snapshot-parse', detail: `非法快照 JSON 直接抛出（${error.message}）而不是返回 refused；真实导入应把它归为拒绝原因` });
     }
 
-    // ---- 4. 模拟导入与写后读数 ----
+    // ---- 4. 写前准入、模拟导入与写后读数 ----
     add('预检差异覆盖全部待导入业务数据', {
       samples: EXPECTED.summary.samples, units: EXPECTED.summary.units, logs: EXPECTED.summary.logs,
       receipts: EXPECTED.summary.receipts, exceptions: EXPECTED.summary.exceptions, arrivals: EXPECTED.summary.arrivals,
@@ -346,29 +427,76 @@ function main(flags, sha) {
       logs: plan({ approvals }).mutations.logs.added, receipts: plan({ approvals }).mutations.receipts.added,
       exceptions: plan({ approvals }).mutations.exceptions.added, arrivals: plan({ approvals }).mutations.arrivals.added,
     });
+    add('预检返回的差异与状态可用于授权', 'dry-run', plan({ approvals }).status);
 
-    const planSnapshot = plan({ approvals });
-    const preWrite = writeGate({
-      target: DEMO_TARGET,
-      planRevision: 12,
-      currentRevision: baseline.revision(),
-      planDigest: digestOf(baseline.payloadText(), verify),
-      currentDigest: digestOf(baseline.payloadText(), verify),
-      capacity: { ...report.capacity, fingerprint: demoFingerprint },
-      approvals,
-      runId,
+    const capacityContract = { ...report.capacity, fingerprint: demoFingerprint };
+    // Admission is evaluated inside the write entry and re-reads the simulated
+    // document there, so the "current" side of every comparison is a write-time read
+    // that is independent of the plan snapshot passed in.
+    const admissionFor = (doc, plan = planSnapshot, overrides = {}) => () => writeGate({
+      target: overrides.target ?? DEMO_TARGET,
+      planRevision: plan.revision,
+      planPayloadDigest: plan.payloadDigest,
+      currentRevision: doc.revision(),
+      currentPayloadDigest: payloadDigest(doc.payloadText()),
+      capacity: overrides.capacity ?? capacityContract,
+      approvals: overrides.approvals === undefined ? approvals : overrides.approvals,
+      runId: overrides.runId ?? runId,
       now: Date.now(),
     });
-    add('写入前置准入通过', { allowed: true, reasons: [] }, preWrite);
-    add('预检返回的差异与状态可用于授权', 'dry-run', planSnapshot.status);
 
-    const write = baseline.replace({ expectRevision: 12, payloadText: verify.rebindMembers(seedText, SIM_IDENTITIES), actor: 'rehearsal-import' });
-    add('带版本条件的模拟写入成功且只涨一个版本', { ok: true, from: 12, to: 13 }, { ok: write.ok, from: write.from, to: write.to });
+    add('写入前置准入通过（计划快照与写前快照独立读取）', { allowed: true, reasons: [] }, admissionFor(baseline)());
+
+    // Negative cases through the real write entry: a denied admission must leave both
+    // the revision and the write count untouched.
+    const denied = (label, overrides) => {
+      const before = { revision: baseline.revision(), writes: baseline.writeHistory().length };
+      const result = baseline.replace({
+        expectRevision: before.revision,
+        payloadText: bound,
+        actor: `denied:${label}`,
+        admit: admissionFor(baseline, planSnapshot, overrides),
+      });
+      add(`${label}：模拟写入被准入拒绝且 revision、写入次数不变`, {
+        status: 'admission-denied', revision: before.revision, writes: before.writes, hasReasons: true,
+      }, {
+        status: result.status, revision: baseline.revision(), writes: baseline.writeHistory().length, hasReasons: Boolean(result.reasons?.length),
+      });
+    };
+    denied('未授权', { approvals: null });
+    denied('授权指纹不符', { approvals: { ...approvals, fingerprint: sharedFingerprint } });
+    denied('目标为共享函数', { target: SHARED_TARGET });
+    denied('目标 AppID 不符', { target: { ...DEMO_TARGET, appId: 'wx0000000000000000' } });
+    denied('目标文档不精确匹配', { target: { ...DEMO_TARGET, document: 'demo-20261124' } });
+
+    // 版本相同但内容不同：只有完整 payload 摘要能拦住（例如计划所依据的导出快照并不是
+    // 该文档当前内容，或内容被非 CAS 路径改写而 revision 未变）。
+    const sameRevisionDoc = createSimulatedTarget({ document: DEMO_TARGET.document, revision: 12, payloadText: baselinePayload, label: '同版本内容不一致场景（模拟）' });
+    const staleExport = verify.parsePayload(baselinePayload, '同版本计划快照');
+    staleExport.state.logs.push({ ...seedData.state.logs[0], id: 'log-stale-export' });
+    const staleDigest = payloadDigest(JSON.stringify(staleExport));
+    const staleWrite = sameRevisionDoc.replace({
+      expectRevision: 12,
+      payloadText: bound,
+      actor: 'rehearsal-import',
+      admit: admissionFor(sameRevisionDoc, { revision: 12, payloadDigest: staleDigest }),
+    });
+    add('同版本但计划快照内容不符：准入拒绝且不写入', { status: 'admission-denied', revision: 12, writes: 0 },
+      { status: staleWrite.status, revision: sameRevisionDoc.revision(), writes: sameRevisionDoc.writeHistory().length });
+    add('同版本内容不符时写入前置准入同样拒绝', false, writeGate({
+      target: DEMO_TARGET, planRevision: 12, currentRevision: 12,
+      planPayloadDigest: staleDigest, currentPayloadDigest: payloadDigest(baselinePayload),
+      capacity: capacityContract, approvals, runId, now: Date.now(),
+    }).allowed);
+
+    const write = baseline.replace({ expectRevision: planSnapshot.revision, payloadText: bound, actor: 'rehearsal-import', admit: admissionFor(baseline) });
+    add('带版本条件与准入的模拟写入成功且只涨一个版本', { ok: true, from: 12, to: 13 }, { ok: write.ok, from: write.from, to: write.to });
 
     const readback = verify.verify(baseline.payloadText());
     const readbackSummary = readback.summary;
     add('写后读数：版本递增', 13, baseline.revision());
-    add('写后读数：摘要与种子一致', seedDigest, digestOf(baseline.payloadText(), verify));
+    add('写后读数：状态摘要与种子一致', seedDigest, digestOf(baseline.payloadText(), verify));
+    add('写后读数：完整 payload 摘要与种子一致', payloadDigest(bound), payloadDigest(baseline.payloadText()));
     add('写后读数：契约校验通过', { ok: true, failed: [] }, { ok: readback.ok, failed: readback.checks.filter((c) => !c.ok).map((c) => c.name) });
     add('写后读数：样品 / 单件 / 日志 / 异常 / 回执 / 补到 数量', EXPECTED.summary, readbackSummary);
     add('写后读数：六数与预检一致', report.six, readback.six);
@@ -390,56 +518,86 @@ function main(flags, sha) {
     add('重复导入不产生写入：revision 与摘要不变', { revision: 13, digest: seedDigest, writes: 1 },
       { revision: baseline.revision(), digest: digestOf(baseline.payloadText(), verify), writes: baseline.writeHistory().length });
 
-    // ---- 6. 版本冲突时停止 ----
+    // ---- 6. 版本漂移与 CAS 冲突 ----
     const conflictDoc = createSimulatedTarget({ document: DEMO_TARGET.document, revision: 12, payloadText: baselinePayload, label: '版本冲突场景（模拟）' });
-    const conflictPlanDigest = digestOf(conflictDoc.payloadText(), verify);
-    // 两账号联调在同一专用文档里先写了一条操作记录。
+    const conflictPlan = { revision: conflictDoc.revision(), payloadDigest: payloadDigest(conflictDoc.payloadText()) };
+    // 两账号联调在同一专用文档里先写了一条操作记录，落在计划快照之后、写入之前。
     const otherSession = verify.parsePayload(baselinePayload, '冲突场景文档');
     otherSession.state.logs.push({ id: 'log-other-session', sampleId: '', parcelId: '', sampleName: '待认领包裹', actorId: admin.id, actor: admin.name, action: 'scan', detail: '另一账号刚写入', time: '2026-11-23 13:50:00' });
-    const otherRevision = conflictDoc.writeFromOtherSession({ payloadText: JSON.stringify(otherSession), actor: 'other-session' });
-    const conflictWrite = conflictDoc.replace({ expectRevision: 12, payloadText: verify.rebindMembers(seedText, SIM_IDENTITIES), actor: 'rehearsal-import' });
-    add('版本冲突时停止写入', { ok: false, status: 'revision-conflict', actualRevision: 13 },
-      { ok: conflictWrite.ok, status: conflictWrite.status, actualRevision: conflictWrite.actualRevision });
-    add('版本冲突后不覆盖他人写入', { revision: otherRevision, digest: digestOf(JSON.stringify(otherSession), verify), writes: 1 },
+    const otherPayloadText = JSON.stringify(otherSession);
+    const otherRevision = conflictDoc.writeFromOtherSession({ payloadText: otherPayloadText, actor: 'other-session' });
+    const driftWrite = conflictDoc.replace({ expectRevision: conflictPlan.revision, payloadText: bound, actor: 'rehearsal-import', admit: admissionFor(conflictDoc, conflictPlan) });
+    add('计划快照之后他方写入：准入在写入口拒绝且不写入', { status: 'admission-denied', revision: otherRevision, writes: 1 },
+      { status: driftWrite.status, revision: conflictDoc.revision(), writes: conflictDoc.writeHistory().length });
+    add('版本漂移后不覆盖他人写入', { revision: otherRevision, digest: digestOf(otherPayloadText, verify), writes: 1 },
       { revision: conflictDoc.revision(), digest: digestOf(conflictDoc.payloadText(), verify), writes: conflictDoc.writeHistory().length });
-    const staleGate = writeGate({
-      target: DEMO_TARGET,
-      planRevision: 12,
-      currentRevision: conflictDoc.revision(),
-      planDigest: conflictPlanDigest,
-      currentDigest: digestOf(conflictDoc.payloadText(), verify),
-      capacity: { ...report.capacity, fingerprint: demoFingerprint },
-      approvals,
-      runId,
-      now: Date.now(),
+
+    // 准入通过之后、提交之前落入的他方写入，仍必须由 CAS 拦下。
+    const racePlan = { revision: conflictDoc.revision(), payloadDigest: payloadDigest(conflictDoc.payloadText()) };
+    const racePayload = verify.parsePayload(conflictDoc.payloadText(), '竞态场景文档');
+    racePayload.state.logs.push({ ...racePayload.state.logs[0], id: 'log-race-session', detail: '准入之后提交之前写入' });
+    const raceWrite = conflictDoc.replace({
+      expectRevision: racePlan.revision,
+      payloadText: bound,
+      actor: 'rehearsal-import',
+      admit: () => {
+        const admission = admissionFor(conflictDoc, racePlan)();
+        conflictDoc.writeFromOtherSession({ payloadText: JSON.stringify(racePayload), actor: 'other-session-race' });
+        return admission;
+      },
     });
-    add('写入前置准入同样拦住版本漂移', false, staleGate.allowed);
+    add('准入通过后提交前他方写入：CAS 返回版本冲突', { ok: false, status: 'revision-conflict', actualRevision: 14 },
+      { ok: raceWrite.ok, status: raceWrite.status, actualRevision: raceWrite.actualRevision });
+    add('CAS 冲突后不覆盖他方写入', { revision: 14, digest: digestOf(JSON.stringify(racePayload), verify), writes: 2 },
+      { revision: conflictDoc.revision(), digest: digestOf(conflictDoc.payloadText(), verify), writes: conflictDoc.writeHistory().length });
 
-    // ---- 7. 定向恢复 ----
-    const inScope = verify.parsePayload(baseline.payloadText(), '写后文档');
-    inScope.state.samples[0].detail = '彩排时补充的说明';
-    const inScopeAllowed = verify.resetPreview({ currentText: JSON.stringify(inScope), seedText });
-    add('本批范围内的改动允许恢复固定快照', true, inScopeAllowed.allowed);
-    add('恢复声明保留审计并要求备份', { keepsAudit: true, backupRequired: true }, { keepsAudit: inScopeAllowed.keepsAudit, backupRequired: inScopeAllowed.backupRequired });
-    const restore = baseline.replace({ expectRevision: 13, payloadText: bound, actor: 'rehearsal-restore' });
-    add('恢复写入带版本条件并只涨一个版本', { ok: true, from: 13, to: 14 }, { ok: restore.ok, from: restore.from, to: restore.to });
-    add('恢复后回到固定快照', { digest: seedDigest, logs: EXPECTED.summary.logs, deepEqual: true }, {
-      digest: digestOf(baseline.payloadText(), verify),
-      logs: verify.parsePayload(baseline.payloadText(), '恢复后文档').state.logs.length,
-      deepEqual: isDeepStrictEqual(verify.parsePayload(baseline.payloadText(), '恢复后文档'), verify.parsePayload(bound, '种子')),
+    // ---- 7. 定向恢复（在同一个导入后的模拟文档上） ----
+    const mutated = verify.parsePayload(baseline.payloadText(), '导入后文档');
+    mutated.state.samples[0].detail = '彩排时补充的说明';
+    const mutationWrite = baseline.replace({
+      expectRevision: 13,
+      payloadText: JSON.stringify(mutated),
+      actor: 'rehearsal-mutation',
+      admit: admissionFor(baseline, { revision: 13, payloadDigest: payloadDigest(baseline.payloadText()) }),
+    });
+    add('彩排改动写入同一个模拟文档', { ok: true, from: 13, to: 14 }, { ok: mutationWrite.ok, from: mutationWrite.from, to: mutationWrite.to });
+    const mutatedText = baseline.payloadText();
+    add('改动确实存在于该文档上', { detailChanged: true, digestChanged: true, logs: EXPECTED.summary.logs, receipts: EXPECTED.summary.receipts }, {
+      detailChanged: verify.parsePayload(mutatedText, '改动后文档').state.samples[0].detail !== verify.parsePayload(bound, '种子').state.samples[0].detail,
+      digestChanged: payloadDigest(mutatedText) !== payloadDigest(bound),
+      logs: verify.parsePayload(mutatedText, '改动后文档').state.logs.length,
+      receipts: verify.parsePayload(mutatedText, '改动后文档').state.receipts.length,
     });
 
-    const foreign = verify.parsePayload(baseline.payloadText(), '写后文档');
-    foreign.state.samples.push({ ...foreign.state.samples[0], id: 'sample-sim-foreign', code: 'SY-SIM-999' });
-    add('含种子之外样品时拒绝恢复', false, verify.resetPreview({ currentText: JSON.stringify(foreign), seedText }).allowed);
+    const restorePreview = verify.resetPreview({ currentText: mutatedText, seedText });
+    add('本批范围内的改动允许恢复固定快照', true, restorePreview.allowed);
+    add('恢复声明保留审计并要求备份', { keepsAudit: true, backupRequired: true }, { keepsAudit: restorePreview.keepsAudit, backupRequired: restorePreview.backupRequired });
+    const restore = baseline.replace({
+      expectRevision: 14,
+      payloadText: bound,
+      actor: 'rehearsal-restore',
+      admit: admissionFor(baseline, { revision: 14, payloadDigest: payloadDigest(mutatedText) }),
+    });
+    add('恢复写入带版本条件并只涨一个版本', { ok: true, from: 14, to: 15 }, { ok: restore.ok, from: restore.from, to: restore.to });
+    const restored = verify.parsePayload(baseline.payloadText(), '恢复后文档');
+    add('恢复后与固定快照逐字段相等', true, isDeepStrictEqual(restored, verify.parsePayload(bound, '种子')));
+    add('恢复后数据回到种子状态摘要', seedDigest, digestOf(baseline.payloadText(), verify));
+    add('恢复保留审计与回执', { logs: EXPECTED.summary.logs, receipts: EXPECTED.summary.receipts }, {
+      logs: restored.state.logs.length, receipts: restored.state.receipts.length,
+    });
 
-    const extraLog = verify.parsePayload(baseline.payloadText(), '写后文档');
-    extraLog.state.logs.push({ ...extraLog.state.logs[0], id: 'log-sim-extra' });
-    add('恢复会移除审计时拒绝', false, verify.resetPreview({ currentText: JSON.stringify(extraLog), seedText }).allowed);
-
-    const noMarker = verify.parsePayload(baseline.payloadText(), '写后文档');
-    delete noMarker.demo;
-    add('缺少本批 demo 标识时拒绝恢复', false, verify.resetPreview({ currentText: JSON.stringify(noMarker), seedText }).allowed);
+    const rejected = (label, mutate) => {
+      const text = JSON.stringify(mutate(verify.parsePayload(baseline.payloadText(), '恢复后文档')));
+      const decision = verify.resetPreview({ currentText: text, seedText });
+      add(`${label}：拒绝恢复且没有模拟写入`, {
+        allowed: false, revision: 15, writes: 3,
+      }, {
+        allowed: decision.allowed, revision: baseline.revision(), writes: baseline.writeHistory().length,
+      });
+    };
+    rejected('含种子之外的样品', (data) => { data.state.samples.push({ ...data.state.samples[0], id: 'sample-sim-foreign', code: 'SY-SIM-999' }); return data; });
+    rejected('恢复会移除审计', (data) => { data.state.logs.push({ ...data.state.logs[0], id: 'log-sim-extra' }); return data; });
+    rejected('缺少本批 demo 标识', (data) => { delete data.demo; return data; });
 
     // ---- 结论与剩余条件 ----
     const blockers = [
@@ -447,7 +605,7 @@ function main(flags, sha) {
       { key: 'images', detail: `图片引用：种子不含 fileID，需在授权桶 ${IMAGE_DIRECTORY} 上传后回填，或确认演示不含图片。` },
       { key: 'current-revision', detail: `专用文档 ${DEMO_TARGET.collection}/${DEMO_TARGET.document} 的当前 revision 必须在写入前现场读取；导入是整文档替换，会移除文档里不在种子内的行（含两账号烟测行）。` },
       { key: 'exclusive-window', detail: '导入与两账号真机测试不能同时进行：先导出测试证据再导入，或导入后再开测，避免互相覆盖。' },
-      { key: 'writer', detail: '受控写入器未实现：apply 授权预检通过后返回 blocked-not-implemented，缺少写前备份、revision CAS 与写后核对的云端适配层。' },
+      { key: 'writer', detail: '受控写入器未实现：apply 授权预检通过后返回 blocked-not-implemented，缺少写前备份、revision CAS 与写后核对的云端适配层。本预演的 writeGate 与模拟写入口是它的契约原型，需在云端适配层逐条复用（含完整五元组判定与双快照摘要）。' },
       { key: 'authorization', detail: '需要授权文件：目标指纹、runId、到期时间、批准人与理由，缺一项即停在写前。' },
     ];
     if (report.unsupported.length) {
@@ -460,12 +618,33 @@ function main(flags, sha) {
       sha,
       shaSubject: String(git(['log', '-1', '--format=%s', sha])).trim(),
       tree: path.relative(REPO_ROOT, treeDir),
+      snapshot: {
+        rebuild: '每次运行 rm + git archive，不复用上次解包目录',
+        verification: '文件集与逐 blob 摘要比对 git ls-tree -r',
+        files: snapshot.verification.files,
+        bytes: snapshot.verification.bytes,
+        treeOk: snapshot.verification.treeOk,
+        tamperDetected: snapshot.verification.tamperDetected,
+      },
       runId,
       target: { ...DEMO_TARGET, fingerprint: demoFingerprint, imageDirectory: IMAGE_DIRECTORY, isolated: targetIsolation(DEMO_TARGET).isolated },
+      targetFields: TARGET_FIELDS,
       sharedTarget: { ...SHARED_TARGET, fingerprint: sharedFingerprint },
       expected: { digest: EXPECTED.digest, bytes: EXPECTED.bytes, summary: EXPECTED.summary, six: report.six },
-      baseline: { document: DEMO_TARGET.document, revision: 12, note: '模拟导入前状态：人员与库位已存在、业务数据为空、无本批 demo 标识' },
-      simulated: { writtenRevision: 13, restoredRevision: 14, conflictRevision: 13, writes: baseline.writeHistory() },
+      baseline: {
+        document: DEMO_TARGET.document,
+        revision: planSnapshot.revision,
+        payloadDigest: planSnapshot.payloadDigest,
+        note: '模拟导入前状态：人员与库位已存在、业务数据为空、无本批 demo 标识；计划快照为独立读出的一份',
+      },
+      simulated: {
+        importedRevision: 13,
+        mutatedRevision: 14,
+        restoredRevision: 15,
+        conflictRevision: 14,
+        writes: baseline.writeHistory(),
+        conflictWrites: conflictDoc.writeHistory(),
+      },
       checks,
       gaps,
       blockers,
@@ -480,7 +659,7 @@ Promise.resolve()
   .then(() => {
     const flags = parseArgs(process.argv.slice(2));
     const sha = typeof flags.sha === 'string' ? flags.sha : PINNED_SHA;
-    return main(flags, sha).then((evidence) => ({ evidence, flags }));
+    return main(sha).then((evidence) => ({ evidence, flags }));
   })
   .then(({ evidence, flags }) => {
     const out = typeof flags.out === 'string'

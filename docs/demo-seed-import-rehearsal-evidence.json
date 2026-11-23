@@ -3,6 +3,14 @@
   "sha": "a0e5c7066f22bad047ef46738bdf43ea1296af1c",
   "shaSubject": "Integrate merged archive deduplication into the isolated demo",
   "tree": "scripts/demo/.out/pinned-a0e5c7066f22",
+  "snapshot": {
+    "rebuild": "每次运行 rm + git archive，不复用上次解包目录",
+    "verification": "文件集与逐 blob 摘要比对 git ls-tree -r",
+    "files": 2800,
+    "bytes": 21536700,
+    "treeOk": true,
+    "tamperDetected": true
+  },
   "runId": "demo-20261123",
   "target": {
     "appId": "wxdbd4937796c689f8",
@@ -14,6 +22,13 @@
     "imageDirectory": "senche-demo/20261123/",
     "isolated": true
   },
+  "targetFields": [
+    "appId",
+    "envId",
+    "functionName",
+    "collection",
+    "document"
+  ],
   "sharedTarget": {
     "appId": "wxdbd4937796c689f8",
     "envId": "cloud1-d1gwqdgc1e2160a77",
@@ -154,12 +169,14 @@
   "baseline": {
     "document": "demo-20261123",
     "revision": 12,
-    "note": "模拟导入前状态：人员与库位已存在、业务数据为空、无本批 demo 标识"
+    "payloadDigest": "540750c8dfeec43d11a5596d709d712cfc00965712dfa4d68d642d5a8a286b9b",
+    "note": "模拟导入前状态：人员与库位已存在、业务数据为空、无本批 demo 标识；计划快照为独立读出的一份"
   },
   "simulated": {
-    "writtenRevision": 13,
-    "restoredRevision": 14,
-    "conflictRevision": 13,
+    "importedRevision": 13,
+    "mutatedRevision": 14,
+    "restoredRevision": 15,
+    "conflictRevision": 14,
     "writes": [
       {
         "actor": "rehearsal-import",
@@ -167,13 +184,42 @@
         "to": 13
       },
       {
+        "actor": "rehearsal-mutation",
+        "from": 13,
+        "to": 14
+      },
+      {
         "actor": "rehearsal-restore",
+        "from": 14,
+        "to": 15
+      }
+    ],
+    "conflictWrites": [
+      {
+        "actor": "other-session",
+        "from": 12,
+        "to": 13
+      },
+      {
+        "actor": "other-session-race",
         "from": 13,
         "to": 14
       }
     ]
   },
   "checks": [
+    {
+      "name": "固定 SHA 快照与提交树逐 blob 一致（每次运行从 Git 对象重建）",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "快照被篡改时同一校验会失败",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
     {
       "name": "固定 SHA 的演示目标与预演目标一致",
       "expected": {
@@ -325,13 +371,31 @@
       "ok": true
     },
     {
+      "name": "守卫拒绝共享函数",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
       "name": "守卫拒绝共享文档名",
       "expected": false,
       "actual": false,
       "ok": true
     },
     {
-      "name": "守卫拒绝共享函数",
+      "name": "守卫拒绝错误的 AppID",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "守卫拒绝错误的环境",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "守卫拒绝同前缀的其他演示文档",
       "expected": false,
       "actual": false,
       "ok": true
@@ -441,7 +505,13 @@
       "ok": true
     },
     {
-      "name": "写入前置准入通过",
+      "name": "预检返回的差异与状态可用于授权",
+      "expected": "dry-run",
+      "actual": "dry-run",
+      "ok": true
+    },
+    {
+      "name": "写入前置准入通过（计划快照与写前快照独立读取）",
       "expected": {
         "allowed": true,
         "reasons": []
@@ -453,13 +523,107 @@
       "ok": true
     },
     {
-      "name": "预检返回的差异与状态可用于授权",
-      "expected": "dry-run",
-      "actual": "dry-run",
+      "name": "未授权：模拟写入被准入拒绝且 revision、写入次数不变",
+      "expected": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "actual": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
       "ok": true
     },
     {
-      "name": "带版本条件的模拟写入成功且只涨一个版本",
+      "name": "授权指纹不符：模拟写入被准入拒绝且 revision、写入次数不变",
+      "expected": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "actual": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "ok": true
+    },
+    {
+      "name": "目标为共享函数：模拟写入被准入拒绝且 revision、写入次数不变",
+      "expected": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "actual": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "ok": true
+    },
+    {
+      "name": "目标 AppID 不符：模拟写入被准入拒绝且 revision、写入次数不变",
+      "expected": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "actual": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "ok": true
+    },
+    {
+      "name": "目标文档不精确匹配：模拟写入被准入拒绝且 revision、写入次数不变",
+      "expected": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "actual": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0,
+        "hasReasons": true
+      },
+      "ok": true
+    },
+    {
+      "name": "同版本但计划快照内容不符：准入拒绝且不写入",
+      "expected": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0
+      },
+      "actual": {
+        "status": "admission-denied",
+        "revision": 12,
+        "writes": 0
+      },
+      "ok": true
+    },
+    {
+      "name": "同版本内容不符时写入前置准入同样拒绝",
+      "expected": false,
+      "actual": false,
+      "ok": true
+    },
+    {
+      "name": "带版本条件与准入的模拟写入成功且只涨一个版本",
       "expected": {
         "ok": true,
         "from": 12,
@@ -479,9 +643,15 @@
       "ok": true
     },
     {
-      "name": "写后读数：摘要与种子一致",
+      "name": "写后读数：状态摘要与种子一致",
       "expected": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
       "actual": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+      "ok": true
+    },
+    {
+      "name": "写后读数：完整 payload 摘要与种子一致",
+      "expected": "cfb9036e6e6c8b17c2a13dd7cef1ecdbf99928079e223374a457907bae75cbeb",
+      "actual": "cfb9036e6e6c8b17c2a13dd7cef1ecdbf99928079e223374a457907bae75cbeb",
       "ok": true
     },
     {
@@ -805,21 +975,21 @@
       "ok": true
     },
     {
-      "name": "版本冲突时停止写入",
+      "name": "计划快照之后他方写入：准入在写入口拒绝且不写入",
       "expected": {
-        "ok": false,
-        "status": "revision-conflict",
-        "actualRevision": 13
+        "status": "admission-denied",
+        "revision": 13,
+        "writes": 1
       },
       "actual": {
-        "ok": false,
-        "status": "revision-conflict",
-        "actualRevision": 13
+        "status": "admission-denied",
+        "revision": 13,
+        "writes": 1
       },
       "ok": true
     },
     {
-      "name": "版本冲突后不覆盖他人写入",
+      "name": "版本漂移后不覆盖他人写入",
       "expected": {
         "revision": 13,
         "digest": "6a4da63d53e7ebfda2e43a342d63b4a82007eea72e79f73a1b60be84f5b7656c",
@@ -833,9 +1003,61 @@
       "ok": true
     },
     {
-      "name": "写入前置准入同样拦住版本漂移",
-      "expected": false,
-      "actual": false,
+      "name": "准入通过后提交前他方写入：CAS 返回版本冲突",
+      "expected": {
+        "ok": false,
+        "status": "revision-conflict",
+        "actualRevision": 14
+      },
+      "actual": {
+        "ok": false,
+        "status": "revision-conflict",
+        "actualRevision": 14
+      },
+      "ok": true
+    },
+    {
+      "name": "CAS 冲突后不覆盖他方写入",
+      "expected": {
+        "revision": 14,
+        "digest": "3a4996d035ce4c0be9cb986989ad0b87143571961c2cce8d71b1893b6925ac22",
+        "writes": 2
+      },
+      "actual": {
+        "revision": 14,
+        "digest": "3a4996d035ce4c0be9cb986989ad0b87143571961c2cce8d71b1893b6925ac22",
+        "writes": 2
+      },
+      "ok": true
+    },
+    {
+      "name": "彩排改动写入同一个模拟文档",
+      "expected": {
+        "ok": true,
+        "from": 13,
+        "to": 14
+      },
+      "actual": {
+        "ok": true,
+        "from": 13,
+        "to": 14
+      },
+      "ok": true
+    },
+    {
+      "name": "改动确实存在于该文档上",
+      "expected": {
+        "detailChanged": true,
+        "digestChanged": true,
+        "logs": 43,
+        "receipts": 7
+      },
+      "actual": {
+        "detailChanged": true,
+        "digestChanged": true,
+        "logs": 43,
+        "receipts": 7
+      },
       "ok": true
     },
     {
@@ -860,53 +1082,87 @@
       "name": "恢复写入带版本条件并只涨一个版本",
       "expected": {
         "ok": true,
-        "from": 13,
-        "to": 14
+        "from": 14,
+        "to": 15
       },
       "actual": {
         "ok": true,
-        "from": 13,
-        "to": 14
+        "from": 14,
+        "to": 15
       },
       "ok": true
     },
     {
-      "name": "恢复后回到固定快照",
+      "name": "恢复后与固定快照逐字段相等",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "name": "恢复后数据回到种子状态摘要",
+      "expected": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+      "actual": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
+      "ok": true
+    },
+    {
+      "name": "恢复保留审计与回执",
       "expected": {
-        "digest": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
         "logs": 43,
-        "deepEqual": true
+        "receipts": 7
       },
       "actual": {
-        "digest": "8707f80033b0845c50df801361358504bd4a9ff7c7a8bda3bdfd572cfac9b74d",
         "logs": 43,
-        "deepEqual": true
+        "receipts": 7
       },
       "ok": true
     },
     {
-      "name": "含种子之外样品时拒绝恢复",
-      "expected": false,
-      "actual": false,
+      "name": "含种子之外的样品：拒绝恢复且没有模拟写入",
+      "expected": {
+        "allowed": false,
+        "revision": 15,
+        "writes": 3
+      },
+      "actual": {
+        "allowed": false,
+        "revision": 15,
+        "writes": 3
+      },
       "ok": true
     },
     {
-      "name": "恢复会移除审计时拒绝",
-      "expected": false,
-      "actual": false,
+      "name": "恢复会移除审计：拒绝恢复且没有模拟写入",
+      "expected": {
+        "allowed": false,
+        "revision": 15,
+        "writes": 3
+      },
+      "actual": {
+        "allowed": false,
+        "revision": 15,
+        "writes": 3
+      },
       "ok": true
     },
     {
-      "name": "缺少本批 demo 标识时拒绝恢复",
-      "expected": false,
-      "actual": false,
+      "name": "缺少本批 demo 标识：拒绝恢复且没有模拟写入",
+      "expected": {
+        "allowed": false,
+        "revision": 15,
+        "writes": 3
+      },
+      "actual": {
+        "allowed": false,
+        "revision": 15,
+        "writes": 3
+      },
       "ok": true
     }
   ],
   "gaps": [
     {
       "key": "isolation-guard",
-      "detail": "固定 SHA 的 apply 仍会为共享目标 sencheWarehouse/senche_warehouse/main 生成预检（状态 authorization-required）；隔离只能靠调用方传对 --target，写入器落地前必须加上 writeGate 的目标隔离判定"
+      "detail": "固定 SHA 的 apply 仍会为共享目标 sencheWarehouse/senche_warehouse/main 生成预检（状态 authorization-required）；本预演的 writeGate 已按完整目标五元组判定并接进模拟写入口，但云端写入器落地前必须复用同一判定"
     },
     {
       "key": "snapshot-parse",
@@ -936,7 +1192,7 @@
     },
     {
       "key": "writer",
-      "detail": "受控写入器未实现：apply 授权预检通过后返回 blocked-not-implemented，缺少写前备份、revision CAS 与写后核对的云端适配层。"
+      "detail": "受控写入器未实现：apply 授权预检通过后返回 blocked-not-implemented，缺少写前备份、revision CAS 与写后核对的云端适配层。本预演的 writeGate 与模拟写入口是它的契约原型，需在云端适配层逐条复用（含完整五元组判定与双快照摘要）。"
     },
     {
       "key": "authorization",

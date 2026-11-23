@@ -14,6 +14,7 @@ node scripts/demo/cli.cjs reset-preview --current live.json --seed scripts/demo/
 node scripts/demo/cli.cjs apply --seed scripts/demo/.out/seed.json --current live.json \
   --identities ids.json --target envId=<环境ID> [--approvals approval.json] [--confirm-write]
 node scripts/demo/cli.cjs selftest              # 9 项离线自证：确定性、幂等、重置守卫
+node scripts/demo/rehearse.cjs                  # 固定联调 SHA a0e5c70 的导入离线预演（69 项，写只进内存模拟文档）
 ```
 
 `apply` 的 `--current` 必须是当前目标文档快照（`{_id, revision, payload}` 的 JSON），
@@ -24,6 +25,8 @@ node scripts/demo/cli.cjs selftest              # 9 项离线自证：确定性�
 ```
 
 `.out/` 已 gitignore，生成的种子与生成记录都不入库。
+`rehearse.cjs` 每次运行都会从 Git 对象重建固定 SHA 的快照并逐 blob 校验来源，命令、证据与缺口见
+`docs/demo-seed-import-rehearsal.md`。
 
 ## 数据契约（8 场景 + 待认领包裹 + 人员交接）
 
