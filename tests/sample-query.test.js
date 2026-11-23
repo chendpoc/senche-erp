@@ -1,0 +1,250 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const warehouse = require('../services/warehouse-api');
+const queryPath = require.resolve('../pages/sample-query/index');
+const select = (value) => ({ detail: { value } });
+const tap = (id) => ({ currentTarget: { dataset: { id } } });
+const ids = (page) => page.data.cards.map(({ id }) => id);
+
+function fixture() {
+  return {
+    user: { id: 'admin', role: 'admin' },
+    shelves: [{ id: 'a', name: 'A-01' }, { id: 'b', name: 'B-02' }],
+    samples: [
+      {
+        id: 's/1?x=y', code: 'YP-100', typeCode: 'LX-100', name: '咖啡礼盒', brand: 'Roast Lab',
+        supplier: '东城供方', ownerId: 'lin', ownerName: '陈晨', status: 'transit', trackingNo: 'SF100',
+        stockQuantity: 2, logisticsVisible: true,
+        units: [{ id: 'u1', code: 'U-ABC', status: 'stored', shelfId: 'a' },
+          { id: 'u2', code: 'U-DEF', status: 'stored', shelfId: 'b' }],
+      },
+      {
+        id: '2', code: 'YP-200', name: '咖啡试饮装', ownerId: 'mei', ownerName: '陈晨', status: 'transit',
+        stockQuantity: 1, trackingNo: 'SF200', logisticsVisible: true,
+        units: [{ id: 'u3', code: 'U-GHI', status: 'stored', shelfId: 'a' }],
+      },
+      {
+        id: '3', code: 'YP-300', name: '咖啡量勺', ownerId: 'lin', ownerName: '陈晨', status: 'stored',
+        receipt: { shelfId: 'a' }, units: [{ id: 'u4', status: 'returned', shelfId: 'a' }],
+      },
+    ],
+    archivedSamples: [{
+      id: '4', code: 'YP-400', name: '咖啡样品旧档', ownerId: 'mei', ownerName: '陈晨', status: 'stored',
+      stockQuantity: 1, units: [{ id: 'u5', code: 'U-OLD', status: 'stored', shelfId: 'a' }],
+    }],
+  };
+}
+
+function harness(t, read) {
+  const navigations = [];
+  const toasts = [];
+  let camera;
+  let refreshEnds = 0;
+  const oldPage = global.Page;
+  const oldWx = global.wx;
+  let definition;
+  global.Page = (value) => { definition = value; };
+  global.wx = {
+    navigateTo: ({ url }) => navigations.push(url),
+    showToast: ({ title }) => toasts.push(title),
+    scanCode: (options) => { camera = options; },
+    stopPullDownRefresh: () => { refreshEnds += 1; },
+  };
+  t.mock.method(warehouse, 'getSnapshot', read);
+  t.after(() => {
+    global.Page = oldPage;
+    global.wx = oldWx;
+    delete require.cache[queryPath];
+  });
+  require(queryPath);
+  const page = {
+    ...definition,
+    data: structuredClone(definition.data),
+    setData(values) { Object.assign(this.data, structuredClone(values)); },
+  };
+  page.onLoad();
+  return { page, navigations, toasts, camera: () => camera, refreshEnds: () => refreshEnds };
+}
+
+test('keywords are trimmed and support case-insensitive identifiers, brand and supplier', async (t) => {
+  const { page } = harness(t, async () => fixture());
+  await page.onShow();
+  for (const term of [' 咖啡礼盒 ', ' yp-100 ', 'lx-100', 'RoAsT', '东城', 'u-abc', 'sf100']) {
+    page.onKeywordChange(select(term));
+    assert.deepEqual(ids(page), ['s/1?x=y'], term);
+  }
+  page.onKeywordChange(select(''));
+  assert.deepEqual(ids(page), ['s/1?x=y', '2', '3']);
+  assert.equal(page.data.isFiltered, false);
+});
+
+test('keyword, state, current stored shelf and owner ID combine by intersection', async (t) => {
+  const { page } = harness(t, async () => fixture());
+  await page.onShow();
+  page.onKeywordChange(select('咖啡'));
+  page.onStatusChange(select('2'));
+  page.onShelfChange(select('1'));
+  assert.deepEqual(ids(page), ['s/1?x=y', '2']);
+  assert.deepEqual(page.data.ownerOptions.slice(1).map(({ label }) => label), ['陈晨（lin）', '陈晨（mei）']);
+  page.onOwnerChange(select('1'));
+  assert.deepEqual(ids(page), ['s/1?x=y']);
+  assert.equal(page.data.cards[0].locations, 'A-01');
+  assert.equal(page.data.cards[0].stock, 1);
+
+  page.onStatusChange(select('3'));
+  assert.deepEqual(ids(page), []);
+  assert.equal(page.data.state, 'ready');
+  assert.equal(page.data.isFiltered, true);
+  page.resetFilters();
+  assert.deepEqual(ids(page), ['s/1?x=y', '2', '3']);
+  assert.deepEqual([page.data.statusIndex, page.data.shelfIndex, page.data.ownerIndex], [0, 0, 0]);
+});
+
+test('admin can find archived stock by shelf or exact code but not by a broad keyword', async (t) => {
+  const { page } = harness(t, async () => fixture());
+  await page.onShow();
+  page.onKeywordChange(select('咖啡'));
+  assert.ok(!ids(page).includes('4'));
+  page.onShelfChange(select('1'));
+  assert.deepEqual(ids(page), ['s/1?x=y', '2', '4']);
+  assert.equal(page.data.cards.at(-1).archived, true);
+  page.resetFilters();
+  page.onKeywordChange(select(' u-old '));
+  assert.deepEqual(ids(page), ['4']);
+});
+
+test('buyer sees server-visible summaries without archived results or hidden tracking', async (t) => {
+  const snapshot = fixture();
+  snapshot.user = { id: 'lin', role: 'buyer' };
+  snapshot.samples[1].logisticsVisible = false;
+  const { page } = harness(t, async () => snapshot);
+  await page.onShow();
+  page.onKeywordChange(select('yp-200'));
+  assert.deepEqual(ids(page), ['2']);
+  assert.equal('trackingNo' in page.data.cards[0], false);
+  for (const term of ['sf200', 'yp-400']) {
+    page.onKeywordChange(select(term));
+    assert.deepEqual(ids(page), []);
+  }
+  page.onKeywordChange(select('sf100'));
+  assert.deepEqual(ids(page), ['s/1?x=y']);
+});
+
+test('only displayed cards navigate to the existing read route with an encoded sample ID', async (t) => {
+  const { page, navigations } = harness(t, async () => fixture());
+  await page.onShow();
+  page.onKeywordChange(select('YP-100'));
+  page.onCardTap(tap('2'));
+  page.onCardTap(tap('s/1?x=y'));
+  page.onHide();
+  page.onCardTap(tap('s/1?x=y'));
+  assert.deepEqual(navigations, ['/pages/sample-detail/index?id=s%2F1%3Fx%3Dy']);
+});
+
+test('camera and manual input share the resolver for sample, unit, shelf and type labels', async (t) => {
+  const snapshot = fixture();
+  snapshot.types = [{ id: 't1', name: '咖啡礼盒' }];
+  snapshot.samples[0].typeId = 't1';
+  snapshot.samples[1].typeId = 't1';
+  const { page, navigations, toasts, camera } = harness(t, async () => snapshot);
+  const resolved = {
+    'SENCHE:SAMPLE:YP-100': { kind: 'sample', sampleId: 's/1?x=y' },
+    'U-ABC': { kind: 'unit', sampleId: 's/1?x=y', unitId: 'u1' },
+    'senche://shelf/a': { kind: 'shelf', shelfId: 'a', samples: [{ id: 's/1?x=y' }, { id: '4' }, { id: '999' }] },
+    'LX-100': { kind: 'type', typeId: 't1', samples: [{ id: 's/1?x=y' }] },
+  };
+  t.mock.method(warehouse, 'resolveCode', async (code) => resolved[code] ?? null);
+  await page.onShow();
+  page.scanCode();
+  assert.equal(page.data.scanPending, true);
+  await camera().success({ result: 'SENCHE:SAMPLE:YP-100' });
+  page.scanCode();
+  camera().fail({ errMsg: 'scanCode:fail cancel' });
+  assert.equal(page.data.manualOpen, false);
+  assert.deepEqual(toasts, []);
+  page.scanCode();
+  camera().fail({ errMsg: 'scanCode:fail camera denied' });
+  assert.equal(page.data.manualOpen, true);
+  page.onManualChange(select(' U-ABC '));
+  await page.submitManual();
+  assert.deepEqual(navigations, [
+    '/pages/sample-detail/index?id=s%2F1%3Fx%3Dy',
+    '/pages/sample-detail/index?id=s%2F1%3Fx%3Dy&unitId=u1',
+  ]);
+  assert.equal(page.data.manualOpen, false);
+
+  await page.resolveAndOpen('senche://shelf/a');
+  assert.deepEqual(ids(page), ['s/1?x=y', '4']);
+  assert.equal(page.data.cards[0].stock, 1);
+  page.onKeywordChange(select('咖啡'));
+  assert.deepEqual(ids(page), ['s/1?x=y', '4']);
+  await page.resolveAndOpen('LX-100');
+  assert.deepEqual(ids(page), ['s/1?x=y']);
+  assert.equal(page.data.typeLabel, '咖啡礼盒');
+  page.clearType();
+  assert.deepEqual(ids(page), ['s/1?x=y', '2', '3']);
+});
+
+test('scan rejects inaccessible records and ignores the response after leaving the page', async (t) => {
+  const snapshot = { ...fixture(), user: { id: 'lin', role: 'buyer' } };
+  const { page, navigations, toasts } = harness(t, async () => snapshot);
+  let complete;
+  t.mock.method(warehouse, 'resolveCode', (code) => code === 'U-OLD'
+    ? Promise.resolve({ kind: 'unit', sampleId: '4', unitId: 'u5' })
+    : new Promise((resolve) => { complete = resolve; }));
+  await page.onShow();
+  await page.resolveAndOpen('U-OLD');
+  assert.deepEqual(toasts, ['未找到可查看的记录']);
+  const read = page.resolveAndOpen('U-ABC');
+  page.onHide();
+  await page.onShow();
+  complete({ kind: 'unit', sampleId: 's/1?x=y', unitId: 'u1' });
+  await read;
+  assert.deepEqual(navigations, []);
+  assert.equal(page.data.scanPending, false);
+});
+
+test('read failures clear prior results and access refusal differs from a successful empty snapshot', async (t) => {
+  let next = async () => fixture();
+  const { page, refreshEnds } = harness(t, () => next());
+  await page.onShow();
+  assert.ok(page.data.cards.length);
+  next = async () => { throw new Error('offline'); };
+  await page.onPullDownRefresh();
+  assert.equal(refreshEnds(), 1);
+  assert.equal(page.data.state, 'error');
+  assert.deepEqual(ids(page), []);
+
+  next = async () => { throw Object.assign(new Error('inactive'), { code: 'MEMBERSHIP' }); };
+  await page.loadSnapshot();
+  assert.equal(page.data.state, 'access');
+  assert.deepEqual(page.data.ownerOptions, []);
+  next = async () => ({ user: { id: 'lin', role: 'buyer' }, samples: [] });
+  await page.loadSnapshot();
+  assert.equal(page.data.state, 'ready');
+  assert.deepEqual(ids(page), []);
+  assert.equal(page.data.isFiltered, false);
+});
+
+test('return refresh preserves current filters for the same identity and discards old responses', async (t) => {
+  let next = async () => fixture();
+  const { page } = harness(t, () => next());
+  await page.onShow();
+  page.onShelfChange(select('1'));
+  page.onOwnerChange(select('2'));
+  page.onHide();
+  await page.onShow();
+  assert.deepEqual(ids(page), ['2', '4']);
+
+  let complete;
+  next = () => new Promise((resolve) => { complete = resolve; });
+  const prior = page.onShow();
+  page.onHide();
+  next = async () => ({ ...fixture(), user: { id: 'lin', role: 'buyer' } });
+  await page.onShow();
+  complete(fixture());
+  await prior;
+  assert.deepEqual(ids(page), ['s/1?x=y', '2', '3']);
+  assert.equal(page.data.isFiltered, false);
+});
