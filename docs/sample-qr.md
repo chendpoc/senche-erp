@@ -62,10 +62,10 @@ renderQr(context2d, result, { size: 220, dark: '#000000', light: '#FFFFFF' });
 
 ```sh
 npm --prefix tools ci                    # jsQR 只用于测试期解码验证
-node --test tests/sample-qr.test.js
+node --test tests/sample-qr.test.ts      # 业务回归入口也覆盖它，见 docs/code-style.md
 ```
 
-`tests/sample-qr.test.js` 覆盖：空码与非法输入、容量溢出、编码稳定性、定位图案与版本
+`tests/sample-qr.test.ts` 覆盖：空码与非法输入、容量溢出、编码稳定性、定位图案与版本
 尺寸、整模块绘制与边界、画布不可用/尺寸不足、失败后重试、迟到回包丢弃，以及**用参考
 解码器 jsQR 把绘制结果还原成合成 payload**。解码用例按绘制出的 `fillRect` 栅格化，
 因此同时验证了编码和绘制两步。
@@ -73,8 +73,9 @@ node --test tests/sample-qr.test.js
 jsQR 只装在 `tools/` 的 devDependencies，不随小程序发布；未安装时解码用例带原因跳过，
 不会静默通过。
 
-Node 需要用类型剥离能力加载 `.ts` 源码（仓库 CI 用的 Node 24，或 22.18 以上）；更早的
-Node 会跳过整个文件并说明原因。
+用例源码是 TypeScript，加载组件和用例都需要 Node 的类型剥离能力（仓库 CI 用的 Node 24，
+或 22.18 以上）。更早的 Node 会在加载该用例时直接失败（22.13 实测 `ERR_TEST_FAILURE`），
+不再像 JS 版本那样整文件跳过——否则换回 `.js` 之外的写法时，这组用例会被静默漏跑。
 
 ## 缺口与后续最小接线
 
@@ -93,8 +94,22 @@ Node 会跳过整个文件并说明原因。
 4. **发码接口与权限不在本轮。** `sampleQrTokens` 映射、`getOrCreateSampleQr`、
    `resolveCode` 扩展和历史按需补齐都属共享云函数，按方案由 CDPF-17 串行落地。
 
-## 另需核实
+## vendored 编码器的许可与上游版本
 
-`vendor/qrcode/index.js` 文件头写的是 MIT，而 `vendor/qrcode/LICENSE` 是 Apache-2.0 全文，
-两者不一致。该目录在 `feat: init` 就已存在，本轮只复用未修改；发布前需要确认随包分发的
-实际许可文本。
+`vendor/qrcode/LICENSE` 不是「与文件头 MIT 冲突的 Apache-2.0 全文」：第 2–203 行是本仓库的
+标准 Apache-2.0 正文，第 204–222 行是追加的第三方声明——QRCode for JavaScript，
+Copyright (c) 2009 Kazuhiko Arase，MIT，位于 `./vendor/QRCode`，并说明代码已被改成可在 Node
+中运行。MIT 归属在树内有记录，两者不矛盾。该目录在 `feat: init` 就已存在，本轮只复用未修改。
+
+上游是 Kazuhiko Arase 的 `qrcode-generator`（MIT），但这份代码钉不到任何已发布版本：
+`npm pack qrcode-generator@{1.0.0,1.0.7,1.1.0,1.2.0,1.4.4,2.0.4}` 都只发单文件 `qrcode.js`，
+没有 `QR8bitByte.js`/`QRRSBlock.js` 这类拆分模块；代码特征也自相矛盾（只有 2012-11-21
+之前才有的 `.get()`、tab 缩进，却带着 2014-12-08 才加入的 11–40 号版本表）。它是第三方做的
+CommonJS 拆分改造，不是某个上游 tag 的副本，报告版本时只能写「上游 qrcode-generator，
+改造版未对齐任何已发布版本」。
+
+已知缺陷：`vendor/qrcode/QRRSBlock.js:99-103` 的 15 版 H 级少一个 RS 块组（上游 1.3.0 起是
+`[11,36,12,7,37,13]`）。只影响 H 级 195–220 字节：组件走 `typeNumber=0` 自动选版，会从 15 版
+跳到 16 版，仍能解码，只是符号略大；强制 `typeNumber=15` + H 才会得到不可解的符号，本组件
+不走这条路径。是否改用 `qrcode-generator@2.0.4`（MIT、自带 d.ts）或补一条 vendor 说明，属
+CDPF-17 的共享依赖决策，本轮不改 vendor。
