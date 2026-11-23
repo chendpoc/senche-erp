@@ -1,10 +1,36 @@
-<view class="card" bindtap="open" hover-class="pressed" role="button" aria-label="查看{{sample.name}}">
-  <image wx:if="{{sample.images.length}}" class="thumb" src="{{sample.images[0]}}" mode="aspectFill" />
-  <view wx:else class="thumb {{sample.color}}"><t-icon name="{{sample.icon}}" size="32" /></view>
+<view
+  class="card"
+  bindtap="open"
+  hover-class="pressed"
+  role="button"
+  aria-label="查看{{sample.name}}"
+>
+  <image
+    wx:if="{{sample.images.length}}"
+    class="thumb"
+    src="{{sample.images[0]}}"
+    mode="aspectFill"
+  />
+  <view
+    wx:else
+    class="thumb {{sample.color}}"
+  >
+    <t-icon
+      name="{{sample.icon}}"
+      size="32"
+    />
+  </view>
   <view class="body">
-    <view class="top"><text class="name">{{sample.name}}</text><text class="status {{sample.status}}">{{sample.statusLabel}}</text></view>
+    <view class="top">
+      <text class="name">{{sample.name}}</text>
+      <text class="status {{sample.status}}">{{sample.statusLabel}}</text>
+    </view>
     <view class="brand">{{sample.brand || sample.supplier}} · {{sample.category[1]}}</view>
     <view class="code">{{sample.code}}</view>
-    <view class="bottom"><text>{{sample.ownerName}} · {{sample.quantity}} 件</text><text wx:if="{{sample.receipt}}">{{sample.shelfName}}</text><text wx:else>货位待分配</text></view>
+    <view class="bottom">
+      <text>{{sample.ownerName}} · {{sample.quantity}} 件</text>
+      <text wx:if="{{sample.receipt}}">{{sample.shelfName}}</text>
+      <text wx:else>货位待分配</text>
+    </view>
   </view>
 </view>
