@@ -1,82 +1,206 @@
 <view class="sample-page query-page">
-  <view wx:if="{{state === 'loading'}}" class="loading">正在读取样品…</view>
-
-  <view wx:elif="{{state === 'access' || state === 'error'}}" class="panel empty">
-    <t-icon name="{{state === 'access' ? 'lock-on' : 'info-circle'}}" size="36" />
+  <view
+    wx:if="{{state === 'loading'}}"
+    class="loading"
+  >正在读取样品…</view>
+  <view
+    wx:elif="{{state === 'access' || state === 'error'}}"
+    class="panel empty"
+  >
+    <t-icon
+      name="{{state === 'access' ? 'lock-on' : 'info-circle'}}"
+      size="36"
+    />
     <view class="empty-title">{{state === 'access' ? '无法查看仓库' : '样品读取失败'}}</view>
     <view class="muted">{{message}}</view>
-    <view class="query-retry"><t-button variant="outline" bind:tap="loadSnapshot">重试</t-button></view>
+    <view class="query-retry">
+      <t-button
+        variant="outline"
+        bind:tap="loadSnapshot"
+      >重试</t-button>
+    </view>
   </view>
-
   <block wx:else>
     <view class="panel query-controls">
-      <t-search value="{{filters.keyword}}" placeholder="搜索名称、编号、品牌或运单号" clearable bind:change="onKeywordChange" />
+      <t-search
+        value="{{filters.keyword}}"
+        placeholder="搜索名称、编号、品牌或运单号"
+        clearable
+        bind:change="onKeywordChange"
+      />
       <view class="row query-scan-actions">
-        <t-button size="small" variant="outline" icon="scan" disabled="{{scanPending}}" bind:tap="scanCode">扫码</t-button>
-        <t-button size="small" variant="text" disabled="{{scanPending || manualOpen}}" bind:tap="openManual">手输编号</t-button>
-        <text wx:if="{{scanPending && !manualOpen}}" class="muted">正在查询…</text>
+        <t-button
+          size="small"
+          variant="outline"
+          icon="scan"
+          disabled="{{scanPending}}"
+          bind:tap="scanCode"
+        >扫码</t-button>
+        <t-button
+          size="small"
+          variant="text"
+          disabled="{{scanPending || manualOpen}}"
+          bind:tap="openManual"
+        >手输编号</t-button>
+        <text
+          wx:if="{{scanPending && !manualOpen}}"
+          class="muted"
+        >正在查询…</text>
       </view>
-      <view wx:if="{{manualOpen}}" class="query-manual">
-        <input class="query-code" placeholder="输入寄样、单件、类型或货架编号" value="{{manualCode}}"
-          confirm-type="search" disabled="{{scanPending}}" bindinput="onManualChange" bindconfirm="submitManual" />
+      <view
+        wx:if="{{manualOpen}}"
+        class="query-manual"
+      >
+        <input
+          class="query-code"
+          placeholder="输入寄样、单件、类型或货架编号"
+          value="{{manualCode}}"
+          confirm-type="search"
+          disabled="{{scanPending}}"
+          bindinput="onManualChange"
+          bindconfirm="submitManual"
+        />
         <view class="row">
-          <t-button size="small" loading="{{scanPending}}" bind:tap="submitManual">查询编号</t-button>
-          <t-button size="small" variant="text" disabled="{{scanPending}}" bind:tap="closeManual">取消</t-button>
+          <t-button
+            size="small"
+            loading="{{scanPending}}"
+            bind:tap="submitManual"
+          >查询编号</t-button>
+          <t-button
+            size="small"
+            variant="text"
+            disabled="{{scanPending}}"
+            bind:tap="closeManual"
+          >取消</t-button>
         </view>
       </view>
       <view class="query-filters">
-        <picker range="{{statusOptions}}" range-key="label" value="{{statusIndex}}" bindchange="onStatusChange">
+        <picker
+          range="{{statusOptions}}"
+          range-key="label"
+          value="{{statusIndex}}"
+          bindchange="onStatusChange"
+        >
           <view class="query-filter {{filters.status ? 'is-active' : ''}}">
             <text class="query-filter-label">{{statusOptions[statusIndex].label}}</text>
-            <t-icon name="chevron-down" size="16" />
+            <t-icon
+              name="chevron-down"
+              size="16"
+            />
           </view>
         </picker>
-        <picker range="{{shelfOptions}}" range-key="label" value="{{shelfIndex}}" bindchange="onShelfChange">
+        <picker
+          range="{{shelfOptions}}"
+          range-key="label"
+          value="{{shelfIndex}}"
+          bindchange="onShelfChange"
+        >
           <view class="query-filter {{filters.shelf ? 'is-active' : ''}}">
             <text class="query-filter-label">{{shelfOptions[shelfIndex].label}}</text>
-            <t-icon name="chevron-down" size="16" />
+            <t-icon
+              name="chevron-down"
+              size="16"
+            />
           </view>
         </picker>
-        <picker range="{{ownerOptions}}" range-key="label" value="{{ownerIndex}}" bindchange="onOwnerChange">
+        <picker
+          range="{{ownerOptions}}"
+          range-key="label"
+          value="{{ownerIndex}}"
+          bindchange="onOwnerChange"
+        >
           <view class="query-filter {{filters.owner ? 'is-active' : ''}}">
             <text class="query-filter-label">{{ownerOptions[ownerIndex].label}}</text>
-            <t-icon name="chevron-down" size="16" />
+            <t-icon
+              name="chevron-down"
+              size="16"
+            />
           </view>
         </picker>
       </view>
-      <view wx:if="{{typeLabel}}" class="hint row between">
+      <view
+        wx:if="{{typeLabel}}"
+        class="hint row between"
+      >
         <text class="grow">类型 {{typeLabel}}</text>
-        <t-button size="small" variant="text" bind:tap="clearType">清除类型</t-button>
+        <t-button
+          size="small"
+          variant="text"
+          bind:tap="clearType"
+        >清除类型</t-button>
       </view>
     </view>
-
     <view class="row between query-summary">
       <text class="muted">共 {{cards.length}} 条样品</text>
-      <t-button wx:if="{{isFiltered && cards.length}}" size="small" variant="text" bind:tap="resetFilters">清除筛选</t-button>
+      <t-button
+        wx:if="{{isFiltered && cards.length}}"
+        size="small"
+        variant="text"
+        bind:tap="resetFilters"
+      >清除筛选</t-button>
     </view>
-
-    <view wx:if="{{!cards.length}}" class="panel empty">
-      <t-icon name="{{isFiltered ? 'search' : 'folder'}}" size="36" />
+    <view
+      wx:if="{{!cards.length}}"
+      class="panel empty"
+    >
+      <t-icon
+        name="{{isFiltered ? 'search' : 'folder'}}"
+        size="36"
+      />
       <view class="empty-title">{{isFiltered ? '没有符合条件的样品' : '暂无样品'}}</view>
-      <view wx:if="{{isFiltered}}" class="query-retry">
-        <t-button variant="outline" bind:tap="resetFilters">清除筛选</t-button>
+      <view
+        wx:if="{{isFiltered}}"
+        class="query-retry"
+      >
+        <t-button
+          variant="outline"
+          bind:tap="resetFilters"
+        >清除筛选</t-button>
       </view>
     </view>
-
-    <view wx:for="{{cards}}" wx:key="id" class="panel row query-card" hover-class="query-pressed"
-      role="button" aria-label="查看{{item.name}}" data-id="{{item.id}}" bindtap="onCardTap">
-      <image wx:if="{{item.image}}" class="query-thumb" src="{{item.image}}" mode="aspectFill" lazy-load />
-      <view wx:else class="query-thumb query-placeholder"><t-icon name="image" size="24" /></view>
+    <view
+      wx:for="{{cards}}"
+      wx:key="id"
+      class="panel row query-card"
+      hover-class="query-pressed"
+      role="button"
+      aria-label="查看{{item.name}}"
+      data-id="{{item.id}}"
+      bindtap="onCardTap"
+    >
+      <image
+        wx:if="{{item.image}}"
+        class="query-thumb"
+        src="{{item.image}}"
+        mode="aspectFill"
+        lazy-load
+      />
+      <view
+        wx:else
+        class="query-thumb query-placeholder"
+      >
+        <t-icon
+          name="image"
+          size="24"
+        />
+      </view>
       <view class="grow">
         <view class="query-card-name">{{item.name}}</view>
         <view class="muted query-meta">{{item.code}} · {{item.owner}}</view>
         <view class="muted query-meta">{{filters.shelf ? '该货架' : ''}}在库 {{item.stock}} 件 · 库位 {{item.locations}}</view>
         <view class="query-tags">
           <text class="status {{item.status}}">{{item.statusLabel}}</text>
-          <text wx:if="{{item.archived}}" class="status query-archived">已归档</text>
+          <text
+            wx:if="{{item.archived}}"
+            class="status query-archived"
+          >已归档</text>
         </view>
       </view>
-      <t-icon class="query-arrow" name="chevron-right" size="20" />
+      <t-icon
+        class="query-arrow"
+        name="chevron-right"
+        size="20"
+      />
     </view>
   </block>
 </view>

@@ -1,41 +1,324 @@
 <view class="sample-page">
-  <view wx:if="{{loading}}" class="loading">正在准备表单…</view>
-  <view wx:elif="{{unavailable}}" class="empty"><view class="empty-title">当前样品不可编辑</view><view class="muted">买手只能编辑自己提交的样品</view><t-button bind:tap="goBack">返回</t-button></view>
-  <view wx:elif="{{offline}}" class="panel">
+  <view
+    wx:if="{{loading}}"
+    class="loading"
+  >正在准备表单…</view>
+  <view
+    wx:elif="{{unavailable}}"
+    class="empty"
+  >
+    <view class="empty-title">当前样品不可编辑</view>
+    <view class="muted">买手只能编辑自己提交的样品</view>
+    <t-button bind:tap="goBack">返回</t-button>
+  </view>
+  <view
+    wx:elif="{{offline}}"
+    class="panel"
+  >
     <text class="field-label">仓库加载失败</text>
     <view class="muted small">{{error || '请重试连接，确认当前账号和工作区后继续。'}}</view>
-    <view wx:if="{{pendingHint}}" class="muted small">{{pendingHint}}</view>
-    <t-button size="extra-small" variant="outline" bind:tap="retryConnection">重试连接</t-button>
+    <view
+      wx:if="{{pendingHint}}"
+      class="muted small"
+    >{{pendingHint}}</view>
+    <t-button
+      size="extra-small"
+      variant="outline"
+      bind:tap="retryConnection"
+    >重试连接</t-button>
   </view>
   <block wx:else>
     <view class="page-title">{{id ? '编辑样品' : '新增样品'}}</view>
-    <view wx:if="{{pending}}" class="panel"><text class="field-label">待核实的原寄样提交</text><view class="muted small">{{pending.verifiable ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实、原样重发或结束原提交；改稿前请先结束原提交。' : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view><view class="pending-actions"><t-button size="extra-small" variant="outline" disabled="{{saving}}" bind:tap="verifyPending">核实原编号</t-button><t-button size="extra-small" variant="outline" disabled="{{saving}}" bind:tap="endPending">结束原提交</t-button></view></view>
-    <view wx:if="{{pendingHint}}" class="panel"><text class="field-label">待核实的寄样提交</text><view class="muted small">{{pendingHint}}</view></view>
-    <view wx:if="{{stale}}" class="panel"><text class="field-label">本页已失效</text><view class="muted small">当前账号、工作区或云函数版本已变化，本页不再发送任何操作。请退出并重新进入后再核对原编号。</view></view>
-    <view wx:if="{{createPaused}}" class="panel"><text class="field-label">建档已暂停</text><view class="muted small">当前部署暂停新建档案。原编号仍可核实或结束；请勿重复提交。</view></view>
+    <view
+      wx:if="{{pending}}"
+      class="panel"
+    >
+      <text class="field-label">待核实的原寄样提交</text>
+      <view class="muted small">{{pending.verifiable ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实、原样重发或结束原提交；改稿前请先结束原提交。' : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view>
+      <view class="pending-actions">
+        <t-button
+          size="extra-small"
+          variant="outline"
+          disabled="{{saving}}"
+          bind:tap="verifyPending"
+        >核实原编号</t-button>
+        <t-button
+          size="extra-small"
+          variant="outline"
+          disabled="{{saving}}"
+          bind:tap="endPending"
+        >结束原提交</t-button>
+      </view>
+    </view>
+    <view
+      wx:if="{{pendingHint}}"
+      class="panel"
+    >
+      <text class="field-label">待核实的寄样提交</text>
+      <view class="muted small">{{pendingHint}}</view>
+    </view>
+    <view
+      wx:if="{{stale}}"
+      class="panel"
+    >
+      <text class="field-label">本页已失效</text>
+      <view class="muted small">当前账号、工作区或云函数版本已变化，本页不再发送任何操作。请退出并重新进入后再核对原编号。</view>
+    </view>
+    <view
+      wx:if="{{createPaused}}"
+      class="panel"
+    >
+      <text class="field-label">建档已暂停</text>
+      <view class="muted small">当前部署暂停新建档案。原编号仍可核实或结束；请勿重复提交。</view>
+    </view>
     <view class="section-title">01 / 基本资料</view>
-    <view class="panel"><view class="field"><text class="field-label">同商品同规格档案<text class="required">*</text></text><picker disabled="{{id}}" data-field="typeId" range="{{types}}" range-key="name" value="{{typeIndex}}" bindchange="typeChange"><view class="picker-value"><text class="{{form.typeId || intent === 'createNew' ? '' : 'placeholder'}}">{{typeLabel}}</text></view></picker><view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次寄样沿所选档案的编号与扫码归属。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view></view>
-      <view class="field"><text class="field-label">样品名称<text class="required">*</text></text><input data-field="name" value="{{form.name}}" bindinput="input" placeholder="例如：轻量随行保温杯" maxlength="60" /></view>
-      <view class="field"><text class="field-label">可辨认规格{{intent === 'createNew' ? '（新建必填）' : ''}}</text><input data-field="spec" value="{{form.spec}}" bindinput="input" placeholder="例如：350 mL / 20 cm / 型号 A1" maxlength="40" /><view class="muted small">用于人工核对同名档案；旧档案未登记时显示「规格未登记」。</view></view>
-      <view class="field"><text class="field-label">品牌</text><input data-field="brand" value="{{form.brand}}" bindinput="input" placeholder="填写品牌名称" maxlength="40" /></view>
-      <view class="field"><text class="field-label">样品分类<text class="required">*</text></text><picker mode="multiSelector" range="{{categoryRanges}}" value="{{categoryIndexes}}" bindcolumnchange="categoryColumn" bindchange="categoryChange"><view class="picker-value"><text class="{{form.category.length ? '' : 'placeholder'}}">{{form.category.length ? form.category[0] + ' / ' + form.category[1] : '选择一级 / 二级分类'}}</text><t-icon name="chevron-right" size="18" /></view></picker></view>
-      <view class="field"><text class="field-label">寄样数量（件）<text class="required">*</text></text><input disabled="{{locked}}" data-field="quantity" value="{{form.quantity}}" bindinput="input" type="number" placeholder="填写寄样数量" maxlength="6" /></view>
-      <view class="field"><text class="field-label">厂家名称<text class="required">*</text></text><input data-field="supplier" value="{{form.supplier}}" bindinput="input" placeholder="填写厂家 / 供应商名称" maxlength="80" /></view>
-      <block wx:if="{{user.sensitiveView}}"><view class="field"><text class="field-label">样品成本（元） <text class="badge">保密</text></text><input data-field="cost" value="{{form.cost}}" bindinput="input" type="digit" placeholder="仅有保密权限的人员可见" maxlength="12" /></view><view class="field"><text class="field-label">供货联系人 <text class="badge">保密</text></text><input data-field="contact" value="{{form.contact}}" bindinput="input" placeholder="姓名及联系方式" maxlength="80" /></view></block>
+    <view class="panel">
+      <view class="field">
+        <text class="field-label">同商品同规格档案<text class="required">*</text></text>
+        <picker
+          disabled="{{id}}"
+          data-field="typeId"
+          range="{{types}}"
+          range-key="name"
+          value="{{typeIndex}}"
+          bindchange="typeChange"
+        >
+          <view class="picker-value">
+            <text class="{{form.typeId || intent === 'createNew' ? '' : 'placeholder'}}">{{typeLabel}}</text>
+          </view>
+        </picker>
+        <view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次寄样沿所选档案的编号与扫码归属。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
+      </view>
+      <view class="field">
+        <text class="field-label">样品名称<text class="required">*</text></text>
+        <input
+          data-field="name"
+          value="{{form.name}}"
+          bindinput="input"
+          placeholder="例如：轻量随行保温杯"
+          maxlength="60"
+        />
+      </view>
+      <view class="field">
+        <text class="field-label">可辨认规格{{intent === 'createNew' ? '（新建必填）' : ''}}</text>
+        <input
+          data-field="spec"
+          value="{{form.spec}}"
+          bindinput="input"
+          placeholder="例如：350 mL / 20 cm / 型号 A1"
+          maxlength="40"
+        />
+        <view class="muted small">用于人工核对同名档案；旧档案未登记时显示「规格未登记」。</view>
+      </view>
+      <view class="field">
+        <text class="field-label">品牌</text>
+        <input
+          data-field="brand"
+          value="{{form.brand}}"
+          bindinput="input"
+          placeholder="填写品牌名称"
+          maxlength="40"
+        />
+      </view>
+      <view class="field">
+        <text class="field-label">样品分类<text class="required">*</text></text>
+        <picker
+          mode="multiSelector"
+          range="{{categoryRanges}}"
+          value="{{categoryIndexes}}"
+          bindcolumnchange="categoryColumn"
+          bindchange="categoryChange"
+        >
+          <view class="picker-value">
+            <text class="{{form.category.length ? '' : 'placeholder'}}">{{form.category.length ? form.category[0] + ' / ' + form.category[1] : '选择一级 / 二级分类'}}</text>
+            <t-icon
+              name="chevron-right"
+              size="18"
+            />
+          </view>
+        </picker>
+      </view>
+      <view class="field">
+        <text class="field-label">寄样数量（件）<text class="required">*</text></text>
+        <input
+          disabled="{{locked}}"
+          data-field="quantity"
+          value="{{form.quantity}}"
+          bindinput="input"
+          type="number"
+          placeholder="填写寄样数量"
+          maxlength="6"
+        />
+      </view>
+      <view class="field">
+        <text class="field-label">厂家名称<text class="required">*</text></text>
+        <input
+          data-field="supplier"
+          value="{{form.supplier}}"
+          bindinput="input"
+          placeholder="填写厂家 / 供应商名称"
+          maxlength="80"
+        />
+      </view>
+      <block wx:if="{{user.sensitiveView}}">
+        <view class="field">
+          <text class="field-label">样品成本（元） <text class="badge">保密</text></text>
+          <input
+            data-field="cost"
+            value="{{form.cost}}"
+            bindinput="input"
+            type="digit"
+            placeholder="仅有保密权限的人员可见"
+            maxlength="12"
+          />
+        </view>
+        <view class="field">
+          <text class="field-label">供货联系人 <text class="badge">保密</text></text>
+          <input
+            data-field="contact"
+            value="{{form.contact}}"
+            bindinput="input"
+            placeholder="姓名及联系方式"
+            maxlength="80"
+          />
+        </view>
+      </block>
     </view>
-    <view class="section-title">02 / 图片与选品信息</view><view class="panel">
-      <text class="field-label">样品资料图 <text class="muted">{{form.images.length}} / 9</text></text><view class="muted small">可添加实拍、包装、标签、资质或检测报告图片。单张 5 MB 以内，必要时自动压缩。</view>
-      <view class="photo-grid"><view wx:for="{{form.images}}" wx:key="*this" class="photo-item"><image class="photo" src="{{photoPreviews[index]}}" mode="aspectFill" data-index="{{index}}" bindtap="previewImage" /><view class="remove-photo" data-index="{{index}}" catchtap="removeImage" role="button" aria-label="移除图片"><t-icon name="close" size="14" /></view></view><view wx:if="{{form.images.length < 9}}" class="add-photo" bindtap="chooseImages" role="button" aria-label="添加图片"><t-icon name="add" size="28" /><text>添加图片</text></view></view>
-      <view class="field"><text class="field-label">样品说明</text><textarea data-field="description" value="{{form.description}}" bindinput="input" placeholder="规格、材质、包装等补充信息" maxlength="500" auto-height /></view>
-      <view class="field"><text class="field-label">选品卖点</text><textarea data-field="sellingPoints" value="{{form.sellingPoints}}" bindinput="input" placeholder="用分号或换行分隔，例如：轻量杯身；长效保温" maxlength="500" auto-height /><view class="muted small">填写后可在样品详情中预览卖点卡</view></view>
+    <view class="section-title">02 / 图片与选品信息</view>
+    <view class="panel">
+      <text class="field-label">样品资料图 <text class="muted">{{form.images.length}} / 9</text></text>
+      <view class="muted small">可添加实拍、包装、标签、资质或检测报告图片。单张 5 MB 以内，必要时自动压缩。</view>
+      <view class="photo-grid">
+        <view
+          wx:for="{{form.images}}"
+          wx:key="*this"
+          class="photo-item"
+        >
+          <image
+            class="photo"
+            src="{{photoPreviews[index]}}"
+            mode="aspectFill"
+            data-index="{{index}}"
+            bindtap="previewImage"
+          />
+          <view
+            class="remove-photo"
+            data-index="{{index}}"
+            catchtap="removeImage"
+            role="button"
+            aria-label="移除图片"
+          >
+            <t-icon
+              name="close"
+              size="14"
+            />
+          </view>
+        </view>
+        <view
+          wx:if="{{form.images.length < 9}}"
+          class="add-photo"
+          bindtap="chooseImages"
+          role="button"
+          aria-label="添加图片"
+        >
+          <t-icon
+            name="add"
+            size="28"
+          />
+          <text>添加图片</text>
+        </view>
+      </view>
+      <view class="field">
+        <text class="field-label">样品说明</text>
+        <textarea
+          data-field="description"
+          value="{{form.description}}"
+          bindinput="input"
+          placeholder="规格、材质、包装等补充信息"
+          maxlength="500"
+          auto-height
+        />
+      </view>
+      <view class="field">
+        <text class="field-label">选品卖点</text>
+        <textarea
+          data-field="sellingPoints"
+          value="{{form.sellingPoints}}"
+          bindinput="input"
+          placeholder="用分号或换行分隔，例如：轻量杯身；长效保温"
+          maxlength="500"
+          auto-height
+        />
+        <view class="muted small">填写后可在样品详情中预览卖点卡</view>
+      </view>
     </view>
-    <view class="section-title">03 / 寄样信息</view><view class="panel"><view class="field"><text class="field-label">快递公司<text class="required">*</text></text><picker disabled="{{locked}}" range="{{carriers}}" bindchange="carrierChange"><view class="picker-value"><text>{{form.carrier}}</text><t-icon name="chevron-right" size="18" /></view></picker></view><view class="field"><text class="field-label">快递单号<text class="required">*</text></text><input disabled="{{locked}}" data-field="trackingNo" value="{{form.trackingNo}}" bindinput="input" placeholder="填写寄样快递单号" maxlength="40" /></view></view>
+    <view class="section-title">03 / 寄样信息</view>
+    <view class="panel">
+      <view class="field">
+        <text class="field-label">快递公司<text class="required">*</text></text>
+        <picker
+          disabled="{{locked}}"
+          range="{{carriers}}"
+          bindchange="carrierChange"
+        >
+          <view class="picker-value">
+            <text>{{form.carrier}}</text>
+            <t-icon
+              name="chevron-right"
+              size="18"
+            />
+          </view>
+        </picker>
+      </view>
+      <view class="field">
+        <text class="field-label">快递单号<text class="required">*</text></text>
+        <input
+          disabled="{{locked}}"
+          data-field="trackingNo"
+          value="{{form.trackingNo}}"
+          bindinput="input"
+          placeholder="填写寄样快递单号"
+          maxlength="40"
+        />
+      </view>
+    </view>
     <view class="hint">本次操作人：{{user.name}}。{{id ? '保存后会记录本次修改，样品编号及状态保持不变。' : '提交后生成独立样品编号，状态为「待寄出」。实际交寄后，请在详情中确认寄出。'}}</view>
-    <view wx:if="{{error}}" class="form-error">{{error}}</view>
-    <view class="footer-actions"><t-button wx:if="{{!id}}" variant="outline" disabled="{{saving || selectingImages}}" bind:tap="saveDraft">存为草稿</t-button><view class="primary"><t-button theme="primary" block loading="{{saving}}" disabled="{{saving || selectingImages}}" bind:tap="submit">{{id ? '保存修改' : '提交样品'}}</t-button></view></view>
+    <view
+      wx:if="{{error}}"
+      class="form-error"
+    >{{error}}</view>
+    <view class="footer-actions">
+      <t-button
+        wx:if="{{!id}}"
+        variant="outline"
+        disabled="{{saving || selectingImages}}"
+        bind:tap="saveDraft"
+      >存为草稿</t-button>
+      <view class="primary">
+        <t-button
+          theme="primary"
+          block
+          loading="{{saving}}"
+          disabled="{{saving || selectingImages}}"
+          bind:tap="submit"
+        >{{id ? '保存修改' : '提交样品'}}</t-button>
+      </view>
+    </view>
   </block>
-  <view wx:if="{{failureDiagnostic}}" class="panel">
-    <t-button size="extra-small" variant="outline" bind:tap="copyFailureDiagnostic">复制故障诊断</t-button>
+  <view
+    wx:if="{{failureDiagnostic}}"
+    class="panel"
+  >
+    <t-button
+      size="extra-small"
+      variant="outline"
+      bind:tap="copyFailureDiagnostic"
+    >复制故障诊断</t-button>
   </view>
-  <canvas type="2d" id="sample-photo-canvas" class="photo-canvas" aria-hidden="true" />
+  <canvas
+    type="2d"
+    id="sample-photo-canvas"
+    class="photo-canvas"
+    aria-hidden="true"
+  />
 </view>

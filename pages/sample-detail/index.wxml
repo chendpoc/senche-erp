@@ -1,38 +1,473 @@
 <view class="sample-page">
-  <view wx:if="{{loading}}" class="loading">正在打开档案…</view>
-  <view wx:elif="{{!sample}}" class="empty"><t-icon name="folder" size="44" /><view class="empty-title">{{error || '样品已归档或不存在'}}</view><view class="empty-back"><t-button bind:tap="goBack">返回样品库</t-button></view></view>
-  <block wx:else>
-    <view class="row between"><text class="muted">样品档案</text><text class="status {{sample.status}}">{{sample.statusLabel}}</text></view><view class="page-title">{{sample.name}}</view><view class="row between"><text class="muted">{{sample.brand || sample.supplier}} · {{sample.category[1]}}</text><view class="link row small" bindtap="openCode"><t-icon name="qrcode" size="18" /><text>样品码</text></view></view>
-    <view class="sample-code" bindtap="copyCode"><text>{{sample.code}}</text><t-icon name="file-copy" size="16" /></view>
-    <view class="panel"><view>类型合集：{{sample.typeCode}}</view><view>申报 {{sample.quantity}} · 累计实收 {{sample.receivedQuantity}} · 待收 {{sample.remainingQuantity}} · 在库 {{sample.stockQuantity}}</view><view class="muted">原提交人 {{sample.submitterName}} · 当前负责人 {{sample.ownerName}}</view><view>{{sample.nextAction}}</view><view wx:if="{{sample.settled && sample.historicalGap > 0}}">按实收结清，历史缺件 {{sample.historicalGap}} 件</view><view wx:if="{{sample.deleted}}" class="danger">档案已归档；库存与未结事项保留</view></view>
-    <view wx:if="{{retryWrite}}" class="panel">
-      <t-button bind:tap="retryDetailOperation" disabled="{{busy}}">按原操作重试并核实</t-button>
+  <view
+    wx:if="{{loading}}"
+    class="loading"
+  >正在打开档案…</view>
+  <view
+    wx:elif="{{!sample}}"
+    class="empty"
+  >
+    <t-icon
+      name="folder"
+      size="44"
+    />
+    <view class="empty-title">{{error || '样品已归档或不存在'}}</view>
+    <view class="empty-back">
+      <t-button bind:tap="goBack">返回样品库</t-button>
     </view>
-    <view wx:if="{{sample.arrivalSummary && sample.settled}}" class="panel">
+  </view>
+  <block wx:else>
+    <view class="row between">
+      <text class="muted">样品档案</text>
+      <text class="status {{sample.status}}">{{sample.statusLabel}}</text>
+    </view>
+    <view class="page-title">{{sample.name}}</view>
+    <view class="row between">
+      <text class="muted">{{sample.brand || sample.supplier}} · {{sample.category[1]}}</text>
+      <view
+        class="link row small"
+        bindtap="openCode"
+      >
+        <t-icon
+          name="qrcode"
+          size="18"
+        />
+        <text>样品码</text>
+      </view>
+    </view>
+    <view
+      class="sample-code"
+      bindtap="copyCode"
+    >
+      <text>{{sample.code}}</text>
+      <t-icon
+        name="file-copy"
+        size="16"
+      />
+    </view>
+    <view class="panel">
+      <view>类型合集：{{sample.typeCode}}</view>
+      <view>申报 {{sample.quantity}} · 累计实收 {{sample.receivedQuantity}} · 待收 {{sample.remainingQuantity}} · 在库 {{sample.stockQuantity}}</view>
+      <view class="muted">原提交人 {{sample.submitterName}} · 当前负责人 {{sample.ownerName}}</view>
+      <view>{{sample.nextAction}}</view>
+      <view wx:if="{{sample.settled && sample.historicalGap > 0}}">按实收结清，历史缺件 {{sample.historicalGap}} 件</view>
+      <view
+        wx:if="{{sample.deleted}}"
+        class="danger"
+      >档案已归档；库存与未结事项保留</view>
+    </view>
+    <view
+      wx:if="{{retryWrite}}"
+      class="panel"
+    >
+      <t-button
+        bind:tap="retryDetailOperation"
+        disabled="{{busy}}"
+      >按原操作重试并核实</t-button>
+    </view>
+    <view
+      wx:if="{{sample.arrivalSummary && sample.settled}}"
+      class="panel"
+    >
       <view>申报 {{sample.arrivalSummary.declaredQty}} · 实际到货 {{sample.arrivalSummary.actualArrivalQty}} · 可用 {{sample.arrivalSummary.availableQty}}</view>
       <view wx:if="{{sample.arrivalSummary.closedShortageQty !== null}}">结案短少 {{sample.arrivalSummary.closedShortageQty}} · 当前未补足 {{sample.arrivalSummary.unfilledQty}} · 超出待处理 {{sample.arrivalSummary.excessPendingQty}}</view>
       <view wx:elif="{{sample.shortClosedAt}}">历史结案快照缺失</view>
-      <view wx:for="{{sample.arrivals}}" wx:key="id" class="field">{{item.evidenceRef}} · 到货 {{item.quantity}} 件<view class="muted small">{{item.parcel.carrier}} {{item.parcel.trackingNo}} · {{item.receivedAt}}</view></view>
-      <t-button wx:if="{{user.role === 'admin' && sample.shortCloseSnapshot}}" bind:tap="receiveLateArrival" disabled="{{busy || retryWrite}}">登记后补到货</t-button>
+      <view
+        wx:for="{{sample.arrivals}}"
+        wx:key="id"
+        class="field"
+      >{{item.evidenceRef}} · 到货 {{item.quantity}} 件<view class="muted small">{{item.parcel.carrier}} {{item.parcel.trackingNo}} · {{item.receivedAt}}</view></view>
+      <t-button
+        wx:if="{{user.role === 'admin' && sample.shortCloseSnapshot}}"
+        bind:tap="receiveLateArrival"
+        disabled="{{busy || retryWrite}}"
+      >登记后补到货</t-button>
     </view>
-    <view class="section-title">单件实物</view><view class="panel"><view wx:for="{{units}}" wx:key="id" class="menu-row" data-id="{{item.id}}" bindtap="toggleUnit"><view class="grow"><view>{{item.selected ? '✓ ' : ''}}{{item.code}}</view><view class="muted small">{{item.label}} · {{item.shelfName}}</view></view><view wx:if="{{user.role === 'admin' && item.arrivalId}}" class="row"><t-button wx:if="{{item.status === 'pendingShelf'}}" size="small" data-id="{{item.id}}" bind:tap="shelveLateUnit" disabled="{{busy || retryWrite}}">上架</t-button><t-button wx:if="{{item.status === 'pendingShelf' || item.status === 'stored' || item.status === 'quarantined'}}" size="small" variant="outline" data-id="{{item.id}}" bind:tap="correctLateUnit" disabled="{{busy || retryWrite}}">误录冲销</t-button></view></view><view wx:if="{{!units.length}}" class="muted">实际收货后生成单件编号</view><t-button wx:if="{{user.role === 'admin' && units.length}}" variant="outline" bind:tap="dispose" disabled="{{busy || retryWrite}}">处置选中单件</t-button></view>
-    <view class="section-title row between"><text>异常跟进</text><text wx:if="{{sample.canEdit || user.role === 'admin'}}" class="link small" bindtap="exceptionOpen">登记异常</text></view><view class="panel"><view wx:for="{{exceptions}}" wx:key="id" class="field"><view>{{item.status === 'open' ? '待处理' : '已解决'}} · {{item.note}}</view><view class="muted small">负责人 {{item.assigneeName || item.assigneeId}}</view><view wx:for="{{item.notes}}" wx:for-item="note" wx:key="time" class="muted small">{{note.note || note.text}} · {{note.actor || note.authorName}} {{note.time}}</view><view wx:if="{{item.resolution}}">处理结果：{{item.resolution}}</view><view wx:if="{{item.status === 'open'}}" class="row"><text class="link" data-id="{{item.id}}" bindtap="exceptionNote">追加跟进</text><text wx:if="{{user.role === 'admin'}}" class="link" data-id="{{item.id}}" bindtap="exceptionClose">填写结果并结案</text></view></view><text wx:if="{{!exceptions.length}}" class="muted">暂无异常</text></view>
-    <view class="section-title">历次收货</view><view class="panel"><view wx:for="{{receipts}}" wx:key="id" class="field">实收 {{item.quantity}} 件 · {{item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view><text wx:if="{{!receipts.length}}" class="muted">尚未实际收货</text></view>
-    <view class="progress"><view class="progress-step done"><view class="step-dot">1</view><text>待寄出</text></view><view class="progress-line {{sample.status !== 'pending' ? 'done' : ''}}"></view><view class="progress-step {{sample.status !== 'pending' ? 'done' : ''}}"><view class="step-dot">2</view><text>运输中</text></view><view class="progress-line {{sample.status === 'stored' ? 'done' : ''}}"></view><view class="progress-step {{sample.status === 'stored' ? 'done' : ''}}"><view class="step-dot">3</view><text>签收入库</text></view></view>
-    <view class="tab-row"><view wx:for="{{tabs}}" wx:key="value" class="tab-item {{tab === item.value ? 'active' : ''}}" bindtap="changeTab" data-tab="{{item.value}}">{{item.label}}</view></view>
+    <view class="section-title">单件实物</view>
+    <view class="panel">
+      <view
+        wx:for="{{units}}"
+        wx:key="id"
+        class="menu-row"
+        data-id="{{item.id}}"
+        bindtap="toggleUnit"
+      >
+        <view class="grow">
+          <view>{{item.selected ? '✓ ' : ''}}{{item.code}}</view>
+          <view class="muted small">{{item.label}} · {{item.shelfName}}</view>
+        </view>
+        <view
+          wx:if="{{user.role === 'admin' && item.arrivalId}}"
+          class="row"
+        >
+          <t-button
+            wx:if="{{item.status === 'pendingShelf'}}"
+            size="small"
+            data-id="{{item.id}}"
+            bind:tap="shelveLateUnit"
+            disabled="{{busy || retryWrite}}"
+          >上架</t-button>
+          <t-button
+            wx:if="{{item.status === 'pendingShelf' || item.status === 'stored' || item.status === 'quarantined'}}"
+            size="small"
+            variant="outline"
+            data-id="{{item.id}}"
+            bind:tap="correctLateUnit"
+            disabled="{{busy || retryWrite}}"
+          >误录冲销</t-button>
+        </view>
+      </view>
+      <view
+        wx:if="{{!units.length}}"
+        class="muted"
+      >实际收货后生成单件编号</view>
+      <t-button
+        wx:if="{{user.role === 'admin' && units.length}}"
+        variant="outline"
+        bind:tap="dispose"
+        disabled="{{busy || retryWrite}}"
+      >处置选中单件</t-button>
+    </view>
+    <view class="section-title row between">
+      <text>异常跟进</text>
+      <text
+        wx:if="{{sample.canEdit || user.role === 'admin'}}"
+        class="link small"
+        bindtap="exceptionOpen"
+      >登记异常</text>
+    </view>
+    <view class="panel">
+      <view
+        wx:for="{{exceptions}}"
+        wx:key="id"
+        class="field"
+      >
+        <view>{{item.status === 'open' ? '待处理' : '已解决'}} · {{item.note}}</view>
+        <view class="muted small">负责人 {{item.assigneeName || item.assigneeId}}</view>
+        <view
+          wx:for="{{item.notes}}"
+          wx:for-item="note"
+          wx:key="time"
+          class="muted small"
+        >{{note.note || note.text}} · {{note.actor || note.authorName}} {{note.time}}</view>
+        <view wx:if="{{item.resolution}}">处理结果：{{item.resolution}}</view>
+        <view
+          wx:if="{{item.status === 'open'}}"
+          class="row"
+        >
+          <text
+            class="link"
+            data-id="{{item.id}}"
+            bindtap="exceptionNote"
+          >追加跟进</text>
+          <text
+            wx:if="{{user.role === 'admin'}}"
+            class="link"
+            data-id="{{item.id}}"
+            bindtap="exceptionClose"
+          >填写结果并结案</text>
+        </view>
+      </view>
+      <text
+        wx:if="{{!exceptions.length}}"
+        class="muted"
+      >暂无异常</text>
+    </view>
+    <view class="section-title">历次收货</view>
+    <view class="panel">
+      <view
+        wx:for="{{receipts}}"
+        wx:key="id"
+        class="field"
+      >实收 {{item.quantity}} 件 · {{item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view>
+      <text
+        wx:if="{{!receipts.length}}"
+        class="muted"
+      >尚未实际收货</text>
+    </view>
+    <view class="progress">
+      <view class="progress-step done">
+        <view class="step-dot">1</view>
+        <text>待寄出</text>
+      </view>
+      <view class="progress-line {{sample.status !== 'pending' ? 'done' : ''}}"></view>
+      <view class="progress-step {{sample.status !== 'pending' ? 'done' : ''}}">
+        <view class="step-dot">2</view>
+        <text>运输中</text>
+      </view>
+      <view class="progress-line {{sample.status === 'stored' ? 'done' : ''}}"></view>
+      <view class="progress-step {{sample.status === 'stored' ? 'done' : ''}}">
+        <view class="step-dot">3</view>
+        <text>签收入库</text>
+      </view>
+    </view>
+    <view class="tab-row">
+      <view
+        wx:for="{{tabs}}"
+        wx:key="value"
+        class="tab-item {{tab === item.value ? 'active' : ''}}"
+        bindtap="changeTab"
+        data-tab="{{item.value}}"
+      >{{item.label}}</view>
+    </view>
     <block wx:if="{{tab === 'archive'}}">
-      <view class="panel"><view class="kv"><text class="key">分类</text><text class="value">{{sample.category[0]}} / {{sample.category[1]}}</text></view><view class="kv"><text class="key">寄样数量</text><text>{{sample.quantity}} 件</text></view><view class="kv"><text class="key">厂家</text><text class="value">{{sample.supplier}}</text></view><view class="kv"><text class="key">提交人</text><text>{{sample.submitterName}}</text></view><view class="kv"><text class="key">建档时间</text><text>{{sample.createdAt}}</text></view></view>
-      <block wx:if="{{sample.receipt}}"><view class="section-title">入库信息</view><view class="panel"><view class="kv"><text class="key">货架</text><text class="badge">{{sample.shelfName}}</text></view><view class="kv"><text class="key">实收数量</text><text>{{sample.receipt.quantity}} 件</text></view><view class="kv"><text class="key">签收人</text><text>{{sample.receipt.receiver}}</text></view><view class="kv"><text class="key">入库时间</text><text>{{sample.receipt.receivedAt}}</text></view><view wx:if="{{sample.receipt.note}}" class="kv"><text class="key">备注</text><text class="value">{{sample.receipt.note}}</text></view></view></block>
-      <block wx:if="{{sample.sensitiveVisible}}"><view class="section-title row"><t-icon name="lock-on" size="18" /><text>保密信息</text><text class="badge">按授权可见</text></view><view class="panel"><view class="kv"><text class="key">样品成本</text><text>{{sample.cost ? '¥ ' + sample.cost : '未填写'}}</text></view><view class="kv"><text class="key">供货联系人</text><text class="value">{{sample.contact || '未填写'}}</text></view></view></block>
-      <view class="section-title">样品图片</view><view wx:if="{{sample.images.length}}" class="photo-grid"><image wx:for="{{sample.imageUrls || sample.images}}" wx:key="*this" class="photo" src="{{item}}" mode="aspectFill" data-index="{{index}}" bindtap="previewImage" /></view><view wx:else class="panel muted row"><t-icon name="image" size="24" /><text>暂未添加图片</text></view>
-      <view class="section-title">样品说明</view><view class="panel body-text">{{sample.description || '暂无补充说明'}}</view>
-      <view class="row between section-title"><text>选品卖点</text><text wx:if="{{sellingPoints.length}}" class="link small" bindtap="openCard">预览卖点卡 <t-icon name="chevron-right" size="14" /></text></view><view class="panel"><view wx:for="{{sellingPoints}}" wx:key="*this" class="selling-point"><text class="point-index">0{{index + 1}}</text><text>{{item}}</text></view><view wx:if="{{!sellingPoints.length}}" class="muted">暂未填写卖点</view></view>
-      <view wx:if="{{sample.canEdit}}" class="delete-row" bindtap="remove">归档样品档案</view>
+      <view class="panel">
+        <view class="kv">
+          <text class="key">分类</text>
+          <text class="value">{{sample.category[0]}} / {{sample.category[1]}}</text>
+        </view>
+        <view class="kv">
+          <text class="key">寄样数量</text>
+          <text>{{sample.quantity}} 件</text>
+        </view>
+        <view class="kv">
+          <text class="key">厂家</text>
+          <text class="value">{{sample.supplier}}</text>
+        </view>
+        <view class="kv">
+          <text class="key">提交人</text>
+          <text>{{sample.submitterName}}</text>
+        </view>
+        <view class="kv">
+          <text class="key">建档时间</text>
+          <text>{{sample.createdAt}}</text>
+        </view>
+      </view>
+      <block wx:if="{{sample.receipt}}">
+        <view class="section-title">入库信息</view>
+        <view class="panel">
+          <view class="kv">
+            <text class="key">货架</text>
+            <text class="badge">{{sample.shelfName}}</text>
+          </view>
+          <view class="kv">
+            <text class="key">实收数量</text>
+            <text>{{sample.receipt.quantity}} 件</text>
+          </view>
+          <view class="kv">
+            <text class="key">签收人</text>
+            <text>{{sample.receipt.receiver}}</text>
+          </view>
+          <view class="kv">
+            <text class="key">入库时间</text>
+            <text>{{sample.receipt.receivedAt}}</text>
+          </view>
+          <view
+            wx:if="{{sample.receipt.note}}"
+            class="kv"
+          >
+            <text class="key">备注</text>
+            <text class="value">{{sample.receipt.note}}</text>
+          </view>
+        </view>
+      </block>
+      <block wx:if="{{sample.sensitiveVisible}}">
+        <view class="section-title row">
+          <t-icon
+            name="lock-on"
+            size="18"
+          />
+          <text>保密信息</text>
+          <text class="badge">按授权可见</text>
+        </view>
+        <view class="panel">
+          <view class="kv">
+            <text class="key">样品成本</text>
+            <text>{{sample.cost ? '¥ ' + sample.cost : '未填写'}}</text>
+          </view>
+          <view class="kv">
+            <text class="key">供货联系人</text>
+            <text class="value">{{sample.contact || '未填写'}}</text>
+          </view>
+        </view>
+      </block>
+      <view class="section-title">样品图片</view>
+      <view
+        wx:if="{{sample.images.length}}"
+        class="photo-grid"
+      >
+        <image
+          wx:for="{{sample.imageUrls || sample.images}}"
+          wx:key="*this"
+          class="photo"
+          src="{{item}}"
+          mode="aspectFill"
+          data-index="{{index}}"
+          bindtap="previewImage"
+        />
+      </view>
+      <view
+        wx:else
+        class="panel muted row"
+      >
+        <t-icon
+          name="image"
+          size="24"
+        />
+        <text>暂未添加图片</text>
+      </view>
+      <view class="section-title">样品说明</view>
+      <view class="panel body-text">{{sample.description || '暂无补充说明'}}</view>
+      <view class="row between section-title">
+        <text>选品卖点</text>
+        <text
+          wx:if="{{sellingPoints.length}}"
+          class="link small"
+          bindtap="openCard"
+        >预览卖点卡 <t-icon
+            name="chevron-right"
+            size="14"
+          /></text>
+      </view>
+      <view class="panel">
+        <view
+          wx:for="{{sellingPoints}}"
+          wx:key="*this"
+          class="selling-point"
+        >
+          <text class="point-index">0{{index + 1}}</text>
+          <text>{{item}}</text>
+        </view>
+        <view
+          wx:if="{{!sellingPoints.length}}"
+          class="muted"
+        >暂未填写卖点</view>
+      </view>
+      <view
+        wx:if="{{sample.canEdit}}"
+        class="delete-row"
+        bindtap="remove"
+      >归档样品档案</view>
     </block>
-    <block wx:elif="{{tab === 'logistics' && sample.logisticsVisible}}"><view class="panel"><view class="row between"><view><view class="muted small">{{sample.carrier}}</view><view class="tracking">{{sample.trackingNo || '未填写运单号'}}</view></view><text class="link" bindtap="copyTracking">复制</text></view></view><view class="hint">签收前请核对实际数量和货位。</view><view class="panel"><view class="timeline"><view wx:for="{{timeline}}" wx:key="title" class="timeline-item"><view class="timeline-title">{{item.title}}</view><view class="muted">{{item.text}}</view><view class="muted small">{{item.time}}</view></view></view></view></block>
-    <block wx:else><view class="muted history-note">共 {{logs.length}} 条记录</view><view class="panel"><view class="timeline"><view wx:for="{{logs}}" wx:key="id" class="timeline-item"><view class="timeline-title">{{item.action}}</view><view class="muted">{{item.detail}}</view><view class="muted small">{{item.actor}} · {{item.time}}</view></view></view></view></block>
-    <view class="footer-actions"><t-button wx:if="{{sample.canEdit}}" variant="outline" bind:tap="edit" disabled="{{busy}}">编辑资料</t-button><view class="primary"><t-button wx:if="{{sample.canEdit && sample.status === 'pending'}}" theme="primary" block bind:tap="ship" loading="{{busy}}" disabled="{{busy}}">确认已寄出</t-button><t-button wx:elif="{{sample.canReceive}}" theme="primary" block bind:tap="receive">签收入库</t-button><t-button wx:else theme="primary" block bind:tap="openCode">查看样品码</t-button></view></view>
+    <block wx:elif="{{tab === 'logistics' && sample.logisticsVisible}}">
+      <view class="panel">
+        <view class="row between">
+          <view>
+            <view class="muted small">{{sample.carrier}}</view>
+            <view class="tracking">{{sample.trackingNo || '未填写运单号'}}</view>
+          </view>
+          <text
+            class="link"
+            bindtap="copyTracking"
+          >复制</text>
+        </view>
+      </view>
+      <view class="hint">签收前请核对实际数量和货位。</view>
+      <view class="panel">
+        <view class="timeline">
+          <view
+            wx:for="{{timeline}}"
+            wx:key="title"
+            class="timeline-item"
+          >
+            <view class="timeline-title">{{item.title}}</view>
+            <view class="muted">{{item.text}}</view>
+            <view class="muted small">{{item.time}}</view>
+          </view>
+        </view>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="muted history-note">共 {{logs.length}} 条记录</view>
+      <view class="panel">
+        <view class="timeline">
+          <view
+            wx:for="{{logs}}"
+            wx:key="id"
+            class="timeline-item"
+          >
+            <view class="timeline-title">{{item.action}}</view>
+            <view class="muted">{{item.detail}}</view>
+            <view class="muted small">{{item.actor}} · {{item.time}}</view>
+          </view>
+        </view>
+      </view>
+    </block>
+    <view class="footer-actions">
+      <t-button
+        wx:if="{{sample.canEdit}}"
+        variant="outline"
+        bind:tap="edit"
+        disabled="{{busy}}"
+      >编辑资料</t-button>
+      <view class="primary">
+        <t-button
+          wx:if="{{sample.canEdit && sample.status === 'pending'}}"
+          theme="primary"
+          block
+          bind:tap="ship"
+          loading="{{busy}}"
+          disabled="{{busy}}"
+        >确认已寄出</t-button>
+        <t-button
+          wx:elif="{{sample.canReceive}}"
+          theme="primary"
+          block
+          bind:tap="receive"
+        >签收入库</t-button>
+        <t-button
+          wx:else
+          theme="primary"
+          block
+          bind:tap="openCode"
+        >查看样品码</t-button>
+      </view>
+    </view>
   </block>
-</view>
-<t-popup visible="{{cardVisible}}" placement="bottom" bind:visible-change="closeCard" close-btn><view class="popup-body"><view class="popup-title">卖点卡预览</view><view class="selling-card"><view class="muted">样品卖点卡</view><view class="card-brand">{{sample.brand}}</view><view class="page-title">{{sample.name}}</view><view class="divider"></view><view wx:for="{{sellingPoints}}" wx:key="*this" class="selling-point"><text class="point-index">0{{index + 1}}</text><text>{{item}}</text></view><view class="muted small">{{sample.code}} · {{sample.ownerName}} 选品</view></view><view class="muted small">当前为前端排版预览；PPT 文件生成与打印留待后续接入。</view><view class="popup-action"><t-button theme="primary" block bind:tap="copyCard">复制卖点文案</t-button></view></view></t-popup>
-<t-popup visible="{{codeVisible}}" placement="bottom" bind:visible-change="closeCode" close-btn><view class="popup-body"><view class="popup-title">样品标识</view><view class="label-card"><t-icon name="qrcode" size="56" /><view class="label-name">{{sample.name}}</view><view class="sample-code">{{sample.code}}</view><view class="muted small">二维码打印服务尚未接入</view></view><view class="hint">可通过「样品库 → 扫码查询 → 样品演示码」体验扫码后的查询流程。</view><t-button theme="primary" block bind:tap="copyCode">复制样品编号</t-button></view></t-popup>
+</view><t-popup
+  visible="{{cardVisible}}"
+  placement="bottom"
+  bind:visible-change="closeCard"
+  close-btn
+>
+  <view class="popup-body">
+    <view class="popup-title">卖点卡预览</view>
+    <view class="selling-card">
+      <view class="muted">样品卖点卡</view>
+      <view class="card-brand">{{sample.brand}}</view>
+      <view class="page-title">{{sample.name}}</view>
+      <view class="divider"></view>
+      <view
+        wx:for="{{sellingPoints}}"
+        wx:key="*this"
+        class="selling-point"
+      >
+        <text class="point-index">0{{index + 1}}</text>
+        <text>{{item}}</text>
+      </view>
+      <view class="muted small">{{sample.code}} · {{sample.ownerName}} 选品</view>
+    </view>
+    <view class="muted small">当前为前端排版预览；PPT 文件生成与打印留待后续接入。</view>
+    <view class="popup-action">
+      <t-button
+        theme="primary"
+        block
+        bind:tap="copyCard"
+      >复制卖点文案</t-button>
+    </view>
+  </view>
+</t-popup><t-popup
+  visible="{{codeVisible}}"
+  placement="bottom"
+  bind:visible-change="closeCode"
+  close-btn
+>
+  <view class="popup-body">
+    <view class="popup-title">样品标识</view>
+    <view class="label-card">
+      <t-icon
+        name="qrcode"
+        size="56"
+      />
+      <view class="label-name">{{sample.name}}</view>
+      <view class="sample-code">{{sample.code}}</view>
+      <view class="muted small">二维码打印服务尚未接入</view>
+    </view>
+    <view class="hint">可通过「样品库 → 扫码查询 → 样品演示码」体验扫码后的查询流程。</view>
+    <t-button
+      theme="primary"
+      block
+      bind:tap="copyCode"
+    >复制样品编号</t-button>
+  </view>
+</t-popup>
