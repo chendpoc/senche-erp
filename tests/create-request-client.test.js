@@ -1240,16 +1240,17 @@ test('a page that unloads during the last scope snapshot never sends the save', 
   await p.onLoad({});
   fill(p, { name: '快照后退出', trackingNo: 'UNLOAD-BEFORE-SAVE' });
   chooseNewArchive(p);
-  // 预核通过之后、正式保存之前的那次范围快照被拖住
+  // 预核回包被消费之后、正式保存之前的那次范围快照被拖住
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  let hold = false; let gated = false;
+  let hold = 0; let gated = false;
   const realSnapshot = h.api.getSnapshot;
-  h.api.getSnapshot = async () => { if (hold) { hold = false; gated = true; await gate; } return realSnapshot(); };
+  // 预核回包先被 acceptReply 消费一次快照，紧接着 send 自己再确认一次：真正卡住的是第二次
+  h.api.getSnapshot = async () => { if (hold > 0 && --hold === 0) { gated = true; await gate; } return realSnapshot(); };
   const realReview = h.api.reviewCreate;
   const realSave = h.api.saveSample;
   let saves = 0;
-  h.api.reviewCreate = async (...args) => { const reply = await realReview(...args); hold = true; return reply; };
+  h.api.reviewCreate = async (...args) => { const reply = await realReview(...args); hold = 2; return reply; };
   h.api.saveSample = async (...args) => { saves += 1; return realSave(...args); };
   const before = h.state().samples.length;
   const submitting = p.submit();
@@ -1307,9 +1308,91 @@ test('a save that fails after the page unloaded reports nothing', async () => {
   release();
   await submitting;
   h.api.saveSample = realSave;
-  // 失败出口按页面有效性收敛：旧页面既不弹提示，也不再写页面状态
+  // 失败出口按页面有效性收敛：旧页面既不弹提示，也不再写页面状态（saving 停在进入时的那一次）
   assert.deepEqual(h.notifications, []);
   assert.equal(p.data.error, '');
+  assert.equal(p.data.saving, true);
+});
+
+test('a draft save that finishes after the page unloaded changes nothing', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '退出前存草稿', trackingNo: 'DRAFT-UNLOAD' });
+  // 写草稿要先取一次快照：卡住这一步，期间用户返回
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realSave = h.api.saveDraft;
+  h.api.saveDraft = async (form) => { await gate; return realSave(form); };
+  const leaveHints = [];
+  const realDisable = global.wx.disableAlertBeforeUnload;
+  global.wx.disableAlertBeforeUnload = () => { leaveHints.push('off'); };
+  const saving = p.saveDraft();
+  p.onUnload();
+  release();
+  await saving;
+  h.api.saveDraft = realSave;
+  global.wx.disableAlertBeforeUnload = realDisable;
+  // 已退出：不弹提示，也不改下一个页面的离开提示；草稿本身照样已经写在本机
+  assert.deepEqual(h.notifications, []);
+  assert.deepEqual(leaveHints, []);
+  assert.equal(p.dirty, undefined);
+  assert.ok(h.store.has([...h.store.keys()].find((key) => key.startsWith('senche.cloud.draft.'))));
+});
+
+test('an image selection that fails after the page unloaded reports nothing', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  // 图片落盘被卡住，期间用户返回，放行后这一步以写盘失败收场
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realMedia = global.wx.chooseMedia;
+  const realFiles = global.wx.getFileSystemManager;
+  const realEnable = global.wx.enableAlertBeforeUnload;
+  const leaveHints = [];
+  global.wx.enableAlertBeforeUnload = () => { leaveHints.push('on'); };
+  global.wx.chooseMedia = ({ success }) => success({ tempFiles: [{ tempFilePath: 'tmp://a.png' }] });
+  global.wx.getFileSystemManager = () => ({ saveFile: ({ fail }) => { gate.then(() => fail(new Error('磁盘空间不足'))); } });
+  p.chooseImages();
+  await settle();
+  p.onUnload();
+  release();
+  await settle();
+  global.wx.chooseMedia = realMedia;
+  global.wx.getFileSystemManager = realFiles;
+  global.wx.enableAlertBeforeUnload = realEnable;
+  // 已退出：失败不再提示，也不再给下一个页面装离开提示
+  assert.deepEqual(h.notifications, []);
+  assert.deepEqual(leaveHints, []);
+  assert.deepEqual(p.data.form.images, []);
+});
+
+test('an image selection that lands after the page unloaded is dropped', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  // 图片落盘成功但比用页面返回慢：落盘后不得再往已卸载的页面写图，也不得改下一个页面的离开提示
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realMedia = global.wx.chooseMedia;
+  const realFiles = global.wx.getFileSystemManager;
+  const realEnable = global.wx.enableAlertBeforeUnload;
+  const leaveHints = [];
+  global.wx.enableAlertBeforeUnload = () => { leaveHints.push('on'); };
+  global.wx.chooseMedia = ({ success }) => success({ tempFiles: [{ tempFilePath: 'tmp://b.png' }] });
+  global.wx.getFileSystemManager = () => ({ saveFile: ({ success }) => { gate.then(() => success({ savedFilePath: 'saved://b.png' })); } });
+  p.chooseImages();
+  await settle();
+  p.onUnload();
+  release();
+  await settle();
+  global.wx.chooseMedia = realMedia;
+  global.wx.getFileSystemManager = realFiles;
+  global.wx.enableAlertBeforeUnload = realEnable;
+  assert.deepEqual(p.data.form.images, []);
+  assert.deepEqual(leaveHints, []);
+  assert.deepEqual(h.notifications, []);
 });
 
 test('the edit page only asks the index whether a pending creation exists', async () => {

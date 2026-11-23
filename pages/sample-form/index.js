@@ -150,7 +150,8 @@ function refuseReply(page, reply) {
 }
 // 服务端明确回「范围不符」等于本轮归属已失效：五条路径一致作废整页，切回原账号也不恢复操作
 function noteFailure(page, error, fallback) {
-  if (error && error.code === 'SCOPE') page.setData({ stale: true });
+  // 已退出的页面不再写状态：作废与否只对还活着的页面有意义
+  if (error && error.code === 'SCOPE' && !page.unloaded) page.setData({ stale: true });
   return (error && error.message) || fallback;
 }
 // 清理只按槽自己记录的固定范围：账号切换后不得用当前范围清掉原账号的槽
@@ -516,15 +517,22 @@ Page(guardPage({
       success: async ({ tempFiles }) => {
         try {
         const images = await Promise.all(tempFiles.map((file) => new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({ tempFilePath: file.tempFilePath, success: (result) => resolve(result.savedFilePath), fail: reject }))));
+        // 图片落盘期间页面可能已退出：不再写已卸载的页面，也不改下一个页面的离开提示
+        if (this.unloaded) return;
         this.setData({ 'form.images': this.data.form.images.concat(images), photoPreviews: (this.data.photoPreviews || []).concat(images) }); this.markDirty();
-        } catch (error) { toast(error.message || '图片保存未完成'); }
+        } catch (error) { pageToast(this, error.message || '图片保存未完成'); }
       },
-      fail: (error) => { if (!/cancel/.test(error.errMsg)) toast('未完成选择，请重新选择图片'); },
+      fail: (error) => { if (!/cancel/.test(error.errMsg)) pageToast(this, '未完成选择，请重新选择图片'); },
     });
   },
   previewImage(e) { wx.previewImage({ current: (this.data.photoPreviews || [])[e.currentTarget.dataset.index], urls: this.data.photoPreviews || [] }); },
   removeImage(e) { this.setData({ 'form.images': this.data.form.images.filter((_, i) => i !== e.currentTarget.dataset.index), photoPreviews: (this.data.photoPreviews || []).filter((_, i) => i !== e.currentTarget.dataset.index) }); this.markDirty(); },
-  async saveDraft() { await api.saveDraft(this.data.form); this.dirty = false; wx.disableAlertBeforeUnload(); toast('草稿已保存在本机'); },
+  async saveDraft() {
+    await api.saveDraft(this.data.form);
+    // 写草稿本身要等一次快照：期间退出就不再改离开提示、也不在别的页面上弹提示
+    if (this.unloaded) return;
+    this.dirty = false; wx.disableAlertBeforeUnload(); toast('草稿已保存在本机');
+  },
   validate() {
     const form = this.data.form;
     if (!form.name.trim()) return '请填写样品名称';
@@ -576,9 +584,8 @@ Page(guardPage({
           await send(this, fields);
           return;
         }
-        this.setData({ error: '候选核对未完成，请稍后重试' });
-        toast('候选核对未完成，请稍后重试');
-      } finally { this.setData({ saving: false }); }
+        pageError(this, '候选核对未完成，请稍后重试');
+      } finally { if (!this.unloaded) this.setData({ saving: false }); }
     });
   },
   goBack: backToList,
