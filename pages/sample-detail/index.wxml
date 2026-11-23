@@ -455,15 +455,27 @@
   <view class="popup-body">
     <view class="popup-title">样品标识</view>
     <view class="label-card">
-      <t-icon
-        name="qrcode"
-        size="56"
+      <sample-qr
+        payload="{{qrPayload}}"
+        size="220"
       />
+      <view
+        wx:if="{{qrPending}}"
+        class="muted small"
+      >正在生成样品码…</view>
+      <block wx:elif="{{qrError}}">
+        <view class="muted small">{{qrError}}</view>
+        <t-button
+          size="small"
+          variant="text"
+          bind:tap="retryCode"
+        >重试</t-button>
+      </block>
       <view class="label-name">{{sample.name}}</view>
       <view class="sample-code">{{sample.code}}</view>
-      <view class="muted small">二维码打印服务尚未接入</view>
+      <view class="muted small">入库、出库与物流变化不换码；码内只有不可追踪的样品标识。</view>
     </view>
-    <view class="hint">可通过「样品库 → 扫码查询 → 样品演示码」体验扫码后的查询流程。</view>
+    <view class="hint">扫码后服务端逐次校验查看权限；当前手动编号 {{sample.code}} 继续可用。</view>
     <t-button
       theme="primary"
       block

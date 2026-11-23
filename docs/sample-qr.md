@@ -1,11 +1,51 @@
-# 样品二维码展示组件（CDPF-25 第一片）
+# 样品二维码：组件、发码与接线（CDPF-25）
 
 `components/sample-qr/` 是可复用的样品二维码展示组件：输入服务端下发的不透明
 `payload`，输出可扫描的二维码画布；空码和渲染失败各有独立状态，失败可单独重试。
-它不取数、不解析业务含义、不做权限判断，也不改任何既有页面。
+它不取数、不解析业务含义、不做权限判断。
 
-本轮没动共享文件：云函数、样品详情/快查接线、路由、权限、数据迁移仍由
-[CDPF-17](mention://issue/01a2061e-45b6-7932-b8f1-50dd3884cc1a) 统一落地。
+本轮已按已审方案把这四段接起来：服务端发码与解析（`cloudfunctions/sencheWarehouse`）、
+客户端取码入口（`services/warehouse-api.js`）、详情弹层（`pages/sample-detail/`）、
+快查页扫码分流（`pages/sample-query/`），并启用已实测过的 TypeScript 编译开关。
+真机验收仍待 CDPF-17 的同版候选，结论也只在模拟器与离线回归范围内成立。
+
+## 服务端契约
+
+码面只编一个不透明令牌：`SENCHE:SQ1:<32 位小写十六进制>`。令牌是服务端 128 位随机数
+（`randomBytes(16)`），提交前核对同仓唯一；映射留在仓库文档顶层的可选
+`sampleQrTokens: { [sampleId]: token }`，与 `state` 并列。快照、详情常规回包、建档回执
+与日志都不带令牌——`getSnapshot`/`getSample` 投影的是 `state`，映射不在其中。
+
+| 动作 | 语义 |
+| --- | --- |
+| `saveSample`（新建分支） | 与 `createRequests` 同一次 `revision` 提交里发码：码和登记记录同生。重放已在终态提前返回，不会重复发码。 |
+| `getOrCreateSampleQr(sampleId)` | 详情弹层按需取码。有码即返回 `{payload, created:false}`，**不写库、不涨 revision**；缺码才补一次并 `created:true`。 |
+| `resolveCode(payload)` | 扫码入口。新码按专用前缀与完整格式先处理，命中返回 `{kind:'sample', sampleId}`。 |
+
+三个动作共用同一条档案可见规则（等同 `getSample`：不存在、或已归档且非管理员，均不返回
+档案）。错码、坏码、不支持的版本一律「查无可见记录」，**不落回**旧编号、单件、类型、货架
+或人员邀请流程；`resolveCode` 只读，不写库、不写 `logScan`。跳转后 `getSample(id)` 再按
+当前权限取最新详情，所以权限撤销后旧码也打不开。
+
+历史补齐是**按需幂等**：第一次打开码面才补映射，沿用同仓 CAS；两台设备同时首次打开时
+只有一次提交能赢，输的一方重读赢家值，返回同一个码、仓库只多一个映射。样品编号被新记录
+复用时，`mintSampleQr` 覆盖该编号的旧令牌，旧纸签不再指向新样品。状态变更（寄出、签收、
+出库、物流更新）只改 `state`，不碰映射，所以纸签全程不换码。
+
+落地形态：`cloudfunctions/sencheWarehouse/handler.js` 新增 `getOrCreateSampleQr` 与
+`resolveCode` 的新码分支，并在建档提交处发码。回滚到旧版云函数时整份 `payload` 会被旧版
+重写，但顶层 `sampleQrTokens` 原样保留（`tests/legacy-interop.test.js` 钉住这一点）；
+旧版解析不认识新码，恢复新版后原纸签照常——这是文档化的回滚窗口。
+
+## 接线位置
+
+| 位置 | 改动 |
+| --- | --- |
+| `pages/sample-detail/index.{js,wxml,json}` | 「样品码」弹层打开时才调 `getOrCreateSampleQr(this.id)`，把 `payload` 交给 `<sample-qr size="220" />`。失败只在弹层内提示并可重试，档案本身不受影响；每次取码带令牌，迟到回包不会覆盖重试结果。 |
+| `pages/sample-query/index.js` | 新码走 `resolveCode`，命中直达 `/pages/sample-detail/index?id=…`，不受当前筛选与快照限制；坏码与无权留在快查页。 |
+| `services/warehouse-api.js` | 动作表加入 `getOrCreateSampleQr`。 |
+| `services/mock-api.js` | 本地原型没有随机数来源，按样品编号**确定性**派生同一形状的令牌（不是安全随机、不落库），并让原型的 `resolveCode` 按同一规则解析，离线预览里码与扫码才自洽。 |
+| `project.config.json` | `setting.useCompilerPlugins` 由 `false` 改为 `["typescript"]`，即 36.6.0 上实测通过的最小配置（`.ts` 在内存里编译，不产出 `.js`，无 `tsconfig.json`），一行可回退。 |
 
 ## 组件接口
 
@@ -60,8 +100,8 @@ renderQr(context2d, result, { size: 220, dark: '#000000', light: '#FFFFFF' });
 // { status: 'failed', reason: 'invalid_context' | 'size_too_small', message }
 ```
 
-- **payload 不透明。** 组件只判断空值和容量，不校验前缀、长度或格式。方案约定的
-  `SENCHE:SQ1:<32 位小写十六进制>` 只出现在合成测试数据里；真实发码仍由服务端负责。
+- **payload 不透明。** 组件只判断空值和容量，不校验前缀、长度或格式；格式与权限都由
+  服务端负责，组件不因此知道样品存在与否。
 - **编码复用 `vendor/qrcode`。** 用的是仓库已 vendored 的 qrcode-generator（Kazuhiko
   Arase，CommonJS 改造版），只 `require` 构造函数和 `QRErrorCorrectLevel`。没有手写
   二维码算法，也没有新增运行时依赖。两条 require 必须写文件级路径
@@ -77,9 +117,20 @@ renderQr(context2d, result, { size: 220, dark: '#000000', light: '#FFFFFF' });
 ## 复现
 
 ```sh
-npm --prefix tools ci                    # jsQR 只用于测试期解码验证
-node --test tests/sample-qr.test.ts      # 业务回归入口也覆盖它，见 docs/code-style.md
+npm --prefix tools ci                              # jsQR 只用于测试期解码验证
+node --test tests/sample-qr.test.ts                # 组件本身：19 项
+node --test "tests/**/*.test.{js,ts}"               # 业务回归入口，见 docs/code-style.md
 ```
+
+本轮的离线覆盖（按文件）：
+
+| 用例文件 | 覆盖什么 |
+| --- | --- |
+| `tests/cloud-warehouse.test.js` | 建档即发码且两码不同、令牌不出现在任何常规回包、历史补码幂等（第二次不涨 revision）、两台设备并发首开只落一个映射、寄出与签收后码不变、坏码/未知码/不支持版本不落回旧编号、归档后买手拿不到管理员仍可开、非成员与停用成员两个入口都拒绝 |
+| `tests/legacy-interop.test.js` | 旧版 handler 整份重写 payload 时保留 `sampleQrTokens`；回滚窗口内新码解析为无 |
+| `tests/sample-query.test.js` | 新码直达详情、旧码兼容、无权与坏码留在快查页、网络重试、离页丢弃迟到回包 |
+| `tests/pages.test.js` | 弹层按需取码、失败可重试、迟到回包不覆盖重试结果 |
+| `tests/sample-qr.test.ts` | 组件编码与绘制（含 jsQR 反解）、三态清屏、文件级 require |
 
 `tests/sample-qr.test.ts` 覆盖：空码与非法输入、容量溢出、编码稳定性、定位图案与版本
 尺寸、整模块绘制与边界、画布不可用/尺寸不足、失败后重试、迟到回包丢弃，先出码再转空态
@@ -94,23 +145,22 @@ jsQR 只装在 `tools/` 的 devDependencies，不随小程序发布；未安装�
 或 22.18 以上）。更早的 Node 会在加载该用例时直接失败（22.13 实测 `ERR_TEST_FAILURE`），
 而不是像旧的 JS 版本那样整文件跳过；宁可失败，也不让这组用例被静默漏跑。
 
-## 缺口与后续最小接线
+## 缺口与后续
 
-1. **小程序侧还没有 TypeScript 编译开关。** `project.config.json` 的
-   `setting.useCompilerPlugins` 目前是 `false`，开发者工具不会编译 `.ts`。接入时需要在
-   该配置加上 `"typescript"`，或在 CDPF-28 的构建约定里统一处理。这是目前唯一挡住
-   「在模拟器里看到二维码」的**共享配置**前置条件，由 CDPF-17 决定改在共享配置还是等
-   CDPF-28。组件侧的另一条前置条件（vendor 库必须用文件级 require）已在组件里修好，
-   见「适配函数」一节。适配函数与组件同文件的原因也在此：跨文件 `.ts` require 在开发者
-   工具和 Node 里解析规则不同，等编译约定定下来再拆文件更稳。
+1. **真机验收未做。** 本轮只到离线回归与本轮之前的两轮官方模拟器验证（36.6.0，基础库
+   3.18.0）。iOS/Android 真机、真实微信身份的权限矩阵、以及关闭/重开功能后原纸签恢复，
+   都要在 CDPF-17 的同版候选上做，结论以那批证据为准。
 2. **类型检查尚未接入。** 仓库还没有小程序的 `tsconfig.json` 和 `miniprogram-api-typings`，
    所以 `Component`/`wx` 只在文件内做了窄声明；类型检查随 CDPF-28 的云函数迁移一起接。
-3. **页面接线未做。** 样品详情的「样品码」弹层现在仍是 `t-icon` 占位（
-   `pages/sample-detail/index.wxml`）；CDPF-17 接线时把它替换为
-   `<sample-qr payload="{{qrPayload}}" />`，并在弹层打开时调用服务端的
-   `getOrCreateSampleQr(sampleId)` 取 `payload`。组件本身不需要改。
-4. **发码接口与权限不在本轮。** `sampleQrTokens` 映射、`getOrCreateSampleQr`、
-   `resolveCode` 扩展和历史按需补齐都属共享云函数，按方案由 CDPF-17 串行落地。
+   编译开关本身已启用（见「接线位置」），两者不是同一件事。
+3. **业务回归还没进 CI。** `.github/workflows/quality.yml` 只跑 `check` 与 `test:quality`，
+   没有任何业务回归步骤，所以上面这组用例目前在 CI 里不会执行。接线要求（一条
+   `node --test "tests/**/*.test.{js,ts}"`、同一作业内装 `tools` 依赖否则解码用例带原因跳过）
+   仍挂在 CDPF-28。
+4. **离线回归的两个本机现象**（都不在本轮引入，起点提交同样复现）：Windows
+   `core.autocrlf=true` 会把 `tests/fixtures/legacy-4d48cf0/*.txt` 检出成 CRLF，使
+   `tests/legacy-interop.test.js` 的逐字节断言失败；`tests/e2e/cloud-ui.test.js` 的脚本用例
+   找不到 `calls.jsonl`。前者把夹具按 LF 检出即可全通，后者与本改动无关。
 
 ## vendored 编码器的许可与上游版本
 
