@@ -1,0 +1,284 @@
+const warehouse = require('../../services/warehouse-api');
+
+const STATUS_OPTIONS = [
+  { value: '', label: '全部状态' },
+  { value: 'pending', label: '待入仓' },
+  { value: 'transit', label: '运输中' },
+  { value: 'stored', label: '已入仓' },
+];
+
+const emptyFilters = () => ({ keyword: '', status: '', shelf: '', owner: '', type: '' });
+const normalize = (value) => String(value || '').trim().toLowerCase();
+const unitsOf = (sample) => sample.units || [];
+const storedAt = (unit, shelf) => unit.status === 'stored' && unit.shelfId && (!shelf || unit.shelfId === shelf);
+const exactMatch = (sample, keyword) => Boolean(keyword) && (
+  normalize(sample.code) === keyword || unitsOf(sample).some((unit) => normalize(unit.code) === keyword)
+);
+
+function matches(sample, filters, keyword, trackingVisible) {
+  if (filters.status && sample.status !== filters.status) return false;
+  if (filters.owner && sample.ownerId !== filters.owner) return false;
+  if (filters.type && sample.typeId !== filters.type) return false;
+  if (filters.shelf && !unitsOf(sample).some((unit) => storedAt(unit, filters.shelf))) return false;
+  if (!keyword) return true;
+  const fields = [sample.name, sample.code, sample.brand, sample.supplier, sample.typeCode];
+  if (trackingVisible) fields.push(sample.trackingNo);
+  return fields.some((field) => normalize(field).includes(keyword)) ||
+    unitsOf(sample).some((unit) => normalize(unit.code).includes(keyword));
+}
+
+function ownerOptions(samples) {
+  const names = new Map();
+  for (const sample of samples) {
+    if (sample.ownerId && !names.has(sample.ownerId)) names.set(sample.ownerId, sample.ownerName || '未命名人员');
+  }
+  const counts = new Map();
+  for (const name of names.values()) counts.set(name, (counts.get(name) || 0) + 1);
+  return [{ value: '', label: '全部归属人' }, ...Array.from(names, ([value, name]) => ({
+    value,
+    label: counts.get(name) > 1 ? `${name}（${value}）` : name,
+  }))];
+}
+
+function projectCard(sample, shelf, shelfNames) {
+  const locations = new Map();
+  for (const unit of unitsOf(sample)) {
+    if (storedAt(unit, shelf)) locations.set(unit.shelfId, unit.shelfName || shelfNames.get(unit.shelfId) || '未命名货架');
+  }
+  return {
+    id: sample.id,
+    name: sample.name || '未命名样品',
+    code: sample.code || '—',
+    owner: sample.ownerName || '—',
+    status: sample.status,
+    statusLabel: sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
+    stock: sample.stockQuantity ?? 0,
+    locations: Array.from(locations.values()).join('、') || '—',
+    image: sample.images?.[0] || '',
+    archived: sample.archived,
+  };
+}
+
+function makeScope(snapshot) {
+  const user = snapshot.user;
+  const admin = user.role === 'admin';
+  const active = (snapshot.samples || []).filter((sample) => admin || sample.ownerId === user.id)
+    .map((sample) => ({ ...sample, archived: false }));
+  const archived = admin ? (snapshot.archivedSamples || []).map((sample) => ({ ...sample, archived: true })) : [];
+  const all = [...active, ...archived];
+  return {
+    user,
+    all,
+    byId: new Map(all.map((sample) => [sample.id, sample])),
+    types: new Map((snapshot.types || []).map((type) => [type.id, type.name || type.code || type.id])),
+    shelves: new Map((snapshot.shelves || []).map((shelf) => [shelf.id, shelf.name || shelf.code || shelf.id])),
+  };
+}
+
+function errorView(error) {
+  switch (error?.code) {
+    case 'MEMBERSHIP':
+      return { state: 'access', message: '当前账号未加入仓库，请联系管理员开通后重试。' };
+    case 'IDENTITY':
+      return { state: 'access', message: '无法确认当前账号身份，请重新进入小程序后重试。' };
+    case 'SETUP':
+      return { state: 'error', message: '云仓库尚未完成初始化，请联系管理员后重试。' };
+    default:
+      return { state: 'error', message: '无法连接云仓库，请检查网络后重试。' };
+  }
+}
+
+Page({
+  data: {
+    state: 'loading', message: '', cards: [], filters: emptyFilters(),
+    statusOptions: STATUS_OPTIONS, shelfOptions: [], ownerOptions: [],
+    statusIndex: 0, shelfIndex: 0, ownerIndex: 0, typeLabel: '', isFiltered: false,
+    scanPending: false, manualOpen: false, manualCode: '',
+  },
+
+  onLoad() {
+    this._revision = 0;
+    this._scanRevision = 0;
+    this._filters = emptyFilters();
+  },
+
+  onShow() {
+    return this.loadSnapshot();
+  },
+
+  onHide() {
+    this._revision += 1;
+    this._scanRevision += 1;
+    this._scope = null;
+    this.setData({ state: 'loading', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
+      typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
+  },
+
+  onUnload() {
+    this._revision += 1;
+    this._scanRevision += 1;
+    this._scope = null;
+  },
+
+  async onPullDownRefresh() {
+    try {
+      await this.loadSnapshot();
+    } finally {
+      wx.stopPullDownRefresh();
+    }
+  },
+
+  async loadSnapshot() {
+    const revision = ++this._revision;
+    this._scanRevision += 1;
+    this._scope = null;
+    this.setData({ state: 'loading', message: '', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
+      typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
+    try {
+      const snapshot = await warehouse.getSnapshot();
+      if (revision !== this._revision) return;
+      if (!snapshot?.user?.id) throw Object.assign(new Error('身份缺失'), { code: 'IDENTITY' });
+      if (!['admin', 'buyer'].includes(snapshot.user.role)) throw Object.assign(new Error('没有仓库权限'), { code: 'MEMBERSHIP' });
+      const identity = JSON.stringify([snapshot.user.id, snapshot.user.role]);
+      if (identity !== this._identity) this._filters = emptyFilters();
+      this._scope = makeScope(snapshot);
+      this._identity = identity;
+      this.renderResults();
+    } catch (error) {
+      if (revision !== this._revision) return;
+      this._scope = null;
+      if (['MEMBERSHIP', 'IDENTITY'].includes(error?.code)) {
+        this._filters = emptyFilters();
+        this._identity = null;
+      }
+      this.setData(errorView(error));
+    }
+  },
+
+  renderResults() {
+    const scope = this._scope;
+    if (!scope) return;
+    const shelfOptions = [{ value: '', label: '全部货架' }, ...Array.from(scope.shelves, ([value, label]) => ({ value, label }))];
+    const owners = ownerOptions(scope.all);
+    const filters = { ...this._filters };
+    const shelfIndex = Math.max(0, shelfOptions.findIndex((option) => option.value === filters.shelf));
+    const ownerIndex = Math.max(0, owners.findIndex((option) => option.value === filters.owner));
+    filters.shelf = shelfOptions[shelfIndex].value;
+    filters.owner = owners[ownerIndex].value;
+    if (!scope.types.has(filters.type)) filters.type = '';
+    this._filters = filters;
+    const keyword = normalize(filters.keyword);
+    const cards = scope.all.filter((sample) => {
+      if (sample.archived && (filters.type || (!filters.shelf && !exactMatch(sample, keyword)))) return false;
+      return matches(sample, filters, keyword, scope.user.role === 'admin' || sample.ownerId === scope.user.id);
+    }).map((sample) => projectCard(sample, filters.shelf, scope.shelves));
+    this.setData({
+      state: 'ready', filters, cards, shelfOptions, ownerOptions: owners, shelfIndex, ownerIndex,
+      statusIndex: Math.max(0, STATUS_OPTIONS.findIndex((option) => option.value === filters.status)),
+      typeLabel: scope.types.get(filters.type) || '',
+      isFiltered: Boolean(keyword || filters.shelf || filters.owner || filters.status || filters.type),
+    });
+  },
+
+  updateFilter(key, value) {
+    if (!this._scope) return;
+    this._filters = { ...this._filters, [key]: value };
+    this.renderResults();
+  },
+
+  onKeywordChange(event) { this.updateFilter('keyword', String(event.detail.value || '')); },
+  onKeywordClear() { this.updateFilter('keyword', ''); },
+  onStatusChange(event) { this.updateFilter('status', STATUS_OPTIONS[event.detail.value]?.value || ''); },
+  onShelfChange(event) { this.updateFilter('shelf', this.data.shelfOptions[event.detail.value]?.value || ''); },
+  onOwnerChange(event) { this.updateFilter('owner', this.data.ownerOptions[event.detail.value]?.value || ''); },
+  clearType() { this.updateFilter('type', ''); },
+
+  resetFilters() {
+    this._filters = emptyFilters();
+    this.renderResults();
+  },
+
+  openManual() {
+    if (this._scope) this.setData({ manualOpen: true, manualCode: '' });
+  },
+
+  closeManual() { this.setData({ manualOpen: false, manualCode: '' }); },
+  onManualChange(event) { this.setData({ manualCode: event.detail.value }); },
+  submitManual() { return this.resolveAndOpen(this.data.manualCode); },
+
+  scanCode() {
+    if (!this._scope) return;
+    const revision = ++this._scanRevision;
+    this.setData({ scanPending: false });
+    wx.scanCode({
+      onlyFromCamera: true,
+      scanType: ['barCode', 'qrCode'],
+      success: ({ result }) => {
+        if (revision === this._scanRevision) this.resolveAndOpen(result);
+      },
+      fail: (error) => {
+        if (revision !== this._scanRevision || /cancel/i.test(error?.errMsg || '')) return;
+        this.openManual();
+        wx.showToast({ title: '无法使用相机，请手输编码', icon: 'none' });
+      },
+    });
+  },
+
+  async resolveAndOpen(raw) {
+    if (!this._scope) return;
+    const code = String(raw || '').trim();
+    if (!code) {
+      wx.showToast({ title: '请输入完整编码', icon: 'none' });
+      return;
+    }
+    const revision = ++this._scanRevision;
+    this.setData({ scanPending: true });
+    try {
+      const result = await warehouse.resolveCode(code);
+      if (revision !== this._scanRevision) return;
+      if (!this.applyResolved(result)) wx.showToast({ title: '未找到可查看的记录', icon: 'none' });
+    } catch (error) {
+      if (revision !== this._scanRevision) return;
+      if (['MEMBERSHIP', 'IDENTITY'].includes(error?.code)) {
+        await this.loadSnapshot();
+        return;
+      }
+      wx.showToast({ title: '查询失败，请重试', icon: 'none' });
+    } finally {
+      if (revision === this._scanRevision) this.setData({ scanPending: false });
+    }
+  },
+
+  applyResolved(result) {
+    const scope = this._scope;
+    if (!scope || !result) return false;
+    if (result.kind === 'unit' || result.kind === 'sample') {
+      const sample = scope.byId.get(result.sampleId);
+      if (!sample || (result.kind === 'unit' && !unitsOf(sample).some((unit) => unit.id === result.unitId))) return false;
+      this.closeManual();
+      this.openDetail(sample.id, result.kind === 'unit' ? result.unitId : '');
+      return true;
+    }
+    if (result.kind === 'type' && scope.types.has(result.typeId)) {
+      this._filters = { ...emptyFilters(), type: result.typeId };
+    } else if (result.kind === 'shelf' && scope.shelves.has(result.shelfId)) {
+      this._filters = { ...emptyFilters(), shelf: result.shelfId };
+    } else {
+      return false;
+    }
+    this.closeManual();
+    this.renderResults();
+    return true;
+  },
+
+  onCardTap(event) {
+    const id = event.currentTarget.dataset.id;
+    if (this._scope && this.data.cards.some((card) => card.id === id)) this.openDetail(id);
+  },
+
+  openDetail(id, unitId) {
+    const unit = unitId ? `&unitId=${encodeURIComponent(unitId)}` : '';
+    wx.navigateTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}${unit}`,
+      fail: () => { wx.showToast({ title: '打开详情失败，请重试', icon: 'none' }); } });
+  },
+});
