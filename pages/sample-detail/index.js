@@ -1,5 +1,6 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
+const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage } = require('../../services/page-utils');
 Page(guardPage({
   data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, sellingPoints: [], tabs: [{ value: 'archive', label: '样品档案' }, { value: 'logistics', label: '寄样物流' }, { value: 'history', label: '操作记录' }] },
@@ -18,6 +19,11 @@ Page(guardPage({
     if (this.unloaded) return;
     if (!result) { this.setData({ loading: false, sample: null }); return; }
     const { sample } = result;
+    this.detailScope = result.detailScope;
+    if (this.detailScope) {
+      this.pendingDetail = wx.getStorageSync(detailSlotKey(this.detailScope, this.id)) || null;
+      this.setData({ retryWrite: Boolean(this.pendingDetail) });
+    }
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
     result.exceptions = result.exceptions || sample.exceptions || [];
     result.receipts = result.receipts || sample.receipts || [];
@@ -61,36 +67,60 @@ Page(guardPage({
   async sendDetailOperation(action, args, message) {
     if (this.unloaded) return;
     const operation = { action, args, message, id: 'detail-' + Date.now() + '-' + Math.random().toString(36).slice(2),
-      userId: this.data.user.id };
+      userId: this.data.user.id, scope: this.detailScope };
+    if (api.isCloud && !operation.scope) { toast('云仓库版本不支持安全提交，请联系管理员'); return; }
+    if (operation.scope) {
+      const key = detailSlotKey(operation.scope, this.id);
+      const previous = wx.getStorageSync(key);
+      if (previous) {
+        this.pendingDetail = previous;
+        this.setData({ retryWrite: true });
+        toast('请先核实已有操作');
+        return;
+      }
+      wx.setStorageSync(key, operation);
+    }
     this.pendingDetail = operation;
     await this.replayDetailOperation();
+  },
+  clearDetailOperation(operation) {
+    if (operation.scope) {
+      const key = detailSlotKey(operation.scope, this.id);
+      if (wx.getStorageSync(key)?.id === operation.id) wx.removeStorageSync(key);
+    }
+    this.pendingDetail = null;
   },
   async replayDetailOperation() {
     const operation = this.pendingDetail;
     if (!operation || this.unloaded) return;
+    let dispatched = false;
     try {
       const result = await api.getSample(this.id);
       if (this.unloaded) return;
-      if (!result?.user || result.user.id !== operation.userId) {
-        this.setData({ sample: null, retryWrite: false });
+      if (!result?.user || result.user.id !== operation.userId || result.detailScope !== operation.scope) {
+        this.setData({ sample: null, user: {}, units: [], logs: [], retryWrite: false });
         this.pendingDetail = null;
-        toast('成员身份已变化，请重新打开档案');
+        toast('成员身份或仓库已变化，请重新打开档案');
         return;
       }
-      await api[operation.action](...operation.args, operation.id);
+      dispatched = true;
+      const response = await api[operation.action](...operation.args, operation.id, operation.scope);
+      if (operation.scope && response?.operationId !== operation.id) throw new Error('无法确认本次提交，请按原操作核实');
     } catch (error) {
       if (this.unloaded) return;
-      if (['MEMBERSHIP', 'IDENTITY'].includes(error.code)) this.setData({ sample: null, user: {}, units: [], logs: [] });
-      if (['ACTION', 'REJECTED', 'CAPACITY'].includes(error.code) && !this.data.retryWrite) {
-        this.pendingDetail = null;
+      if (['MEMBERSHIP', 'IDENTITY', 'SCOPE'].includes(error.code)) {
+        this.setData({ sample: null, user: {}, units: [], logs: [] });
+      }
+      if (dispatched && ['REJECTED', 'CAPACITY'].includes(error.code) && !this.data.retryWrite) {
+        this.clearDetailOperation(operation);
       } else {
         this.setData({ retryWrite: true });
       }
       toast(error.message);
       return;
     }
-    this.pendingDetail = null;
     if (!this.unloaded) {
+      this.clearDetailOperation(operation);
       this.setData({ retryWrite: false });
       toast(operation.message);
       await this.refresh();

@@ -710,3 +710,33 @@ test('assigned non-owner buyer sees actionable exception while full logistics re
   await p.exceptionNote({currentTarget:{dataset:{id:exception.id}}});
   assert.equal(p.data.exceptions.find((e) => e.id === exception.id).notes.at(-1).note,'已核对规格一致');
 });
+
+test('detail reopens with the original operation after an uncertain response and forwards its original scope', async () => {
+  const h = harness();
+  await h.api.getSnapshot();
+  await h.api.switchUser('admin');
+  h.api.isCloud = true;
+  const originalGet = h.api.getSample;
+  h.api.getSample = async id => ({ ...(await originalGet(id)), detailScope: 'workspace-admin-scope' });
+  const sent = [];
+  h.api.openException = async (...args) => {
+    sent.push(args);
+    if (sent.length === 1) throw new Error('回包丢失');
+    return { operationId: args[2] };
+  };
+  const first = h.page('sample-detail');
+  first.onLoad({ id: 'sample-3' });
+  await first.refresh();
+  await first.sendDetailOperation('openException', ['sample-3', { kind: 'other', note: '核对' }], '异常已登记');
+  assert.equal(first.data.retryWrite, true);
+  first.onUnload();
+  const reopened = h.page('sample-detail');
+  reopened.onLoad({ id: 'sample-3' });
+  await reopened.refresh();
+  assert.equal(reopened.data.retryWrite, true);
+  await reopened.retryDetailOperation();
+  assert.deepEqual(sent[0], sent[1]);
+  assert.equal(sent[1][3], 'workspace-admin-scope');
+  assert.equal(reopened.data.retryWrite, false);
+  assert.ok(![...h.store.keys()].some(key => key.startsWith('senche.detail.v1:')));
+});

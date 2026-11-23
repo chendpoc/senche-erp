@@ -138,6 +138,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
           if (previous.digest !== digest) return { ok: false, code: 'CONFLICT', message: '这次建档请求已用于其他内容' };
           return { ok: true, data: { id: previous.id } };
         }
+        const writeScope = () => memberKey(JSON.stringify([target(context), APPID, identity, userId]));
         const arity = DETAIL_WRITE_ARITY.get(action);
         const detailOperationId = arity === undefined ? undefined : args[arity];
         let detailReceiptKey;
@@ -145,6 +146,9 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
         if (detailOperationId !== undefined) {
           if (typeof detailOperationId !== 'string' || !/^[A-Za-z0-9-]{16,96}$/.test(detailOperationId)) {
             return { ok: false, code: 'ACTION', message: '操作编号无效' };
+          }
+          if (args[arity + 1] !== undefined && args[arity + 1] !== writeScope()) {
+            return { ok: false, code: 'SCOPE', message: '当前成员身份或仓库已变化' };
           }
           detailReceiptKey = identity + ':' + detailOperationId;
           detailDigest = memberKey(JSON.stringify([action, ...args.slice(0, arity)]));
@@ -194,6 +198,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
           }
           if (!await commit(doc.revision, payload)) continue;
         }
+        if (action === 'getSample' && result) result.detailScope = writeScope();
         if (action === 'getSample' && result && result.sample.images.length) {
           try {
             result.sample.imageUrls = await temporaryUrls(result.sample.images);
