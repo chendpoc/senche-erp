@@ -1,5 +1,6 @@
 const config = require('../config/cloudbase');
 let status = { state: 'uninitialized', appId: '', envId: config.envId, functionName: config.functionName, message: '尚未初始化' };
+if (config.sourceSha) status.sourceSha = config.sourceSha;
 function initialize() {
   if (status.state !== 'uninitialized') return getStatus();
   if (!wx.cloud) { status = { ...status, state: 'unavailable', message: '当前微信基础库不支持云开发' }; return getStatus(); }

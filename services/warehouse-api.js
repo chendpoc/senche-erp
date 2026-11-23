@@ -1,12 +1,14 @@
 const cloudbase = require('./cloudbase');
 const config = require('../config/cloudbase');
 
-async function call(action, args = []) {
+async function invoke(action, args) {
   const status = cloudbase.initialize();
   if (status.state !== 'initialized') throw new Error(status.message);
   let response;
   try {
-    response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data: { action, args } });
+    const data = { action, args };
+    if (config.sourceSha) data.sourceSha = config.sourceSha;
+    response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data });
   } catch (error) {
     const details = error.errMsg || error.message || '';
     if (/FUNCTION_NOT_FOUND|FunctionName parameter|function not found|\b404\b/i.test(details)) {
@@ -21,6 +23,23 @@ async function call(action, args = []) {
     throw error;
   }
   return result.data;
+}
+
+let demoCheck;
+async function call(action, args = []) {
+  if (config.sourceSha) {
+    demoCheck ||= invoke('checkRelease', []).then((actual) => {
+      if (!actual || ['appId', 'envId', 'functionName', 'collection', 'document', 'imageDirectory', 'sourceSha']
+        .some((key) => actual[key] !== config[key])) {
+        throw new Error('演示仓库版本或云端目标不一致，请联系管理员');
+      }
+    }).catch((error) => {
+      demoCheck = undefined;
+      throw error;
+    });
+    await demoCheck;
+  }
+  return invoke(action, args);
 }
 
 const api = { isCloud: true };
@@ -50,7 +69,8 @@ api.uploadImages = async (paths, uploaded) => {
 
 async function draftKey() {
   const { user } = await api.getSnapshot();
-  return 'senche.cloud.draft.' + config.envId + '.' + user.id;
+  const scope = config.sourceSha ? [config.envId, config.functionName, config.document].join('.') : config.envId;
+  return 'senche.cloud.draft.' + scope + '.' + user.id;
 }
 api.getDraft = async () => wx.getStorageSync(await draftKey()) || null;
 api.saveDraft = async (form) => wx.setStorageSync(await draftKey(), form);

@@ -6,6 +6,7 @@ const APP_ID = 'wxdbd4937796c689f8';
 const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
 const DEFAULT_COLLECTION = 'senche_warehouse';
 const DEFAULT_DOCUMENT = 'main';
+const DEFAULT_IMAGE_DIRECTORY = 'senche-warehouse/';
 function configuredTarget(env = process.env) {
   return {
     functionName: env.SENCHE_WAREHOUSE_FUNCTION || DEFAULT_FUNCTION_NAME,
@@ -49,17 +50,17 @@ function emptyWarehouse(openId, adminName) {
   };
 }
 
-function imagePath(openId) {
-  return 'senche-warehouse/' + memberKey(openId) + '/';
+function imagePath(openId, directory) {
+  return directory + memberKey(openId) + '/';
 }
 
-function checkImages(fields, id, state, openId, prefix) {
+function checkImages(fields, id, state, openId, prefix, directory, inImageScope) {
   if (!fields || fields.images === undefined) return;
   const previous = state.samples.find((sample) => sample.id === id);
   const existing = (previous && previous.images) || [];
   if (!Array.isArray(fields.images) || fields.images.length > 9 || fields.images.some((file) =>
-    typeof file !== 'string' || (!existing.includes(file) &&
-      (!prefix || !file.startsWith(prefix + imagePath(openId)) ||
+    typeof file !== 'string' || !inImageScope(file) || (!existing.includes(file) &&
+      (!prefix || !file.startsWith(prefix + imagePath(openId, directory)) ||
         !/^[a-f0-9-]{36}\.(jpg|png)$/.test(file.split('/').pop()))))) {
     throw new Error('请重新上传有效的样品图片');
   }
@@ -70,13 +71,36 @@ function actualTarget(context) {
 }
 
 function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
-  allowLegacyEnrollment = false, report = () => {}, target = actualTarget }) {
+  imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
+  report = () => {}, target = actualTarget }) {
+  if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
+  const demoPrefix = demoRelease && `cloud://${demoRelease.envId}.`;
+  const validStorage = !demoRelease || (
+    typeof filePrefix === 'string' && filePrefix.startsWith(demoPrefix) &&
+    /^[a-z0-9-]+\/$/.test(filePrefix.slice(demoPrefix.length))
+  );
+  const inImageScope = (file) => {
+    if (!demoRelease) return true;
+    const root = filePrefix + imageDirectory;
+    return typeof file === 'string' && file.startsWith(root) &&
+      /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-zA-Z0-9]+$/.test(file.slice(root.length));
+  };
   return async function handle(event, context) {
     const { OPENID, APPID } = context;
     if (APPID !== APP_ID || !validOpenId(OPENID)) {
       return { ok: false, code: 'IDENTITY', message: '微信身份校验失败' };
     }
     const { action, args = [] } = event || {};
+    if (demoRelease) {
+      const actual = target(context);
+      if (!validStorage || event?.sourceSha !== demoRelease.sourceSha ||
+        ['appId', 'envId', 'functionName', 'collection', 'document', 'imageDirectory', 'sourceSha']
+          .some((key) => actual[key] !== demoRelease[key])) {
+        return { ok: false, code: 'TARGET', message: '演示仓库版本或云端目标不一致，请联系管理员' };
+      }
+      // Native identity is sufficient for a release check; no membership or warehouse data is returned.
+      if (action === 'checkRelease') return { ok: true, data: actual };
+    }
     if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
     if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action)
       && action !== 'uploadImage') || !Array.isArray(args)) {
@@ -122,7 +146,11 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
           const jpg = buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
           const png = buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
           if ((!jpg && !png) || buffer.length > 524288) return { ok: false, code: 'IMAGE', message: '仅支持 512 KiB 以内的 JPG 或 PNG' };
-          const fileId = await upload(imagePath(OPENID) + randomUUID() + (jpg ? '.jpg' : '.png'), buffer);
+          const path = imagePath(OPENID, imageDirectory) + randomUUID() + (jpg ? '.jpg' : '.png');
+          const fileId = await upload(path, buffer);
+          if (demoRelease && fileId !== filePrefix + path) {
+            return { ok: false, code: 'IMAGE', message: '图片存储目标未通过校验，请联系管理员' };
+          }
           return { ok: true, data: { fileId } };
         }
 
@@ -176,7 +204,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
             result = await api.addUser(fields);
             data.members[memberKey(fields.openId)] = result.id;
           } else {
-            if (action === 'saveSample') checkImages(args[0], args[1], data.state, OPENID, filePrefix);
+            if (action === 'saveSample') checkImages(args[0], args[1], data.state, OPENID, filePrefix, imageDirectory, inImageScope);
             result = await api[action](...args);
           }
         } catch (error) {
@@ -201,7 +229,10 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
         if (action === 'getSample' && result) result.detailScope = writeScope();
         if (action === 'getSample' && result && result.sample.images.length) {
           try {
-            result.sample.imageUrls = await temporaryUrls(result.sample.images);
+            const allowed = result.sample.images.filter(inImageScope);
+            const urls = allowed.length ? await temporaryUrls(allowed) : [];
+            const byFile = new Map(allowed.map((id, index) => [id, urls[index]]));
+            result.sample.imageUrls = result.sample.images.map((id) => byFile.get(id) || '');
           } catch (error) {
             report('image_urls', error);
             result.sample.imageUrls = result.sample.images.map(() => '');

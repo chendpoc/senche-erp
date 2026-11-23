@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHandler, configuredTarget, errorResult, APP_ID } = require('../cloudfunctions/sencheWarehouse/handler');
+const demoTarget = require('../config/demo-target.json');
 const admin = 'openid-admin-0000000000000000';
 const admin2 = 'openid-admin-0000000000000002';
 const buyer = 'openid-buyer-0000000000000000';
@@ -10,7 +11,7 @@ const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], 
 
 function defer() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
 
-function harness({ gated = false, legacyEnrollment = true, getPhoneNumber } = {}) {
+function harness({ gated = false, legacyEnrollment = true, getPhoneNumber, ...adapters } = {}) {
   let doc = { revision: 0, bootstrapOpenId: admin };
   const gates = [];
   const control = { failCommit: false };
@@ -18,7 +19,7 @@ function harness({ gated = false, legacyEnrollment = true, getPhoneNumber } = {}
     allowLegacyEnrollment: legacyEnrollment,
     getPhoneNumber,
     phoneSecret: 'offline-test-only-key-not-for-deployment',
-    read: async () => structuredClone(doc),
+    read: async () => { control.reads = (control.reads || 0) + 1; return structuredClone(doc); },
     commit: async (revision, payload) => {
       const gate = gated ? gates.shift() : null;
       if (gate) { gate.reached.resolve(); await gate.release.promise; }
@@ -26,8 +27,10 @@ function harness({ gated = false, legacyEnrollment = true, getPhoneNumber } = {}
       doc = { revision: revision + 1, payload };
       return true;
     },
+    ...adapters,
   });
-  const raw = (openId, action, args, appId = APP_ID) => handler({ action, args, role: 'admin', OPENID: admin }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' });
+  const invoke = (event, context) => handler(event, context);
+  const raw = (openId, action, args, appId = APP_ID) => invoke({ action, args, role: 'admin', OPENID: admin }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' });
   async function run(openId, action, ...args) {
     const result = await raw(openId, action, args);
     assert.equal(result.ok, true, result.message);
@@ -36,7 +39,7 @@ function harness({ gated = false, legacyEnrollment = true, getPhoneNumber } = {}
   // 直接改写已落库 payload，用于构造旧形状记录
   const patch = (mutate) => { const data = JSON.parse(doc.payload); mutate(data); doc = { ...doc, payload: JSON.stringify(data) }; };
   const gate = () => { const entry = { reached: defer(), release: defer() }; gates.push(entry); return entry; };
-  return { raw, run, doc: () => doc, patch, gate, control };
+  return { raw, run, invoke, doc: () => doc, patch, gate, control };
 }
 
 // 编号规则要求 16-96 位字母数字与连字符，业务用例统一用这个前缀
@@ -88,6 +91,66 @@ test('deployment target keeps defaults, supports isolated overrides and is admin
   assert.equal((await h.raw(buyer, 'getTarget')).code, 'REJECTED');
   assert.equal((await h.raw(unknown, 'getTarget')).code, 'MEMBERSHIP');
   assert.equal(h.doc().revision, revision);
+});
+
+const release = { ...demoTarget, sourceSha: 'a'.repeat(40) };
+const storage = 'cloud://' + release.envId + '.bucket/';
+const demoContext = { OPENID: admin, APPID: APP_ID, ENV: release.envId };
+const demoEvent = (action, args) => ({ action, args, sourceSha: release.sourceSha });
+
+test('demo package refuses a wrong or missing runtime target before I/O', async () => {
+  let runtime = { ...release };
+  const options = {
+    demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
+    target: (context) => ({ ...runtime, appId: context.APPID, envId: context.ENV }),
+  };
+  const h = harness(options);
+  assert.deepEqual(await h.invoke(demoEvent('checkRelease'), { ...demoContext, OPENID: unknown }),
+    { ok: true, data: release });
+  for (const [field, value] of [['functionName', undefined], ['functionName', 'sencheWarehouse'],
+    ['collection', 'senche_warehouse'], ['document', 'main'], ['imageDirectory', 'senche-warehouse/']]) {
+    runtime = { ...release, [field]: value };
+    assert.equal((await h.invoke(demoEvent('saveSample', [fields]), demoContext)).code, 'TARGET');
+  }
+  runtime = { ...release };
+  assert.equal((await h.invoke(demoEvent('getSnapshot'), { ...demoContext, ENV: undefined })).code, 'TARGET');
+  assert.equal((await h.invoke(demoEvent('getSnapshot'), { ...demoContext, APPID: 'wrong' })).code, 'IDENTITY');
+  assert.equal((await h.invoke({ action: 'getSnapshot' }, demoContext)).code, 'TARGET');
+  assert.equal(h.control.reads, undefined);
+  for (const filePrefix of [undefined, 'cloud://wrong-env.bucket/', storage + 'some-path/']) {
+    const invalid = harness({ ...options, filePrefix });
+    assert.equal((await invalid.invoke(demoEvent('checkRelease'), demoContext)).code, 'TARGET');
+    assert.equal(invalid.control.reads, undefined);
+  }
+});
+
+test('demo keeps uploaded and previously stored image references inside the authorized directory', async () => {
+  const requested = [];
+  let uploadedPath;
+  let returnedPrefix = storage;
+  const h = harness({
+    demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
+    target: () => release,
+    async upload(path) { uploadedPath = path; return returnedPrefix + path; },
+    async temporaryUrls(ids) { requested.push(...ids); return ids.map(() => 'https://example.test/image'); },
+  });
+  const invoke = (action, ...args) => h.invoke(demoEvent(action, args), demoContext);
+  const jpg = Buffer.from([255, 216, 255]).toString('base64');
+  assert.equal((await invoke('getSnapshot')).ok, true);
+  const result = await invoke('uploadImage', jpg);
+  assert.equal(result.ok, true);
+  assert.match(uploadedPath, /^senche-demo\/20261123\/[0-9a-f]{64}\/[0-9a-f-]{36}\.jpg$/);
+  returnedPrefix = 'cloud://other-env.bucket/';
+  assert.equal((await invoke('uploadImage', jpg)).code, 'IMAGE');
+  const good = result.data.fileId;
+  const outside = good.replace(release.imageDirectory, 'senche-warehouse/');
+  const created = await invoke('saveSample', { ...fields, images: [good] }, '', 'demo-create-with-image');
+  assert.equal(created.ok, true, created.message);
+  h.patch((data) => { data.state.samples[0].images = [outside, good]; });
+  const detail = await invoke('getSample', created.data.id);
+  assert.deepEqual(requested, [good]);
+  assert.deepEqual(detail.data.sample.imageUrls, ['', 'https://example.test/image']);
+  assert.equal((await invoke('saveSample', { ...fields, images: [outside, good] }, created.data.id)).code, 'REJECTED');
 });
 
 test('concurrent cloud writes retry without losing records and repeated creation is idempotent', async () => {
