@@ -7,6 +7,9 @@ const accountOf = (openId) => require('node:crypto').createHash('sha256').update
 const admin = 'openid-admin-0000000000000000';
 const buyer = 'openid-buyer-0000000000000000';
 const fields = { name: '种子样品', category: ['家居生活', '杯壶器皿'], spec: '350 mL', supplier: '厂家', quantity: 5, carrier: '顺丰速运', trackingNo: 'SEED-1', images: [] };
+const imagePrefix = 'cloud://isolated-test-env.bucket/';
+const photo = 'wxfile://private-photo.jpg';
+const jpeg = Buffer.from([255, 216, 255]).toString('base64');
 
 // 页面级 harness：wx 存储与云调用都是真实的，云函数是本机内存文档上的真实 handler
 function harness() {
@@ -19,6 +22,8 @@ function harness() {
   const modals = []; const sheets = []; const notifications = []; const navigations = []; const seenModals = [];
   const handler = createHandler({
     allowLegacyEnrollment: true,
+    filePrefix: imagePrefix,
+    upload: async (path) => imagePrefix + path,
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       if (doc.revision !== revision) return false;
@@ -228,7 +233,7 @@ test('a connection failure retains the form and first safe diagnostic, then retr
   await p.submit();
   assert.deepEqual(p.data.form, form);
   assert.equal(p.data.pending.requestId, requestIds[0]);
-  assert.match(p.data.error, /无法连接云仓库/);
+  assert.match(p.data.error, /保存结果未确认/);
   const failure = h.api.getFirstCloudFailure();
   assert.equal(failure.action, 'saveSample');
   assert.equal(failure.errCode, '-502002');
@@ -280,6 +285,160 @@ test('offline startup only reports that an unresolved request exists and never s
   await p.submit();
   assert.equal(h.state().samples.length, 1);
   assert.deepEqual(h.navigations, []);
+});
+
+test('retrying initial connection rechecks the route and account before showing the form', async () => {
+  const h = await setup();
+  const sample = h.state().samples[0];
+  h.online(false);
+  const p = h.page('sample-form');
+  await p.onLoad({ id: sample.id });
+  assert.equal(p.data.offline, true);
+  assert.equal(p.data.workspace, null);
+  h.setOpenId(admin);
+  h.online(true);
+  await p.retryConnection();
+  assert.equal(p.data.offline, false);
+  assert.equal(p.data.loading, false);
+  assert.equal(p.data.id, sample.id);
+  assert.equal(p.data.form.name, sample.name);
+  assert.equal(p.data.workspace.accountId, accountOf(admin));
+  assert.equal(h.state().samples.length, 1);
+});
+
+test('a failed submit snapshot does not read the attachment or send any writes', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '提交前核对', trackingNo: 'PHOTO-SNAPSHOT', images: [photo] });
+  chooseNewArchive(p);
+  const original = structuredClone(p.data.form);
+  const actual = wx.cloud.callFunction;
+  const actions = [];
+  wx.getFileSystemManager = () => assert.fail('read before scope confirmation');
+  wx.cloud.callFunction = async (input) => {
+    actions.push(input.data.action);
+    if (input.data.action === 'getSnapshot') throw { errCode: -502002 };
+    return actual(input);
+  };
+  await p.submit();
+  assert.deepEqual(actions, ['getSnapshot']);
+  assert.deepEqual(p.data.form, original);
+  assert.equal(p.data.offline, false);
+  assert.match(p.data.error, /提交前无法核对/);
+  assert.equal(JSON.parse(p.data.failureDiagnostic).action, 'getSnapshot');
+  assert.equal(h.api.readPendingMarker().exists, false);
+});
+
+test('local read and cloud upload failures keep the photo and the same unsent request number', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '图片重试', trackingNo: 'PHOTO-RETRY', images: [photo] });
+  chooseNewArchive(p);
+  const original = structuredClone(p.data.form);
+  const actual = wx.cloud.callFunction;
+  const actions = [];
+  wx.getFileSystemManager = () => ({
+    readFile({ fail }) { fail({ errCode: 1300002, errMsg: 'private path wxfile://private-photo.jpg' }); },
+  });
+  wx.cloud.callFunction = async (input) => {
+    actions.push(input.data.action);
+    if (input.data.action === 'uploadImage') throw {
+      errCode: -502002, errMsg: 'request timeout private path wxfile://private-photo.jpg',
+      requestId: '12345678-1234-4567-8910-123456789abc',
+    };
+    return actual(input);
+  };
+  await p.submit();
+  const requestId = p.data.requestId;
+  assert.ok(requestId);
+  assert.match(p.data.error, /无法读取本机图片/);
+  assert.deepEqual(actions, ['getSnapshot']);
+  assert.deepEqual(p.data.form, original);
+  assert.equal(JSON.parse(p.data.failureDiagnostic).action, 'readImage');
+  wx.getFileSystemManager = () => ({ readFile({ success }) { success({ data: jpeg }); } });
+  await p.submit();
+  assert.match(p.data.error, /图片上传失败/);
+  assert.deepEqual(actions, ['getSnapshot', 'getSnapshot', 'uploadImage']);
+  assert.deepEqual(p.data.form, original);
+  assert.equal(p.data.requestId, requestId);
+  assert.equal(h.api.readPendingMarker().exists, false);
+  let copied;
+  wx.setClipboardData = ({ data }) => { copied = data; };
+  p.copyFailureDiagnostic();
+  const diagnostic = JSON.parse(copied);
+  assert.equal(diagnostic.action, 'uploadImage');
+  assert.equal(diagnostic.errCode, '-502002');
+  assert.equal(diagnostic.requestId, '12345678-1234-4567-8910-123456789abc');
+  assert.doesNotMatch(copied, /private-photo|PHOTO-RETRY|openid|create-/);
+});
+
+test('the photo size limit is enforced before upload, and a photo at the limit still saves', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '大小边界', trackingNo: 'PHOTO-SIZE', images: [photo] });
+  chooseNewArchive(p);
+  // 512 KiB and 512 KiB + 1 occupy the same number of base64 characters.
+  const bytes = Buffer.alloc(512 * 1024 + 1);
+  bytes.set([255, 216, 255]);
+  let encoded = bytes.toString('base64');
+  wx.getFileSystemManager = () => ({ readFile({ success }) { success({ data: encoded }); } });
+  const actual = wx.cloud.callFunction;
+  const uploads = [];
+  wx.cloud.callFunction = async (input) => {
+    if (input.data.action === 'uploadImage') uploads.push(input.data.args[0].length);
+    return actual(input);
+  };
+  await p.submit();
+  assert.match(p.data.error, /512 KiB/);
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(p.data.form.images, [photo]);
+  assert.equal(h.api.readPendingMarker().exists, false);
+  encoded = bytes.subarray(0, -1).toString('base64');
+  await p.submit();
+  assert.deepEqual(uploads, [encoded.length]);
+  const saved = h.state().samples.find((sample) => sample.trackingNo === 'PHOTO-SIZE');
+  assert.equal(saved.images.length, 1);
+  assert.ok(saved.images[0].startsWith(imagePrefix));
+});
+
+test('an ambiguous save result after photo upload is reconciled without reupload or duplicate creation', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '带图保存回包丢失', trackingNo: 'PHOTO-SAVE', images: [photo] });
+  chooseNewArchive(p);
+  const original = structuredClone(p.data.form);
+  wx.getFileSystemManager = () => ({ readFile({ success }) { success({ data: jpeg }); } });
+  const actual = wx.cloud.callFunction;
+  const writes = [];
+  wx.cloud.callFunction = async (input) => {
+    const { action, args } = input.data;
+    if (action === 'uploadImage' || action === 'saveSample') writes.push(action);
+    const result = await actual(input);
+    if (action === 'saveSample') {
+      assert.equal(result.result.ok, true, result.result.message);
+      assert.equal(args[2], p.data.requestId);
+      // The warehouse can report UNAVAILABLE when the result of a database call is ambiguous.
+      return { result: { ok: false, code: 'UNAVAILABLE', message: '仓库暂时不可用' } };
+    }
+    return result;
+  };
+  await p.submit();
+  assert.match(p.data.error, /保存结果未确认/);
+  assert.equal(JSON.parse(p.data.failureDiagnostic).action, 'saveSample');
+  assert.equal(JSON.parse(p.data.failureDiagnostic).errCode, 'UNAVAILABLE');
+  assert.deepEqual(p.data.form, original);
+  assert.equal(p.data.pending.requestId, p.data.requestId);
+  const revision = h.doc().revision;
+  await p.submit();
+  assert.deepEqual(writes, ['uploadImage', 'saveSample']);
+  assert.equal(h.doc().revision, revision);
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'PHOTO-SAVE').length, 1);
+  assert.equal(h.api.readPendingMarker().exists, false);
+  assert.match(h.navigations.at(-1), /sample-detail/);
 });
 
 // —— 复评 01a20564 的 P1 项：账号隔离、冻结内容、坏终态、档案资格与规格 ——
@@ -466,7 +625,7 @@ test('a lost response keeps the frozen content unusable for edits until the orig
   h.api.saveSample = async () => { throw new Error('无法连接云仓库，请检查网络后重试'); };
   await p.submit();
   h.api.saveSample = realSave;
-  assert.match(p.data.error, /无法连接云仓库/);
+  assert.match(p.data.error, /保存结果未确认/);
   const slot = p.data.pending;
   assert.ok(slot && slot.requestId);
   const before = h.state().samples.length;

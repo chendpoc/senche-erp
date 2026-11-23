@@ -76,6 +76,11 @@ function pageError(page, message) {
   page.setData({ error: message });
   toast(message);
 }
+function rememberFailure(page, stage, error) {
+  if (page.unloaded) return;
+  const { at = new Date().toISOString(), action, sourceSha, origin, kind, errCode, requestId } = error?.diagnostic || {};
+  page.setData({ failureDiagnostic: JSON.stringify({ stage, at, action, sourceSha, origin, kind, errCode, requestId }) });
+}
 
 // 每次发出前捕获这一轮的原号与页面归属：回包的消费与清槽都只对这一轮成立
 function captureRound(page) {
@@ -97,7 +102,13 @@ async function confirmScope(page, options = {}) {
   // 页面一经归属变化作废就保持作废：切回原账号也不恢复操作，必须退出重进
   if (page.data.stale) return SCOPE_CHANGED;
   let state;
-  try { state = await api.getSnapshot(); } catch { return page.unloaded ? UNLOADED_STOP : '无法确认当前账号范围，请联网后重试'; }
+  try {
+    state = await api.getSnapshot();
+  } catch (error) {
+    if (page.unloaded) return UNLOADED_STOP;
+    rememberFailure(page, options.writing ? 'before-write' : 'verify-scope', error);
+    return options.writing ? '提交前无法核对当前账号，请重试' : '无法确认当前账号范围，请重试';
+  }
   if (page.unloaded) return UNLOADED_STOP;
   if (!sameScope(state.workspace, confirmed) || !(Number(state.createProtocol) >= CREATE_PROTOCOL)) {
     page.setData({ stale: true });
@@ -152,6 +163,13 @@ function noteFailure(page, error, fallback) {
   // 已退出的页面不再写状态：作废与否只对还活着的页面有意义
   if (error && error.code === 'SCOPE' && !page.unloaded) page.setData({ stale: true });
   return (error && error.message) || fallback;
+}
+function showSaveFailure(page, error, creating) {
+  rememberFailure(page, 'save', error);
+  const unconfirmed = creating ? '样品保存结果未确认，请先核实原编号' : '修改保存结果未确认，请重新查看样品';
+  const detail = noteFailure(page, error, unconfirmed);
+  const rejected = error?.diagnostic?.origin === 'business' && error.code && error.code !== 'UNAVAILABLE';
+  pageError(page, rejected ? '样品保存失败。' + detail : unconfirmed);
 }
 // 清理只按槽自己记录的固定范围：账号切换后不得用当前范围清掉原账号的槽
 // 并且只清发出那一轮捕获的原号：迟到的回包不得清掉此后另一笔待核实提交
@@ -252,11 +270,11 @@ async function replayPending(page) {
   try {
     saved = await api.saveSample(frozen.fields, '', pending.requestId, { intent: frozen.intent, review: frozen.review, scope: page.data.workspace });
   } catch (error) {
-    pageToast(page, noteFailure(page, error, '原内容未提交，请稍后核对'));
+    showSaveFailure(page, error, true);
     return true;
   }
   const accepted = await acceptReply(page, saved, 'save', round);
-  if (!accepted.terminal) { refuseReply(page, accepted); return true; }
+  if (!accepted.terminal) { pageError(page, '样品保存结果未确认。' + accepted.message); return true; }
   const terminal = accepted.terminal;
   if (terminal.status === 'needsReview') {
     // 同名档案已变化：原号冻结的内容不能再重新核定，也就不能借重放新建同名档案
@@ -357,11 +375,7 @@ async function send(page, fields) {
     const blocked = await confirmScope(page, { writing: true });
     // 快照落地的同时页面可能已退出：此后既不写本机槽，也不发出这次保存
     if (blocked === UNLOADED_STOP) return { unloaded: true };
-    if (blocked) {
-      const error = new Error(blocked);
-      error.code = blocked === PAUSE_HINT ? 'PAUSE' : 'SCOPE';
-      throw error;
-    }
+    if (blocked) { pageError(page, blocked); return; }
     if (typeof api.savePendingCreate === 'function') {
       // 同步落盘再发：槽里写的已经是「已发出、结果未知」；写盘失败直接抛出，没有本机原号就不发送
       const stored = api.savePendingCreate({ workspace: page.data.workspace, requestId, intent, review, fields });
@@ -378,13 +392,13 @@ async function send(page, fields) {
   } catch (error) {
     // 普通业务拒绝只证明这一次调用没写入：原号与冻结参数一律保留，改稿必须在服务端封存原号之后
     // 服务端回「范围不符」等于本轮归属已失效：整页作废并保持冻结
-    noteFailure(page, error, '');
-    throw error;
+    showSaveFailure(page, error, creating);
+    return;
   }
   if (creating) {
     // 回包消费前统一校验：同一轮归属与兼容协议、当前归属仍未变化、页面仍停在发出那一轮、终态形状
     const accepted = await acceptReply(page, saved, 'save', round);
-    if (!accepted.terminal) { refuseReply(page, accepted); return { unverified: true }; }
+    if (!accepted.terminal) { pageError(page, '样品保存结果未确认。' + accepted.message); return { unverified: true }; }
     const terminal = accepted.terminal;
     if (terminal.status === 'needsReview') {
       // 内容已经发出：候选变化只能结束原提交后改稿，不能借同号重选档案或重新核定新建内容
@@ -412,7 +426,9 @@ async function preflight(page, fields) {
   try {
     result = await api.reviewCreate(fields, page.data.requestId, { intent: 'createNew', review: page.data.reviewToken || '', scope: page.data.workspace });
   } catch (error) {
-    pageError(page, noteFailure(page, error, '建档预核未完成，请稍后重试'));
+    rememberFailure(page, 'review', error);
+    const message = noteFailure(page, error, '请稍后重试');
+    pageError(page, '建档预核未完成。' + message);
     return 'stop';
   }
   const accepted = await acceptReply(page, result, 'preflight', round);
@@ -440,34 +456,48 @@ async function preflight(page, fields) {
 }
 
 Page(guardPage({
-  data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryRanges: [], categoryIndexes: [0, 0], carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
-  async onLoad(options) {
+  data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryRanges: [], categoryIndexes: [0, 0], carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', failureDiagnostic: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
+  onLoad(options = {}) {
     // 退出后回包即失效：卸载标记参与页面有效性判断
     this.unloaded = false;
+    this.loadOptions = options;
+    return this.loadForm();
+  },
+  async loadForm() {
+    const options = this.loadOptions;
+    this.setData({ loading: true, error: '', failureDiagnostic: '' });
     // 先按本机索引判断是否存在未核实提交：离线只报告存在，不读槽内容、不展示原号
     const marker = typeof api.readPendingMarker === 'function' ? api.readPendingMarker() : { exists: false, count: 0 };
     let state;
+    let draft;
+    let existing;
     try {
       state = await api.getSnapshot();
+      if (this.unloaded) return;
+      if (options.id) existing = await api.getSample(options.id);
+      else draft = await api.getDraft();
     } catch (error) {
+      if (this.unloaded) return;
+      rememberFailure(this, 'load', error);
+      const { origin, kind } = error?.diagnostic || {};
       this.setData({
         loading: false, offline: true, pending: null,
         pendingHint: marker.exists ? '存在待核实的寄样提交。联网并确认为同一账号后才能核对原编号。' : '',
-        error: marker.exists ? '存在待核实的寄样提交，联网确认同一账号后可核对原编号' : error.message,
+        error: origin === 'business' || kind === 'target-mismatch' || kind === 'function-not-found' ? error.message : '',
       });
       return;
     }
+    if (this.unloaded) return;
     this.categories = state.categories;
     let form = defaults();
     if (options.id) {
-      const result = await api.getSample(options.id);
-      if (!result || !result.sample.canEdit) { this.setData({ loading: false, unavailable: true }); return; }
-      form = { ...form, ...result.sample, quantity: String(result.sample.quantity) };
+      if (!existing || !existing.sample.canEdit) { this.setData({ loading: false, offline: false, unavailable: true }); return; }
+      form = { ...form, ...existing.sample, quantity: String(existing.sample.quantity) };
       wx.setNavigationBarTitle({ title: '编辑样品' });
-    } else {
-      const draft = await api.getDraft();
-      if (draft && await confirm('发现未提交的草稿', '是否继续上次填写的样品资料？', '继续填写')) form = { ...form, ...draft };
+    } else if (draft && await confirm('发现未提交的草稿', '是否继续上次填写的样品资料？', '继续填写')) {
+      form = { ...form, ...draft };
     }
+    if (this.unloaded) return;
     const parent = Math.max(0, state.categories.findIndex((c) => c.name === form.category[0]));
     const child = Math.max(0, state.categories[parent].children.indexOf(form.category[1]));
     // 已归档或无权的档案不出现在可选列表；正在编辑的寄样仍显示它的原档案
@@ -486,11 +516,17 @@ Page(guardPage({
     this.setData({
       user: state.user, types, typeIndex, typeLabel: types[typeIndex].name, intent: form.typeId ? 'useExisting' : '',
       locked: Boolean(options.id && form.status !== 'pending'), form, photoPreviews: form.imageUrls || form.images,
-      id: options.id || '', loading: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
+      id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
       pending: slot, pendingHint, createPaused: Boolean(state.createPaused), stale: false,
       categoryRanges: [state.categories.map((c) => c.name), state.categories[parent].children], categoryIndexes: [parent, child],
     });
     if (slot) await runAction(this, () => resolvePending(this));
+  },
+  async retryConnection() {
+    if (!this.unloaded && this.data.offline && !this.data.loading) await this.loadForm();
+  },
+  copyFailureDiagnostic() {
+    if (this.data.failureDiagnostic) wx.setClipboardData({ data: this.data.failureDiagnostic });
   },
   // 卸载纳入页面有效性：在途回包返回时不再清槽、不再跳转，也不替页面重建操作入口
   onUnload() {
@@ -548,7 +584,7 @@ Page(guardPage({
     if (this.data.saving) return;
     // 同页动作串行：核实、封存或另一次提交还在等回包时不接受本次入口
     await runAction(this, async () => {
-      if (this.data.offline) { toast('无法连接云仓库，请检查网络后重试'); return; }
+      if (this.data.loading || this.data.offline) return;
       const error = this.validate();
       if (error) { this.setData({ error }); toast(error); return; }
       const creating = !this.data.id;
@@ -556,7 +592,7 @@ Page(guardPage({
         const message = '请选择已有规格档案；确为新规格时请明确选择「新建规格档案」';
         this.setData({ error: message }); toast(message); return;
       }
-      this.setData({ saving: true, error: '' });
+      this.setData({ saving: true, error: '', failureDiagnostic: '' });
       try {
         if (creating) {
           // 逐个动作确认归属与协议：换账号、换仓、云函数回滚或停写都能在发送前发现
@@ -570,9 +606,22 @@ Page(guardPage({
         const base = { ...this.data.form, supplier: this.data.form.supplier.trim(), trackingNo: this.data.form.trackingNo.trim(), spec: this.data.form.spec.trim(), quantity: Number(this.data.form.quantity) };
         if (api.uploadImages) {
           this.uploaded = this.uploaded || new Map();
-          base.images = await api.uploadImages(base.images, this.uploaded, () => {
-            if (this.unloaded) throw new Error(UNLOADED_STOP);
-          });
+          try {
+            base.images = await api.uploadImages(base.images, this.uploaded, () => {
+              if (this.unloaded) throw new Error(UNLOADED_STOP);
+            });
+          } catch (error) {
+            const { origin } = error?.diagnostic || {};
+            if (origin === 'local') {
+              rememberFailure(this, 'read-photo', error);
+              pageError(this, error.message);
+            } else {
+              rememberFailure(this, 'upload-photo', error);
+              const detail = origin === 'business' || origin === 'protocol' ? error.message : '请重试';
+              pageError(this, '图片上传失败。' + detail);
+            }
+            return;
+          }
         }
         if (this.unloaded) return;
         for (let attempt = 0; attempt < 4; attempt += 1) {
