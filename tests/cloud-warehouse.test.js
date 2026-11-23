@@ -184,6 +184,74 @@ test('demo keeps uploaded and previously stored image references inside the auth
   assert.equal((await invoke('saveSample', { ...fields, images: [outside, good] }, created.data.id)).code, 'REJECTED');
 });
 
+test('demo direct photos require a live grant and a sealed ID bound to the same member and submission', async (t) => {
+  const objects = new Map();
+  let downloads = 0;
+  const h = harness({
+    demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
+    target: () => release, env: { SENCHE_DEMO_DIRECT_UPLOAD: '1' },
+    async download(id) { downloads++; return objects.get(id); },
+    async upload(path, bytes) { objects.set(storage + path, bytes); return storage + path; },
+    async temporaryUrls(ids) { return ids.map((id) => objects.has(id) ? 'https://example.test/photo' : ''); },
+  });
+  const invoke = (OPENID, action, ...args) => h.invoke(demoEvent(action, args), { ...demoContext, OPENID });
+  assert.equal((await invoke(admin, 'checkRelease')).data.directPhotoUpload, true);
+  const { data: { workspace: scope } } = await invoke(admin, 'getSnapshot');
+  assert.equal((await invoke(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer })).ok, true);
+  const { data: { workspace: other } } = await invoke(buyer, 'getSnapshot');
+  const id = 'create-direct-001';
+  const otherId = 'create-direct-002';
+  const grant = (await invoke(admin, 'reserveSamplePhoto', id, '', scope)).data;
+  assert.equal((await invoke(unknown, 'reserveSamplePhoto', id, '', scope)).code, 'MEMBERSHIP');
+  assert.equal((await invoke(buyer, 'finalizeSamplePhoto', id, '', scope, grant.fileId)).code, 'SCOPE');
+  assert.equal((await invoke(buyer, 'finalizeSamplePhoto', id, '', other, grant.fileId)).code, 'IMAGE');
+  assert.equal((await invoke(admin, 'finalizeSamplePhoto', otherId, '', scope, grant.fileId)).code, 'IMAGE');
+  assert.equal((await invoke(admin, 'finalizeSamplePhoto', id, '', scope, grant.fileId.replace('.bucket/', '.other/'))).code, 'IMAGE');
+  const clock = t.mock.method(Date, 'now', () => new Date('2099-01-01').getTime());
+  assert.equal((await invoke(admin, 'finalizeSamplePhoto', id, '', scope, grant.fileId)).code, 'IMAGE');
+  clock.mock.restore();
+  assert.equal(downloads, 0);
+  assert.equal((await invoke(admin, 'finalizeSamplePhoto', id, '', scope, grant.fileId)).code, 'IMAGE');
+  const photo = Buffer.alloc(5_000_001);
+  photo.set([255, 216, 255]);
+  objects.set(grant.fileId, photo);
+  assert.equal((await invoke(admin, 'finalizeSamplePhoto', id, '', scope, grant.fileId)).code, 'IMAGE');
+  objects.set(grant.fileId, photo.subarray(0, 5_000_000));
+  const finalize = () => invoke(admin, 'finalizeSamplePhoto', id, '', scope, grant.fileId);
+  const finalized = await finalize();
+  assert.equal(finalized.ok, true, finalized.message);
+  const fileId = finalized.data.fileId;
+  assert.deepEqual(await finalize(), finalized);
+  assert.equal(objects.get(fileId).length, 5_000_000);
+  const createWith = (who, requestId, workspace, file) =>
+    invoke(who, 'saveSample', { ...fields, images: [file] }, '', requestId, { intent: 'createNew', scope: workspace });
+  assert.equal((await createWith(admin, id, scope, grant.fileId)).code, 'REJECTED');
+  assert.equal((await createWith(admin, otherId, scope, fileId)).code, 'REJECTED');
+  assert.equal((await createWith(buyer, id, other, fileId)).code, 'REJECTED');
+  const saved = await createWith(admin, id, scope, fileId);
+  assert.equal(saved.ok, true, saved.message);
+  const revision = h.doc().revision;
+  objects.delete(grant.fileId);
+  const replay = await createWith(admin, id, scope, fileId);
+  assert.equal(replay.data.id, saved.data.id);
+  assert.equal(h.doc().revision, revision);
+  const legacy = storage + release.imageDirectory + scope.accountId + '/12345678-1234-4567-8910-123456789abc.jpg';
+  objects.set(legacy, Buffer.from([255, 216, 255]));
+  h.patch((data) => { data.state.samples[0].images.push(legacy); });
+  const detail = await invoke(admin, 'getSample', saved.data.id);
+  assert.deepEqual(detail.data.sample.images, [fileId, legacy]);
+  assert.deepEqual(detail.data.sample.imageUrls, ['https://example.test/photo', 'https://example.test/photo']);
+  assert.equal((await invoke(admin, 'saveSample', { ...fields, images: [fileId, legacy] }, saved.data.id)).ok, true);
+  const editId = 'edit-existing-photo-01';
+  const editGrant = (await invoke(admin, 'reserveSamplePhoto', editId, saved.data.id, scope)).data;
+  objects.set(editGrant.fileId, Buffer.from([255, 216, 255, 1]));
+  assert.equal((await invoke(admin, 'finalizeSamplePhoto', editId, '', scope, editGrant.fileId)).code, 'IMAGE');
+  const edit = await invoke(admin, 'finalizeSamplePhoto', editId, saved.data.id, scope, editGrant.fileId);
+  assert.equal(edit.ok, true, edit.message);
+  assert.equal((await createWith(admin, editId, scope, edit.data.fileId)).code, 'REJECTED');
+  assert.equal((await invoke(admin, 'saveSample', { ...fields, images: [legacy, edit.data.fileId] }, saved.data.id, editId)).ok, true);
+});
+
 test('concurrent cloud writes retry without losing records and repeated creation is idempotent', async () => {
   const h = harness();
   await h.run(admin, 'getSnapshot');

@@ -1,6 +1,7 @@
 const { createHash, createHmac, randomUUID } = require('node:crypto');
 const { createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
 const { membershipAction, readActions, writeActions, publicActions, verifiedPhoneKey } = require('./membership');
+const { createPhotoUpload } = require('./photo-upload');
 
 const APP_ID = 'wxdbd4937796c689f8';
 const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
@@ -18,6 +19,8 @@ const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT 
 const CREATE_READ = 'getCreateRequestResult';
 const CREATE_SEAL = 'sealCreateRequest';
 const CREATE_REVIEW = 'reviewCreate';
+const PHOTO_RESERVE = 'reserveSamplePhoto';
+const PHOTO_FINALIZE = 'finalizeSamplePhoto';
 const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult', CREATE_READ, CREATE_REVIEW]);
 // 封存列在 WRITES 只为通过动作白名单：它自带 CAS 分支，不进入通用提交块
 const WRITES = new Set([
@@ -290,14 +293,12 @@ function imagePath(openId, directory) {
   return directory + memberKey(openId) + '/';
 }
 
-function checkImages(fields, id, state, openId, prefix, directory, inImageScope) {
+function checkImages(fields, id, state, inImageScope, acceptsNew) {
   if (!fields || fields.images === undefined) return;
   const previous = state.samples.find((sample) => sample.id === id);
   const existing = (previous && previous.images) || [];
   if (!Array.isArray(fields.images) || fields.images.length > 9 || fields.images.some((file) =>
-    typeof file !== 'string' || !inImageScope(file) || (!existing.includes(file) &&
-      (!prefix || !file.startsWith(prefix + imagePath(openId, directory)) ||
-        !/^[a-f0-9-]{36}\.(jpg|png)$/.test(file.split('/').pop()))))) {
+    typeof file !== 'string' || !inImageScope(file) || (!existing.includes(file) && !acceptsNew(file)))) {
     throw new Error('请重新上传有效的样品图片');
   }
 }
@@ -306,7 +307,7 @@ function actualTarget(context) {
   return { functionName: FUNCTION_NAME, envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
 }
 
-function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
+function createHandler({ read, commit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
   imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
   report = () => {}, target = actualTarget, env = process.env }) {
   if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
@@ -322,10 +323,17 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
     typeof filePrefix === 'string' && filePrefix.startsWith(demoPrefix) &&
     /^[a-z0-9-]+\/$/.test(filePrefix.slice(demoPrefix.length))
   );
+  const photoKey = demoRelease && createEnv.SENCHE_WAREHOUSE_SIGNING_KEY;
+  const photoUpload = validStorage && photoKey && createPhotoUpload({
+    filePrefix, directory: imageDirectory, key: photoKey, download, upload,
+  });
+  const directPhotoUpload = Boolean(photoUpload && typeof download === 'function' && typeof upload === 'function' &&
+    env.SENCHE_DEMO_DIRECT_UPLOAD === '1');
   const inImageScope = (file) => {
     if (!demoRelease) return true;
     const root = filePrefix + imageDirectory;
     return typeof file === 'string' && file.startsWith(root) &&
+      !file.startsWith(root + 'incoming/') &&
       /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-zA-Z0-9]+$/.test(file.slice(root.length));
   };
   return async function handle(event, context) {
@@ -342,11 +350,14 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
         return { ok: false, code: 'TARGET', message: '演示仓库版本或云端目标不一致，请联系管理员' };
       }
       // Native identity is sufficient for a release check; no membership or warehouse data is returned.
-      if (action === 'checkRelease') return { ok: true, data: actual };
+      if (action === 'checkRelease') {
+        return { ok: true, data: directPhotoUpload ? { ...actual, directPhotoUpload: true } : actual };
+      }
     }
     if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
+    const stagingPhoto = action === PHOTO_RESERVE || action === PHOTO_FINALIZE;
     if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action)
-      && action !== 'uploadImage') || !Array.isArray(args)) {
+      && action !== 'uploadImage' && !stagingPhoto) || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
     }
     if (['addUser', 'handoverUser'].includes(action) && !allowLegacyEnrollment) {
@@ -388,6 +399,31 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
         // 本轮的确认范围：建档动作在写库前逐项比对工作区、成员与已验证账号
         const scope = { id: workspaceId, memberId: userId, accountId: identity };
         const scopeMismatch = (expected) => (sameScope(expected, scope) ? null : SCOPE_ERROR);
+        if (stagingPhoto) {
+          if (!directPhotoUpload || initial) return { ok: false, code: 'SETUP', message: '演示仓库直传尚未启用' };
+          const [requestId, sampleId, expected, stagedId] = args;
+          if (typeof requestId !== 'string' || !REQUEST_ID.test(requestId) ||
+              typeof sampleId !== 'string' || (sampleId && !SAMPLE_ID.test(sampleId))) {
+            return { ok: false, code: 'ACTION', message: '缺少有效的图片提交编号' };
+          }
+          const mismatch = scopeMismatch(readScope(expected));
+          if (mismatch) return mismatch;
+          if (sampleId) {
+            const api = createWarehouseApi(() => data.state, () => {});
+            const sample = await api.getSample(sampleId);
+            if (!sample?.sample.canEdit) return { ok: false, code: 'REJECTED', message: '当前样品不可编辑' };
+          } else {
+            if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员' };
+            const previous = createRequestState(data, userId, requestId);
+            if (previous.status !== 'pending' || previous.reason === 'unverifiable') {
+              return { ok: false, code: 'CONFLICT', message: '请先核对原提交编号' };
+            }
+          }
+          if (action === PHOTO_RESERVE) return { ok: true, data: photoUpload.reserve(scope, sampleId, requestId) };
+          const fileId = await photoUpload.finalize(scope, sampleId, requestId, stagedId);
+          return fileId ? { ok: true, data: { fileId } }
+            : { ok: false, code: 'IMAGE', message: '图片归档未完成，请重新提交 JPG 或 PNG 照片' };
+        }
         const requestIdAt = () => (action === CREATE_REVIEW ? args[1] : args[0]);
         if ((action === CREATE_READ || action === CREATE_SEAL || action === CREATE_REVIEW) &&
           (typeof requestIdAt() !== 'string' || !REQUEST_ID.test(requestIdAt()))) {
@@ -432,6 +468,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
           return { ok: true, data: { ...SEALED_STATE, scope, createProtocol: CREATE_PROTOCOL } };
         }
         if (action === 'uploadImage') {
+          if (directPhotoUpload) return { ok: false, code: 'IMAGE', message: '请重新进入页面后使用图片直传' };
           const [encoded] = args;
           if (initial || !filePrefix) return { ok: false, code: 'SETUP', message: '云图片存储尚未配置，请联系管理员' };
           if (typeof encoded !== 'string' || encoded.length > 699052 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
@@ -452,6 +489,13 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
         const creating = action === 'saveSample' && !args[1];
         const reviewing = action === CREATE_REVIEW;
         const requestId = reviewing ? args[1] : args[2];
+        const sampleId = reviewing ? '' : (args[1] || '');
+        const legacyRoot = filePrefix + imageDirectory + identity + '/';
+        const acceptsNewImage = (file) =>
+          (typeof requestId === 'string' && REQUEST_ID.test(requestId) && photoUpload &&
+            photoUpload.accepts(file, scope, sampleId, requestId)) ||
+          (!directPhotoUpload && filePrefix && file.startsWith(legacyRoot) &&
+            /^[a-f0-9-]{36}\.(jpg|png)$/.test(file.slice(legacyRoot.length)));
         // 新协议把意图放在 args[0] 之外：旧摘要只对 args[0] 取摘要，旧成功记录仍可按原字段回放
         const intent = (creating || reviewing) ? readCreateIntent(reviewing ? args[2] : args[3]) : null;
         let digest = '';
@@ -473,6 +517,10 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
           if (pre.terminal) return { ok: true, data: { ...pre.terminal, scope, createProtocol: CREATE_PROTOCOL } };
           // 停写闸门只挡写入与预核：回滚窗口内旧客户端与已打开的新页面都不得再建档，终态与查询照常
           if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员后再提交' };
+          if (demoRelease) {
+            try { checkImages(args[0], '', data.state, inImageScope, acceptsNewImage); }
+            catch (error) { return errorResult(error); }
+          }
           if (reviewing) {
             // 预核用真实保存逻辑在克隆状态上校验字段与档案资格：坏字段在写槽与正式提交之前就挡住
             const invalid = await dryRunCreate(data, args[0]);
@@ -521,7 +569,9 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, getPho
             result = await api.addUser(fields);
             data.members[memberKey(fields.openId)] = result.id;
           } else {
-            if (action === 'saveSample') checkImages(args[0], args[1], data.state, OPENID, filePrefix, imageDirectory, inImageScope);
+            if (action === 'saveSample' && !(creating && demoRelease)) {
+              checkImages(args[0], args[1], data.state, inImageScope, acceptsNewImage);
+            }
             result = await api[action](...args);
           }
         } catch (error) {

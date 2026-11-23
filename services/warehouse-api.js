@@ -67,7 +67,7 @@ async function invoke(action, args, beforeSend) {
 }
 
 let demoCheck;
-async function call(action, args = [], beforeSend) {
+async function checkDemoRelease() {
   if (config.sourceSha) {
     demoCheck ||= invoke('checkRelease', []).then((actual) => {
       if (!actual || ['appId', 'envId', 'functionName', 'collection', 'document', 'imageDirectory', 'sourceSha']
@@ -76,12 +76,17 @@ async function call(action, args = [], beforeSend) {
         retainFirstCloudFailure(diagnostic);
         throw Object.assign(new Error('演示仓库版本或云端目标不一致，请联系管理员'), { diagnostic });
       }
+      return actual;
     }).catch((error) => {
       demoCheck = undefined;
       throw error;
     });
-    await demoCheck;
+    return demoCheck;
   }
+}
+
+async function call(action, args = [], beforeSend) {
+  await checkDemoRelease();
   return invoke(action, args, beforeSend);
 }
 
@@ -95,14 +100,43 @@ const api = { isCloud: true };
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
 
-api.uploadImages = async (paths, uploaded, beforeSend, getCanvas) => {
+async function uploadDirectPhoto(filePath, submission, beforeSend) {
+  const args = [submission.requestId, submission.sampleId, submission.scope];
+  const grant = await call('reserveSamplePhoto', args, beforeSend);
+  if (typeof grant?.cloudPath !== 'string' || typeof grant.fileId !== 'string' ||
+      !grant.cloudPath.startsWith(config.imageDirectory + 'incoming/' + submission.scope.accountId + '/') ||
+      !grant.fileId.startsWith('cloud://' + config.envId + '.') ||
+      !grant.fileId.endsWith('/' + grant.cloudPath)) {
+    const diagnostic = describeFailure('reserveSamplePhoto', {}, 'protocol');
+    throw Object.assign(new Error('图片上传目标未通过校验'), { diagnostic });
+  }
+  beforeSend?.();
+  let uploaded;
+  try {
+    uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath, config: { env: config.envId } });
+  } catch (error) {
+    const diagnostic = describeFailure('uploadFile', error, 'sdk');
+    retainFirstCloudFailure(diagnostic);
+    throw Object.assign(new Error('图片上传失败，请重试'), { diagnostic });
+  }
+  if (uploaded?.fileID !== grant.fileId) {
+    const diagnostic = describeFailure('uploadFile', {}, 'protocol');
+    throw Object.assign(new Error('图片存储目标未通过校验'), { diagnostic });
+  }
+  return call('finalizeSamplePhoto', [...args, uploaded.fileID], beforeSend);
+}
+
+api.uploadImages = async (paths, uploaded, beforeSend, getCanvas, submission) => {
   const files = [];
+  if (paths.every((path) => path.startsWith('cloud://'))) return paths.slice();
+  const direct = (await checkDemoRelease())?.directPhotoUpload === true;
   for (const path of paths) {
     if (path.startsWith('cloud://')) { files.push(path); continue; }
-    if (uploaded.has(path)) { files.push(uploaded.get(path)); continue; }
-    let encoding;
+    const cacheKey = direct ? JSON.stringify([submission.requestId, path]) : path;
+    if (uploaded.has(cacheKey)) { files.push(uploaded.get(cacheKey)); continue; }
+    let photo;
     try {
-      encoding = await preparePhoto(path, getCanvas, beforeSend);
+      photo = await preparePhoto(path, getCanvas, beforeSend, direct);
     } catch (error) {
       const diagnostic = error?.photoCode
         ? describeFailure('prepareImage', { errCode: error.errCode ?? error.photoCode }, 'local')
@@ -110,14 +144,15 @@ api.uploadImages = async (paths, uploaded, beforeSend, getCanvas) => {
       const message = error?.photoCode ? error.message : '无法读取本机图片，请重新选择这张照片';
       throw Object.assign(new Error(message), { diagnostic });
     }
-    const result = await call('uploadImage', [encoding], beforeSend);
+    const result = direct ? await uploadDirectPhoto(photo, submission, beforeSend)
+      : await call('uploadImage', [photo], beforeSend);
     beforeSend?.();
     const fileId = result?.fileId;
     if (typeof fileId !== 'string' || !fileId.startsWith('cloud://')) {
-      const diagnostic = describeFailure('uploadImage', {}, 'protocol');
+      const diagnostic = describeFailure(direct ? 'finalizeSamplePhoto' : 'uploadImage', {}, 'protocol');
       throw Object.assign(new Error('云仓库未返回有效的图片编号'), { diagnostic });
     }
-    uploaded.set(path, fileId);
+    uploaded.set(cacheKey, fileId);
     files.push(fileId);
   }
   return files;
