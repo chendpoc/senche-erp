@@ -6,7 +6,7 @@ async function call(action, args = []) {
   if (status.state !== 'initialized') throw new Error(status.message);
   let response;
   try {
-    response = await wx.cloud.callFunction({ name: 'sencheWarehouse', config: { env: config.envId }, data: { action, args } });
+    response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data: { action, args } });
   } catch (error) {
     const details = error.errMsg || error.message || '';
     if (/FUNCTION_NOT_FOUND|FunctionName parameter|function not found|\b404\b/i.test(details)) {
@@ -26,8 +26,9 @@ async function call(action, args = []) {
 const api = { isCloud: true };
 [
   'identity', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
-  'shipSample', 'receiveSamples', 'disposeUnits', 'openException', 'addExceptionNote',
+  'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote',
   'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan',
+  'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 
 api.uploadImages = async (paths, uploaded) => {
@@ -54,4 +55,104 @@ async function draftKey() {
 api.getDraft = async () => wx.getStorageSync(await draftKey()) || null;
 api.saveDraft = async (form) => wx.setStorageSync(await draftKey(), form);
 api.clearDraft = async () => wx.removeStorageSync(await draftKey());
+
+// 未核实的建档请求单独存本机槽，不依赖联网 getSnapshot：按 AppID、环境、工作区、成员与已验证账号区分
+const PENDING_VERSION = 3;
+const PENDING_PREFIX = 'senche.cloud.pending';
+const PENDING_INDEX = 'senche.cloud.pending.index';
+const PENDING_INTS = ['', 'useExisting', 'createNew'];
+const PENDING_ID = /^[A-Za-z0-9-]{16,96}$/;
+const PENDING_DIGEST = /^[0-9a-f]{64}$/;
+function miniProgramId() {
+  try { return wx.getAccountInfoSync().miniProgram.appId; } catch { return config.appId; }
+}
+function pendingScope(workspace) {
+  if (!workspace || !workspace.id || !workspace.memberId || !workspace.accountId) return null;
+  return {
+    appId: miniProgramId(), envId: config.envId,
+    workspaceId: workspace.id, memberId: workspace.memberId, accountId: workspace.accountId,
+  };
+}
+function pendingKey(scope) {
+  return [PENDING_PREFIX, scope.appId, scope.envId, scope.workspaceId, scope.memberId, scope.accountId].join('.');
+}
+function pendingIndex() {
+  try { const list = wx.getStorageSync(PENDING_INDEX); return Array.isArray(list) ? list : []; } catch { return []; }
+}
+function rememberKey(key) {
+  const list = pendingIndex();
+  if (!list.includes(key)) wx.setStorageSync(PENDING_INDEX, list.concat([key]));
+}
+function forgetKey(key) {
+  const list = pendingIndex().filter((item) => item !== key);
+  if (list.length) wx.setStorageSync(PENDING_INDEX, list);
+  else wx.removeStorageSync(PENDING_INDEX);
+}
+// 槽内记录只有协议、原号、意图、核对凭证、冻结参数与内嵌范围全部匹配本次确认时才可重放
+function sameScope(a, b) {
+  return Boolean(a && b && a.appId === b.appId && a.envId === b.envId && a.workspaceId === b.workspaceId &&
+    a.memberId === b.memberId && a.accountId === b.accountId);
+}
+function pendingEntry(entry, expected) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  // 先验形状再按阶段处理：旧或损坏的槽不能借阶段标记绕过人工核对
+  const verifiable = entry.v === PENDING_VERSION && typeof entry.requestId === 'string' && PENDING_ID.test(entry.requestId) &&
+    entry.fields && typeof entry.fields === 'object' && !Array.isArray(entry.fields) &&
+    PENDING_INTS.includes(entry.intent || '') &&
+    (entry.review === undefined || entry.review === '' || PENDING_DIGEST.test(entry.review)) &&
+    entry.scope && typeof entry.scope === 'object' && sameScope(entry.scope, expected);
+  return {
+    v: entry.v, requestId: entry.requestId, fields: entry.fields || {}, scope: entry.scope || null,
+    intent: entry.intent || '', review: entry.review || '',
+    attempts: Number.isSafeInteger(entry.attempts) ? entry.attempts : 0,
+    verifiable: Boolean(verifiable),
+  };
+}
+// 离线只报告存在：只看索引、不读槽内容，不带原号，避免在错误账号下展示或操作他人请求
+// 索引在写槽与清槽时同步维护，因此存在性不需要逐条打开记录也能回答；编辑页只读这条提示
+api.readPendingMarker = () => {
+  const prefix = `${PENDING_PREFIX}.${miniProgramId()}.${config.envId}.`;
+  const count = pendingIndex().filter((key) => key.startsWith(prefix)).length;
+  return { exists: count > 0, count };
+};
+// 只有与本次已验证范围（AppID／环境／工作区／成员／账号）完全匹配的槽可以展示、核实、重放、封存与清理
+api.readPendingCreate = (workspace) => {
+  const scope = pendingScope(workspace);
+  if (!scope) return null;
+  let entry = null;
+  try { entry = wx.getStorageSync(pendingKey(scope)); } catch { return null; }
+  return pendingEntry(entry, scope);
+};
+// 写槽只记录「即将发出」：内容与意图一旦带未知结果发出就不能在此处改写
+api.savePendingCreate = ({ workspace, requestId, intent, review, fields }) => {
+  const scope = pendingScope(workspace);
+  if (!scope) throw new Error('无法确认当前工作区，请重新进入页面后再提交');
+  const key = pendingKey(scope);
+  const existing = pendingEntry(wx.getStorageSync(key), scope);
+  if (existing && existing.requestId !== requestId) throw new Error('上次寄样提交仍待核实，请先核对原编号');
+  const nextIntent = intent || '';
+  const nextReview = review || '';
+  // 核对令牌也是冻结参数：同号换令牌等于把已发出的原号指向另一份核对结果
+  const sameContent = Boolean(existing) &&
+    JSON.stringify([existing.fields, existing.intent, existing.review]) === JSON.stringify([fields, nextIntent, nextReview]);
+  // 原号一旦发出就冻结原参数：改内容、改意图或换核对令牌都必须先在服务端结束原号
+  if (existing && !sameContent) throw new Error('原编号已发出但结果未知，修改前请先按原编号核对');
+  const entry = {
+    v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
+    // 同一内容的重发累加次数：内容、意图与令牌都不变才算同一次重发，便于看出该号被发送过几次
+    attempts: sameContent ? existing.attempts + 1 : 1,
+  };
+  wx.setStorageSync(key, entry);
+  rememberKey(key);
+  return pendingEntry(entry, scope);
+};
+// 清理只认槽自己记录的固定范围，不用「最近一次使用」这类可变范围
+api.clearPendingCreate = (scope, requestId) => {
+  if (!scope || typeof scope !== 'object') return;
+  const key = pendingKey(scope);
+  const entry = pendingEntry(wx.getStorageSync(key), scope);
+  if (!entry || (requestId && entry.requestId !== requestId)) return;
+  wx.removeStorageSync(key);
+  forgetKey(key);
+};
 module.exports = api;
