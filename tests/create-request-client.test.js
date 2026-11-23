@@ -544,3 +544,181 @@ test('a frozen original number whose candidate set changed can only be closed in
   assert.equal(h.state().types.filter((type) => type.name === '种子样品').length, 2);
   assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'FROZEN-ROWS').length, 1);
 });
+
+// —— 复评 01a205a3-93c1：固定归属、每次发送前的协议守卫、实际发送前冻结、停写期间的收敛 ——
+
+test('a page keeps its original ownership and requires re-entry once the scope changes', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '归属固定样品', trackingNo: 'OWNER-FIXED' });
+  chooseNewArchive(p);
+  const owned = { ...p.data.workspace };
+  // 页面打开后切到管理员：本轮确认的归属失效，页面作废
+  h.setOpenId(admin);
+  await p.submit();
+  assert.equal(p.data.stale, true);
+  // 新范围不回写旧页面：页面上留的仍是打开时确认的那一轮
+  assert.deepEqual(p.data.workspace, owned);
+  assert.match(p.data.error, /已变化/);
+  // 切回原账号也不复活：必须重新进入页面才能继续
+  h.setOpenId(buyer);
+  await p.submit();
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'OWNER-FIXED').length, 0);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.api.readPendingMarker().exists, false);
+  // 重新进入后再提交才生效
+  const q = h.page('sample-form');
+  await q.onLoad({});
+  fill(q, { name: '归属固定样品', trackingNo: 'OWNER-FIXED' });
+  chooseNewArchive(q);
+  assert.equal(q.data.stale, false);
+  await q.submit();
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'OWNER-FIXED').length, 1);
+});
+
+test('a create reply that cannot be matched to this page is never landed', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '缺协议样品', trackingNo: 'NO-PROTOCOL' });
+  chooseNewArchive(p);
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const realSave = h.api.saveSample;
+  // 回包带同一归属但协议过低（例如热修后的中间版本）：不得当成可落地结果
+  h.api.saveSample = async (...args) => ({ ...(await realSave(...args)), createProtocol: 1 });
+  await p.submit();
+  h.api.saveSample = realSave;
+  assert.deepEqual(h.navigations, []);
+  assert.ok(h.notifications.some((title) => /回包与当前范围不一致/.test(title)), JSON.stringify(h.notifications));
+  assert.equal(p.data.stale, true);
+  // 本机槽保持冻结、原号不清：下一次进入页面只能按原编号收敛
+  const slot = h.api.readPendingCreate(workspace);
+  assert.ok(slot);
+  assert.equal(slot.unresolved, true);
+  const q = h.page('sample-form');
+  await q.onLoad({});
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'NO-PROTOCOL').length, 1);
+  assert.equal(h.api.readPendingCreate(workspace), null);
+});
+
+test('the pre-write review re-confirms the ownership right before it is sent', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '逐步确认样品', trackingNo: 'PER-STEP' });
+  chooseNewArchive(p);
+  const realSnapshot = h.api.getSnapshot;
+  const realReview = h.api.reviewCreate;
+  let confirmations = 0;
+  let reviews = 0;
+  h.api.getSnapshot = async () => {
+    confirmations += 1;
+    const state = await realSnapshot();
+    // 提交开始后的第二次确认（预核发出前）看到另一个仓库
+    return confirmations === 1 ? state : { ...state, workspace: { ...state.workspace, id: 'other-workspace' } };
+  };
+  h.api.reviewCreate = (...args) => { reviews += 1; return realReview(...args); };
+  await p.submit();
+  h.api.getSnapshot = realSnapshot;
+  h.api.reviewCreate = realReview;
+  assert.equal(confirmations, 2);
+  assert.equal(reviews, 0);
+  assert.equal(p.data.stale, true);
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'PER-STEP').length, 0);
+  assert.equal(h.api.readPendingMarker().exists, false);
+});
+
+test('a candidate that appears after the pre-flight can only close the original number', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '迟到候选样品', trackingNo: 'LATE-CANDIDATE' });
+  chooseNewArchive(p);
+  const realSave = h.api.saveSample;
+  const sent = [];
+  h.api.saveSample = async (fields, id, requestId, intent) => {
+    if (!id) {
+      // 预核通过时还没有同名档案；正式保存前同事新建了一个
+      await h.run(admin, 'saveSample', { ...fields, name: '迟到候选样品', spec: '500 mL', trackingNo: 'COLLEAGUE-1' }, '', 'create-colleague-00001', { intent: 'createNew' });
+    }
+    sent.push({ requestId, intent: intent && intent.intent });
+    return realSave(fields, id, requestId, intent);
+  };
+  h.modals.push({ confirm: true }, { confirm: true });
+  h.sheets.push(0);
+  await p.submit();
+  h.api.saveSample = realSave;
+  // 正式提交只发出一次，且没有借同一个原号改选档案或重新核定新建内容
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].intent, 'createNew');
+  assert.ok(h.seenModals.some((modal) => /迟到候选样品 · 500 mL · YP-/.test(modal.content)), JSON.stringify(h.seenModals));
+  assert.deepEqual(h.requests()[`${workspace.memberId}:${sent[0].requestId}`], { status: 'rejectedFinal', reason: 'closedBeforeCommit' });
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'LATE-CANDIDATE').length, 0);
+  assert.equal(h.state().types.filter((type) => type.name === '迟到候选样品').length, 1);
+  assert.equal(h.api.readPendingMarker().exists, false);
+});
+
+test('every formal send persists the frozen slot before it goes out', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '冻结落盘样品', trackingNo: 'FREEZE-ON-SEND' });
+  chooseNewArchive(p);
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const realSave = h.api.saveSample;
+  const persisted = [];
+  let rejects = true;
+  h.api.saveSample = async (...args) => {
+    // 每次进入保存调用都读本机槽：这正是回包丢失后恢复时的状态
+    persisted.push(h.api.readPendingCreate(workspace).unresolved);
+    if (rejects) {
+      rejects = false;
+      const error = new Error('该建档请求的原记录无法核实，请联系管理员');
+      error.code = 'REJECTED';
+      throw error;
+    }
+    return realSave(...args);
+  };
+  await p.submit();
+  assert.deepEqual(persisted, [true]);
+  // 观察到本次零写入：同号可以改稿，但改稿前仍会先按原编号核实
+  assert.equal(h.api.readPendingCreate(workspace).unresolved, false);
+  await p.submit();
+  h.api.saveSample = realSave;
+  assert.deepEqual(persisted, [true, true]);
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'FREEZE-ON-SEND').length, 1);
+  assert.equal(h.api.readPendingMarker().exists, false);
+});
+
+test('a paused deployment still lets the page verify and close an original number', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const frozen = { ...fields, name: '停写收敛样品', trackingNo: 'PAUSE-RECOVER' };
+  h.api.savePendingCreate({ workspace, requestId: 'create-pauserec-0001', intent: 'createNew', review: '', fields: frozen });
+  const real = h.api.getSnapshot;
+  h.api.getSnapshot = async () => ({ ...(await real()), createPaused: true });
+  const p = h.page('sample-form');
+  h.sheets.push(0);          // 原内容重新提交：停写期间不得发出
+  await p.onLoad({});
+  assert.match(p.data.error, /建档已暂停/);
+  assert.equal(p.data.createPaused, true);
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'PAUSE-RECOVER').length, 0);
+  assert.equal(h.api.readPendingCreate(workspace).unresolved, true);
+  // 新提交同样被挡在写槽之前
+  fill(p, { name: '停写新样品', trackingNo: 'PAUSE-NEW' });
+  chooseNewArchive(p);
+  await p.submit();
+  assert.match(p.data.error, /建档已暂停/);
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'PAUSE-NEW').length, 0);
+  // 停写期间仍可从页面收敛原号：核实 → 结束原提交
+  const q = h.page('sample-form');
+  h.sheets.push(1);
+  h.modals.push({ confirm: true });
+  await q.onLoad({});
+  h.api.getSnapshot = real;
+  assert.deepEqual(h.requests()[`${workspace.memberId}:create-pauserec-0001`], { status: 'rejectedFinal', reason: 'closedBeforeCommit' });
+  assert.equal(h.api.readPendingMarker().exists, false);
+  assert.equal(h.state().samples.length, 1);
+});

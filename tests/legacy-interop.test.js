@@ -128,3 +128,24 @@ test('rolling back to the original handler reopens implicit duplicate creation �
   assert.equal(w.state().types.filter((type) => type.name === fields.name).length, 2);
   assert.ok(w.revision() > revision);
 });
+
+test('the original handler writes nothing when its document is gone — the data-layer stop-write precondition', async () => {
+  const w = await seeded();
+  await w.run(buyer, 'saveSample', fields, '', 'create-interop-000009', { intent: 'createNew', scope: w.scopeOf(buyer) });
+  const revision = w.revision();
+  let commits = 0;
+  // 数据搬到另一个集合／文档名之后，原版 handler 读到的就是「没有文档」：本地实测它的返回与写入
+  const moved = legacy.createHandler({
+    read: async () => null,
+    commit: async () => { commits += 1; return true; },
+  });
+  const calls = [[admin, []], [buyer, [fields, '', 'create-interop-000008']]];
+  for (const [openId, args] of calls) {
+    const result = await moved({ action: 'saveSample', args }, { OPENID: openId, APPID: APP_ID, ENV: 'isolated-test-env' });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'SETUP');
+  }
+  assert.equal(commits, 0);
+  assert.equal(w.revision(), revision);
+  assert.equal(w.state().samples.length, 1);
+});

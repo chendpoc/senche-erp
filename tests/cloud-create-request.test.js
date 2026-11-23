@@ -745,3 +745,34 @@ test('the pre-write review reports candidates and field problems without writing
   assert.deepEqual(await h.run(buyer, 'getCreateRequestResult', 'create-pre-00000002'), { status: 'pending' });
   assert.equal(h.doc().revision, revision);
 });
+
+test('a read exit never serializes an archive the viewer may not read', async () => {
+  const h = await mount();
+  const created = await h.run(buyer, 'saveSample', fields, '', 'create-redact-00001', { intent: 'createNew' });
+  await h.run(admin, 'updateType', created.typeId, { visibility: 'private' });
+  await h.run(buyer, 'shipSample', created.id);
+  const shelf = h.state().shelves[0];
+  await h.run(admin, 'receiveSamples', [{ id: created.id, quantity: 2, shelfId: shelf.id, note: '' }], 'receive-command-000001');
+  const typeCode = h.state().types[0].code;
+  // 同事读不到该档案：寄样视图不再序列化档案关联 ID，货架扫码也不带出含档案前缀的单件编号
+  const colleague = await h.run(buyer2, 'getSnapshot');
+  const peer = colleague.samples.find((sample) => sample.id === created.id);
+  assert.equal(peer.typeReadable, false);
+  assert.equal(peer.typeId, '');
+  assert.equal(peer.typeCode, '');
+  assert.ok(peer.units.length);
+  assert.ok(peer.units.every((unit) => unit.typeId === '' && unit.code === ''), JSON.stringify(peer.units));
+  const scan = await h.run(buyer2, 'resolveCode', `senche://shelf/${shelf.id}`);
+  assert.ok(scan.units.length);
+  assert.ok(scan.units.every((unit) => unit.typeId === '' && unit.code === ''), JSON.stringify(scan.units));
+  assert.ok(!scan.samples.some((sample) => sample.id === created.id));
+  // 有权查阅的本人照旧拿到档案归属与单件编号
+  const own = await h.run(buyer, 'getSnapshot');
+  const mine = own.samples.find((sample) => sample.id === created.id);
+  assert.equal(mine.typeReadable, true);
+  assert.equal(mine.typeId, created.typeId);
+  assert.equal(mine.typeCode, typeCode);
+  assert.ok(mine.units.every((unit) => unit.typeId === created.typeId && unit.code.startsWith(`${typeCode}-`)));
+  const ownScan = await h.run(buyer, 'resolveCode', `senche://shelf/${shelf.id}`);
+  assert.ok(ownScan.units.some((unit) => unit.typeId === created.typeId && unit.code.startsWith(`${typeCode}-`)));
+});
