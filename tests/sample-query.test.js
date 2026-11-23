@@ -6,6 +6,7 @@ const queryPath = require.resolve('../pages/sample-query/index');
 const select = (value) => ({ detail: { value } });
 const tap = (id) => ({ currentTarget: { dataset: { id } } });
 const ids = (page) => page.data.cards.map(({ id }) => id);
+const SAMPLE_QR = 'SENCHE:SQ1:0123456789abcdef0123456789abcdef';
 
 function fixture() {
   return {
@@ -202,6 +203,114 @@ test('scan rejects inaccessible records and ignores the response after leaving t
   complete({ kind: 'unit', sampleId: 's/1?x=y', unitId: 'u1' });
   await read;
   assert.deepEqual(navigations, []);
+  assert.equal(page.data.scanPending, false);
+});
+
+test('camera and manual sample QR open the authorized sample outside the snapshot and filters', async (t) => {
+  const { page, navigations, toasts, camera } = harness(t, async () => fixture());
+  const resolveCode = t.mock.method(warehouse, 'resolveCode', async () => ({ kind: 'sample', sampleId: 'new/4?x=y' }));
+  await page.onShow();
+  page.onKeywordChange(select('no results'));
+  assert.deepEqual(ids(page), []);
+  assert.equal(page._scope.byId.has('new/4?x=y'), false);
+
+  page.scanCode();
+  await camera().success({ result: SAMPLE_QR });
+  page.openManual();
+  page.onManualChange(select(` ${SAMPLE_QR} `));
+  await page.submitManual();
+
+  assert.deepEqual(resolveCode.mock.calls.map(({ arguments: args }) => args), [[SAMPLE_QR], [SAMPLE_QR]]);
+  assert.deepEqual(navigations, [
+    '/pages/sample-detail/index?id=new%2F4%3Fx%3Dy',
+    '/pages/sample-detail/index?id=new%2F4%3Fx%3Dy',
+  ]);
+  assert.equal(page.data.filters.keyword, 'no results');
+  assert.equal(page.data.manualOpen, false);
+  assert.equal(page.data.scanPending, false);
+  assert.deepEqual(toasts, []);
+});
+
+test('a denied or unexpected sample QR response never opens detail or changes the list', async (t) => {
+  const snapshot = { ...fixture(), user: { id: 'lin', role: 'buyer' } };
+  snapshot.samples[0].code = SAMPLE_QR;
+  const { page, navigations, toasts, camera } = harness(t, async () => snapshot);
+  let result = null;
+  const resolveCode = t.mock.method(warehouse, 'resolveCode', async () => result);
+  await page.onShow();
+  page.onShelfChange(select('1'));
+  page.scanCode();
+  await camera().success({ result: SAMPLE_QR });
+  page.openManual();
+  page.onManualChange(select(SAMPLE_QR));
+  for (const response of [null, { kind: 'unit', sampleId: 's/1?x=y', unitId: 'u1' }, { kind: 'sample', sampleId: '' }]) {
+    result = response;
+    await page.submitManual();
+  }
+
+  assert.equal(resolveCode.mock.callCount(), 4);
+  assert.deepEqual(navigations, []);
+  assert.deepEqual(toasts, Array(4).fill('未找到可查看的记录'));
+  assert.equal(page.data.filters.shelf, 'a');
+  assert.equal(page.data.manualOpen, true);
+  assert.equal(page.data.scanPending, false);
+});
+
+test('malformed sample QR and unsupported versions do not enter the legacy resolver', async (t) => {
+  const { page, navigations, toasts } = harness(t, async () => fixture());
+  const resolveCode = t.mock.method(warehouse, 'resolveCode', async () => ({ kind: 'sample', sampleId: '2' }));
+  await page.onShow();
+  page.openManual();
+  for (const code of ['SENCHE:SQ1:YP-100', SAMPLE_QR.replace('SQ1', 'SQ2'), SAMPLE_QR.toLowerCase()]) {
+    page.onManualChange(select(code));
+    await page.submitManual();
+  }
+
+  assert.equal(resolveCode.mock.callCount(), 0);
+  assert.deepEqual(navigations, []);
+  assert.deepEqual(toasts, Array(3).fill('未找到可查看的记录'));
+});
+
+test('sample QR manual input can retry a network error and stops when membership is revoked', async (t) => {
+  const revoked = Object.assign(new Error('inactive'), { code: 'MEMBERSHIP' });
+  let failure = new Error('offline');
+  const { page, navigations, toasts } = harness(t, async () => {
+    if (failure === revoked) throw revoked;
+    return fixture();
+  });
+  const resolveCode = t.mock.method(warehouse, 'resolveCode', async () => { throw failure; });
+  await page.onShow();
+  page.openManual();
+  page.onManualChange(select(SAMPLE_QR));
+  await page.submitManual();
+  assert.deepEqual(toasts, ['查询失败，请重试']);
+  assert.equal(page.data.manualCode, SAMPLE_QR);
+  assert.equal(page.data.scanPending, false);
+
+  failure = revoked;
+  await page.submitManual();
+  await page.submitManual();
+  assert.equal(resolveCode.mock.callCount(), 2);
+  assert.equal(page.data.state, 'access');
+  assert.deepEqual(ids(page), []);
+  assert.deepEqual(navigations, []);
+});
+
+test('sample QR response is ignored after the page is hidden', async (t) => {
+  const { page, navigations, toasts, camera } = harness(t, async () => fixture());
+  let complete;
+  t.mock.method(warehouse, 'resolveCode', () => new Promise((resolve) => { complete = resolve; }));
+  await page.onShow();
+  page.scanCode();
+  const scan = camera().success({ result: SAMPLE_QR });
+  assert.equal(page.data.scanPending, true);
+  page.onHide();
+  await page.onShow();
+  complete({ kind: 'sample', sampleId: 'new' });
+  await scan;
+
+  assert.deepEqual(navigations, []);
+  assert.deepEqual(toasts, []);
   assert.equal(page.data.scanPending, false);
 });
 
