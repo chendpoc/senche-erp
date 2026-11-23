@@ -4,7 +4,8 @@
     "pages/samples/index",
     "pages/sample-detail/index",
     "pages/sample-form/index",
-    "pages/sample-receive/index"
+    "pages/sample-receive/index",
+    "pages/membership/index"
   ],
   "themeLocation": "theme.json",
   "usingComponents": {

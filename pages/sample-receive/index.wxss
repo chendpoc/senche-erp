@@ -1,2 +1,5 @@
 @import '../../styles/sample.wxss';
 .selection-heading { margin: 30rpx 0 24rpx; font-size: 25rpx; }.receive-card.selected { border-color: #8cb4ee; }.entry-name { font-size: 28rpx; font-weight: 600; margin-bottom: 8rpx; }.receipt-fields { border-top: 1rpx solid #e8ecf2; margin-top: 26rpx; }.success-state { padding-top: 90rpx; text-align: center; }.success-symbol { color: #008858; margin-bottom: 32rpx; }.return-button { margin: 40rpx 0; }
+.entry-head { align-items: flex-start; }.pending-panel { border-color: #f0b6ae; }.pending-actions { margin-top: 20rpx; }
+.confirm-summary { font-size: 26rpx; color: #4d5766; padding: 12rpx 0 20rpx; }.confirm-row { padding: 18rpx 0; border-top: 1rpx solid #edf0f5; font-size: 26rpx; line-height: 1.7; }.confirm-name { font-weight: 600; }.confirm-warning { margin-bottom: 24rpx; }
+.shelf-panel { padding: 32rpx 28rpx 48rpx; }
