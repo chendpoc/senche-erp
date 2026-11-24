@@ -180,6 +180,10 @@
           class="admin-library-actions"
         >
           <navigator
+            url="/pages/categories/index"
+            class="link"
+          >分类管理</navigator>
+          <navigator
             url="/pages/sample-query/index"
             class="link"
           >样品快查</navigator>
@@ -541,23 +545,19 @@
         data-index="0"
         bind:tap="stageCategory"
       >全部分类</button>
-      <block wx:if="{{parentIndex}}">
+      <block
+        wx:for="{{categoryTrail}}"
+        wx:key="index"
+      >
         <t-icon
           name="chevron-right"
           size="13"
         />
         <button
-          class="buyer-button buyer-crumb {{draftCategoryIndex === parentIndex ? 'current' : ''}}"
-          data-index="{{parentIndex}}"
+          class="buyer-button buyer-crumb {{draftCategoryIndex === item.index ? 'current' : ''}}"
+          data-index="{{item.index}}"
           bind:tap="stageCategory"
-        >{{categoryOptions[parentIndex].label}}</button>
-      </block>
-      <block wx:if="{{draftCategoryIndex !== parentIndex}}">
-        <t-icon
-          name="chevron-right"
-          size="13"
-        />
-        <text class="buyer-crumb current">{{categoryOptions[draftCategoryIndex].path[1]}}</text>
+        >{{item.label}}</button>
       </block>
     </view>
     <view class="buyer-category-columns">
@@ -568,7 +568,7 @@
         <button
           wx:for="{{categoryParents}}"
           wx:key="index"
-          class="buyer-button buyer-category-option {{parentIndex === item.index ? 'buyer-category-selected' : ''}}"
+          class="buyer-button buyer-category-option {{rootIndex === item.index ? 'buyer-category-selected' : ''}}"
           data-index="{{item.index}}"
           bind:tap="stageCategory"
         >{{item.label}}</button>
@@ -582,7 +582,7 @@
           class="buyer-button buyer-category-option {{draftCategoryIndex === parentIndex ? 'buyer-category-selected' : ''}}"
           data-index="{{parentIndex}}"
           bind:tap="stageCategory"
-        >全部{{categoryOptions[parentIndex].label}}<t-icon
+        >全部{{categoryOptions[parentIndex].name}}<t-icon
             wx:if="{{draftCategoryIndex === parentIndex}}"
             name="check"
             size="16"
