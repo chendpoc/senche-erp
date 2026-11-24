@@ -814,7 +814,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           } else if (action === 'getSampleSheet') {
             const { name, fileId } = await api.getSampleSheet(args[0]);
             if (!filePrefix || !fileId.startsWith(filePrefix + imageDirectory + 'sheets/')) throw new Error('信息表存储目标无效');
-            const [url] = await temporaryUrls([fileId]);
+            const [url] = await temporaryUrls([fileId], 60);
             if (!url) throw new Error('信息表暂时无法预览，请重试');
             result = { name, url };
           } else if (action === 'getTarget') {

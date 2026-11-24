@@ -805,7 +805,7 @@ test('an issuing request names a real sample id', async () => {
 test('an information sheet is bound to its creator and target, opens only after a fresh visibility check', async () => {
   const prefix = 'cloud://isolated-test-env.bucket/';
   const h = harness({ filePrefix: prefix, upload: async (path) => prefix + path,
-    temporaryUrls: async (ids) => ids.map(() => 'https://test.invalid/preview') });
+    temporaryUrls: async (ids, maxAge) => { assert.equal(maxAge, 60); return ids.map(() => 'https://test.invalid/preview'); } });
   await h.run(admin, 'getSnapshot');
   await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
   const snap = await h.run(buyer, 'getSnapshot');
