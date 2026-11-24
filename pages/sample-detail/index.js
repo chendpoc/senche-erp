@@ -3,11 +3,12 @@ const { toast, confirm, backToList } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage, photoSections, previewPhotoGroup, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
-  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
+  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
   onLoad(options) {
     this.id = options.id;
     this.unitId = options.unitId || '';
+    this.openReceiptException = options.action === 'receiptException';
     this.showCreatedQr = options.saved === 'created';
     if (options.saved) toast('样品资料已保存');
   },
@@ -58,6 +59,13 @@ Page(guardPage({
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
     this.setData({ ...result, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    if (this.openReceiptException) {
+      this.openReceiptException = false;
+      if (result.user.role === 'admin' && sample.canReceive && !this.data.retryWrite) {
+        this.receiptException = true;
+        await this.exceptionOpen();
+      }
+    }
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
       await this.openCode();
@@ -70,7 +78,7 @@ Page(guardPage({
     this.detailScope = '';
     this.pendingDetail = null;
     this.setData({ loading: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], exceptions: [], shelves: [],
-      logs: [], timeline: [], stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '' });
+      logs: [], timeline: [], actionDialog: '', exceptionDraft: null, stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '' });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
   // 并递增代次让在途请求作废，旧回包无论成功还是失败都不得落到新票或已失权的页面上
@@ -117,10 +125,26 @@ Page(guardPage({
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
   ship() {
+    if (this.data.sample?.canEdit && !this.data.sample.deleted && this.data.sample.status === 'pending' && !this.data.busy && !this.data.retryWrite)
+      this.setData({ actionDialog: 'ship' });
+  },
+  dismissAction(event) {
+    if (this.data.busy || event?.detail?.visible === true) return;
+    const returnToReceipt = this.receiptException && this.data.actionDialog === 'exception';
+    this.setData({ actionDialog: '', exceptionDraft: null });
+    if (returnToReceipt) { this.receiptException = false; wx.navigateBack(); }
+  },
+  confirmAction() {
+    const action = this.data.actionDialog;
+    if (!this.data.sample?.canEdit || this.data.sample.deleted || !['ship', 'archive'].includes(action)) return;
+    if (action === 'ship' && this.data.sample.status !== 'pending') return;
     return this.withWrite(async () => {
-      const { name, code, quantity, carrier, trackingNo } = this.data.sample;
-      const summary = `${name}（${code}） · ${quantity} 件\n${carrier} ${trackingNo}`;
-      if (!await confirm('确认样品已寄出', summary, '确认寄出') || this.unloaded) return;
+      this.setData({ actionDialog: '' });
+      if (action === 'archive') {
+        await api.deleteSample(this.id);
+        if (!this.unloaded) backToList();
+        return;
+      }
       await api.shipSample(this.id);
       if (this.unloaded) return;
       await this.refresh();
@@ -136,12 +160,8 @@ Page(guardPage({
     });
   },
   remove() {
-    return this.withWrite(async () => {
-      const { name, code } = this.data.sample;
-      if (!await confirm('归档样品', `${name}（${code}）\n归档后保留库存、待办和操作记录。`, '归档') || this.unloaded) return;
-      await api.deleteSample(this.id);
-      if (!this.unloaded) backToList();
-    });
+    if (this.data.sample?.canEdit && !this.data.sample.deleted && !this.data.busy && !this.data.retryWrite)
+      this.setData({ actionDialog: 'archive' });
   },
   toggleUnit(e) { const id = e.currentTarget.dataset.id; this.setData({units:this.data.units.map((u) => ({...u,selected:u.id === id ? !u.selected : u.selected}))}); },
   async withWrite(action, retry = false) {
@@ -208,6 +228,10 @@ Page(guardPage({
       this.setData({ retryWrite: false });
       toast(operation.message);
       await this.refresh();
+      if (this.receiptException && operation.action === 'openException' && !this.unloaded && !this.detailHidden) {
+        this.receiptException = false;
+        wx.navigateBack();
+      }
     }
   },
   retryDetailOperation() { return this.withWrite(() => this.replayDetailOperation(), true); },
@@ -222,13 +246,36 @@ Page(guardPage({
     if (!await confirm('确认处置单件', '本次选择 ' + ids.length + ' 件，确认后减少在库数量。')) return;
     await this.sendDetailOperation('disposeUnits', [this.id, ids, action.id, reason, destination], '实物处置已记录');
   },
-  exceptionOpen() { return this.withWrite(() => this.performExceptionOpen()); },
-  async performExceptionOpen() {
-    const kind = await choose('异常类型',[{label:'少件 / 未收到',id:'quantity'},{label:'破损',id:'damaged'},{label:'错货',id:'wrong'},{label:'其他',id:'other'}]); if (!kind) return;
-    const note = await prompt('异常说明（仅填公共业务信息）'); if (!note) return;
+  async exceptionOpen() {
+    const { sample, user, busy, retryWrite } = this.data;
+    if (!sample || busy || retryWrite || (!sample.canEdit && user.role !== 'admin')) return;
+    const revision = this.refreshRevision;
     const state = await api.getSnapshot();
-    const who = await choose('指定负责人',state.users.filter((u) => u.active !== false).map((u) => ({label:u.name + ' · ' + u.id,id:u.id}))); if (!who) return;
-    await this.sendDetailOperation('openException', [this.id, { kind: kind.id, note, assigneeId: who.id }], '异常已登记');
+    if (this.unloaded || this.detailHidden || revision !== this.refreshRevision || state.user.id !== user.id) return;
+    const assignees = state.users.filter((person) => person.active !== false);
+    this.setData({ actionDialog: 'exception', exceptionDraft: { kinds: [
+      { label: '少件 / 未收到', id: 'quantity' }, { label: '破损', id: 'damaged' },
+      { label: '错货', id: 'wrong' }, { label: '其他', id: 'other' },
+    ], assignees: assignees.map((person) => ({ id: person.id, label: person.name + ' · ' + person.id })),
+    kindIndex: -1, assigneeIndex: -1, note: '', error: '' } });
+  },
+  changeException(event) {
+    const key = event.currentTarget.dataset.key;
+    if (!this.data.exceptionDraft || !['kindIndex','assigneeIndex','note'].includes(key)) return;
+    this.setData({ ['exceptionDraft.' + key]: key === 'note' ? event.detail.value : Number(event.detail.value), 'exceptionDraft.error': '' });
+  },
+  submitException() {
+    const draft = this.data.exceptionDraft;
+    if (this.data.actionDialog !== 'exception' || !draft) return;
+    const kind = draft.kinds[draft.kindIndex], who = draft.assignees[draft.assigneeIndex], note = draft.note.trim();
+    if (!kind || !note || !who) {
+      this.setData({ 'exceptionDraft.error': !kind ? '请选择异常类型' : (!note ? '请填写异常说明' : '请选择负责人') });
+      return;
+    }
+    return this.withWrite(async () => {
+      this.setData({ actionDialog: '', exceptionDraft: null });
+      await this.sendDetailOperation('openException', [this.id, { kind: kind.id, note, assigneeId: who.id }], '异常已登记');
+    });
   },
   exceptionNote(e) {
     const { id } = e.currentTarget.dataset;

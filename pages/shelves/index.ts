@@ -1,17 +1,18 @@
 const warehouse = require('../../services/warehouse-api');
-const { confirm, detail, guardPage, toast } = require('../../services/page-utils');
+const { backToList, detail, guardPage, toast } = require('../../services/page-utils');
 
 type Shelf = { id: string; name: string; code: string; count: number; stockQuantity: number };
 type RowEvent = { currentTarget: { dataset: { id: string } } };
 
 Page(guardPage({
   data: { admin: false, loading: true, busy: false, error: '', shelves: [], shelf: null, rows: [],
-    viewing: false, codeVisible: false, tag: null, payload: '', edit: '', name: '', editError: '' },
+    viewing: false, menu: null, removing: null, codeVisible: false, tag: null, payload: '', edit: '', name: '', editError: '' },
   onLoad(options) {
     this.shelfId = options.id || '';
     this.setData({ viewing: Boolean(this.shelfId) });
     wx.setNavigationBarTitle({ title: this.shelfId ? '货架样品' : '货架管理' });
   },
+  goBack: backToList,
   onShow() { return this.refresh(); },
   onUnload() { this.gone = true; },
   async refresh() {
@@ -21,6 +22,7 @@ Page(guardPage({
       if (this.gone || token !== this.token) return;
       const admin = state.user.role === 'admin';
       const shelves: Shelf[] = state.shelves;
+      if (!admin) this.setData({ menu: null, removing: null, edit: '' });
       const shelf = shelves.find(item => item.id === this.shelfId) || null;
       const records = admin ? state.samples.concat(state.archivedSamples || []) : state.samples;
       const rows = shelf ? records.flatMap(sample => {
@@ -33,7 +35,7 @@ Page(guardPage({
         payload: tag ? 'senche://shelf/' + tag.id : '', error, loading: false });
     } catch (error) {
       if (this.gone || token !== this.token) return;
-      this.setData({ admin: false, shelves: [], rows: [], shelf: null, tag: null, codeVisible: false, edit: '',
+      this.setData({ admin: false, shelves: [], rows: [], shelf: null, tag: null, menu: null, removing: null, codeVisible: false, edit: '',
         payload: '', loading: false, error: error.message || '无法读取货架' });
     }
   },
@@ -44,29 +46,33 @@ Page(guardPage({
   showCode(event: RowEvent) {
     const id = event.currentTarget.dataset.id;
     const shelf = this.data.shelf?.id === id ? this.data.shelf : this.data.shelves.find((row: Shelf) => row.id === id);
-    if (shelf) this.setData({ codeVisible: true, tag: shelf, payload: 'senche://shelf/' + shelf.id });
+    if (shelf) this.setData({ menu: null, codeVisible: true, tag: shelf, payload: 'senche://shelf/' + shelf.id });
   },
   hideCode() { this.setData({ codeVisible: false, tag: null, payload: '' }); },
   openAdd() { this.openEdit('add', null); },
   openEdit(operation: string, shelf: Shelf | null) {
     if (!this.data.admin || this.data.busy) return;
     this.editShelf = shelf;
-    this.setData({ edit: operation, name: shelf?.name || '', editError: '' });
+    this.setData({ menu: null, edit: operation, name: shelf?.name || '', editError: '' });
   },
   closeEdit() { if (!this.data.busy) this.setData({ edit: '', editError: '' }); },
   changeName(event) { this.setData({ name: event.detail.value, editError: '' }); },
-  async actions(event: RowEvent) {
+  actions(event: RowEvent) {
     if (!this.data.admin || this.data.busy) return;
     const row = this.data.shelves.find((shelf: Shelf) => shelf.id === event.currentTarget.dataset.id);
-    if (!row) return;
-    const selected = await new Promise(resolve => wx.showActionSheet({ itemList: ['重命名', '删除货架'],
-      success: result => resolve(result.tapIndex), fail: () => resolve(-1) }));
-    if (selected === 0) this.openEdit('rename', row);
-    if (selected !== 1) return;
-    if (row.count || row.stockQuantity) { toast('货架仍有关联档案或在库实物'); return; }
-    if (await confirm('删除空货架', '删除「' + row.name + '」后，原货架码将失效。', '删除')) {
-      await this.write({ operation: 'remove', id: row.id, previousName: row.name });
-    }
+    if (row) this.setData({ menu: row });
+  },
+  closeMenu() { this.setData({ menu: null }); },
+  menuRename() { if (this.data.menu) this.openEdit('rename', this.data.menu); },
+  askRemove() {
+    const shelf = this.data.menu;
+    if (!shelf || shelf.count || shelf.stockQuantity || !this.data.admin) return;
+    this.setData({ menu: null, removing: shelf });
+  },
+  cancelRemove() { if (!this.data.busy) this.setData({ removing: null }); },
+  async remove() {
+    const shelf = this.data.removing;
+    if (shelf) await this.write({ operation: 'remove', id: shelf.id, previousName: shelf.name });
   },
   async save() {
     const name = this.data.name.trim();
@@ -82,13 +88,13 @@ Page(guardPage({
     try {
       await warehouse.maintainShelf(command);
       if (this.gone) return;
-      this.setData({ edit: '' });
+      this.setData({ edit: '', removing: null });
       await this.refresh();
       toast('货架已更新');
     } catch (error) {
       if (this.gone) return;
       await this.refresh();
-      this.setData(this.data.edit ? { editError: error.message } : { error: error.message });
+      this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
     } finally { if (!this.gone) this.setData({ busy: false }); }
   },
 }));
