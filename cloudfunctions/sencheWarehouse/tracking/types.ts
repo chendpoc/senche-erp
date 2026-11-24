@@ -212,6 +212,55 @@ export interface QueryModule {
   createTrackingService(options: TrackingServiceOptions): QueryTracking;
 }
 
+/**
+ * 跨实例额度与同票租约。记录写在仓库文档里，由 handler 与其它写入共用同一次 CAS 提交，
+ * 因此每个实例看到的是同一份额度，不需要额外集合或分布式锁。时间是毫秒时间戳。
+ */
+export interface TrackingLease {
+  /** 租约到期时刻；到期前同一票不再出站。 */
+  until: number;
+}
+
+export interface TrackingMemberWindow {
+  /** 计数窗口起点。 */
+  from: number;
+  /** 窗口内已放行的查询次数。 */
+  count: number;
+}
+
+export interface TrackingQuota {
+  leases: Record<string, TrackingLease>;
+  members: Record<string, TrackingMemberWindow>;
+}
+
+export interface QuotaLimits {
+  /** 同票冷却：快递100 要求同一单号查询间隔至少半小时。 */
+  ticketCooldownMs: number;
+  memberWindowMs: number;
+  memberWindowCount: number;
+  /** 文档里最多保留的租约与成员窗口条数，超出按最接近到期的先丢。 */
+  maxLeases: number;
+  maxMembers: number;
+}
+
+export interface AdmitInput {
+  quota: TrackingQuota;
+  /** 票标识：同一包裹的两个样品共用一张票，因此共用一条租约。 */
+  ticket: string;
+  member: string;
+  now: number;
+}
+
+export type AdmitResult =
+  | { admitted: true; quota: TrackingQuota }
+  | { admitted: false; retryAfterSeconds: number };
+
+export interface LimiterModule {
+  LIMITS: QuotaLimits;
+  readTrackingQuota(raw: unknown): TrackingQuota;
+  admitTrackingQuery(input: AdmitInput): AdmitResult;
+}
+
 export interface Kuaidi100Module {
   PROVIDER: 'kuaidi100';
   ENDPOINT: string;
@@ -240,6 +289,9 @@ export interface TrackingFacade {
   TrackingError: ErrorsModule['TrackingError'];
   readTrackingConfig: ConfigModule['readTrackingConfig'];
   createTrackingService: QueryModule['createTrackingService'];
+  LIMITS: LimiterModule['LIMITS'];
+  readTrackingQuota: LimiterModule['readTrackingQuota'];
+  admitTrackingQuery: LimiterModule['admitTrackingQuery'];
   resolveCarrier: CarriersModule['resolveCarrier'];
   normalizeEvents: EventsModule['normalizeEvents'];
   maskPhones: RedactModule['maskPhones'];

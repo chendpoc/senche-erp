@@ -3,7 +3,7 @@ const { toast, confirm, backToList } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage } = require('../../services/page-utils');
 Page(guardPage({
-  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tabs: [{ value: 'archive', label: '样品档案' }, { value: 'logistics', label: '寄样物流' }, { value: 'history', label: '操作记录' }] },
+  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '样品档案' }, { value: 'logistics', label: '寄样物流' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
   onLoad(options) { this.id = options.id; this.unitId = options.unitId || ''; if (options.saved) toast('样品资料已保存'); },
   async onShow() { await this.refresh(); },
@@ -34,7 +34,40 @@ Page(guardPage({
       timeline.push({ title: '已寄出', text: `${sample.carrier}已揽收`, time: sample.shippedAt });
     }
     timeline.push({ title: '待寄出', text: `${sample.ownerName}已填报寄样信息`, time: sample.createdAt });
+    // 清掉不属于当次运单的旧回包后再渲染，避免旧轨迹跟新运单同屏
+    if (this.trackingStale(sample)) this.setData({ tracking: null, trackingError: '', trackingRetryAfter: 0 });
     this.setData({ ...result, timeline, tabs: [{value:'archive',label:'样品档案'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'寄样物流'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+  },
+  // 轨迹只对当次运单成立：换票、失去可见范围或档案被改过之后必须清掉，
+  // 不能把上一张票的回包当成这次查询的结果
+  trackingStale(sample) {
+    const key = sample.logisticsVisible ? `${sample.carrier}|${sample.trackingNo || ''}` : '';
+    if (!this.data.tracking || this.trackingKey === key) return false;
+    this.trackingKey = '';
+    return true;
+  },
+  // 主动查询：只在用户点击时出站，回包带查询时间与来源；失败不保留上一次结果
+  async queryTracking() {
+    if (this.unloaded || this.data.trackingPending) return;
+    const sample = this.data.sample;
+    if (!sample || !sample.logisticsVisible) return;
+    if (!sample.trackingNo) { this.setData({ tracking: null, trackingError: '未填写运单号，无法查询' }); return; }
+    const key = `${sample.carrier}|${sample.trackingNo}`;
+    this.setData({ trackingPending: true, trackingError: '', trackingRetryAfter: 0 });
+    try {
+      const result = await api.queryTracking(this.id);
+      if (this.unloaded) return;
+      this.trackingKey = key;
+      this.setData({ tracking: result, trackingPending: false, trackingError: '' });
+    } catch (error) {
+      if (this.unloaded) return;
+      this.trackingKey = '';
+      this.setData({
+        tracking: null, trackingPending: false,
+        trackingError: (error && error.message) || '物流查询未完成，请稍后重试',
+        trackingRetryAfter: Number(error && error.retryAfterSeconds) || 0,
+      });
+    }
   },
   changeTab(e) { this.setData({ tab: e.currentTarget.dataset.tab }); },
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },

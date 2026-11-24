@@ -1,13 +1,13 @@
-# 物流查询适配层（CDPF-26 离线第一批）
+# 物流查询适配层（CDPF-26）
 
-**状态：联调未通过。** 本轮只交付可独立审查的离线适配层、脱敏夹具、测试与打包入口，没有获授权的供应商凭据，也没有可对照的真实运单。未部署、未开通付费能力、未申请云资源、未调用任何供应商接口、未合并。
+**状态：联调未通过。** 已分两批交付：离线适配层（第一批，已合入 `main`，merge commit `6455c29`）与详情页主动查询接线（第二批）。两批都用合成数据验证，没有获授权的供应商凭据，也没有可对照的真实运单。未部署、未开通付费能力、未申请云资源、未调用任何供应商接口。
 
 ## 交付范围
 
 | 文件 | 作用 |
 | --- | --- |
 | `cloudfunctions/sencheWarehouse/tracking/types.ts` | 类型契约。只有类型，没有运行时代码，任何模块都不在运行时引用它 |
-| `cloudfunctions/sencheWarehouse/tracking/index.ts` | 汇总导出，集成时由 `handler.js` 引用 |
+| `cloudfunctions/sencheWarehouse/tracking/index.ts` | 汇总导出，由 `index.js` 用受控 `require('./tracking')` 装入后注入 `handler.js` |
 | `cloudfunctions/sencheWarehouse/tracking/errors.ts` | 业务错误码与固定中文文案 |
 | `cloudfunctions/sencheWarehouse/tracking/carriers.ts` | 承运商名称 → 供应商编码、核验字段要求 |
 | `cloudfunctions/sencheWarehouse/tracking/status.ts` | 供应商状态码 → 归一化状态 |
@@ -16,15 +16,18 @@
 | `cloudfunctions/sencheWarehouse/tracking/config.ts` | 服务端环境变量读取与超时时长限制 |
 | `cloudfunctions/sencheWarehouse/tracking/request.ts` | 物流请求层：出站、超时、HTTP 状态检查、JSON 解码、传输错误映射 |
 | `cloudfunctions/sencheWarehouse/tracking/query.ts` | 查询编排：运单校验、渠道选择、领域结果组装 |
+| `cloudfunctions/sencheWarehouse/tracking/limiter.ts` | 跨实例额度与同票租约：纯函数，状态随仓库文档 CAS 提交（第二批） |
 | `cloudfunctions/sencheWarehouse/tracking/providers/kuaidi100.ts` | 快递100 适配器：签名、请求体、响应解析 |
 | `cloudfunctions/sencheWarehouse/tracking/providers/kdniao.ts` | 快递鸟 8002 适配器：签名、请求体、响应解析 |
 | `tools/tsconfig.tracking.json` | 适配层、回归用例与打包脚本的类型检查工程（`noEmit`） |
 | `tools/tsconfig.tracking-package.json` | 打包工程：编译成 CommonJS 到 `build/`，不入库 |
 | `scripts/build-tracking.mts` | 打包入口：编译、组装临时函数包、用合成夹具冒烟 |
-| `tests/tracking-adapter.test.ts` | 20 项离线回归（17 项 + 复审修订 4 项，改写 1 项） |
+| `tests/tracking-adapter.test.ts` | 20 项离线回归（适配层：契约、签名、状态、轨迹归一化、失败分类） |
+| `tests/tracking-quota.test.ts` | 8 项离线回归（额度与租约：窗口、冷却、上限、坏记录容错） |
+| `tests/tracking-integration.test.ts` | 11 项离线回归（接线：鉴权、零出站、同票并发、重试、脱敏） |
 | `tests/fixtures/tracking/*.json` | 7 份脱敏合成夹具 |
 
-`handler.js`、`index.js`、`warehouse.js`、页面、`services/` 和部署配置均未改动，因此该目录目前不会被任何入口调用。`tools/package.json` 只新增 `build:tracking` 脚本并把 `typecheck` 扩到本模块；`.github/workflows/quality.yml` 增加一步打包冒烟，两项都只收紧检查，没有放宽任何规则。
+`handler.js`、`index.js`、页面与 `services/` 在第一批未改动；第二批把它们接上（见「详情页主动查询接线」）。`tools/package.json` 只新增 `build:tracking` 脚本并把 `typecheck` 扩到本模块；`.github/workflows/quality.yml` 增加一步打包冒烟，两项都只收紧检查，没有放宽任何规则。
 
 ## 为什么是 TypeScript + 编译产物
 
@@ -49,19 +52,19 @@ node --test "tests/**/*.test.{js,ts}"   # 与 CI 的 business-regression 同款�
 1. 删除并重建 `build/tracking-function/`（`.gitignore` 已覆盖 `build/`）；
 2. 用 `tools/node_modules` 里锁定的 tsc 按 `tools/tsconfig.tracking-package.json` 编译；
 3. 把函数目录现有入口与配置（`index.js`、`handler.js`、`warehouse.js`、`membership.js`、`photo-upload.js`、`config.json`、`package.json`、`demo-release.json`）复制进包，`tracking/` 只放编译产物；
-4. 加载**编译产物**（不是源码），用合成夹具和注入的替身传输跑冒烟：命中已签收轨迹、回包不含完整运单号、缺核验字段前置拒绝且零出站。
+4. 加载**编译产物**（不是源码），用合成夹具和注入的替身传输跑冒烟：命中已签收轨迹、回包不含完整运单号、缺核验字段前置拒绝且零出站；再核对部署包里的 `index.js` 能解析到 `./tracking`，且编译产物里带着额度函数。
 
 2026-11-24 在本机（macOS，Node 24.18.0）实际输出：
 
 ```text
 built build/tracking-function
-compiled modules 12
+compiled modules 13
 copied function files 8: config.json, demo-release.json, handler.js, index.js, membership.js, package.json, photo-upload.js, warehouse.js
 rewritten require .ts -> .js 6
-smoke FOUND delivered 4 events · 无效轨迹 UPSTREAM_ERROR/NO_VALID_TRACE · 前置拒绝零出站
+smoke FOUND delivered 4 events · 无效轨迹 UPSTREAM_ERROR/NO_VALID_TRACE · 前置拒绝零出站 · 部署包可解析 tracking · 额度已接线
 ```
 
-同日 Windows（Node 24.21.0）在 11 模块的上一版上输出 `compiled modules 11`、`rewritten require .ts -> .js 5`，冒烟结论一致。
+同日 Windows（Node 24.21.0）在 11 模块的上一版上输出 `compiled modules 11`、`rewritten require .ts -> .js 5`，冒烟结论一致；两批之间的差异只是新增模块与新增的两条冒烟断言。
 
 包的编译目标是 ES2020／CommonJS。**目标云函数的 Node 运行时版本尚未核实**（见「真实联调缺项」第 9 项），本机只用 Node 24 跑过；部署前需在测试环境的实际运行时上重跑一次打包冒烟。部署还需要在函数目录安装 `wx-server-sdk`（依赖已在 `cloudfunctions/sencheWarehouse/package.json` 声明，本次不联网安装）。
 
@@ -103,7 +106,75 @@ const result = await queryTracking({ carrier, trackingNo }, { verification });
 | `PROVIDER_NOT_CONFIGURED` | 未启用、供应商未知或凭据不全 | 否 |
 | `UPSTREAM_TIMEOUT` | 传输层超时信号或适配层自身超时 | 是，可能已计费，不自动重试 |
 | `UPSTREAM_ERROR` | 非 200、非法 JSON、结构不合法、供应商业务失败、轨迹全部不可校验（`NO_VALID_TRACE`） | 是 |
-| `RATE_LIMITED` | 预留，本批未实现（属集成批次的限流存储） | — |
+| `RATE_LIMITED` | 同票冷却未到期，或成员窗口内次数已满 | 否 |
+
+失败时客户端只拿到 `code`、固定文案与 `requestId`；限流另带 `retryAfterSeconds`，页面据此提示还要等多久。
+
+## 详情页主动查询接线（第二批）
+
+第一批只交付适配模块，本批把它接到样品详情页。接线原则是：**前置判定全部在落租约之前，拿到租约才出站**。
+
+### 请求链路
+
+```text
+按钮「查询物流」
+  → services/warehouse-api.js  call('queryTracking', [sampleId])
+  → handler.js  TRACKING_QUERY 分支（在仓库文档 CAS 循环内）
+  → tracking/query.ts  createTrackingService({ config, http, report })
+  → tracking/request.ts  注入的出站传输（index.js 的 sendJson）
+```
+
+`handler.js` 在权限判定、解析出服务端样品之后调用：
+
+```js
+const admission = tracking.admitTrackingQuery({ quota, ticket, member: userId, now: Date.now() });
+if (!admission.admitted) return { ok: false, code: 'RATE_LIMITED', retryAfterSeconds: admission.retryAfterSeconds };
+data.trackingQuota = admission.quota;
+if (!await commit(doc.revision, JSON.stringify(data))) continue;  // 同票并发只有一个能赢
+return await runTrackingQuery(config, carrier, trackingNo);
+```
+
+### 服务端鉴权与可见范围
+
+逐项在出站前判定，被拒一律零出站、零写入，也不占额度：
+
+| 情形 | 回包 | 依据 |
+| --- | --- | --- |
+| AppID 或 OpenID 不合法 | `IDENTITY` | `handler.js` 已有的入口校验 |
+| 微信未加入仓库或成员已停用 | `MEMBERSHIP` | 同一套成员映射 |
+| 样品不存在或非管理员查看归档件 | `REJECTED` | 与 `getSample` 共用 `sampleOpen` |
+| 非寄样人、非管理员（含待指派包裹） | `REJECTED` | 与详情页「寄样物流」标签共用的 `logisticsVisible` 口径 |
+| 样品自己的运单号缺失 | `NO_TRACKING` | — |
+| 未启用、供应商未知或缺凭据；或部署包未装入适配层 | `PROVIDER_NOT_CONFIGURED` | `config.ts` 与受控 require |
+| 承运商未登记（含「其他快递」） | `UNSUPPORTED_CARRIER` | `carriers.ts` 的映射表 |
+| 承运商要求面单核验字段 | `VERIFICATION_REQUIRED` | 同表；页面尚无采集授权与入口 |
+
+承运商与核验字段在落租约之前就用适配层的 `resolveCarrier` 判一次：适配层也会拒，但那已经写掉一次租约，用户补齐信息后会被自己的租约挡半小时。映射表仍只有 `carriers.ts` 一份。
+
+### 跨实例限流
+
+状态存在仓库文档的 `trackingQuota` 里，与其它写入共用同一次 `commit(revision, payload)` CAS，因此**每个实例读到的是同一份额度**，不需要额外集合、分布式锁或新的云端资源。
+
+| 限额 | 值 | 依据 |
+| --- | --- | --- |
+| 同票冷却（`ticketCooldownMs`） | 30 分钟 | 快递100 公开要求「同一单号查询间隔至少半小时」 |
+| 成员窗口（`memberWindowMs` / `memberWindowCount`） | 10 分钟 / 10 次 | 首期设计限额，兜住单账号调用量 |
+| 保留条目（`maxLeases` / `maxMembers`） | 60 / 200 | 兜住文档体积，超出按最接近到期的先丢 |
+
+- 租约键是包裹（`parcelId`），不是样品：同一包裹的两个样品共用一张票，也共用一条冷却。
+- 只有放行才写文档：被限流或前置拒绝的请求既不占用额度，也不延长已有冷却。
+- 上游失败（超时、非 200、全无效轨迹）**保留租约**：那一次已经出站、可能已计费，不能让页面按钮变成免费重试。
+- 文档里的额度记录按形状容错：坏条目按不存在处理，宁可多放一次也不把坏值当有效租约。
+
+### 页面展示
+
+「寄样物流」标签里分两块，口径互不覆盖：
+
+- **快递状态（承运商）**：`statusLabel`、查询时间、最近物流更新、轨迹列表，并标出「数据来源：供应商实时查询」。只在用户点「查询物流」时出站，页面不缓存、不回落示例轨迹；失败时清掉上一次结果并展示固定文案与 `retryAfterSeconds`。
+- **仓储核收（本仓入库）**：原有的待核收/已入库时间线。快递 `delivered` 不写 `samples.status`，签收也不进仓储时间线。
+- 换票、失去可见范围或重新进入详情后，与当次运单不对应的旧轨迹会被清掉，不跟新票同屏。
+
+本地原型（`services/mock-api.js`）没有凭据，直接报「物流服务尚未开通」，不返回本地或示例轨迹。
 
 ## 状态映射
 
@@ -166,7 +237,7 @@ const result = await queryTracking({ carrier, trackingNo }, { verification });
 - 传输层抛错按类型归类：`AbortError`、`TimeoutError`、`ETIMEDOUT`、`ESOCKETTIMEDOUT`、`ABORT_ERR` → `UPSTREAM_TIMEOUT`；其余 → `UPSTREAM_ERROR`，`providerCode` 取错误码或错误名（截断 20 字符）。
 - 适配层再用 `raceTimeout` 兜一层超时（默认 3000 ms，环境变量可调，限制在 1000–8000 ms），因为云上 socket 超时信号可能先返回别的错误。超时后传输层结果被丢弃，不重试。
 - 非 200、JSON 解析失败、解析后结构不合法都归 `UPSTREAM_ERROR`，`providerCode` 分别为 `HTTP_<code>`、`BAD_JSON`、`BAD_SHAPE`；供应商给了轨迹但全部不可校验时 `providerCode` 为 `NO_VALID_TRACE`。
-- 同一请求只出站一次；限流、冷却与 `retryAfterSeconds` 需要跨实例存储，属集成批次。快递100 文档要求同一单号查询间隔至少半小时、24 小时不超过 48 次，集成时按此设置租约。
+- 同一请求只出站一次。限流、冷却与 `retryAfterSeconds` 如今已由 `limiter.ts` 接在 `handler.js` 上：同票 30 分钟冷却、成员 10 分钟 10 次、跨实例共用仓库文档。快递100 的「24 小时不超过 48 次」尚未单独计数，按成员窗口与同票冷却间接约束，套餐确认后再收紧。
 
 ## 轨迹归一化
 
@@ -184,10 +255,18 @@ const result = await queryTracking({ carrier, trackingNo }, { verification });
 
 ```sh
 node --test "tests/**/*.test.{js,ts}"      # 全量业务回归
-node --test tests/tracking-adapter.test.ts # 只跑本模块
+node --test tests/tracking-adapter.test.ts # 只跑适配层
+node --test tests/tracking-quota.test.ts tests/tracking-integration.test.ts  # 只跑额度与接线
 ```
 
-`tests/tracking-adapter.test.ts` 20 项全通过（上一版 17 项，复审修订新增 4 项、改写 1 项），全部离线、零出站。`sh scripts/test-business.sh` 全量业务回归在本机（macOS，Node 24.18.0）**255 项、255 通过、0 失败**；上一版留记的 Windows 251/252（失败项为未改动 `main` 上同样失败的 Windows 专有假命令用例）在本机 Mac 不复现。
+`sh scripts/test-business.sh` 全量业务回归在本机（macOS，Node 24.18.0，已装 `tools/` 依赖）**277 项、277 通过、0 失败、0 跳过**；未装 `tools/` 依赖时，`tests/sample-qr.test.ts` 里需要参考解码器的 2 项会跳过（与物流无关）。其中：
+
+- `tests/tracking-adapter.test.ts` 20 项（适配层：契约、签名、状态、轨迹归一化、失败分类）。
+- `tests/tracking-quota.test.ts` 8 项（额度与租约：窗口、冷却、上限、坏记录容错、拒绝不改状态）。
+- `tests/tracking-integration.test.ts` 11 项（接线：鉴权与可见范围、零出站零写入、同票并发、冷却与重试、失败归类、回包与诊断脱敏）。
+- `tests/pages.test.js` 新增 3 项（快递签收与仓储核收分开展示、失败不回落旧结果、本地原型明确报未开通）。
+
+接线批次全部用在 `handler.js` 上注入的假供应商（假的 `http` 传输）跑，没有真实出站；同一票的并发用例是两个 handler 实例共用一份文档，验证只有一个能提交租约、只有一次出站。
 
 | 夹具 | 验证点 |
 | --- | --- |
@@ -203,7 +282,7 @@ node --test tests/tracking-adapter.test.ts # 只跑本模块
 
 复审修订的三组回包（明确无轨迹、轨迹全部无效、部分有效）直接用合成报文写在用例里，不新增夹具文件：快递100 用 `state` + `data[].ftime`，快递鸟用 `Success` + `Traces[].AcceptTime`；同一包裹在三种回包下的请求体逐字节相等，且签名值与请求体里的签发输入对得上（快递100 `MD5(param+key+customer)`，快递鸟 `Base64(MD5(RequestData+AppKey))`）。
 
-未覆盖（无法离线验证）：真实供应商响应形态、签名是否被供应商接受、限流、鉴权与数据隔离、页面展示、云函数目标运行时的实际加载。
+未覆盖（无法离线验证）：真实供应商响应形态、签名是否被供应商接受、`index.js` 里的 https 传输本身（体积上限、不跟随重定向只在代码层面对齐，未用真实连接跑过）、云函数目标运行时的实际加载，以及查询过程中被撤权的时序。
 
 ## 真实联调缺项
 
@@ -216,15 +295,17 @@ node --test tests/tracking-adapter.test.ts # 只跑本模块
 5. 签名口径沙箱核对：快递100 对 `param` 原文签名（与代码一致，仍需沙箱复核）；快递鸟 8002 公开文档写的是「请求内容(未编码)」，现实现按其 Demo 的常见写法签 URL 编码后的 `RequestData`，**两种读法结果不同，未验证**。这是本轮新增的显式风险项，联调第一件事就是核对 `DataSign`。
 6. 状态码与「无结果」语义核对：快递100 `500` 判无轨迹、`404/600/601` 等其他返回码的归类，`state` 6/7/9–14 的归类，快递鸟 `Reason` 文案与 `ReasonCode` 取值。
 7. 出站网络：云函数出口地址、供应商域名与访问策略，是否需要固定出口或白名单。
-8. 限流存储：跨实例原子额度、同票租约、失败时停止出站，以及 `retryAfterSeconds`；快递100 的「同票半小时、24 小时 48 次」按套餐确认。
-9. 运行时：目标云函数 Node 版本未核实。本机只在 Node 24.21 上跑过源码与打包产物，编译目标是 ES2020/CommonJS；需在测试环境的实际运行时上重跑 `build:tracking` 冒烟。
-10. 展示与口径：页面「快递状态」「查询时间」「最近物流更新」与 CDPF-15、CDPF-19 联验。
-11. 权限与隔离：越权零出站、查询中撤权、权限判定复用位置（属集成批次的 `handler.js` 改动）。
+8. 限流参数：跨实例额度、同票租约与 `retryAfterSeconds` 已接线并用合成数据验证；快递100 的「同票半小时、24 小时 48 次」需按套餐确认，且 24 小时 48 次尚未单独计数。
+9. 运行时：目标云函数 Node 版本未核实。本机只在 Node 24.18 上跑过源码与打包产物，编译目标是 ES2020/CommonJS；需在测试环境的实际运行时上重跑 `build:tracking` 冒烟，包括 `index.js` 的受控 `require('./tracking')` 是否解析到编译产物。
+10. 展示与口径：页面「快递状态」「查询时间」「最近物流更新」已接在详情页，但未与真实轨迹对照，也未与 CDPF-15、CDPF-19 做同一票的联验。
+11. 权限与隔离：越权零出站、归档与非寄样人拒绝已用合成数据覆盖；查询过程中被撤权、以及目标环境的实际鉴权配置未验。
 12. 交付：部署授权、独立 PR 与 SHA、脱敏渠道对照记录。
 
 ## 与其它任务的边界
 
-- 未改 `pages/sample-detail/`、`services/warehouse-api.js`、`cloudfunctions/sencheWarehouse/handler.js|index.js|warehouse.js`、`cloudbaserc.json`，不与 CDPF-17（集成）、CDPF-19（详情入口）、CDPF-24（云仓库连接）改动重叠。
-- 按 CDPF-28 的规则，本模块已直接从 JavaScript 转成 TypeScript，没有新增 JS 豁免、没有目录级例外；`tools/quality/legacy-javascript.json` 与 `baseline.json` 未改动。
+- 第二批接入了 `cloudfunctions/sencheWarehouse/handler.js`（`queryTracking` 分支）、`index.js`（受控 `require('./tracking')` 与 https 传输）、`pages/sample-detail/`、`services/warehouse-api.js`、`services/mock-api.js`。`warehouse.js`、`membership.js` 与 `cloudbaserc.json` 仍未改，仓储口径与状态映射未动。
+- 详情页的快递状态与仓储核收是两条口径：物流状态不写 `samples.status`，签收也不进仓储时间线。与 CDPF-15（仓储口径）、CDPF-19（详情入口）共同约定这一点。
+- 按 CDPF-28 的规则，新模块全部是 TypeScript，没有新增 JS 豁免、没有目录级例外；`tools/quality/legacy-javascript.json` 与 `baseline.json` 未改动，对 `handler.js` / `index.js` / 页面 / `services/` 的修改是对存量 JS 的修改，不新增受检路径。
 - 打包产物只在 `build/tracking-function/`，该目录被 `.gitignore` 覆盖；仓库里没有任何生成的 `.js`。
-- 回退方式：删除 `cloudfunctions/sencheWarehouse/tracking/`、`tests/tracking-adapter.test.ts`、`tests/fixtures/tracking/`、`scripts/build-tracking.mts`、`tools/tsconfig.tracking*.json`，并撤掉 `tools/package.json` 的 `build:tracking`／`typecheck` 扩项与 `.github/workflows/quality.yml` 的打包步骤，即回到基线；现有功能不引用该模块。
+- 回退方式：删掉 `handler.js` 的 `TRACKING_QUERY` 分支与 `index.js` 的 `tracking`／`http` 注入、页面与 `services/` 的相关行，即回到第一批的合适基线；适配层本身仍可独立存在（没接线时不会被任何入口调用）。
+- 供应商开通与真实运单联调仍待负责人授权，这两项未完成前不得把本功能当作验收通过。

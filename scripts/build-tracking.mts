@@ -130,9 +130,21 @@ if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE'
   fail(`冒烟失败：全部无效轨迹应归为 UPSTREAM_ERROR/NO_VALID_TRACE，实际 ${invalidCode || '未抛错'}/${invalidProviderCode}。`);
 }
 
+// 部署接线：index.js 用受控 require('./tracking') 装入编译产物，这里核对包内确实能解析到它；
+// 同时确认汇总出口在编译后仍带接线批次新增的额度函数（缺了就等于没接上限流）。
+const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
+if (!resolveFromIndex.resolve('./tracking').endsWith(join('tracking', 'index.js'))) {
+  fail('冒烟失败：部署包里的 index.js 解析不到编译后的 tracking 模块。');
+}
+if (typeof tracking.admitTrackingQuery !== 'function' || typeof tracking.readTrackingQuota !== 'function') {
+  fail('冒烟失败：编译产物里缺少跨实例额度函数。');
+}
+const admission = tracking.admitTrackingQuery({ quota: tracking.readTrackingQuota(undefined), ticket: 'smoke-ticket', member: 'smoke-member', now: 1 });
+if (!admission.admitted) fail('冒烟失败：额度判定拒绝了全新成员的首个查询。');
+
 console.log(`built ${relative(root, packageDir)}`);
 console.log(`compiled modules ${modules.length}`);
 console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
 console.log(`rewritten require .ts -> .js ${rewritten}`);
-console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站`);
+console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站 · 部署包可解析 tracking · 额度已接线`);
 console.log('note 部署前仍需在函数目录安装依赖（wx-server-sdk），并按 docs/logistics-tracking-adapter.md 的未验项核对真实联调。');

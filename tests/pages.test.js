@@ -774,3 +774,66 @@ test('a late sample code response cannot overwrite the retried one',async () => 
   assert.equal(p.data.qrPayload,'SENCHE:SQ1:' + 'a'.repeat(32));
   assert.equal(p.data.qrPending,false);
 });
+
+test('courier delivery and warehouse receipt stay two separate rows on the detail page',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('buyer-lin');
+  await h.api.shipSample('sample-1');
+  const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); await p.refresh();
+  p.data.tab = 'logistics';
+  assert.equal(p.data.sample.status,'transit','寄出后仓储口径仍是运输中');
+  assert.equal(p.data.tracking,null,'未查询前不留任何轨迹');
+  let calls = 0;
+  h.api.queryTracking = async (id) => {
+    calls += 1;
+    assert.equal(id,'sample-1');
+    return { outcome:'FOUND',source:'provider',queriedAt:'2026-11-24T02:00:00.000Z',lastEventAt:'2026-11-23T21:00:00+08:00',
+      status:'delivered',statusLabel:'已签收',requestId:'req-1',
+      events:[{occurredAt:'2026-11-23T21:00:00+08:00',description:'快件已签收'}] };
+  };
+  await p.queryTracking();
+  assert.equal(calls,1);
+  assert.equal(p.data.tracking.statusLabel,'已签收');
+  assert.equal(p.data.tracking.source,'provider');
+  assert.equal(p.data.tracking.queriedAt,'2026-11-24T02:00:00.000Z');
+  // 快递签收不写仓储进度：两条口径各自展示，签收也不进「仓储核收」时间线
+  assert.equal(p.data.sample.status,'transit');
+  assert.equal(p.data.sample.settled,false);
+  assert.ok(p.data.timeline.every((row) => !String(row.title).includes('签收')),'快递签收不得写进仓储时间线');
+  assert.ok(p.data.timeline.some((row) => row.title === '运输中'));
+});
+
+test('a failed courier query reports the reason and never falls back to the previous result',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('buyer-lin');
+  await h.api.shipSample('sample-1');
+  const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); await p.refresh();
+  h.api.queryTracking = async () => ({ outcome:'FOUND',source:'provider',queriedAt:'2026-11-24T02:00:00.000Z',
+    lastEventAt:null,status:'in_transit',statusLabel:'运输中',requestId:'req-1',events:[] });
+  await p.queryTracking();
+  assert.equal(p.data.tracking.statusLabel,'运输中');
+  // 限流：回包带剩余秒数，页面照原样提示，并清掉上一次结果
+  h.api.queryTracking = async () => { throw Object.assign(new Error('查询过于频繁，请稍后再试'),{code:'RATE_LIMITED',retryAfterSeconds:42}); };
+  await p.queryTracking();
+  assert.equal(p.data.tracking,null,'失败后不得继续显示上一次轨迹');
+  assert.equal(p.data.trackingError,'查询过于频繁，请稍后再试');
+  assert.equal(p.data.trackingRetryAfter,42);
+  assert.equal(p.data.trackingPending,false);
+  // 重试成功后清掉错误提示
+  h.api.queryTracking = async () => ({ outcome:'NO_TRACE',source:'provider',queriedAt:'2026-11-24T02:05:00.000Z',
+    lastEventAt:null,status:'unknown',statusLabel:'状态待确认',requestId:'req-2',events:[] });
+  await p.queryTracking();
+  assert.equal(p.data.trackingError,'');
+  assert.equal(p.data.trackingRetryAfter,0);
+  assert.equal(p.data.tracking.statusLabel,'状态待确认');
+});
+
+test('the local prototype reports logistics as not provisioned instead of showing sample tracks',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('buyer-lin');
+  await h.api.shipSample('sample-1');
+  const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); await p.refresh();
+  await p.queryTracking();
+  assert.equal(p.data.tracking,null);
+  assert.equal(p.data.trackingError,'物流服务尚未开通，请联系管理员');
+  // 非寄样人也查不到这一票
+  await h.api.switchUser('buyer-chen');
+  await assert.rejects(h.api.queryTracking('sample-1'),/仅寄样人或管理员可查询该票物流/);
+});

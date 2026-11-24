@@ -352,8 +352,51 @@
           >复制</text>
         </view>
       </view>
+      <view
+        wx:if="{{sample.trackingNo}}"
+        class="panel"
+      >
+        <view class="row between">
+          <view>
+            <view class="muted small">快递状态（承运商）</view>
+            <view class="tracking">{{tracking ? tracking.statusLabel : '未查询'}}</view>
+          </view>
+          <text
+            class="link"
+            bindtap="queryTracking"
+          >{{trackingPending ? '查询中…' : (tracking ? '重新查询' : '查询物流')}}</text>
+        </view>
+        <view
+          wx:if="{{tracking}}"
+          class="muted small"
+        >数据来源：供应商实时查询 · 查询时间 {{tracking.queriedAt}} · 最近更新 {{tracking.lastEventAt || '暂无'}}</view>
+        <view
+          wx:if="{{trackingError}}"
+          class="muted small"
+        >{{trackingError}}</view>
+        <view
+          wx:if="{{trackingRetryAfter}}"
+          class="muted small"
+        >请 {{trackingRetryAfter}} 秒后再查。</view>
+      </view>
+      <view
+        wx:if="{{tracking && tracking.events.length}}"
+        class="panel"
+      >
+        <view class="timeline">
+          <view
+            wx:for="{{tracking.events}}"
+            wx:key="occurredAt"
+            class="timeline-item"
+          >
+            <view class="timeline-title">{{item.description}}</view>
+            <view class="muted small">{{item.occurredAt}}</view>
+          </view>
+        </view>
+      </view>
       <view class="hint">签收前请核对实际数量和货位。</view>
       <view class="panel">
+        <view class="muted small">仓储核收（本仓入库，与快递签收是两条口径）</view>
         <view class="timeline">
           <view
             wx:for="{{timeline}}"

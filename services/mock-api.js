@@ -109,6 +109,19 @@ Object.keys(api).forEach((action) => {
   };
 });
 Object.assign(api, {
+  // 本地原型没有供应商凭据，也不保存示例轨迹：明确报「未开通」，避免示例或本地数据被当成实时查询结果。
+  // 可见范围与云端同一判定，只有管理员与寄样人自己可以查这一票。
+  queryTracking: async (sampleId) => {
+    const state = db(); const user = current(state);
+    const sample = state.samples.find((row) => row.id === sampleId);
+    if (!sample || (sample.deleted && user.role !== 'admin')) {
+      throw Object.assign(new Error('样品已归档或不存在'), { code: 'REJECTED' });
+    }
+    if (user.role !== 'admin' && (sample.handoverPending || sample.ownerId !== user.id)) {
+      throw Object.assign(new Error('仅寄样人或管理员可查询该票物流'), { code: 'REJECTED' });
+    }
+    throw Object.assign(new Error('物流服务尚未开通，请联系管理员'), { code: 'PROVIDER_NOT_CONFIGURED' });
+  },
   // 本地原型没有服务端的随机数来源：按样品编号派生固定令牌，同一记录反复打开得到同一个码，
   // 且不落库（令牌映射属云函数文档层，不属 state）。条码格式与云端发码一致：SENCHE:SQ1:<32 位小写十六进制>
   getOrCreateSampleQr: async (sampleId) => {
