@@ -1,4 +1,4 @@
-.sample-qr { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 12rpx; background: #fff; }
+.sample-qr { margin: 0 auto; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 12rpx; background: #fff; }
 .canvas { display: block; }
 .is-ready { opacity: 1; }
 .is-pending { opacity: 0; }
@@ -8,7 +8,8 @@
 .retry { margin-top: 10rpx; padding: 8rpx 26rpx; border: 1rpx solid #0052d9; border-radius: 8rpx; }
 .retry text { font-size: 24rpx; color: #0052d9; }
 
-.label-tools { position: relative; display: flex; gap: 14rpx; justify-content: center; margin-top: 14rpx; }
-.label-tools button { border: 1rpx solid #c5d5f4; background: #fff; color: #0052d9; font-size: 22rpx; padding: 0 14rpx; margin: 0; }
+.label-tools { display: flex; align-items: stretch; justify-content: center; max-width: var(--label-tools-max-width, 100%); gap: 16rpx; margin: 20rpx auto 0; }
+.label-tools button { flex: 1; min-width: 0; margin: 0; padding: 12rpx 8rpx; border: 1rpx solid #d1ddf4; border-radius: 6rpx; background: #edf2ff; color: var(--label-primary, #0052d9); line-height: 1.5; font-size: 26rpx; }
+.label-tools button:last-child { background: var(--label-primary, #0052d9); color: #fff; }
 .label-tools button::after { border: 0; }
 .label-canvas { position: fixed; left: -2000px; top: 0; width: 600px; height: 726px; pointer-events: none; }

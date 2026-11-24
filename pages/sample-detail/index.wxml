@@ -588,7 +588,12 @@
     <view class="qr-identity">
       <view class="qr-identity-line">
         <text class="qr-name">{{sample.name}}</text>
-        <text class="qr-code-label">{{sample.code}}</text>
+        <text
+          class="qr-code-label"
+          bind:tap="copyCode"
+          role="button"
+          aria-label="复制样品编号"
+        >{{sample.code}}</text>
       </view>
       <view class="qr-identity-line qr-meta">
         <text>提交人 · {{sample.submitterName}}</text>
@@ -618,15 +623,11 @@
         label-code="{{sample.code}}"
         exportable="{{codeVisible}}"
         size="180"
-      />
-      <view class="qr-caption">使用小程序扫码，查看该样品档案</view>
+      >
+        <view class="qr-caption">使用小程序扫码，查看该样品档案</view>
+      </sample-qr>
     </view>
     <view class="qr-actions">
-      <t-button
-        theme="primary"
-        block
-        bind:tap="copyCode"
-      >复制样品编号</t-button>
       <view
         class="qr-close"
         bind:tap="closeCode"

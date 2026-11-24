@@ -61,7 +61,7 @@ page { background: #f4f4f5; color: #171a21; }
 .qr-meta { margin-top: 14rpx; color: #626a79; font-size: 23rpx; }
 .qr-meta text:last-child { text-align: right; }
 .qr-display { display: flex; flex-direction: column; align-items: center; padding: 22rpx; margin-bottom: 18rpx; }
-.qr-display sample-qr { display: block; flex: none; border: 1rpx solid #e8e9ed; }
+.qr-display sample-qr { display: block; width: 100%; flex: none; }
 .qr-message { min-height: 180px; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; }
 .qr-caption { margin-top: 14rpx; text-align: center; color: #667085; font-size: 23rpx; }
 .qr-actions { padding: 16rpx 28rpx 0; border-top: 1rpx solid #e8e9eb; }
