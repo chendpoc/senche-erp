@@ -1,5 +1,5 @@
 {
-  "navigationStyle": "default",
+  "navigationStyle": "custom",
   "navigationBarTitleText": "货架管理",
   "navigationBarBackgroundColor": "#ffffff",
   "navigationBarTextStyle": "black",

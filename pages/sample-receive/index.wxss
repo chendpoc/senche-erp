@@ -203,3 +203,5 @@ page { background: #f3f3f3; }
 
 .shelf-manage { padding: 16rpx 0; }
 .shelf-buttons { display: flex; justify-content: flex-end; gap: 18rpx; }
+
+.receipt-exception { display: inline-block; padding: 14rpx 0 4rpx; color: #ad5815; font-size: 25rpx; }

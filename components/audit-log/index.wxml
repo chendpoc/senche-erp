@@ -1,3 +1,10 @@
+<input
+  wx:if="{{filterable}}"
+  class="object-search"
+  placeholder="搜索对象名称、编号或 ID"
+  value="{{filters.object}}"
+  bindinput="searchObject"
+/>
 <view class="bar">
   <text>共 {{visibleRows.length}} 条记录</text>
   <view
@@ -39,54 +46,137 @@
       data-key="since"
       value="{{draft.since}}"
       bindchange="input"
-    ><view>起始：{{draft.since || '选择日期'}}</view></picker>
+    >
+      <view>起始：{{draft.since || '选择日期'}}</view>
+    </picker>
     <picker
       mode="date"
       data-key="until"
       value="{{draft.until}}"
       bindchange="input"
-    ><view>结束：{{draft.until || '选择日期'}}</view></picker>
+    >
+      <view>结束：{{draft.until || '选择日期'}}</view>
+    </picker>
   </view>
   <text
     wx:if="{{error}}"
     class="error"
   >{{error}}</text>
-  <view class="actions"><button bindtap="cancel">取消</button><button
+  <view class="actions">
+    <button bindtap="cancel">取消</button>
+    <button
       class="primary"
       bindtap="apply"
-    >应用筛选</button></view>
+    >应用筛选</button>
+  </view>
 </view>
-<view
-  wx:for="{{visibleRows}}"
-  wx:key="id"
-  class="event"
->
-  <view class="title">{{item.action}} · {{item.objectName || item.sampleName || item.parcelId || '仓库'}}</view>
+<view class="{{timeline ? 'timeline' : 'events'}}">
   <view
-    wx:if="{{item.sampleCode || item.objectId || item.archived}}"
-    class="meta"
-  >{{item.sampleCode || item.objectId}} {{item.archived ? '· 已归档' : ''}}</view>
-  <view>{{item.detail}}</view>
-  <view class="meta">{{item.actor}} {{item.actorRole === 'admin' ? '· 管理员' : (item.actorRole === 'buyer' ? '· 买手' : '')}} · {{item.time}}</view>
-  <button
-    wx:if="{{item.changes.length}}"
-    data-id="{{item.id}}"
-    bindtap="inspect"
-  >{{selected === item.id ? '收起变更' : '查看字段变更'}}</button>
-  <view
-    wx:if="{{selected === item.id}}"
-    class="changes"
+    wx:for="{{visibleRows}}"
+    wx:key="id"
+    class="event {{timeline ? 'step' : 'log-row'}}"
   >
-    <view
-      wx:for="{{item.changes}}"
-      wx:for-item="change"
-      wx:key="field"
-    >
-      <text>{{change.field}}</text><view class="meta">{{change.before || '（空）'}} → {{change.after || '（空）'}}</view>
+    <view class="event-heading">
+      <text>{{item.action}}</text>
+      <text class="meta">{{item.time}}</text>
     </view>
+    <view
+      wx:if="{{!timeline}}"
+      class="subject"
+    >
+      {{item.objectName || item.sampleName || item.parcelId || '仓库'}}
+      <text>{{item.sampleCode || item.objectId}}</text>
+    </view>
+    <view class="meta">{{item.actor}} {{item.actorRole === 'admin' ? '· 管理员' : (item.actorRole === 'buyer' ? '· 买手' : '')}}</view>
+    <view
+      wx:if="{{item.detail}}"
+      class="summary"
+    >{{item.detail}}</view>
+    <view
+      wx:if="{{item.archived}}"
+      class="archived"
+    >对象已归档</view>
+    <button
+      wx:if="{{!timeline || item.changes.length}}"
+      class="inspect"
+      data-id="{{item.id}}"
+      bindtap="inspect"
+    >查看详情</button>
   </view>
 </view>
 <view
   wx:if="{{!visibleRows.length}}"
   class="empty"
 >{{active ? '没有符合条件的记录' : '暂无操作记录'}}</view>
+<t-popup
+  visible="{{!!currentEvent}}"
+  placement="bottom"
+  z-index="{{12500}}"
+  bind:visible-change="closeDetail"
+>
+  <view
+    wx:if="{{currentEvent}}"
+    class="audit-detail"
+  >
+    <view class="handle" />
+    <view class="detail-heading">
+      变更详情
+      <button
+        aria-label="关闭详情"
+        bindtap="closeDetail"
+      >×</button>
+    </view>
+    <scroll-view
+      scroll-y
+      class="detail-body"
+    >
+      <view class="object">
+        <text>{{currentEvent.objectName || currentEvent.sampleName || currentEvent.parcelId || '仓库'}}</text>
+        <text>{{currentEvent.sampleCode || currentEvent.objectId}}</text>
+      </view>
+      <view class="pair">
+        <text>操作人员</text>
+        <text>{{currentEvent.actor}} {{currentEvent.actorRole === 'admin' ? '· 管理员' : (currentEvent.actorRole === 'buyer' ? '· 买手' : '')}}</text>
+      </view>
+      <view class="pair">
+        <text>操作时间</text>
+        <text>{{currentEvent.time}}</text>
+      </view>
+      <view class="pair">
+        <text>事件类型</text>
+        <text>{{currentEvent.action}}</text>
+      </view>
+      <view
+        wx:for="{{currentEvent.changes}}"
+        wx:for-item="change"
+        wx:key="field"
+        class="change"
+      >
+        <view class="pair">
+          <text>变更字段</text>
+          <text>{{change.field}}</text>
+        </view>
+        <view class="pair">
+          <text>变更对比</text>
+          <view>
+            <text class="old">{{change.before || '（空）'}}</text>
+            →
+            <text class="new">{{change.after || '（空）'}}</text>
+          </view>
+        </view>
+      </view>
+      <view
+        wx:if="{{currentEvent.detail}}"
+        class="summary"
+      >{{currentEvent.detail}}</view>
+      <view
+        wx:if="{{currentEvent.archived}}"
+        class="archived"
+      >对象已归档，操作记录保留</view>
+    </scroll-view>
+    <button
+      class="acknowledge"
+      bindtap="closeDetail"
+    >我知道了</button>
+  </view>
+</t-popup>

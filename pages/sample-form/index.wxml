@@ -1,4 +1,4 @@
-<view class="sample-page sample-form">
+<view class="sample-page sample-form {{id ? 'edit-form' : ''}}">
   <view
     wx:if="{{loading || checkingAccess}}"
     class="loading"
@@ -70,8 +70,17 @@
       <text class="field-label">建档已暂停</text>
       <view class="muted small">当前部署暂停新建档案。原编号仍可核实或结束；请勿重复提交。</view>
     </view>
+    <view
+      wx:if="{{id}}"
+      class="form-card record-identity"
+    >
+      <view class="form-heading"><text>系统归档标识</text><text class="muted small">不可修改</text></view>
+      <view class="identity-row"><text>样品唯一编号</text><text>{{form.code}}</text></view>
+      <view class="identity-row"><text>原提交人</text><text>{{form.submitterName || '未记录'}}</text></view>
+      <view class="identity-row"><text>提交时间</text><text>{{form.createdAt || '未记录'}}</text></view>
+    </view>
     <view class="form-card">
-      <view class="form-heading"><text>基础信息</text><text class="muted small">* 为必填项</text></view>
+      <view class="form-heading"><text>{{id ? '基础规格参数' : '基础信息'}}</text><text class="muted small">* 为必填项</text></view>
       <view class="field">
         <text class="field-label">样品名称<text class="required">*</text></text>
         <input
@@ -125,9 +134,7 @@
         </view>
         <text class="quantity-unit">件</text>
       </view>
-    </view>
-    <view class="form-card">
-      <view class="form-heading">商品信息表附件</view>
+      <view class="form-heading attachment-heading">商品信息表附件</view>
       <block wx:if="{{form.sheetChange.op === 'replace' || (form.sheet && form.sheetChange.op !== 'remove')}}">
         <button
           class="sheet-file"
@@ -189,7 +196,13 @@
         wx:key="name"
         class="photo-section"
       >
-        <text class="photo-heading">{{section.name}}</text>
+        <view class="photo-heading">
+          <text>{{index + 1}}. {{section.name}}</text>
+          <text
+            wx:if="{{id}}"
+            class="muted small"
+          >{{section.rows.length}} 张</text>
+        </view>
         <view class="photo-grid">
           <view
             wx:for="{{section.rows}}"
@@ -281,29 +294,6 @@
           maxlength="80"
         />
       </view>
-      <block wx:if="{{user.sensitiveView}}">
-        <view class="field">
-          <text class="field-label">样品成本（元） <text class="badge">保密</text></text>
-          <input
-            data-field="cost"
-            value="{{form.cost}}"
-            bindinput="input"
-            type="digit"
-            placeholder="仅有保密权限的人员可见"
-            maxlength="12"
-          />
-        </view>
-        <view class="field">
-          <text class="field-label">供货联系人 <text class="badge">保密</text></text>
-          <input
-            data-field="contact"
-            value="{{form.contact}}"
-            bindinput="input"
-            placeholder="姓名及联系方式"
-            maxlength="80"
-          />
-        </view>
-      </block>
     </view>
     <view class="form-card">
       <view class="form-heading"><text>商品卖点</text></view>
@@ -359,22 +349,64 @@
         />
       </view>
     </view>
-    <view class="form-card submission-info">
+    <view
+      wx:if="{{user.sensitiveView}}"
+      class="form-card private-card"
+    >
+      <view class="form-heading"><text>保密信息</text><text class="private-badge">仅获准管理员可见</text></view>
+      <view class="field">
+        <text class="field-label">样品成本（元）</text>
+        <input
+          data-field="cost"
+          value="{{form.cost}}"
+          bindinput="input"
+          type="digit"
+          placeholder="仅有保密权限的人员可见"
+          maxlength="12"
+        />
+      </view>
+      <view class="field">
+        <text class="field-label">供货联系人</text>
+        <input
+          data-field="contact"
+          value="{{form.contact}}"
+          bindinput="input"
+          placeholder="姓名及联系方式"
+          maxlength="80"
+        />
+      </view>
+    </view>
+    <view
+      wx:if="{{!id}}"
+      class="form-card submission-info"
+    >
       <view class="form-heading">系统记录信息</view>
-      <view class="field"><text class="field-label">操作人</text><text>{{user.name}}</text></view>
-      <view class="field"><text class="field-label">操作时间</text><text>保存后自动记录</text></view>
+      <view class="field"><text class="field-label">提交人</text><text>{{user.name}}</text></view>
+      <view class="field"><text class="field-label">提交时间</text><text>提交后自动记录</text></view>
     </view>
     <view
       wx:if="{{error}}"
       class="form-error"
     >{{error}}</view>
-    <view class="footer-actions">
+    <view
+      wx:if="{{!id}}"
+      class="draft-action"
+    >
       <t-button
-        wx:if="{{!id}}"
-        variant="outline"
+        variant="text"
+        size="small"
         disabled="{{saving || selectingImages || selectingSheet}}"
         bind:tap="saveDraft"
-      >存为草稿</t-button>
+      >
+        存为草稿
+      </t-button>
+    </view>
+    <view class="footer-actions">
+      <t-button
+        variant="outline"
+        disabled="{{saving || selectingImages || selectingSheet}}"
+        bind:tap="cancelForm"
+      >取消</t-button>
       <view class="primary">
         <t-button
           theme="primary"

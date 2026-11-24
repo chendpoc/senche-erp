@@ -121,3 +121,26 @@ page { background: #f3f3f3; color: #191919; }
 .sheet-file::after { border: 0; }
 .sheet-public { font-size: 25rpx; }
 .sheet-actions { margin-top: 12rpx; }
+
+.photo-heading, .identity-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.record-identity { background: #f8f8f8; padding-bottom: 16rpx; }
+.record-identity .form-heading { min-height: 62rpx; font-size: 25rpx; }
+.identity-row { padding-top: 10rpx; font-size: 24rpx; color: #61656e; }
+.identity-row text:last-child { color: #242424; text-align: right; overflow-wrap: anywhere; }
+.edit-form .form-heading { min-height: 72rpx; }
+.edit-form .field { align-items: stretch; }
+.edit-form .field > .field-label { width: 100%; }
+.edit-form .field > input, .edit-form .field > picker, .edit-form .field > .picker-value {
+  box-sizing: border-box; width: 100%; padding: 10rpx 16rpx; min-height: 66rpx;
+  background: #f8f8f8; border: 1rpx solid #e7e7e7; border-radius: 6rpx; text-align: left;
+}
+.edit-form .field .picker-value { justify-content: space-between; }
+.edit-form .field > .quantity-control { margin-left: 0; }
+.edit-form .quantity-unit { align-self: center; }
+.private-card { background: #fffaf5; border-color: #efcdb0; padding-bottom: 4rpx; }
+.private-badge { font-size: 21rpx; color: #965016; font-weight: 500; }
+
+.attachment-heading { border-bottom: 0; }
+.sheet-file { box-sizing: border-box; width: 100%; padding: 16rpx; margin: 0; background: #f5f7fb; border: 1rpx solid #dce3ee; border-radius: 6rpx; }
+.sheet-actions { padding-bottom: 16rpx; }
+.draft-action { text-align: right; }
