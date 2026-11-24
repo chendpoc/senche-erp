@@ -66,3 +66,7 @@ page { background: #f4f4f5; color: #171a21; }
 .qr-caption { margin-top: 14rpx; text-align: center; color: #667085; font-size: 23rpx; }
 .qr-actions { padding: 16rpx 28rpx 0; border-top: 1rpx solid #e8e9eb; }
 .qr-close { text-align: center; padding: 16rpx 0; font-size: 26rpx; color: #5d6473; }
+
+.file-preview { display: flex; align-items: center; gap: 12rpx; text-align: left; font-size: 27rpx; color: #0052d9; overflow-wrap: anywhere; }
+.file-preview::after { border: 0; }
+.group-heading { font-size: 26rpx; font-weight: 600; margin-bottom: 12rpx; }

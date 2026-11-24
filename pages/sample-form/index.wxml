@@ -131,6 +131,61 @@
       </view>
     </view>
     <view class="form-card">
+      <view class="form-heading">商品信息表附件</view>
+      <block wx:if="{{form.sheetChange.op === 'replace' || (form.sheet && form.sheetChange.op !== 'remove')}}">
+        <button
+          class="sheet-file"
+          bindtap="previewSheet"
+        >
+          <t-icon
+            name="file"
+            size="20"
+          />
+          <text>{{form.sheetChange.name || form.sheet.name}}</text>
+        </button>
+        <label
+          wx:if="{{user.role === 'admin'}}"
+          class="sheet-public"
+        >
+          <switch
+            checked="{{(form.sheetChange.visibility || form.sheet.visibility) === 'public'}}"
+            bindchange="setSheetVisibility"
+            color="#0052d9"
+          />
+          已核对为可公开规格表
+        </label>
+        <text
+          wx:else
+          class="muted small"
+        >{{form.sheetChange.op === 'replace' ? '上传的原件仅管理员可见' : '公开规格表'}}</text>
+        <view class="sheet-actions">
+          <t-button
+            variant="outline"
+            size="small"
+            disabled="{{selectingSheet || saving}}"
+            bind:tap="chooseSheet"
+          >替换文件</t-button>
+          <t-button
+            variant="text"
+            size="small"
+            disabled="{{selectingSheet || saving}}"
+            bind:tap="removeSheet"
+          >移除</t-button>
+        </view>
+      </block>
+      <block wx:else>
+        <text class="muted small">PDF、XLS 或 XLSX，最大 512 KiB。原件仅管理员可见。</text>
+        <view class="sheet-actions">
+          <t-button
+            variant="outline"
+            size="small"
+            disabled="{{selectingSheet || saving}}"
+            bind:tap="chooseSheet"
+          >选择信息表</t-button>
+        </view>
+      </block>
+    </view>
+    <view class="form-card">
       <view class="form-heading"><text>实物及合规图像凭证</text><text class="muted small">{{form.images.length}} / 9</text></view>
       <view
         wx:for="{{photoSections}}"
@@ -321,7 +376,7 @@
       <t-button
         wx:if="{{!id}}"
         variant="outline"
-        disabled="{{saving || selectingImages}}"
+        disabled="{{saving || selectingImages || selectingSheet}}"
         bind:tap="saveDraft"
       >存为草稿</t-button>
       <view class="primary">
@@ -330,7 +385,7 @@
           block
           id="submit-sample"
           loading="{{saving}}"
-          disabled="{{saving || selectingImages}}"
+          disabled="{{saving || selectingImages || selectingSheet}}"
           bind:tap="submit"
         >{{id ? '保存修改' : '提交样品'}}</t-button>
       </view>

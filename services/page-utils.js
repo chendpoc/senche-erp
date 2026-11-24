@@ -52,3 +52,33 @@ function guardPage(definition) {
   return definition;
 }
 Object.assign(module.exports, { prompt, choose, guardPage });
+
+const PHOTO_KINDS = ['样品实拍', '包装', '标签', '资质', '检测报告'];
+function photoSections(images, imageKinds, previews) {
+  const groups = PHOTO_KINDS.map((name) => ({ name, rows: [] }));
+  const older = { name: '未分类图片', rows: [] };
+  images.forEach((path, index) => {
+    const group = groups.find((item) => item.name === imageKinds?.[index]) || older;
+    group.rows.push({ index, src: previews ? previews[index] : path });
+  });
+  if (older.rows.length) groups.push(older);
+  return groups;
+}
+function previewPhotoGroup(sections, index) {
+  const group = sections?.find((item) => item.rows.some((row) => row.index === index));
+  const current = group?.rows.find((row) => row.index === index)?.src;
+  if (current) wx.previewImage({ current, urls: group.rows.map((row) => row.src).filter(Boolean) });
+}
+async function openSheetDocument(file, active) {
+  const filePath = file.url ? await new Promise((resolve, reject) => wx.downloadFile({
+    url: file.url, success(r) {
+      if (r.statusCode === 200) resolve(r.tempFilePath);
+      else reject(new Error('信息表下载失败，请重新打开'));
+    }, fail: reject,
+  })) : file.fileId;
+  if (!active()) return;
+  await new Promise((resolve, reject) => wx.openDocument({
+    filePath, fileType: file.name.split('.').pop().toLowerCase(), success: resolve, fail: reject,
+  }));
+}
+Object.assign(module.exports, { PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument });

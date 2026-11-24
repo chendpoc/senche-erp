@@ -176,17 +176,41 @@ function stripSensitiveResult(value) {
   if (Array.isArray(value)) return value.map(stripSensitiveResult);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value)
-    .filter(([key]) => !['cost', 'contact'].includes(key))
+    .filter(([key, field]) => !['cost', 'contact'].includes(key) && !(key === 'sheet' && field?.visibility !== 'public'))
     .map(([key, field]) => [key, key === 'sensitiveVisible' ? false : stripSensitiveResult(field)]));
 }
 // 档案标识与带档案编号前缀的单件编号按同一查阅资格脱敏：读出口（寄样视图、货架扫码）共用这一处规则
 function typeFieldsHidden(s, typeId, viewer) {
   return !typeVisible(s, s.types.find((row) => row.id === typeId), viewer);
 }
+function sheetName(name) {
+  return typeof name === 'string' && name.length <= 100 &&
+    !/[\/\\\x00-\x1f\x7f]/.test(name) && /\.(pdf|xlsx?)$/i.test(name) && name.trim() === name;
+}
+function changeSheet(sample, change, user) {
+  if (change === undefined) return;
+  assert(change && typeof change === 'object', '信息表操作无效');
+  const previous = sample.sheet;
+  assert(!previous || previous.visibility === 'public' || user.role === 'admin', '已有保密信息表，请由管理员维护');
+  if (change.op === 'remove') { delete sample.sheet; return; }
+  assert(['admin', 'public'].includes(change.visibility), '请选择信息表可见范围');
+  assert(user.role === 'admin' || change.visibility === 'admin', '公开信息表须经管理员核对');
+  if (change.op === 'visibility') {
+    assert(user.role === 'admin' && previous, '仅管理员可修改现有信息表可见范围');
+    previous.visibility = change.visibility;
+    return;
+  }
+  assert(change.op === 'replace' && sheetName(change.name) && typeof change.fileId === 'string' && change.fileId, '信息表文件无效');
+  sample.sheet = { name: change.name, fileId: change.fileId, visibility: change.visibility };
+}
 function view(s, v) {
   const u = current(s); const sensitive = u.sensitiveView === true; const logistics = own(s, v);
   const copy = clone(v); const t = s.types.find((a) => a.id === v.typeId);
   // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露档案关联 ID 与编号
+  if (copy.sheet) {
+    if (u.role === 'admin' || copy.sheet.visibility === 'public') delete copy.sheet.fileId;
+    else delete copy.sheet;
+  }
   const typeReadable = typeVisible(s, t, u);
   copy.typeCode = typeReadable ? t.code : '';
   copy.typeId = typeReadable ? v.typeId : '';
@@ -254,6 +278,13 @@ function transaction(fn) {
 }
 const api = {
   getSnapshot: async () => snapshot(db()),
+  getSampleSheet: async (id) => {
+    const s = db(); const user = current(s);
+    const sample = s.samples.find((item) => item.id === id && (!item.deleted || user.role === 'admin'));
+    const sheet = sample && sample.sheet;
+    assert(sheet && (user.role === 'admin' || sheet.visibility === 'public'), '没有可查看的信息表');
+    return { name: sheet.name, fileId: sheet.fileId };
+  },
   getSample: async (id) => {
     const s = db(); current(s); const raw = s.samples.find((v) => v.id === id);
     if (!raw || (raw.deleted && current(s).role !== 'admin')) return null;
@@ -305,6 +336,7 @@ const api = {
       }
       const sid = key(s, 'sample'); v = { id: sid, code: `SY-${s.sequence}`, typeId: t.id, submitterId: current(s).id, ownerId: current(s).id, status: 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false }; s.samples.unshift(v);
     } else if (fields.typeId) assert(fields.typeId === v.typeId, '现有寄样记录不能更换类型');
+    changeSheet(v, fields.sheetChange, current(s));
     Object.assign(v, data, { quantity: Number(merged.quantity), parcelId: p.id, carrier: p.carrier, trackingNo: p.trackingNo, updatedAt: now() });
     log(s, v, id ? '修改样品' : '新增样品', '保存公共样品资料'); return view(s, v);
   }),
@@ -486,4 +518,4 @@ const api = {
   return api;
 }
 
-module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };
+module.exports = { sheetName, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };

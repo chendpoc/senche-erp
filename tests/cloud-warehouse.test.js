@@ -801,3 +801,32 @@ test('an issuing request names a real sample id', async () => {
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['../etc'])).code, 'ACTION');
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['sample-missing'])).code, 'REJECTED');
 });
+
+test('an information sheet is bound to its creator and target, opens only after a fresh visibility check', async () => {
+  const prefix = 'cloud://isolated-test-env.bucket/';
+  const h = harness({ filePrefix: prefix, upload: async (path) => prefix + path,
+    temporaryUrls: async (ids) => ids.map(() => 'https://test.invalid/preview') });
+  await h.run(admin, 'getSnapshot');
+  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  const snap = await h.run(buyer, 'getSnapshot');
+  const request = 'sheet-create-20261125';
+  const contents = Buffer.from('%PDF-1.7\n').toString('base64');
+  assert.equal((await h.raw(unknown, 'uploadSampleSheet', ['A.pdf', contents, request, '', snap.workspace])).ok, false);
+  assert.equal((await h.raw(buyer, 'uploadSampleSheet', ['文件.xlsx', contents, request, '', snap.workspace])).ok, false);
+  const grant = await h.run(buyer, 'uploadSampleSheet', '商品规格.pdf', contents, request, '', snap.workspace);
+  const change = { op: 'replace', ...grant, visibility: 'admin' };
+  const payload = { ...fields, sheetChange: change };
+  const other = await h.raw(buyer, 'saveSample', [payload, '', request + 'x', { intent: 'createNew' }]);
+  assert.equal(other.ok, false);
+  const created = await create(h, buyer, payload, request);
+  assert.equal((await h.run(buyer, 'getSample', created.id)).sample.sheet, undefined);
+  assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
+  const stored = (await h.run(admin, 'getSample', created.id)).sample.sheet;
+  assert.deepEqual(stored, { name: '商品规格.pdf', visibility: 'admin' });
+  assert.equal((await h.run(admin, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
+  assert.equal((await h.raw(buyer, 'saveSample', [{sheetChange:{op:'visibility',visibility:'public'}},created.id])).ok,false);
+  await h.run(admin, 'saveSample', { sheetChange: { op: 'visibility', visibility: 'public' } }, created.id);
+  assert.equal((await h.run(buyer, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
+  await h.run(admin, 'saveSample', { sheetChange: { op: 'remove' } }, created.id);
+  assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
+});

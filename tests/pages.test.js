@@ -850,3 +850,14 @@ test('only the current camera scan opens a detail after the buyer dismisses and 
   slow.resolve({sampleId:'sample-1'}); await first;
   assert.deepEqual(opened,['/pages/sample-detail/index?id=sample-2']);
 });
+
+test('photo viewer opens one group, retaining duplicates and uncategorized legacy photos', () => {
+  const { photoSections, previewPhotoGroup } = require('../services/page-utils');
+  const sections = photoSections(['a','b','c','d'], ['包装','样品实拍','包装'], ['A','B','C','D']);
+  const calls = [];
+  global.wx = { previewImage: (o) => calls.push(o) };
+  previewPhotoGroup(sections, 2);
+  previewPhotoGroup(sections, 3);
+  assert.deepEqual(calls, [{ current: 'C', urls: ['A','C'] }, { current: 'D', urls: ['D'] }]);
+  assert.deepEqual(sections.find(s => s.name === '未分类图片').rows, [{index:3,src:'D'}]);
+});
