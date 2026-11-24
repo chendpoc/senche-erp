@@ -834,3 +834,44 @@ test('admin numbering settings apply to future records, keep existing labels and
   assert.deepEqual(changes.find(event => event.objectId === 'number-sample').changes,
     [{ field: '寄样编号前缀', before: 'SY', after: 'GH' }]);
 });
+
+test('categories use stable IDs across hierarchy changes, guard in-use nodes and preserve historical names', async () => {
+  const { h, sample } = await seed();
+  // Old deployed rows used paths only. First mutation must recover their identities before a rename.
+  h.patch(payload => {
+    delete payload.state.categoryNodes;
+    for (const item of [...payload.state.samples, ...payload.state.types]) delete item.categoryId;
+  });
+  const initial = await h.run(admin, 'getSnapshot');
+  const root = initial.categoryNodes.find(node => node.name === '家居生活');
+  const leaf = initial.categoryNodes.find(node => node.name === '杯壶器皿');
+  const write = command => h.run(admin, 'maintainCategory', command);
+  const denied = command => h.raw(admin, 'maintainCategory', [command]);
+  const rename = { operation: 'rename', id: root.id, previousName: root.name, name: ' 家居 ' };
+  assert.equal((await h.raw(buyer, 'maintainCategory', [rename])).ok, false);
+  await write(rename);
+  let saved = (await h.run(admin, 'getSample', sample.id)).sample;
+  assert.deepEqual(saved.category, ['家居', '杯壶器皿']);
+  assert.equal(saved.categoryId, leaf.id);
+  assert.equal((await denied(rename)).ok, false);
+  assert.equal((await denied({ operation: 'remove', id: leaf.id, previousName: leaf.name })).ok, false);
+  assert.equal((await denied({ operation: 'remove', id: root.id, previousName: '家居' })).ok, false);
+  const child = await write({ operation: 'add', parentId: leaf.id, name: '陶瓷' });
+  const fourth = await write({ operation: 'add', parentId: child.id, name: '手绘' });
+  assert.equal((await denied({ operation: 'add', parentId: child.id, name: ' 手绘 ' })).ok, false);
+  const nodePath = ['家居', '杯壶器皿', '陶瓷', '手绘'];
+  const newRow = await create(h, buyer, { ...fields, name: '手绘杯', category: nodePath, categoryId: fourth.id }, 'create-category-000123');
+  assert.deepEqual((await h.run(buyer, 'getSample', newRow.id)).sample.category, nodePath);
+  await h.run(admin, 'deleteSample', newRow.id);
+  await write({ operation: 'remove', id: fourth.id, previousName: '手绘' });
+  const replacement = await write({ operation: 'add', parentId: child.id, name: '手绘' });
+  assert.notEqual(replacement.id, fourth.id);
+  const stale = await h.raw(buyer, 'saveSample', [{ ...fields, categoryId: fourth.id, category: nodePath }, '', 'create-category-000124', { intent: 'createNew' }]);
+  assert.equal(stale.ok, false);
+  await write({ operation: 'rename', id: child.id, previousName: '陶瓷', name: '瓷器' });
+  const historical = (await h.run(admin, 'getSample', newRow.id)).sample;
+  assert.deepEqual(historical.category, nodePath);
+  const audit = (await h.run(admin, 'getSnapshot')).logs.find(log => log.objectId === child.id && log.action === '重命名分类');
+  assert.equal(audit.actorId, initial.user.id);
+  assert.deepEqual(audit.changes, [{ field: '分类路径', before: '家居 / 杯壶器皿 / 陶瓷', after: '家居 / 杯壶器皿 / 瓷器' }]);
+});

@@ -10,6 +10,98 @@ const CATEGORIES = [
   { name: '个护美妆', children: ['身体护理', '护肤彩妆'] },
 ];
 
+// Older warehouse documents contain category paths but no catalog. Fixed seed IDs let both
+// reads and the first catalog mutation refer to the same legacy nodes without a read-side write.
+const DEFAULT_CATEGORY_NODES = CATEGORIES.flatMap((group, i) => {
+  const parentId = 'initial-category-' + i;
+  return [{ id: parentId, parentId: '', name: group.name }, ...group.children.map((name, j) =>
+    ({ id: parentId + '-' + j, parentId, name }))];
+});
+function categoryCatalog(state) {
+  const nodes = state.categoryNodes === undefined ? DEFAULT_CATEGORY_NODES : state.categoryNodes;
+  assert(Array.isArray(nodes), '分类目录无效');
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const children = new Map();
+  for (const node of nodes) {
+    assert(text(node.id) && text(node.name) === node.name && node.name && byId.size === nodes.length, '分类节点无效');
+    const siblings = children.get(node.parentId) || [];
+    assert(!siblings.some(sibling => sibling.name === node.name), '同级分类名称重复');
+    siblings.push(node);
+    children.set(node.parentId, siblings);
+  }
+  const rows = [];
+  const pending = (children.get('') || []).slice().reverse().map(node => ({ node, path: [node.name] }));
+  while (pending.length) {
+    const { node, path } = pending.pop();
+    rows.push({ ...node, path });
+    const descendants = children.get(node.id) || [];
+    for (let i = descendants.length - 1; i >= 0; i--) {
+      const child = descendants[i];
+      pending.push({ node: child, path: path.concat(child.name) });
+    }
+  }
+  assert(rows.length === nodes.length, '分类父级无效');
+  return rows;
+}
+function selectedCategory(rows, record) {
+  if (record.categoryId) return rows.find(node => node.id === record.categoryId);
+  const path = record.category;
+  return Array.isArray(path) && rows.find(node => node.path.length === path.length && node.path.every((name, i) => name === path[i]));
+}
+function categoryChoices(state) {
+  const rows = categoryCatalog(state);
+  const used = new Set(state.samples.filter(sample => !sample.deleted).map(sample => selectedCategory(rows, sample)?.id));
+  const parents = new Set(rows.map(node => node.parentId));
+  return rows.map(node => ({ ...node, hasChildren: parents.has(node.id), hasSamples: used.has(node.id) }));
+}
+function maintainCategory(state, command) {
+  admin(state);
+  const { operation, id, parentId = '', name } = command || {};
+  const rows = categoryChoices(state);
+  const target = rows.find(node => node.id === id);
+  const before = target ? target.path.join(' / ') : '';
+  const nodes = rows.map(node => ({ id: node.id, parentId: node.parentId, name: node.name }));
+  if (operation !== 'add') {
+    assert(target, '分类已删除，请刷新');
+    assert(command.previousName === target.name, '分类名称已变化，请刷新');
+  }
+  let objectId = id;
+  if (operation === 'add' || operation === 'rename') {
+    assert(typeof name === 'string' && text(name), '请填写分类名称');
+    const parent = operation === 'add' ? parentId : target.parentId;
+    assert(parent === '' || rows.some(node => node.id === parent), '父分类已删除，请刷新');
+    assert(!nodes.some(node => node.parentId === parent && node.name === text(name) &&
+      (operation === 'add' || node.id !== id)), '同级已存在该分类名称');
+    if (operation === 'add') {
+      objectId = key(state, 'category');
+      nodes.push({ id: objectId, parentId: parent, name: text(name) });
+    } else {
+      nodes.find(node => node.id === id).name = text(name);
+    }
+  } else {
+    assert(operation === 'remove', '分类操作无效');
+    assert(!target.hasChildren && !target.hasSamples, '请先移除子分类或调整关联样品');
+    nodes.splice(nodes.findIndex(node => node.id === id), 1);
+  }
+  state.categoryNodes = nodes;
+  const updated = categoryCatalog(state);
+  // Archived records retain the path at the time they were archived. Active type and sample
+  // records keep their stable identity while the denormalized path follows a renamed ancestor.
+  for (const record of [...state.samples.filter(sample => !sample.deleted), ...state.types]) {
+    const previous = selectedCategory(rows, record);
+    if (!previous) continue;
+    record.categoryId = previous.id;
+    const currentNode = updated.find(node => node.id === previous.id);
+    if (currentNode) record.category = currentNode.path;
+  }
+  const after = updated.find(node => node.id === objectId)?.path.join(' / ') || '';
+  const action = ({ add: '新增分类', rename: '重命名分类', remove: '删除分类' })[operation];
+  log(state, null, action, [before, after].filter(Boolean).join(' → '));
+  Object.assign(state.logs[0], { sampleName: after || before, objectKind: 'category', objectId,
+    objectName: after || before, changes: [{ field: '分类路径', before, after }] });
+  return { id: objectId };
+}
+
 // 落库与回包都要完整序列化：解析失败时按数据损坏报错，不能静默变成 undefined
 function clone(value) {
   try { return JSON.parse(JSON.stringify(value)); } catch { throw new Error('本地数据格式异常，请保留数据并联系管理员'); }
@@ -104,13 +196,14 @@ function validateState(s) {
     (t.archived === undefined || typeof t.archived === 'boolean') &&
     (t.visibility === undefined || t.visibility === 'public' || t.visibility === 'private') &&
     (t.ownerId === undefined || t.ownerId === null || text(t.ownerId)) &&
-    (t.category === undefined || (Array.isArray(t.category) && t.category.length <= 2))), '本地规格档案字段无效');
+    (t.category === undefined || (Array.isArray(t.category) && t.category.every(name => typeof name === 'string')))), '本地规格档案字段无效');
   assert(s.samples.every((v) => text(v.code) && int(v.quantity) && ['pending', 'transit', 'stored'].includes(v.status) && typeof v.settled === 'boolean' && has(s.types, v.typeId) && has(s.parcels, v.parcelId) && has(s.users, v.ownerId) && has(s.users, v.submitterId) && Array.isArray(v.category)), '本地样品引用无效');
   assert(new Set(s.samples.map((v) => v.code)).size === s.samples.length, '本地寄样编号重复');
   assert(s.receipts.every((r) => int(r.quantity) && has(s.samples, r.sampleId) && has(s.shelves, r.shelfId)), '本地收货引用无效');
   assert(s.units.every((v) => text(v.code) && Object.prototype.hasOwnProperty.call(unitLabels, v.status) && has(s.samples, v.sampleId) && has(s.types, v.typeId) && s.samples.find((r) => r.id === v.sampleId).typeId === v.typeId) && new Set(s.units.map((v) => v.code)).size === s.units.length, '本地单件引用无效');
   assert(s.exceptions.every((e) => ['open', 'resolved'].includes(e.status) && has(s.users, e.assigneeId) && has(s.parcels, e.parcelId) && (!e.sampleId || has(s.samples, e.sampleId))), '本地异常引用无效');
   assert(s.parcels.every((p) => text(p.carrier) && text(p.trackingNo)), '本地包裹数据无效');
+  if (s.categoryNodes !== undefined) categoryCatalog(s);
   validateArrivals(s);
   return s;
 }
@@ -248,7 +341,11 @@ function tasks(s) {
 function snapshot(s) {
   const u = current(s); const samples = s.samples.filter((v) => !v.deleted).map((v) => view(s, v));
   const permittedParcels = s.parcels.filter((p) => u.role === 'admin' || s.samples.some((v) => v.parcelId === p.id && v.ownerId === u.id && !v.deleted) || s.exceptions.some((e) => e.kind === 'unclaimed' && e.parcelId === p.id && e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))));
-  return clone({ user: u, numberPrefixes: u.role === 'admin' ? numberPrefixes(s) : undefined, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: new Set(s.units.filter(a => a.shelfId === v.id && a.status === 'stored').map(a => a.sampleId)).size, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
+  const categoryNodes = categoryChoices(s);
+  const categories = categoryNodes.filter(node => !node.parentId).map(root => ({
+    name: root.name, children: categoryNodes.filter(node => node.parentId === root.id).map(node => node.name),
+  }));
+  return clone({ user: u, numberPrefixes: u.role === 'admin' ? numberPrefixes(s) : undefined, users: s.users, categories, categoryNodes, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: new Set(s.units.filter(a => a.shelfId === v.id && a.status === 'stored').map(a => a.sampleId)).size, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
 }
 function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
@@ -267,6 +364,7 @@ function transaction(fn) {
 }
 const api = {
   getSnapshot: async () => snapshot(db()),
+  maintainCategory: async command => transaction(s => maintainCategory(s, command)),
   getSample: async (id) => {
     const s = db(); current(s); const raw = s.samples.find((v) => v.id === id);
     if (!raw || (raw.deleted && current(s).role !== 'admin')) return null;
@@ -293,10 +391,16 @@ const api = {
       });
       data.imageKinds = images.map((file) => labels.get(file)?.shift() || '');
     }
+    const category = selectedCategory(categoryCatalog(s), {
+      categoryId: fields.categoryId || (fields.category === undefined && v?.categoryId),
+      category: fields.category === undefined ? v?.category : fields.category,
+    });
+    assert(category, '请选择有效分类，原分类可能已删除');
+    data.categoryId = category.id;
+    data.category = category.path;
     const merged = { ...(v || {}), ...data };
     assert(text(merged.name) && text(merged.supplier), '请填写样品名称和厂家');
     assert(int(merged.quantity), '数量应为1至10000的整数');
-    assert(Array.isArray(merged.category) && CATEGORIES.some((c) => c.name === merged.category[0] && c.children.includes(merged.category[1])), '请选择有效分类');
     if (v && v.status !== 'pending') {
       assert(Number(merged.quantity) === v.quantity && (!fields.typeId || fields.typeId === v.typeId) && merged.carrier === v.carrier && merged.trackingNo === v.trackingNo, '寄出后不能更改数量、类型或包裹');
     }
@@ -313,7 +417,7 @@ const api = {
         const number = issueNumber(s, 'type');
         // 新建档案默认在仓库内共享：买手已显式选择「新建规格档案」且界面说明可见范围，
         // 否则同事无法在候选里核对同名档案；可见范围仍由管理员 updateType 收窄
-        t = { ...number, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), ownerId: current(s).id, visibility: NEW_TYPE_VISIBILITY, archived: false, nextUnit: 0 };
+        t = { ...number, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), categoryId: category.id, ownerId: current(s).id, visibility: NEW_TYPE_VISIBILITY, archived: false, nextUnit: 0 };
         s.types.push(t);
       }
       v = { ...issueNumber(s, 'sample'), typeId: t.id, submitterId: current(s).id, ownerId: current(s).id, status: 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false }; s.samples.unshift(v);
@@ -513,4 +617,4 @@ const api = {
   return api;
 }
 
-module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };
+module.exports = { categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };

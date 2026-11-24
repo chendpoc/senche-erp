@@ -169,6 +169,7 @@ interface SampleQrData {
   status: 'empty' | 'ready' | 'failed';
   message: string;
   viewSize: number;
+  exporting?: boolean;
 }
 
 interface CanvasNode {
@@ -185,7 +186,7 @@ interface CanvasQuery {
 
 interface SampleQrInstance {
   data: SampleQrData;
-  properties: { payload?: string; size?: number; errorCorrection?: string };
+  properties: { payload?: string; size?: number; errorCorrection?: string; labelTitle?: string; labelCode?: string; exportable?: boolean };
   renderToken: number;
   paintedCanvas: PaintedCanvas | null;
   setData(values: Partial<SampleQrData>): void;
@@ -198,7 +199,90 @@ interface SampleQrInstance {
 
 // 仓库还没接 miniprogram-api-typings（随 CDPF-28 的类型检查一起接），这里只声明本文件用到的成员。
 declare const Component: (options: Record<string, unknown>) => void;
-declare const wx: { getSystemInfoSync(): { pixelRatio: number } };
+type FileResult = { tempFilePath: string };
+type FileCallbacks = { success: () => void; fail: (error: { errMsg?: string }) => void };
+declare const wx: {
+  getSystemInfoSync(): { pixelRatio: number };
+  canvasToTempFilePath(options: { canvas: CanvasNode; fileType: string; quality: number;
+    success(result: FileResult): void; fail(error: unknown): void }, component: SampleQrInstance): void;
+  saveImageToPhotosAlbum(options: FileCallbacks & { filePath: string }): void;
+  openDocument(options: FileCallbacks & { filePath: string; fileType: string; showMenu: boolean }): void;
+  getFileSystemManager(): {
+    readFileSync(path: string): ArrayBuffer;
+    writeFileSync(path: string, data: ArrayBuffer): void;
+  };
+  env: { USER_DATA_PATH: string };
+  showToast(options: { title: string; icon: string }): void;
+};
+const LABEL_WIDTH = 600;
+const LABEL_HEIGHT = 726;
+
+// A single printable 60 × 72.6 mm label. The JPEG already contains the QR and the native
+// canvas-rendered text, so every PDF viewer gets the same glyphs without an external font.
+function labelPdf(jpeg: Uint8Array): ArrayBuffer {
+  const chunks: Uint8Array[] = [];
+  const offsets = [0];
+  let bytes = 0;
+  function append(value: string | Uint8Array) {
+    const part = typeof value === 'string' ? Uint8Array.from(value, character => character.charCodeAt(0)) : value;
+    chunks.push(part);
+    bytes += part.length;
+  }
+  function object(number: number, body: string) {
+    offsets[number] = bytes;
+    append(number + ' 0 obj\n' + body + '\nendobj\n');
+  }
+  append('%PDF-1.4\n');
+  object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  object(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  const width = (LABEL_WIDTH / 10 * 72 / 25.4).toFixed(3);
+  const height = (LABEL_HEIGHT / 10 * 72 / 25.4).toFixed(3);
+  object(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + width + ' ' + height +
+    '] /Resources << /XObject << /Label 4 0 R >> >> /Contents 5 0 R >>');
+  offsets[4] = bytes;
+  append('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + LABEL_WIDTH + ' /Height ' + LABEL_HEIGHT +
+    ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n');
+  append(jpeg);
+  append('\nendstream\nendobj\n');
+  const paint = 'q ' + width + ' 0 0 ' + height + ' 0 0 cm /Label Do Q\n';
+  object(5, '<< /Length ' + paint.length + ' >>\nstream\n' + paint + 'endstream');
+  const xref = bytes;
+  append('xref\n0 6\n0000000000 65535 f \n');
+  for (const offset of offsets.slice(1)) append(String(offset).padStart(10, '0') + ' 00000 n \n');
+  append('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+  const result = new Uint8Array(bytes);
+  let cursor = 0;
+  for (const chunk of chunks) { result.set(chunk, cursor); cursor += chunk.length; }
+  return result.buffer;
+}
+interface LabelContext extends QrDrawContext {
+  save(): void; restore(): void; translate(x: number, y: number): void;
+  textAlign: string; font: string; fillText(text: string, x: number, y: number, width: number): void;
+}
+async function drawLabel(instance: SampleQrInstance, payload: string, title: string, code: string, fileType: string) {
+  const node = await new Promise<CanvasNode>((resolve, reject) => {
+    instance.createSelectorQuery().in(instance).select('#label-canvas').fields({ node: true })
+      .exec(rows => rows[0]?.node ? resolve(rows[0].node) : reject(new Error('标签画布未就绪')));
+  });
+  const matrix = encodeSampleQr(payload, instance.properties.errorCorrection as QrErrorCorrection);
+  if (matrix.status !== 'ready') throw new Error('标签二维码不可用');
+  node.width = LABEL_WIDTH;
+  node.height = LABEL_HEIGHT;
+  const ctx = node.getContext('2d') as unknown as LabelContext;
+  if (!ctx) throw new Error('标签画布不可用');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, LABEL_WIDTH, LABEL_HEIGHT);
+  ctx.save(); ctx.translate(16, 16);
+  const result = renderQr(ctx, matrix, { size: LABEL_WIDTH - 32 });
+  ctx.restore();
+  if (result.status !== 'ready') throw new Error('标签绘制失败');
+  ctx.fillStyle = '#111111'; ctx.textAlign = 'center';
+  ctx.font = 'bold 32px sans-serif'; ctx.fillText(title, LABEL_WIDTH / 2, 628, LABEL_WIDTH - 48);
+  ctx.font = '24px sans-serif'; ctx.fillText(code, LABEL_WIDTH / 2, 680, LABEL_WIDTH - 48);
+  return new Promise<string>((resolve, reject) => wx.canvasToTempFilePath({
+    canvas: node, fileType, quality: 1, success: result => resolve(result.tempFilePath), fail: reject,
+  }, instance));
+}
 
 function readPixelRatio(): number {
   try {
@@ -213,6 +297,9 @@ const componentOptions = {
   properties: {
     /** 服务端下发的不透明 payload；空值表示尚未发码。 */
     payload: { type: String, value: '' },
+    labelTitle: { type: String, value: '' },
+    labelCode: { type: String, value: '' },
+    exportable: { type: Boolean, value: false },
     /** 组件边长（px），实际按整模块绘制。 */
     size: { type: Number, value: DEFAULT_SIZE },
     errorCorrection: { type: String, value: 'M' },
@@ -228,6 +315,7 @@ const componentOptions = {
     },
   },
   lifetimes: {
+    detached(this: SampleQrInstance) { this.renderToken += 1; },
     attached(this: SampleQrInstance) {
       this.renderToken = 0;
       this.paintedCanvas = null;
@@ -236,6 +324,36 @@ const componentOptions = {
     },
   },
   methods: {
+    async exportLabel(this: SampleQrInstance, event: { currentTarget: { dataset: { format: string } } }) {
+      const { payload, labelTitle = '', labelCode = '', exportable } = this.properties;
+      if (!exportable || !payload || this.data.status !== 'ready' || this.data.exporting) return;
+      const token = this.renderToken;
+      const active = () => this.properties.exportable && token === this.renderToken && payload === this.properties.payload &&
+        labelTitle === this.properties.labelTitle && labelCode === this.properties.labelCode;
+      const print = event.currentTarget.dataset.format === 'pdf';
+      this.setData({ exporting: true });
+      try {
+        const file = await drawLabel(this, payload, labelTitle, labelCode, print ? 'jpg' : 'png');
+        if (!active()) return;
+        if (print) {
+          const fs = wx.getFileSystemManager();
+          const pdf = wx.env.USER_DATA_PATH + '/仓储打印标签.pdf';
+          fs.writeFileSync(pdf, labelPdf(new Uint8Array(fs.readFileSync(file))));
+          await new Promise<void>((resolve, reject) => wx.openDocument({
+            filePath: pdf, fileType: 'pdf', showMenu: true, success: resolve, fail: reject,
+          }));
+        } else {
+          await new Promise<void>((resolve, reject) => wx.saveImageToPhotosAlbum({
+            filePath: file, success: resolve, fail: reject,
+          }));
+          if (active()) wx.showToast({ title: '标签已保存到相册', icon: 'success' });
+        }
+      } catch (error) {
+        if (active() && !/cancel/i.test(error?.errMsg || '')) {
+          wx.showToast({ title: print ? '打印文件打开失败，请重试' : '保存失败，请检查相册权限', icon: 'none' });
+        }
+      } finally { this.setData({ exporting: false }); }
+    },
     retry(this: SampleQrInstance) {
       this.scheduleRender();
     },
@@ -315,6 +433,7 @@ const componentOptions = {
 Component(componentOptions);
 
 module.exports = {
+  labelPdf,
   QUIET_ZONE,
   DEFAULT_SIZE,
   encodeSampleQr,

@@ -7,3 +7,8 @@
 .state-hint { font-size: 22rpx; color: #8993a2; }
 .retry { margin-top: 10rpx; padding: 8rpx 26rpx; border: 1rpx solid #0052d9; border-radius: 8rpx; }
 .retry text { font-size: 24rpx; color: #0052d9; }
+
+.label-tools { position: relative; display: flex; gap: 14rpx; justify-content: center; margin-top: 14rpx; }
+.label-tools button { border: 1rpx solid #c5d5f4; background: #fff; color: #0052d9; font-size: 22rpx; padding: 0 14rpx; margin: 0; }
+.label-tools button::after { border: 0; }
+.label-canvas { position: fixed; left: -2000px; top: 0; width: 600px; height: 726px; pointer-events: none; }

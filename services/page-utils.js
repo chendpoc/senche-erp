@@ -52,3 +52,16 @@ function guardPage(definition) {
   return definition;
 }
 Object.assign(module.exports, { prompt, choose, guardPage });
+
+// Older snapshots expose only the two-level picker. Matching the seed IDs also preserves a
+// selection when the client sees the first snapshot from an upgraded warehouse.
+function catalogOptions(snapshot) {
+  const nodes = snapshot.categoryNodes || (snapshot.categories || []).flatMap((group, i) => {
+    const root = { id: 'initial-category-' + i, parentId: '', name: group.name, path: [group.name] };
+    return [root, ...group.children.map((name, j) => ({
+      id: root.id + '-' + j, parentId: root.id, name, path: [group.name, name],
+    }))];
+  });
+  return nodes.map(node => ({ ...node, label: node.path.join(' / ') }));
+}
+module.exports.catalogOptions = catalogOptions;
