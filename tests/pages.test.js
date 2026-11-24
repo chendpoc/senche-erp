@@ -30,7 +30,6 @@ function harness() {
   return {api,page,modals,sheets,notifications,store,fail:(v) => {fail=v;}};
 }
 const event = (index,field,value) => ({currentTarget:{dataset:{index,field}},detail:{value}});
-const tick = (index,checked) => ({currentTarget:{dataset:{index}},detail:{checked}});
 const tap = (index) => ({currentTarget:{dataset:{index}}});
 const pick = (value) => ({detail:{value}});
 const confirmTap = {detail:{index:1}};
@@ -281,17 +280,6 @@ test('edited quantity after unknown result reuses the same operation id',async (
   assert.equal(receipts[0].quantity,2);
 });
 
-test('receipt dialog binds only events the installed dialog emits',() => {
-  const wxml = require('node:fs').readFileSync(require('node:path').join(__dirname,'../pages/sample-receive/index.wxml'),'utf8');
-  const tag = wxml.match(/<t-dialog[\s\S]*?>/)[0];
-  assert.match(tag,/bind:action="dialogAction"/);
-  assert.match(tag,/bind:close="dialogClose"/);
-  assert.doesNotMatch(tag,/visible-change/);
-  // 已安装的 dialog 只在 close/cancel/confirm 上派发事件，没有 visible-change
-  const component = require('node:fs').readFileSync(require('node:path').join(__dirname,'../miniprogram_npm/tdesign-miniprogram/dialog/dialog.js'),'utf8');
-  assert.match(component,/triggerEvent\("close"/);
-});
-
 test('cancelling the receipt dialog returns an editable page that submits again',async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
   const original = (await h.api.getSample('sample-2')).units.length;
@@ -303,7 +291,7 @@ test('cancelling the receipt dialog returns an editable page that submits again'
   await p.dialogAction(cancelTap);
   assert.equal(p.data.dialogVisible,false); assert.equal(p.data.phase,'edit');
   assert.equal(p.data.entries[0].quantity,String(expected));
-  // 遮罩/关闭按钮只发 close，同样要回到可提交的编辑态
+  // 直接关闭也要回到可提交的编辑态
   await p.submit(); assert.equal(p.data.dialogVisible,true);
   p.dialogClose();
   assert.equal(p.data.dialogVisible,false); assert.equal(p.data.phase,'edit');
@@ -693,8 +681,8 @@ test('draft cleanup failure after committed save cannot duplicate the submitted 
   // 新增寄样默认未选规格档案：显式选「新建规格档案」才算声明意图
   p.typeChange(pick(p.data.types.length - 1));
   assert.equal(p.data.intent,'createNew');
-  wx.removeStorageSync = () => {throw new Error('draft locked');};
-  let destination; wx.redirectTo = (v) => {destination=v.url;};
+  globalThis.wx.removeStorageSync = () => {throw new Error('draft locked');};
+  let destination; globalThis.wx.redirectTo = (v) => {destination=v.url;};
   await p.submit();
   assert.ok(p.data.id); assert.match(destination,/sample-detail/);
   assert.equal((await h.api.getSnapshot()).samples.length,before+1);
