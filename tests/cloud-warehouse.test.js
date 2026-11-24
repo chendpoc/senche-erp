@@ -813,6 +813,9 @@ test('an information sheet is bound to its creator and target, opens only after 
   const contents = Buffer.from('%PDF-1.7\n').toString('base64');
   assert.equal((await h.raw(unknown, 'uploadSampleSheet', ['A.pdf', contents, request, '', snap.workspace])).ok, false);
   assert.equal((await h.raw(buyer, 'uploadSampleSheet', ['文件.xlsx', contents, request, '', snap.workspace])).ok, false);
+  const oversized = Buffer.alloc(524289);
+  oversized.write('%PDF-');
+  assert.equal((await h.raw(buyer, 'uploadSampleSheet', ['过大.pdf', oversized.toString('base64'), request, '', snap.workspace])).ok, false);
   const grant = await h.run(buyer, 'uploadSampleSheet', '商品规格.pdf', contents, request, '', snap.workspace);
   const change = { op: 'replace', ...grant, visibility: 'admin' };
   const payload = { ...fields, sheetChange: change };

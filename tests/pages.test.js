@@ -914,3 +914,24 @@ test('shipping and archiving confirmations identify the sample and preserve the 
     else delete global.getCurrentPages;
   }
 });
+
+test('choosing, canceling and removing a sheet changes only the pending form', async () => {
+  const h = harness();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  let picked = false;
+  wx.chooseMessageFile = options => {
+    assert.deepEqual(options.extension, ['pdf', 'xls', 'xlsx']);
+    if (picked) options.fail({ errMsg: 'chooseMessageFile:fail cancel' });
+    else options.success({ tempFiles: [{ path: '/tmp/a', name: '产品表.pdf', size: 123 }] });
+    picked = true;
+  };
+  wx.getFileSystemManager = () => ({ saveFile: args => args.success({ savedFilePath: '/saved/a' }) });
+  await p.chooseSheet();
+  assert.deepEqual(p.data.form.sheetChange, { op:'replace', name:'产品表.pdf', path:'/saved/a', visibility:'admin' });
+  await p.chooseSheet();
+  assert.equal(p.data.form.sheetChange.path, '/saved/a');
+  p.removeSheet();
+  assert.equal(p.data.form.sheetChange, null);
+  assert.equal((await h.api.getSnapshot()).samples.some(s => s.sheet), false);
+});
