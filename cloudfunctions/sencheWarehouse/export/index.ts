@@ -56,6 +56,7 @@ type Journal = {
 };
 type Options = {
   action: string;
+  warehouseName?: string;
   args: unknown[];
   scope: Scope;
   revision: number;
@@ -284,7 +285,8 @@ async function workbook(
   rows: Sample[],
   conditions: [string, string][],
   revision: number,
-  at: number
+  at: number,
+  warehouseName = '样品仓储'
 ) {
   const w = new excel.Workbook();
   w.creator = '样品仓储';
@@ -328,7 +330,7 @@ async function workbook(
   const params = w.addWorksheet('导出条件');
   params.addRows([
     ['项目', '值'],
-    ['仓库', '样品仓储'],
+    ['仓库', warehouseName],
     ['导出时间（北京时间）', new Date(at + 8 * 3600000)],
     ['数据版本', revision],
     ['明细行数', rows.length],
@@ -400,7 +402,7 @@ async function run(o: Options) {
   match(prior);
   const excel = o.excel || require('./exceljs.cjs');
   const at = prior?.generatedAt || now();
-  let bytes = await workbook(excel, rows, conditions, o.revision, at);
+  let bytes = await workbook(excel, rows, conditions, o.revision, at, o.warehouseName);
   const fresh = async () => {
     if (now() >= Number(parsed[1]) || !(await o.current()))
       fail('EXPORT_STALE', '权限、仓库版本或预览已变化，请重新预览');
@@ -421,7 +423,7 @@ async function run(o: Options) {
     }));
   match(record);
   if (record.generatedAt !== at)
-    bytes = await workbook(excel, rows, conditions, o.revision, record.generatedAt);
+    bytes = await workbook(excel, rows, conditions, o.revision, record.generatedAt, o.warehouseName);
   await fresh();
   return {
     base64: bytes.toString('base64'),

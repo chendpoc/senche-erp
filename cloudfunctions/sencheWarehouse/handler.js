@@ -527,6 +527,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             const projection = await createWarehouseApi(() => data.state, () => {}).getSnapshot();
             const output = await exportService.run({
               action, args, scope, snapshot: projection, revision: doc.revision, journal: exportJournal,
+              warehouseName: demoRelease ? '样品演示仓' : '样品仓储',
               secret: createEnv.SENCHE_WAREHOUSE_SIGNING_KEY || phoneSecret,
               current: async () => {
                 const latest = await read();

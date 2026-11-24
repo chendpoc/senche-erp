@@ -824,7 +824,10 @@ test('export endpoints honor server identity and warehouse revision and never gr
   assert.equal((await h.raw(admin2,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
   assert.equal((await h.raw(buyer,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
   assert.equal((await h.raw(unknown,'previewSampleExport',[query])).code,'MEMBERSHIP');
+  assert.equal((await h.run(admin2,'getSnapshot',{exportOptions:true})).exportFilterOptions,undefined);
   h.patch(data=>{data.state.users.find(u=>u.id===second.id).sampleExport=true;});
+  const choices = (await h.run(admin2,'getSnapshot',{exportOptions:true})).exportFilterOptions;
+  assert.ok(choices.owners.some(u=>u.id===second.id && u.name===second.name));
   const sample = await create(h,admin,fields,'create-test-export-001');
   const before = h.doc().revision;
   const preview = await h.run(admin2,'previewSampleExport',query);
