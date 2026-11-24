@@ -802,6 +802,62 @@ test('an issuing request names a real sample id', async () => {
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['sample-missing'])).code, 'REJECTED');
 });
 
+test('an information sheet is bound to its creator and target, opens only after a fresh visibility check', async () => {
+  const prefix = 'cloud://isolated-test-env.bucket/';
+  const h = harness({ filePrefix: prefix, upload: async (path) => prefix + path,
+    temporaryUrls: async (ids, maxAge) => { assert.equal(maxAge, 60); return ids.map(() => 'https://test.invalid/preview'); } });
+  await h.run(admin, 'getSnapshot');
+  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  const snap = await h.run(buyer, 'getSnapshot');
+  const request = 'sheet-create-20261125';
+  const contents = Buffer.from('%PDF-1.7\n').toString('base64');
+  assert.equal((await h.raw(unknown, 'uploadSampleSheet', ['A.pdf', contents, request, '', snap.workspace])).ok, false);
+  assert.equal((await h.raw(buyer, 'uploadSampleSheet', ['文件.xlsx', contents, request, '', snap.workspace])).ok, false);
+  const oversized = Buffer.alloc(524289);
+  oversized.write('%PDF-');
+  assert.equal((await h.raw(buyer, 'uploadSampleSheet', ['过大.pdf', oversized.toString('base64'), request, '', snap.workspace])).ok, false);
+  const grant = await h.run(buyer, 'uploadSampleSheet', '商品规格.pdf', contents, request, '', snap.workspace);
+  const change = { op: 'replace', ...grant, visibility: 'admin' };
+  const payload = { ...fields, sheetChange: change };
+  const other = await h.raw(buyer, 'saveSample', [payload, '', request + 'x', { intent: 'createNew' }]);
+  assert.equal(other.ok, false);
+  assert.equal((await h.raw(buyer, 'reviewCreate', [payload, request + 'x', { intent: 'createNew' }])).ok, false);
+  const created = await create(h, buyer, payload, request);
+  assert.equal((await h.run(buyer, 'getSample', created.id)).sample.sheet, undefined);
+  assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
+  assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
+  h.patch(data => { data.state.users.find(u => u.id === 'admin').sensitiveView = true; });
+  await h.run(admin, 'setSensitiveLock', true, false);
+  const masked = await h.run(admin, 'getSample', created.id);
+  assert.equal(masked.sample.sheet, undefined);
+  assert.ok(masked.logs.every(row => !row.changes?.some(change => change.field === '商品信息表')));
+  assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
+  assert.equal((await h.raw(admin, 'saveSample', [{sheetChange:{op:'visibility',visibility:'public'}},created.id])).ok,false);
+  await h.run(admin, 'setSensitiveLock', false, true);
+  const stored = (await h.run(admin, 'getSample', created.id)).sample.sheet;
+  assert.deepEqual(stored, { name: '商品规格.pdf', visibility: 'admin' });
+  assert.equal((await h.run(admin, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
+  assert.equal((await h.raw(buyer, 'saveSample', [{sheetChange:{op:'visibility',visibility:'public'}},created.id])).ok,false);
+  await h.run(admin, 'saveSample', { sheetChange: { op: 'visibility', visibility: 'public' } }, created.id);
+  const detail = await h.run(admin, 'getSample', created.id);
+  const changes = detail.logs.flatMap(row => row.changes || []).filter(row => row.field === '商品信息表');
+  assert.deepEqual(changes.map(row => [row.before,row.after]), [['保密原件','公开规格表'],['','保密原件']]);
+  assert.equal(JSON.stringify(changes).includes(grant.fileId), false);
+  assert.equal(JSON.stringify(changes).includes(grant.name), false);
+  const buyerDetails = await h.run(buyer, 'getSample', created.id);
+  assert.equal(buyerDetails.logs.some(row => row.changes?.some(change => change.field === '商品信息表')), false);
+  const replacement = await h.run(admin, 'uploadSampleSheet', '新规格.pdf', contents, request, created.id, (await h.run(admin, 'getSnapshot')).workspace);
+  await h.run(admin, 'saveSample', { sheetChange: { op:'replace', ...replacement, visibility:'public' } }, created.id);
+  const revised = (await h.run(buyer, 'getSample', created.id)).logs.find(row => row.changes?.some(change => change.field === '商品信息表'));
+  assert.deepEqual(revised.changes, [{field:'商品信息表', before:'公开规格表', after:'已替换 · 公开规格表'}]);
+
+  assert.equal((await h.run(buyer, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
+  h.patch(data => { data.state.users.find(u => u.id === snap.user.id).active = false; });
+  assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
+  await h.run(admin, 'saveSample', { sheetChange: { op: 'remove' } }, created.id);
+  assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
+});
+
 test('a camera result has an independent idempotent audit command; resolving the sample token stays read only', async () => {
   const {h,sample,member} = await qrWorld();
   const {payload} = await h.run(buyer,'getOrCreateSampleQr',sample.id);

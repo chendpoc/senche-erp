@@ -1,7 +1,7 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
-const { prompt, choose, guardPage } = require('../../services/page-utils');
+const { prompt, choose, guardPage, photoSections, previewPhotoGroup, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
   data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
@@ -46,8 +46,9 @@ Page(guardPage({
     this.settleTracking(sample);
     const stockShelves = [...new Set(result.units.filter((unit) => unit.status === 'stored').map((unit) => unit.shelfName).filter(Boolean))];
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
+    const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    this.setData({ ...result, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
       await this.openCode();
@@ -59,7 +60,7 @@ Page(guardPage({
     this.clearCode();
     this.detailScope = '';
     this.pendingDetail = null;
-    this.setData({ loading: false, error: '', sample: null, user: {}, units: [], receipts: [], exceptions: [], shelves: [],
+    this.setData({ loading: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], exceptions: [], shelves: [],
       logs: [], timeline: [], stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '' });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
@@ -272,7 +273,13 @@ Page(guardPage({
   clearCover(e) {
     if (e.currentTarget.dataset.src === this.data.coverUrl) this.setData({ coverUrl: '' });
   },
-  previewImage(e) { const urls = this.data.sample.imageUrls || this.data.sample.images; wx.previewImage({ current: urls[e.currentTarget.dataset.index], urls }); },
+  previewImage(e) { previewPhotoGroup(this.data.photoSections, e.currentTarget.dataset.index); },
+  async previewSheet() {
+    const revision = this.refreshRevision;
+    const file = await api.getSampleSheet(this.id);
+    const active = () => !this.unloaded && revision === this.refreshRevision;
+    if (active()) await openSheetDocument(file, active);
+  },
   openCard() { this.setData({ cardVisible: true }); },
   closeCard() { this.setData({ cardVisible: false }); },
   copyCard() { const s = this.data.sample; wx.setClipboardData({ data: `${s.name}\n${s.brand}\n${s.code}\n${this.data.sellingPoints.map((p, i) => `${i + 1}. ${p}`).join('\n')}` }); },
