@@ -26,7 +26,7 @@ Page(guardPage({
     tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, parentIndex: 0, categoryChildren: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
-    scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
+    sensitivePolicy: null, scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
@@ -43,7 +43,7 @@ Page(guardPage({
       const failure = error as { code?: string; message?: string };
       const accessDenied = ['MEMBERSHIP', 'IDENTITY'].includes(failure.code || '');
       this.activeLookup = null;
-      this.setData({ user: {}, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
+      this.setData({ user: {}, sensitivePolicy: null, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
         counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
         scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false,
         loading: false, accessDenied, error: failure.message || '无法连接云仓库' });
@@ -55,7 +55,7 @@ Page(guardPage({
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
     const categoryParents = categoryOptions.flatMap((option, index) => option.path.length < 2 ? [{ label: option.label, index }] : []);
-    this.setData({ ...state, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
+    this.setData({ ...state, sensitivePolicy: state.sensitivePolicy || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     this.applyFilters();
   },
@@ -143,6 +143,21 @@ Page(guardPage({
   showLogs() { this.setData({ logsVisible: true }); },
   closeLogs() { this.setData({ logsVisible: false }); },
   toggleArchive() { this.setData({ archiveVisible: !this.data.archiveVisible }); },
+  async toggleSensitiveLock() {
+    const policy = this.data.sensitivePolicy;
+    if (this.data.user.role !== 'admin' || this.changingPrivacy || !policy) return;
+    if (policy.locked && !policy.canRestore) { toast('恢复查看需要原有的敏感查看授权'); return; }
+    this.changingPrivacy = true;
+    try {
+      const locked = !policy.locked;
+      const title = locked ? '暂停保密资料查看' : '恢复按原授权查看';
+      const detail = locked ? '所有成员将无法查看成本、供货联系人和保密原件。' : '仅已单独获准的在用管理员可查看保密资料。';
+      if (!await confirm(title, detail)) return;
+      try { await api.setSensitiveLock(locked, policy.locked); }
+      finally { await this.refresh(); }
+      toast('保密设置已更新');
+    } finally { this.changingPrivacy = false; }
+  },
   async manageUsers() {
     if (api.isCloud) {
       wx.navigateTo({ url: '/pages/membership/index?mode=admin' });

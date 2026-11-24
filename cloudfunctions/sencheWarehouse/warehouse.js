@@ -265,19 +265,26 @@ function unitView(s, sample, unit) {
   }
   return copy;
 }
+const hasSensitiveGrant = user => user?.active === true && user.role === 'admin' && user.sensitiveView === true;
+function mayViewSensitive(state, user) {
+  return !state.sensitiveLocked && hasSensitiveGrant(user);
+}
+function presentedUser(state, user) {
+  return user.sensitiveView === true && !mayViewSensitive(state, user) ? { ...user, sensitiveView: false } : user;
+}
 function stripSensitiveResult(value) {
-  if (Array.isArray(value)) return value.map(stripSensitiveResult);
+  if (Array.isArray(value)) return value.filter(item => item?.sensitive !== true).map(stripSensitiveResult);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value)
     .filter(([key]) => !['cost', 'contact'].includes(key))
-    .map(([key, field]) => [key, key === 'sensitiveVisible' ? false : stripSensitiveResult(field)]));
+    .map(([key, field]) => [key, ['sensitiveView', 'sensitiveVisible'].includes(key) ? false : stripSensitiveResult(field)]));
 }
 // 档案标识与带档案编号前缀的单件编号按同一查阅资格脱敏：读出口（寄样视图、货架扫码）共用这一处规则
 function typeFieldsHidden(s, typeId, viewer) {
   return !typeVisible(s, s.types.find((row) => row.id === typeId), viewer);
 }
 function view(s, v) {
-  const u = current(s); const sensitive = u.sensitiveView === true; const logistics = own(s, v);
+  const u = current(s); const sensitive = mayViewSensitive(s, u); const logistics = own(s, v);
   const copy = clone(v); const t = s.types.find((a) => a.id === v.typeId);
   // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露档案关联 ID 与编号
   const typeReadable = typeVisible(s, t, u);
@@ -332,7 +339,8 @@ function snapshot(s) {
   const categories = categoryNodes.filter(node => !node.parentId).map(root => ({
     name: root.name, children: categoryNodes.filter(node => node.parentId === root.id).map(node => node.name),
   }));
-  return clone({ user: u, users: s.users, categories, categoryNodes, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: new Set(s.units.filter(a => a.shelfId === v.id && a.status === 'stored').map(a => a.sampleId)).size, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
+  const sensitivePolicy = u.role === 'admin' ? { locked: Boolean(s.sensitiveLocked), canRestore: hasSensitiveGrant(u) } : undefined;
+  return clone({ user: presentedUser(s, u), sensitivePolicy, users: s.users.map(user => presentedUser(s, user)), categories, categoryNodes, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: new Set(s.units.filter(a => a.shelfId === v.id && a.status === 'stored').map(a => a.sampleId)).size, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
 }
 function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
@@ -356,13 +364,13 @@ const api = {
     const s = db(); current(s); const raw = s.samples.find((v) => v.id === id);
     if (!raw || (raw.deleted && current(s).role !== 'admin')) return null;
     const sample = view(s, raw);
-    return clone({ sample, units: sample.units, exceptions: sample.exceptions, receipts: sample.receipts, logs: own(s, raw) ? s.logs.filter((l) => l.sampleId === id) : [], shelves: s.shelves, user: current(s) });
+    return clone({ sample, units: sample.units, exceptions: sample.exceptions, receipts: sample.receipts, logs: own(s, raw) ? s.logs.filter((l) => l.sampleId === id) : [], shelves: s.shelves, user: presentedUser(s, current(s)) });
   },
   saveSample: async (fields, id) => transaction((s) => {
     let v = id ? row(s, id) : null; if (v) editable(s, v);
     const data = {};
     ['name', 'brand', 'category', 'spec', 'quantity', 'supplier', 'description', 'sellingPoints', 'carrier', 'trackingNo', 'images'].forEach((k) => { if (fields[k] !== undefined) data[k] = clone(fields[k]); });
-    if (current(s).sensitiveView === true) ['cost', 'contact'].forEach((k) => { if (fields[k] !== undefined) data[k] = fields[k]; });
+    if (mayViewSensitive(s, current(s))) ['cost', 'contact'].forEach((k) => { if (fields[k] !== undefined) data[k] = fields[k]; });
     const images = data.images || v?.images || [];
     if (fields.photoKinds !== undefined) {
       const validKinds = ['', '样品实拍', '包装', '标签', '资质', '检测报告'];
@@ -414,6 +422,20 @@ const api = {
   }),
   deleteSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(!v.deleted, '已归档'); v.deleted = true; v.deletedAt = now(); v.deletedBy = current(s).id; log(s, v, '软删除样品', '归档；库存、异常和历史保留'); }),
   // 规格档案的归档与可见范围：归档关闭新寄样选用，既有寄样、编号与库存归属不受影响
+  setSensitiveLock: async (locked, previous) => transaction(state => {
+    admin(state);
+    assert(typeof locked === 'boolean' && typeof previous === 'boolean', '保密开关值无效');
+    assert(locked || hasSensitiveGrant(current(state)), '恢复查看需要原有的敏感查看授权');
+    const currentLock = Boolean(state.sensitiveLocked);
+    if (currentLock === locked) return;
+    assert(currentLock === previous, '保密设置已变化，请刷新');
+    state.sensitiveLocked = locked;
+    const before = currentLock ? '暂停查看' : '按原授权查看';
+    const after = locked ? '暂停查看' : '按原授权查看';
+    log(state, null, '修改保密设置', before + ' → ' + after);
+    Object.assign(state.logs[0], { objectKind: 'settings', objectId: 'sensitive-lock', objectName: '保密资料',
+      changes: [{ field: '保密资料查看', before, after }] });
+  }),
   updateType: async (id, fields) => transaction((s) => {
     admin(s);
     const t = s.types.find((a) => a.id === id); assert(t, '规格档案不存在');
@@ -590,4 +612,4 @@ const api = {
   return api;
 }
 
-module.exports = { categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };
+module.exports = { mayViewSensitive, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };

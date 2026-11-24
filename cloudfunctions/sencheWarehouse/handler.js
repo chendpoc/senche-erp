@@ -1,5 +1,5 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
-const { selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
+const { mayViewSensitive, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
 const { membershipAction, readActions, writeActions, publicActions, verifiedPhoneKey } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
 
@@ -29,7 +29,7 @@ const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', '
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
-  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', 'maintainCategory', CREATE_SEAL, SAMPLE_QR, TRACKING_QUERY,
+  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', 'setSensitiveLock', 'maintainCategory', CREATE_SEAL, SAMPLE_QR, TRACKING_QUERY,
 ]);
 const DETAIL_WRITE_ARITY = new Map([
   ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
@@ -267,14 +267,16 @@ function preflightCreate({ data, userId, fields, intent, requestId, env, envId }
   const shape = createEntryShape(previous);
   const legacyDigest = createHash('sha256').update(JSON.stringify(fields || {})).digest('hex');
   const creator = data.state.users.find((entry) => entry.id === userId);
-  const contentDigest = (value) => createHash('sha256')
-    .update(JSON.stringify(canonicalCreate(fields, value, creator.sensitiveView === true))).digest('hex');
+  const contentDigest = (value, sensitive = mayViewSensitive(data.state, creator)) => createHash('sha256')
+    .update(JSON.stringify(canonicalCreate(fields, value, sensitive))).digest('hex');
   if (shape === 'sealed') return { sealed: true };
   if (shape === 'corrupt') return { error: { code: 'CONFLICT', message: '该建档请求的原记录无法核实，请联系管理员' } };
   if (shape === 'committed' || shape === 'legacy') {
     // 意图形状不影响已成功的原号：先报告终态，无法比对内容时才拒绝并引导按原号查询
     const expected = shape === 'legacy' ? legacyDigest : (intent ? contentDigest(intent) : '');
-    if (!expected || previous.digest !== expected) {
+    // A masking change after commit cannot invalidate the caller's original content receipt.
+    const priorProjection = shape === 'committed' && intent && contentDigest(intent, !mayViewSensitive(data.state, creator));
+    if (!expected || (previous.digest !== expected && previous.digest !== priorProjection)) {
       return { error: { code: 'CONFLICT', message: '这次建档请求已用于其他内容，请按原编号查询结果' } };
     }
     if (!intent) return { terminal: { id: previous.id } };
@@ -834,7 +836,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             result.sample.imageUrls = result.sample.images.map(() => '');
           }
         }
-        return { ok: true, data: member?.sensitiveView === true ? result : stripSensitiveResult(result) };
+        return { ok: true, data: mayViewSensitive(data.state, member) ? result : stripSensitiveResult(result) };
       }
       if (sealConflict) return { ok: true, data: { status: 'pending', reason: 'conflict', code: 'CONFLICT' } };
       return { ok: false, code: 'CONFLICT', message: '仓库数据正在更新，请重试' };
