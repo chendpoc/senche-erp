@@ -191,7 +191,7 @@
           </button>
         </view>
       </view>
-      <view class="buyer-results">
+      <view class="buyer-results {{!filtered.length ? 'buyer-results-empty' : ''}}">
         <view
           wx:if="{{user.role === 'admin'}}"
           class="admin-library-actions"
@@ -247,24 +247,28 @@
           wx:if="{{!filtered.length}}"
           class="buyer-empty"
         >
-          <view class="buyer-empty-icon">
-            <t-icon
-              name="folder"
-              size="32"
-            />
-          </view>
+          <image
+            class="buyer-empty-icon"
+            src="/assets/sample-library-empty.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
           <view class="empty-title">{{hasFilters ? '暂无符合条件的样品' : '暂无样品'}}</view>
           <view
             wx:if="{{hasFilters}}"
             class="buyer-empty-summary"
           >{{emptySummary}}</view>
-          <t-button
+          <button
             wx:if="{{hasFilters}}"
-            theme="primary"
-            variant="outline"
-            icon="refresh"
-            bind:tap="resetFilters"
-          >清除筛选</t-button>
+            class="buyer-button buyer-empty-reset"
+            bindtap="resetFilters"
+          >
+            <t-icon
+              name="refresh"
+              size="16"
+            />
+            <text>清除筛选</text>
+          </button>
         </view>
       </view>
       <view
