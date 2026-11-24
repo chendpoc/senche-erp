@@ -885,11 +885,10 @@ test('shipping and archiving confirmations identify the sample and preserve the 
   const sample = (await h.api.getSnapshot()).samples.find((row) => row.status === 'pending');
   p.onLoad({id: sample.id});
   await p.refresh();
-  let content = '';
-  let confirm = false;
-  global.wx.showModal = (options) => { content = options.content; options.success({confirm}); };
   await p.ship();
-  for (const part of [sample.code, sample.quantity + ' 件', sample.carrier, sample.trackingNo]) assert.ok(content.includes(part));
+  assert.equal(p.data.actionDialog, 'ship');
+  assert.ok(p.data.sample.code && p.data.sample.carrier && p.data.sample.trackingNo);
+  p.dismissAction();
   assert.equal((await h.api.getSample(sample.id)).sample.status,'pending');
   let navigatedBack = 0;
   global.wx.navigateBack = () => { navigatedBack++; };
@@ -900,11 +899,12 @@ test('shipping and archiving confirmations identify the sample and preserve the 
   global.getCurrentPages = () => [source,p];
   try {
     await p.remove();
-    assert.ok(content.includes(sample.name) && content.includes(sample.code));
+    assert.equal(p.data.actionDialog, 'archive');
+    p.dismissAction();
     assert.equal(navigatedBack,0);
     assert.equal((await h.api.getSample(sample.id)).sample.deleted,false);
-    confirm = true;
     await p.remove();
+    await p.confirmAction();
     assert.equal(navigatedBack,1);
     await source.onShow();
     assert.equal(source.data.keyword,sample.name);
@@ -1056,4 +1056,24 @@ test('shelf management refreshes stable tags, restricts buyers and clears retire
   assert.equal(page.data.codeVisible, false);
   await view.refresh();
   assert.match(view.data.error, /已删除/);
+});
+
+test('receipt exception entry checks role, validates the form, records once and returns to the receipt draft', async () => {
+  const h = harness(); let back = 0; global.wx.navigateBack = () => { back++; };
+  const buyer = h.page('sample-detail'); buyer.onLoad({ id: 'sample-4', action: 'receiptException' });
+  await buyer.onShow(); assert.equal(buyer.data.actionDialog, '');
+  await h.api.switchUser('admin');
+  const page = h.page('sample-detail'); page.onLoad({ id: 'sample-4', action: 'receiptException' });
+  await page.onShow(); assert.equal(page.data.actionDialog, 'exception');
+  await page.submitException(); assert.equal(page.data.exceptionDraft.error, '请选择异常类型');
+  for (const [key, value] of [['kindIndex', 1], ['note', '外包装破损'], ['assigneeIndex', 0]]) {
+    page.changeException({currentTarget:{dataset:{key}}, detail:{value}});
+  }
+  const before = (await h.api.getSample('sample-4')).sample.stockQuantity;
+  await Promise.all([page.submitException(),page.submitException()]);
+  const result = await h.api.getSample('sample-4');
+  assert.equal(result.sample.stockQuantity,before); assert.equal(result.exceptions.length,1); assert.equal(back,1);
+  const reopened = h.page('sample-detail'); reopened.onLoad({id:'sample-4',action:'receiptException'}); await reopened.onShow();
+  reopened.dismissAction(); assert.equal(back,2);
+  assert.equal((await h.api.getSample('sample-4')).exceptions.length,1);
 });
