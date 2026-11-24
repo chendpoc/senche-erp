@@ -1,16 +1,17 @@
 const api = require('../../services/warehouse-api');
 const { toast, backToList, guardPage } = require('../../services/page-utils');
+const { receiptSheet } = require('./receipt-sheet');
 
 // 这些错误码都发生在 commit 之前，可以确定未落账；其余一律按「结果未知」核实
 const NOT_LANDED = new Set(['REJECTED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
-const CONFIRM_ACTIONS = [{ content: '取消', variant: 'text' }, { content: '确认入库', theme: 'primary' }];
 const blank = (value) => value === '' || value === null || value === undefined || String(value).trim() === '';
 
 Page(guardPage({
+  ...receiptSheet,
   data: {
     loading: true, allowed: false, entries: [], shelves: [], shelfKeys: { label: 'name', value: 'id' }, selectedCount: 0, allSelected: false,
     saving: false, receiver: '', error: '', parcelQuery: '',
-    phase: 'edit', pending: null, dialogVisible: false, actions: CONFIRM_ACTIONS,
+    phase: 'edit', pending: null, dialogVisible: false, keyboardHeight: 0, focusedField: '',
     shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
     notice: '', conflictMessage: '', receivedCount: 0, partial: false,
   },
@@ -105,18 +106,6 @@ Page(guardPage({
   carryId() {
     if (!this.commandId) this.commandId = 'receive-' + Date.now() + '-' + Math.random().toString(36).slice(2);
     return this.commandId;
-  },
-  // 已安装的 t-dialog 只发 action/close/confirm/cancel，取消走的也是 action(index 0)
-  dialogAction(e) {
-    // t-dialog 的 close() 只改组件内部 visible，父页面必须同步置 false，否则同值不触发更新、弹层打不开
-    const confirm = e.detail.index === 1;
-    // 取消必须回到编辑态：主按钮由 phase 控制，停在 pending 会永久禁用提交
-    this.setData(confirm ? { dialogVisible: false } : { dialogVisible: false, phase: 'edit' });
-    if (confirm) return this.write();
-  },
-  // 遮罩、关闭按钮与 cancel 按钮都只发 close，没有 visible-change；同样回到编辑态
-  dialogClose() {
-    if (!this.data.saving && this.data.phase === 'pending') this.setData({ dialogVisible: false, phase: 'edit' });
   },
   async write() {
     const pending = this.data.pending;
