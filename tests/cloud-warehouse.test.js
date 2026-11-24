@@ -801,3 +801,35 @@ test('an issuing request names a real sample id', async () => {
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['../etc'])).code, 'ACTION');
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['sample-missing'])).code, 'REJECTED');
 });
+
+test('shelf names and QR references stay stable across maintenance, archived stock blocks removal and old labels stay retired', async () => {
+  const { h, sample } = await seed(2);
+  const write = command => h.run(admin, 'maintainShelf', command);
+  const denied = command => h.raw(admin, 'maintainShelf', [command]);
+  assert.equal((await h.raw(buyer, 'maintainShelf', [{ operation: 'add', name: 'B-4' }])).ok, false);
+  const row = await write({ operation: 'add', name: ' B-4 ' });
+  const code = 'senche://shelf/' + row.id;
+  assert.deepEqual((await h.run(buyer, 'resolveCode', code)).samples, []);
+  assert.equal((await denied({ operation: 'add', name: 'B-4' })).ok, false);
+  await h.run(admin, 'receiveSamples', [{ id: sample.id, quantity: 2, shelfId: row.id }], C('shelves'));
+  await write({ operation: 'rename', id: row.id, previousName: 'B-4', name: 'C-12' });
+  const details = (await h.run(admin, 'getSample', sample.id)).sample;
+  assert.equal(details.units[0].shelfName, 'C-12');
+  assert.equal(details.receipts[0].shelfName, 'B-4');
+  assert.equal((await h.run(admin, 'resolveCode', code)).shelfId, row.id);
+  const remove = { operation: 'remove', id: row.id, previousName: 'C-12' };
+  assert.equal((await denied(remove)).ok, false);
+  await h.run(admin, 'deleteSample', sample.id);
+  assert.equal((await denied(remove)).ok, false);
+  await h.run(admin, 'disposeUnits', sample.id, details.units.map(unit => unit.id), 'consumed', '已消耗');
+  await write(remove);
+  assert.deepEqual(await h.run(buyer, 'resolveCode', code), { kind: 'deletedShelf' });
+  const replacement = await write({ operation: 'add', name: 'C-12' });
+  assert.notEqual(replacement.id, row.id);
+  assert.deepEqual(await h.run(buyer, 'resolveCode', code), { kind: 'deletedShelf' });
+  const snapshot = await h.run(admin, 'getSnapshot');
+  assert.ok(!snapshot.shelves.some(shelf => shelf.id === row.id));
+  const audit = snapshot.logs.find(log => log.objectId === row.id && log.action === '重命名货架');
+  assert.deepEqual(audit.changes, [{ field: '货架名称', before: 'B-4', after: 'C-12' }]);
+  assert.ok(!(await h.run(admin, 'getSample', sample.id)).shelves.some(shelf => shelf.id === row.id));
+});

@@ -77,7 +77,9 @@ Page(guardPage({
     this.guardUnload(false);
   },
   async onShow() {
+    const token = this.snapshotToken = (this.snapshotToken || 0) + 1;
     const state = await api.getSnapshot();
+    if (this.unloaded || token !== this.snapshotToken) return;
     if (state.user.role !== 'admin') { this.setData({ allowed: false, loading: false }); return; }
     const candidates = state.samples.concat(state.archivedSamples || []).filter((s) => s.status === 'transit' && (!this.sampleId || s.id === this.sampleId));
     const previous = this.data.entries;
@@ -97,7 +99,10 @@ Page(guardPage({
       };
     });
     entries.forEach((e) => { e.visible = !this.data.parcelQuery || e.parcelText.includes(this.data.parcelQuery); });
-    this.setData({ allowed: true, loading: false, entries, shelves: state.shelves, receiver: state.user.name });
+    const targetIndex = this.data.shelfVisible ? entries.findIndex(entry => entry.id === this.shelfTargetId) : -1;
+    const choice = state.shelves.find(shelf => shelf.id === this.data.shelfChoice)?.id || '';
+    this.setData({ allowed: true, loading: false, entries, shelves: state.shelves, receiver: state.user.name,
+      shelfVisible: this.data.shelfVisible && targetIndex >= 0, shelfTargetIndex: targetIndex, shelfChoice: choice });
     this.updateCount();
     if (stale.length) toast(stale[0]);
   },
@@ -112,9 +117,13 @@ Page(guardPage({
   openShelf(e) {
     if (this.data.saving || this.data.phase === 'submitting') return;
     const index = Number(e.currentTarget.dataset.index);
+    this.shelfTargetId = this.data.entries[index].id;
     this.setData({ shelfVisible: true, shelfTargetIndex: index, shelfChoice: this.data.entries[index].shelfId || '' });
   },
   shelfVisibleChange(e) { if (!e.detail.visible) this.setData({ shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '' }); },
+  stageShelf(e) { this.setData({ shelfChoice: e.detail.value }); },
+  confirmShelf() { if (this.data.shelfChoice) this.pickShelf({ detail: { value: this.data.shelfChoice } }); },
+  cancelShelf() { this.shelfVisibleChange({ detail: { visible: false } }); },
   pickShelf(e) {
     const index = this.data.shelfTargetIndex;
     const shelf = this.data.shelves.find((row) => row.id === e.detail.value);

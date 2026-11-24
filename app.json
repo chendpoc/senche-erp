@@ -6,7 +6,8 @@
     "pages/sample-detail/index",
     "pages/sample-form/index",
     "pages/sample-receive/index",
-    "pages/membership/index"
+    "pages/membership/index",
+    "pages/shelves/index"
   ],
   "themeLocation": "theme.json",
   "usingComponents": {
