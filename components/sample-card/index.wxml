@@ -1,5 +1,5 @@
 <view
-  class="card {{compact ? 'compact' : ''}}"
+  class="card {{compact ? 'compact' : ''}} {{compact && adminView ? 'admin-compact' : ''}}"
   bindtap="open"
   hover-class="pressed"
   role="button"
@@ -24,11 +24,34 @@
   </view>
   <block wx:if="{{compact}}">
     <view class="body compact-body">
-      <text class="name">{{sample.name}}</text>
+      <view class="compact-heading">
+        <text class="name">{{sample.name}}</text>
+        <text
+          wx:if="{{adminView}}"
+          class="status {{sample.status}}"
+        >{{compactStatus}}</text>
+      </view>
       <text class="code">{{sample.code}}</text>
-      <text class="compact-owner">买手：{{sample.ownerName}}</text>
+      <view
+        wx:if="{{adminView}}"
+        class="admin-card-details"
+      >
+        <text class="compact-submitter">提交人：{{sample.submitterName}}</text>
+        <text class="compact-quantity">数量：{{sample.quantity}} 件</text>
+      </view>
+      <text
+        wx:else
+        class="compact-owner"
+      >买手：{{sample.ownerName}}</text>
+      <text
+        wx:if="{{adminView && sample.deleted}}"
+        class="archived-stock"
+      >已归档档案 · 当前实物库存仍保留</text>
     </view>
-    <view class="compact-meta">
+    <view
+      wx:if="{{!adminView}}"
+      class="compact-meta"
+    >
       <text class="status {{sample.status}}">{{compactStatus}}</text>
       <text
         wx:if="{{shelfText}}"

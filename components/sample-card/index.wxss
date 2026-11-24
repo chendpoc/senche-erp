@@ -28,6 +28,8 @@
   flex-direction: column;
   gap: 4rpx;
 }
+.compact-heading { align-items: flex-start; display: flex; gap: 10rpx; justify-content: space-between; }
+.compact-heading .name { min-width: 0; }
 .compact .name,
 .compact .code,
 .compact-owner {
@@ -63,3 +65,15 @@
   padding: 4rpx 10rpx;
   white-space: nowrap;
 }
+
+.admin-compact { gap: 22rpx; padding: 22rpx; }
+.admin-compact .thumb { height: 132rpx; width: 132rpx; }
+.admin-compact .compact-body { gap: 7rpx; }
+.admin-compact .status { flex-shrink: 0; }
+.admin-card-details {
+  border-top: 1rpx solid #e8e8e8; color: #666; display: flex; flex-wrap: wrap;
+  font-size: 23rpx; gap: 4rpx 16rpx; justify-content: space-between; margin-top: 7rpx; padding-top: 10rpx;
+}
+.compact-submitter { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compact-quantity { white-space: nowrap; }
+.archived-stock { color: #875007; font-size: 22rpx; line-height: 1.4; }
