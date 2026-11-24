@@ -16,6 +16,7 @@ const ideConfig = String(process.env.SENCHE_E2E_IDE_CONFIG || '').trim();
 const ideBinary = process.env.SENCHE_E2E_WECHATIDE || 'wechatide';
 const devtoolsApp = process.env.SENCHE_E2E_DEVTOOLS_APP || '/Applications/wechatwebdevtools.app';
 const trackingNo = target.runId.replace(/[^A-Za-z0-9]/g, '');
+const receiptShelfId = 'shelf-a';
 const store = new EvidenceStore(root, target, {
   command: process.argv,
   codeCommit: execute('git', ['rev-parse', 'HEAD']).trim(),
@@ -73,13 +74,9 @@ async function waitFor(label, read, predicate, timeout = 15000) {
 }
 
 function assertPage(expected) {
-  const actual = String(currentPage() || '').replace(/^\//, '');
+  const page = currentPage();
+  const actual = String(page?.path || page?.route || page || '').split('?')[0].replace(/^\//, '');
   if (actual !== expected.replace(/^\//, '')) throw new Error(`页面身份不符：expected=${expected}, actual=${actual}`);
-}
-
-function nativePageClick(page, x, y) {
-  assertPage(page);
-  native('click', x, y);
 }
 
 async function nativeDialogClick(dialogText, x, y) {
@@ -128,13 +125,17 @@ async function tap(selector) {
   await sleep(300);
 }
 
+function change(selector, detail) {
+  ide('automation_element_action', ['--project', project, '--selector', selector, '--action', 'trigger', '--type', 'change', '--detail', JSON.stringify(detail)]);
+}
+
 function evaluate(fn) {
   const evaluated = ide('automation_evaluate', ['--project', project, '--fn-source', fn]);
   return evaluated?.result?.result ?? evaluated?.result ?? evaluated;
 }
 
 function readRuntimeTarget() {
-  const fn = `function(){const status=require('/services/cloudbase').initialize();const account=wx.getAccountInfoSync();return {...status,appId:account.miniProgram.appId}}`;
+  const fn = `function(){const status=require('services/cloudbase').initialize();const account=wx.getAccountInfoSync();return {...status,appId:account.miniProgram.appId}}`;
   return evaluate(fn);
 }
 
@@ -163,32 +164,55 @@ async function createSample(suffix, quantity) {
   await input('input[data-field="supplier"]', 'E2E真实云端验收专用');
   await input('input[data-field="trackingNo"]', trackingNo);
   ide('automation_element_action', ['--project', project, '--selector', 'picker[mode="multiSelector"]', '--action', 'trigger', '--type', 'change', '--detail', '{"value":[0,0]}']);
-  await nativeDialogClick('家居生活', 0.90, 0.78);
-  nativePageClick('/pages/sample-form/index', 0.90, 0.78);
+  await waitFor('已选择样品分类', () => data('form.category'), (values) => values?.length === 2 && values.every(Boolean));
+  assertPage('/pages/sample-form/index');
+  await tap('#submit-sample');
   const sample = await waitFor('建档后详情', () => data('sample'), (value) => value && value.name === name);
   created.push(sample.id);
   await checkpoint(`建档${suffix}`, { sampleId: sample.id, parcelId: sample.parcelId, quantity: sample.quantity, stock: sample.stockQuantity });
+  await waitFor('新建样品码已展示', () => data('codeVisible'), (visible) => visible === true);
+  await tap('.qr-close');
+  await waitFor('样品码弹层关闭', () => data('codeVisible'), (visible) => visible === false);
   return sample;
 }
 
-async function shipSample(suffix) {
-  nativePageClick('/pages/sample-detail/index', 0.90, 0.78);
+async function shipSample(suffix, id) {
+  assertPage('/pages/sample-detail/index');
+  if (data('sample.id') !== id) throw new Error('待寄出档案与本轮建档记录不一致');
+  await tap('#ship-sample');
   await nativeDialogClick('确认样品已寄出', 0.91, 0.53);
-  const sample = await waitFor(`${suffix}寄出`, () => data('sample'), (value) => value && value.status === 'transit');
+  const sample = await waitFor(`${suffix}寄出`, () => data('sample'), (value) => value?.id === id && value.status === 'transit');
   await checkpoint(`寄出${suffix}`, { sampleId: sample.id, status: sample.status, stock: sample.stockQuantity });
 }
 
 async function receive(entries, round) {
   const id = entries.length === 1 ? entries[0].id : '';
-  await navigate(`/pages/sample-receive/index${id ? `?id=${id}` : ''}`);
-  await waitFor('收货表单', () => data('entries'), (rows) => Array.isArray(rows) && rows.length >= entries.length);
+  await navigate(`/pages/sample-receive/index${id ? `?id=${encodeURIComponent(id)}` : ''}`);
+  assertPage('/pages/sample-receive/index');
+  const rows = await waitFor('本轮收货样品', () => data('entries'),
+    (list) => Array.isArray(list) && entries.every((entry) => list.some((row) => row.id === entry.id && row.visible)));
+  if (!data('shelves').some((shelf) => shelf.id === receiptShelfId)) throw new Error('未找到本轮验收货架');
   for (const entry of entries) {
-    await input(`input[data-index="${entry.index}"][data-field="quantity"]`, entry.quantity);
-    if (entry.note) await input(`input[data-index="${entry.index}"][data-field="note"]`, entry.note);
+    const index = rows.findIndex((row) => row.id === entry.id);
+    if (!rows[index].checked) change(`#receipt-select-${index}`, { checked: true });
   }
-  nativePageClick('/pages/sample-receive/index', 0.91, 0.78);
-  await nativeDialogClick('确认签收入库', 0.91, 0.53);
-  await waitFor('收货完成', () => data('finished'), Boolean);
+  await tap('#receipt-open');
+  await waitFor('收货核验弹层', () => data('dialogVisible'), Boolean);
+  for (const entry of entries) {
+    const index = rows.findIndex((row) => row.id === entry.id);
+    await input(`#receipt-count-${index}`, entry.quantity);
+    if (entry.note) change(`#receipt-comment-${index}`, { value: entry.note });
+    await tap(`#receipt-shelf-${index}`);
+    change('#receipt-shelf-options', { value: receiptShelfId });
+  }
+  const selected = data('entries').filter((row) => row.checked);
+  if (selected.length !== entries.length || !entries.every((entry) => selected.some((row) =>
+    row.id === entry.id && row.visible && Number(row.quantity) === entry.quantity &&
+    row.shelfId === receiptShelfId && row.note === (entry.note || '')))) {
+    throw new Error('确认前样品、实收量、货架或备注与本轮清单不符');
+  }
+  await tap('#receipt-confirm');
+  await waitFor('收货完成', () => data('phase'), (phase) => phase === 'done');
   await checkpoint(`第${round}轮收货`, { entries: entries.map(({ id: sampleId, quantity, note }) => ({ id: sampleId, quantity, note })) });
 }
 
@@ -199,8 +223,9 @@ async function detail(id) {
 
 async function closeException(id) {
   await detail(id);
-  ide('automation_viewport_action', ['--project', project, '--action', 'pageScrollTo', '--scroll-top', '420']);
-  nativePageClick('/pages/sample-detail/index', 0.823, 0.488);
+  const open = data('exceptions').filter((row) => row.sampleId === id && row.kind === 'quantity' && row.status === 'open');
+  if (open.length !== 1) throw new Error('未找到本次样品唯一的待结数量差异');
+  await tap(`.close-exception[data-id="${open[0].id}"]`);
   await nativeDialogInput('填写实际处理结果', '补收已齐，数量差异已处理');
   await nativeDialogClick('填写实际处理结果', 0.91, 0.53);
   const exceptions = await waitFor('差异结案', () => data('exceptions'), (rows) => rows && rows.length && rows.every((row) => row.status === 'resolved'));
@@ -209,10 +234,13 @@ async function closeException(id) {
 
 async function dispose(id, groups) {
   await detail(id);
-  ide('automation_viewport_action', ['--project', project, '--action', 'pageScrollTo', '--scroll-top', '420']);
   for (const group of groups) {
     for (const unitId of group.unitIds) await tap(`.menu-row[data-id="${unitId}"]`);
-    nativePageClick('/pages/sample-detail/index', 0.84, 0.333);
+    const selected = data('units').filter((unit) => unit.selected).map((unit) => unit.id);
+    if (selected.length !== group.unitIds.length || !group.unitIds.every((unitId) => selected.includes(unitId))) {
+      throw new Error('待处置单件与本次选项不一致');
+    }
+    await tap('#dispose-units');
     const option = { consumed: '消耗', returned: '退样', scrapped: '报废' }[group.action];
     await nativeDialogClick(`处置 ${group.unitIds.length} 件实物`, 0.86, group.action === 'consumed' ? 0.654 : group.action === 'returned' ? 0.703 : 0.752);
     await nativeDialogInput('填写处置原因', `E2E${group.action}验证，仅处理验收实物`);
@@ -310,17 +338,17 @@ function recordInterruption(signal) {
     await checkpoint('隔离目标与运行前基线已核对', { startRevision: before.revision });
     await navigate('/pages/samples/index');
     const a = await createSample('A', 5);
-    await shipSample('A');
+    await shipSample('A', a.id);
     const b = await createSample('B', 2);
     if (a.parcelId !== b.parcelId) throw new Error('同运单未合并为同一包裹');
     await checkpoint('分包合寄', { parcelId: b.parcelId, sampleIds: created });
-    await shipSample('B');
-    await receive([{ id: a.id, index: 0, quantity: 2, note: '首批少收3件' }, { id: b.id, index: 1, quantity: 1, note: '首批少收1件' }], 1);
+    await shipSample('B', b.id);
+    await receive([{ id: a.id, quantity: 2, note: '首批少收3件' }, { id: b.id, quantity: 1, note: '首批少收1件' }], 1);
     const firstA = await detail(a.id);
     const firstB = await detail(b.id);
     if (firstA.stockQuantity !== 2 || firstA.remainingQuantity !== 3 || firstB.stockQuantity !== 1 || firstB.remainingQuantity !== 1) throw new Error('首批分次收货数量不符');
     await checkpoint('首批库存与差异', { a: { stock: firstA.stockQuantity, remaining: firstA.remainingQuantity }, b: { stock: firstB.stockQuantity, remaining: firstB.remainingQuantity } });
-    await receive([{ id: a.id, index: 0, quantity: 3 }, { id: b.id, index: 1, quantity: 1 }], 2);
+    await receive([{ id: a.id, quantity: 3 }, { id: b.id, quantity: 1 }], 2);
     const fullA = await detail(a.id);
     const fullB = await detail(b.id);
     if (fullA.stockQuantity !== 5 || fullB.stockQuantity !== 2 || fullA.remainingQuantity || fullB.remainingQuantity) throw new Error('补收后数量不符');
@@ -329,10 +357,11 @@ function recordInterruption(signal) {
     await closeException(b.id);
     await navigate('/pages/samples/index');
     await tap('.nav-item[data-tab="workbench"]');
-    await tap('.menu-row[data-id="shelf-a"]');
-    const shelfStock = data('shelves[0].stockQuantity');
+    await tap(`.menu-row[data-id="${receiptShelfId}"]`);
+    const shelfStock = data('shelves').find((row) => row.id === receiptShelfId)?.stockQuantity;
+    const startingStock = before.state.units.filter((unit) => unit.shelfId === receiptShelfId && unit.status === 'stored').length;
     const visible = data('filtered').map((row) => row.id);
-    if (shelfStock !== 7 || !visible.includes(a.id) || !visible.includes(b.id)) throw new Error('货架查找与在库数量不符');
+    if (shelfStock !== startingStock + 7 || !visible.includes(a.id) || !visible.includes(b.id)) throw new Error('货架查找与在库数量不符');
     await checkpoint('上架与货架查找', { shelf: 'A-01', stock: shelfStock, sampleIds: visible });
     await dispose(a.id, [
       { action: 'consumed', unitIds: [fullA.units[0].id] },

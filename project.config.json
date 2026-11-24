@@ -27,6 +27,7 @@
       { "type": "folder", "value": "tools" },
       { "type": "folder", "value": ".multica" },
       { "type": "file", "value": "AGENTS.md" },
+      { "type": "file", "value": "样品仓储_小程序UI演示_V1.pdf" },
       {
         "type": "folder",
         "value": ".cloudbase"

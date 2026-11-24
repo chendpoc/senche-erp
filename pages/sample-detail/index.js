@@ -3,24 +3,27 @@ const { toast, confirm, backToList } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage } = require('../../services/page-utils');
 Page(guardPage({
-  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '样品档案' }, { value: 'logistics', label: '寄样物流' }, { value: 'history', label: '操作记录' }] },
+  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
-  onLoad(options) { this.id = options.id; this.unitId = options.unitId || ''; if (options.saved) toast('样品资料已保存'); },
+  onLoad(options) {
+    this.id = options.id;
+    this.unitId = options.unitId || '';
+    this.showCreatedQr = options.saved === 'created';
+    if (options.saved) toast('样品资料已保存');
+  },
   async onShow() { await this.refresh(); },
   async refresh() {
+    const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let result;
     try { result = await api.getSample(this.id); }
     catch (error) {
-      if (!this.unloaded && ['IDENTITY', 'MEMBERSHIP'].includes(error.code)) {
-        this.invalidateTracking();
-        this.setData({ sample: null, units: [], logs: [], receipts: [], exceptions: [], user: {} });
-      }
+      if (this.unloaded || revision !== this.refreshRevision) return;
+      if (['IDENTITY', 'MEMBERSHIP'].includes(error.code)) this.clearDetail();
       throw error;
     }
-    if (this.unloaded) return;
+    if (this.unloaded || revision !== this.refreshRevision) return;
     if (!result) {
-      this.invalidateTracking();
-      this.setData({ loading: false, sample: null, units: [], logs: [], receipts: [], exceptions: [], user: {} });
+      this.clearDetail();
       return;
     }
     const { sample } = result;
@@ -41,7 +44,23 @@ Page(guardPage({
     timeline.push({ title: '待寄出', text: `${sample.ownerName}已填报寄样信息`, time: sample.createdAt });
     // 清掉不属于当次运单的旧回包后再渲染，避免旧轨迹跟新运单同屏
     this.settleTracking(sample);
-    this.setData({ ...result, timeline, tabs: [{value:'archive',label:'样品档案'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'寄样物流'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    const stockShelves = [...new Set(result.units.filter((unit) => unit.status === 'stored').map((unit) => unit.shelfName).filter(Boolean))];
+    const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
+    const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
+    this.setData({ ...result, error: '', timeline, stockLocation, coverUrl, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    if (this.showCreatedQr) {
+      this.showCreatedQr = false;
+      await this.openCode();
+    }
+  },
+  clearDetail() {
+    this.refreshRevision = (this.refreshRevision || 0) + 1;
+    this.invalidateTracking();
+    this.clearCode();
+    this.detailScope = '';
+    this.pendingDetail = null;
+    this.setData({ loading: false, error: '', sample: null, user: {}, units: [], receipts: [], exceptions: [], shelves: [],
+      logs: [], timeline: [], stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '' });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
   // 并递增代次让在途请求作废，旧回包无论成功还是失败都不得落到新票或已失权的页面上
@@ -146,8 +165,7 @@ Page(guardPage({
       const result = await api.getSample(this.id);
       if (this.unloaded) return;
       if (!result?.user || result.user.id !== operation.userId || result.detailScope !== operation.scope) {
-        this.setData({ sample: null, user: {}, units: [], logs: [], retryWrite: false });
-        this.pendingDetail = null;
+        this.clearDetail();
         toast('成员身份或仓库已变化，请重新打开档案');
         return;
       }
@@ -157,9 +175,8 @@ Page(guardPage({
     } catch (error) {
       if (this.unloaded) return;
       if (['MEMBERSHIP', 'IDENTITY', 'SCOPE'].includes(error.code)) {
-        this.setData({ sample: null, user: {}, units: [], logs: [] });
-      }
-      if (dispatched && ['REJECTED', 'CAPACITY'].includes(error.code) && !this.data.retryWrite) {
+        this.clearDetail();
+      } else if (dispatched && ['REJECTED', 'CAPACITY'].includes(error.code) && !this.data.retryWrite) {
         this.clearDetailOperation(operation);
       } else {
         this.setData({ retryWrite: true });
@@ -250,6 +267,9 @@ Page(guardPage({
   },
   copyCode() { wx.setClipboardData({ data: this.data.sample.code }); },
   copyTracking() { wx.setClipboardData({ data: this.data.sample.trackingNo }); },
+  clearCover(e) {
+    if (e.currentTarget.dataset.src === this.data.coverUrl) this.setData({ coverUrl: '' });
+  },
   previewImage(e) { const urls = this.data.sample.imageUrls || this.data.sample.images; wx.previewImage({ current: urls[e.currentTarget.dataset.index], urls }); },
   openCard() { this.setData({ cardVisible: true }); },
   closeCard() { this.setData({ cardVisible: false }); },
@@ -261,6 +281,11 @@ Page(guardPage({
     return this.loadSampleQr();
   },
   closeCode() { this.setData({ codeVisible: false }); },
+  clearCode() {
+    this.showCreatedQr = false;
+    this.qrRevision = (this.qrRevision || 0) + 1;
+    this.setData({ codeVisible: false, qrPayload: '', qrPending: false, qrError: '' });
+  },
   retryCode() { return this.loadSampleQr(); },
   async loadSampleQr() {
     if (this.unloaded) return;

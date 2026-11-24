@@ -129,7 +129,7 @@ const handler = createHandler({
   },
   async temporaryUrls(fileList) {
     const result = await cloud.getTempFileURL({ fileList });
-    const urls = new Map(result.fileList.map((item) => [item.fileID, item.tempFileURL]));
+    const urls = new Map(result.fileList.filter((item) => item.status === 0).map((item) => [item.fileID, item.tempFileURL]));
     return fileList.map((id) => urls.get(id) || '');
   },
   async getPhoneNumber(code) {

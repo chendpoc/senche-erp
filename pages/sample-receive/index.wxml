@@ -120,6 +120,7 @@
       >
         <view class="row entry-head">
           <t-checkbox
+            id="receipt-select-{{index}}"
             icon="rectangle"
             value="{{item.id}}"
             checked="{{item.checked}}"
@@ -145,6 +146,7 @@
       <view class="footer-actions">
         <view class="grow">已选 <text class="link">{{selectedCount}}</text> 条</view>
         <t-button
+          id="receipt-open"
           theme="primary"
           disabled="{{!selectedCount || saving || !shelves.length || phase !== 'edit'}}"
           loading="{{saving}}"
@@ -225,6 +227,7 @@
                         bind:change="stepQuantity"
                       />
                       <input
+                        id="receipt-count-{{index}}"
                         class="receipt-number"
                         type="digit"
                         placeholder="—"
@@ -250,6 +253,7 @@
                 <view class="receipt-shelf">
                   <text class="receipt-label">分配入库货架<text class="required">*</text></text>
                   <view
+                    id="receipt-shelf-{{index}}"
                     class="picker-value receipt-shelf-value"
                     aria-role="button"
                     aria-label="{{item.name}}入库货架"
@@ -276,6 +280,7 @@
                   >*</text>
                 </view>
                 <t-textarea
+                  id="receipt-comment-{{index}}"
                   t-class="receipt-textarea"
                   t-class-textarea="{{selectedCount > 1 ? 'receipt-textarea-input receipt-textarea-input-batch' : 'receipt-textarea-input'}}"
                   bordered
@@ -337,6 +342,7 @@
           scroll-y
         >
           <t-radio-group
+            id="receipt-shelf-options"
             value="{{shelfChoice}}"
             options="{{shelves}}"
             keys="{{shelfKeys}}"

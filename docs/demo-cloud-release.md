@@ -14,6 +14,8 @@
 
 ## 在唯一仓库根准备固定版本
 
+根目录的设计参考文件 `样品仓储_小程序UI演示_V1.pdf` 可以保留在本机。构建与上传都排除此文件。验收时在同一根项目依次核对七项发布身份、新建一条带图样品、退出重进预览图片、扫描并回读同一样品 ID。
+
 ```sh
 npm --prefix tools ci --ignore-scripts
 node --experimental-strip-types scripts/root-release.mts prepare demo "$(git rev-parse HEAD)"

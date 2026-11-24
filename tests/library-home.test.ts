@@ -1,0 +1,121 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { runInNewContext } = require('node:vm');
+const { parseTemplate } = require('../tools/quality/wxml.mts');
+
+type Scope = Record<string, unknown>;
+type Node = { kind: string; name: string; value: string; attrs: { name: string; value: string }[]; children: Node[] };
+type Tag = { name: string; attrs: Record<string, string>; scope: Scope; content: string };
+const template = (path: string): Node[] => parseTemplate(readFileSync(require.resolve(path), 'utf8'));
+const home = template('../pages/samples/index.wxml');
+const card = template('../components/sample-card/index.wxml');
+const expression = (binding: string, scope: Scope) => runInNewContext(binding.slice(2, -2), scope);
+const value = (binding: string, scope: Scope) => binding.startsWith('{{') ? expression(binding, scope) : binding;
+
+// Follow the WXML branches and lists before inspecting event bindings. Searching the source alone
+// matches controls inside the other role's screen and popups that haven't been opened.
+function visibleTags(nodes: Node[], scope: Scope, templates = new Map(
+  nodes.filter((node) => node.name === 'template').flatMap((node) =>
+    node.attrs.filter((attr) => attr.name === 'name').map((attr) => [attr.value, node.children] as const)),
+)): Tag[] {
+  const tags: Tag[] = [];
+  let matched = false;
+  for (const node of nodes) {
+    if (node.kind !== 'element') continue;
+    const attrs = Object.fromEntries(node.attrs.map(({ name, value }) => [name.replace(/^:/, ''), value]));
+    if (node.name === 'template' && attrs.name) continue;
+    const loop = attrs['wx:for'];
+    const contexts = loop
+      ? expression(loop, scope).map((item: unknown) => ({ ...scope, [attrs['wx:for-item'] || 'item']: item }))
+      : [scope];
+    for (const context of contexts) {
+      if ('wx:if' in attrs) matched = false;
+      if (('wx:elif' in attrs || 'wx:else' in attrs) && matched) continue;
+      const condition = attrs['wx:if'] || attrs['wx:elif'];
+      if (condition && !expression(condition, context)) continue;
+      matched = true;
+      if (node.name === 't-popup' && !expression(attrs.visible, context)) continue;
+      const content = node.children.filter((child) => child.kind === 'text').map((child) => child.value).join('');
+      tags.push({ name: node.name, attrs, scope: context, content });
+      tags.push(...visibleTags(templates.get(attrs.is) || node.children, context, templates));
+    }
+  }
+  return tags;
+}
+
+const sample = { id: 'sample', name: '保温杯', code: 'SP-15', ownerName: '现负责人', submitterName: '最初提交人', quantity: 17 };
+const runtime = globalThis as unknown as Record<string, unknown>;
+type PageDefinition = {
+  data: Scope;
+  changeTab(event: { currentTarget: { dataset: { tab: string } } }): void;
+  receive(): void;
+  showLogs(): void;
+};
+let definition: PageDefinition;
+runtime.Page = (page: PageDefinition) => { definition = page; };
+require('../pages/samples/index.ts');
+
+function screen(role: string, tab = 'library') {
+  return visibleTags(home, {
+    ...definition.data, user: { id: 'user', name: '测试员', role }, tab, loading: false,
+    filtered: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
+  });
+}
+
+const bound = (tags: Tag[], action: string) => tags.some(({ attrs }) =>
+  Object.entries(attrs).some(([key, value]) => key.startsWith('bind') && value === action));
+
+for (const role of ['admin', 'buyer']) {
+  test(`${role} opens the searchable compact library with role-appropriate actions`, () => {
+    const tags = screen(role);
+    const cards = tags.filter(({ name }) => name === 'sample-card');
+    assert.equal(cards.length, 1);
+    assert.ok('compact' in cards[0].attrs, 'library results must use the compact sample card');
+    assert.equal(expression(cards[0].attrs.sample, cards[0].scope).id, sample.id);
+    assert.equal(cards[0].attrs['bind:open'], 'openSample');
+    const adminView = cards[0].attrs['admin-view'];
+    assert.equal(Boolean(adminView && expression(adminView, cards[0].scope)), role === 'admin');
+    for (const action of ['openScan', 'search', 'openCategories', 'pickStatus', 'toggleMine', 'addSample']) {
+      assert.ok(bound(tags, action), `missing library action: ${action}`);
+    }
+    for (const action of ['receive', 'showLogs']) assert.equal(bound(tags, action), role === 'admin', action);
+    for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.ok(!bound(tags, action), action);
+    assert.ok(!bound(tags, 'findCode'), 'inventory overview must stay off the library home');
+    const workbench = screen(role, 'workbench');
+    assert.ok(bound(workbench, 'findCode'), 'inventory overview is reachable in the workbench');
+    for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.equal(bound(workbench, action), role === 'admin', action);
+  });
+}
+
+test('administrator library actions open the receiving page, logs, workbench, and profile', () => {
+  const tags = screen('admin');
+  const page = { ...definition, data: { ...definition.data }, setData(patch: Scope) { Object.assign(this.data, patch); } };
+  let destination = '';
+  runtime.wx = { navigateTo({ url }: { url: string }) { destination = url; }, pageScrollTo() {} };
+  for (const action of ['receive', 'showLogs'] as const) {
+    assert.ok(bound(tags, action), action);
+    page[action]();
+  }
+  assert.equal(destination, '/pages/sample-receive/index');
+  assert.equal(page.data.logsVisible, true);
+  for (const tab of ['workbench', 'profile']) {
+    const control = tags.find(({ attrs, scope }) => attrs.bindtap === 'changeTab' && value(attrs['data-tab'] || '', scope) === tab);
+    assert.ok(control, `missing visible ${tab} control`);
+    page.changeTab({ currentTarget: { dataset: { tab: value(control.attrs['data-tab'], control.scope) } } });
+    assert.equal(page.data.tab, tab);
+  }
+});
+
+test('compact cards distinguish original submitter, quantity and archived physical stock by role', () => {
+  function cardText(adminView: boolean, deleted: boolean) {
+    const tags = visibleTags(card, { sample: { ...sample, deleted }, compact: true, adminView, imageSrc: '', shelfText: '', compactStatus: '已入库' });
+    return tags.map(({ content, scope }) => content.replace(/{{[^{}]+}}/g, (binding) => expression(binding, scope))).join(' ');
+  }
+  assert.match(cardText(true, false), /最初提交人/);
+  assert.match(cardText(true, false), /17/);
+  assert.doesNotMatch(cardText(true, false), /已归档/);
+  assert.match(cardText(true, true), /已归档.*库存/);
+  assert.match(cardText(false, false), /现负责人/);
+  assert.doesNotMatch(cardText(false, true), /最初提交人|已归档/);
+});

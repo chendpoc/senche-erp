@@ -1,4 +1,5 @@
 const warehouse = require('../../services/warehouse-api');
+const { sampleThumbnail } = require('../../services/page-utils');
 
 const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
 const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
@@ -58,7 +59,7 @@ function projectCard(sample, shelf, shelfNames) {
     statusLabel: sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
     stock: shelf ? storedUnits.length : (sample.stockQuantity ?? 0),
     locations: Array.from(locations.values()).join('、') || '—',
-    image: sample.images?.[0] || '',
+    image: sampleThumbnail(sample),
     archived: sample.archived,
   };
 }
@@ -142,7 +143,7 @@ Page({
     this.setData({ state: 'loading', message: '', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
       typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
     try {
-      const snapshot = await warehouse.getSnapshot();
+      const snapshot = await warehouse.getSnapshot({ thumbnails: true });
       if (revision !== this._revision) return;
       if (!snapshot?.user?.id) throw Object.assign(new Error('身份缺失'), { code: 'IDENTITY' });
       if (!['admin', 'buyer'].includes(snapshot.user.role)) throw Object.assign(new Error('没有仓库权限'), { code: 'MEMBERSHIP' });
@@ -199,6 +200,14 @@ Page({
 
   onKeywordChange(event) { this.updateFilter('keyword', String(event.detail.value || '')); },
   onKeywordClear() { this.updateFilter('keyword', ''); },
+  onThumbnailError(event) {
+    const { id, src } = event.currentTarget.dataset;
+    const sample = this._scope?.byId.get(id);
+    if (sample && src && src === sampleThumbnail(sample)) {
+      sample.thumbnailUrl = '';
+      this.renderResults();
+    }
+  },
   onStatusChange(event) { this.updateFilter('status', STATUS_OPTIONS[event.detail.value]?.value || ''); },
   onShelfChange(event) { this.updateFilter('shelf', this.data.shelfOptions[event.detail.value]?.value || ''); },
   onOwnerChange(event) { this.updateFilter('owner', this.data.ownerOptions[event.detail.value]?.value || ''); },
