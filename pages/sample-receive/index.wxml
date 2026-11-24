@@ -347,7 +347,14 @@
       close-btn
     >
       <view class="shelf-panel">
-        <view class="popup-title">选择入库货架</view>
+        <view class="shelf-handle"></view>
+        <view class="shelf-head">
+          <view class="popup-title">选择货架</view>
+          <navigator
+            class="link shelf-manage"
+            url="/pages/shelves/index"
+          >管理货架 ›</navigator>
+        </view>
         <scroll-view
           class="shelf-options"
           scroll-y
@@ -355,22 +362,45 @@
           <t-radio-group
             id="receipt-shelf-options"
             value="{{shelfChoice}}"
-            options="{{shelves}}"
-            keys="{{shelfKeys}}"
             bind:change="stageShelf"
-          />
+          >
+            <t-radio
+              wx:for="{{shelves}}"
+              wx:key="id"
+              value="{{item.id}}"
+              icon="circle"
+              placement="left"
+              borderless
+              t-class="shelf-option {{shelfChoice === item.id ? 'shelf-selected' : ''}}"
+            >
+              <view
+                slot="label"
+                class="shelf-label"
+              >
+                <text>{{item.name}} 货架</text>
+                <text
+                  wx:if="{{shelfChoice === item.id}}"
+                  class="selection-badge"
+                >当前选择</text>
+                <text
+                  wx:elif="{{!item.count && !item.stockQuantity}}"
+                  class="empty-badge"
+                >空架</text>
+              </view>
+              <text slot="content">关联 {{item.count}} 条档案 · 在库 {{item.stockQuantity}} 件</text>
+            </t-radio>
+          </t-radio-group>
         </scroll-view>
-        <navigator
-          class="link shelf-manage"
-          url="/pages/shelves/index"
-        >管理货架</navigator>
+        <view class="shelf-hint">点击“确定”仅将货架位置回填至草单，入库尚未提交</view>
         <view class="shelf-buttons">
           <t-button
+            block
             variant="outline"
             bind:tap="cancelShelf"
           >取消</t-button>
           <t-button
             id="receipt-confirm-shelf"
+            block
             theme="primary"
             disabled="{{!shelfChoice}}"
             bind:tap="confirmShelf"
