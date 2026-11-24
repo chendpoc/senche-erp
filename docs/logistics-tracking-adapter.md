@@ -53,7 +53,7 @@ node --test "tests/**/*.test.{js,ts}"   # 与 CI 的 business-regression 同款�
 1. 删除并重建 `build/tracking-function/`（`.gitignore` 已覆盖 `build/`）；
 2. 用 `tools/node_modules` 里锁定的 tsc 按 `tools/tsconfig.tracking-package.json` 编译；
 3. 把函数目录现有入口与配置（`index.js`、`handler.js`、`warehouse.js`、`membership.js`、`photo-upload.js`、`config.json`、`package.json`、`demo-release.json`）复制进包，`tracking/` 只放编译产物；
-4. 加载**编译产物**（不是源码），用合成夹具和注入的替身传输跑冒烟：命中已签收轨迹、回包不含完整运单号、缺核验字段前置拒绝且零出站；再核对部署包里的 `index.js` 能解析到 `./tracking`，且编译产物里带着额度函数。
+4. 加载**编译产物**（不是源码），用合成夹具和注入的替身传输跑冒烟：命中已签收轨迹、回包不含完整运单号、缺核验字段前置拒绝且零出站；再核对部署包里的 `index.js` 能解析到 `./tracking`，并验证额度首建、冷却、上限和坏记录拒绝。
 
 2026-11-24 在本机（macOS，Node 24.18.0）实际输出：
 
@@ -62,7 +62,7 @@ built build/tracking-function
 compiled modules 13
 copied function files 8: config.json, demo-release.json, handler.js, index.js, membership.js, package.json, photo-upload.js, warehouse.js
 rewritten require .ts -> .js 6
-smoke FOUND delivered 4 events · 无效轨迹 UPSTREAM_ERROR/NO_VALID_TRACE · 前置拒绝零出站 · 部署包可解析 tracking · 额度已接线
+smoke FOUND delivered 4 events · 无效轨迹 UPSTREAM_ERROR/NO_VALID_TRACE · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量/坏记录均拒绝）
 ```
 
 同日 Windows（Node 24.21.0）在 11 模块的上一版上输出 `compiled modules 11`、`rewritten require .ts -> .js 5`，冒烟结论一致；两批之间的差异只是新增模块与新增的两条冒烟断言。
@@ -157,7 +157,7 @@ return reply;
 | 承运商未登记（含「其他快递」） | `UNSUPPORTED_CARRIER` | `carriers.ts` 的映射表 |
 | 承运商要求面单核验字段 | `VERIFICATION_REQUIRED` | 同表；页面尚无采集授权与入口 |
 | 额度集合未开通（未注入额度存储） | `PROVIDER_NOT_CONFIGURED` | `index.js` 的 `SENCHE_TRACKING_QUOTA_COLLECTION`；缺省不注入，宁可报未开通也不裸奔 |
-| 额度存储读/写异常、快照形状不对、CAS 重试耗尽 | `LIMITER_UNAVAILABLE` | `quota-store.ts`；零出站、零写入 |
+| 额度存储读/写异常、快照损坏、CAS 重试耗尽 | `LIMITER_UNAVAILABLE` | `quota-store.ts`；零出站，坏快照不尝试写入 |
 | 额度条目或额度文档字节到顶 | `CAPACITY` | `limiter.ts` / `quota-store.ts`；不淘汰仍有效的记录 |
 | 供应商日/月总额度到顶 | `PROVIDER_QUOTA` | `SENCHE_TRACKING_PROVIDER_DAILY_LIMIT` / `_MONTHLY_LIMIT` |
 
@@ -183,12 +183,12 @@ commit(revision, quota) → boolean               同一份文档的 revision CA
 | 供应商日/月总额度（`providerDailyLimit` / `providerMonthlyLimit`） | 默认 0（仅计数），按套餐用 `SENCHE_TRACKING_PROVIDER_DAILY_LIMIT` / `SENCHE_TRACKING_PROVIDER_MONTHLY_LIMIT` 打开 | 与租约、成员窗口在同一次 CAS 里递增，跨日/跨月各自归零 |
 
 - **容量不足一律拒绝出站，不淘汰仍有效的记录。** 上一版在 60 条租约 / 200 个成员时删除「最接近到期」的条目，被复审复现为同票冷却与成员窗口一起失效（61 个成员各查一票后，第一票又能再出站一次，累计 62 次出站）。现在条目满了就是 `CAPACITY`，已有租约与窗口原样保留到自然到期。
-- **存储异常停止出站。** `read`/`commit` 抛错、快照 `revision` 形状不对、CAS 重试耗尽都返回 `LIMITER_UNAVAILABLE`，零出站、零写入；额度集合未开通（`SENCHE_TRACKING_QUOTA_COLLECTION` 未配置）时根本不注入存储，按 `PROVIDER_NOT_CONFIGURED` 处理，不会静默跳过限流。
+- **存储异常停止出站。** `read`/`commit` 抛错、快照形状损坏或 CAS 重试耗尽，都返回 `LIMITER_UNAVAILABLE`。额度集合未开通（`SENCHE_TRACKING_QUOTA_COLLECTION` 未配置）时根本不注入存储，按 `PROVIDER_NOT_CONFIGURED` 处理。
 - **供应商总额度是预留但可执行的。** 计数一直在写（`provider.dayCount` / `provider.monthCount`），配置环境变量后到顶即 `PROVIDER_QUOTA`；因为与租约、成员窗口在同一次 CAS 里递增，不会出现「两个实例各自读到余额都够」的超发。
 - 租约键是包裹（`parcelId`），不是样品：同一包裹的两个样品共用一张票，也共用一条冷却。
 - 只有放行才写额度文档：被限流、被容量挡住或前置拒绝的请求既不占用额度，也不延长已有冷却。
 - 上游失败（超时、非 200、全无效轨迹）**保留租约**：那一次已经出站、可能已计费，不能让页面按钮变成免费重试；出站后被撤权、交接或换票而丢弃回包时同样**不归还额度**。
-- 额度记录按形状容错：坏条目按不存在处理，宁可多放一次也不把坏值当成有效租约。
+- 只有额度文档尚未创建时，读取才返回 `{ revision: 0, quota: null }`，由首次放行以固定文档 ID 原子创建。已有文档必须是正整数 revision 和完整的租约、成员窗口及供应商计数；损坏记录零写入、零出站，不删坏条目、不重置计数。后续 CAS 整体替换 `quota` 字段，确保过期键不会留在存储中。
 
 #### 为什么从仓库文档搬出来：容量与 CAS 竞争
 
@@ -273,7 +273,7 @@ commit(revision, quota) → boolean               同一份文档的 revision CA
 - 传输层抛错按类型归类：`AbortError`、`TimeoutError`、`ETIMEDOUT`、`ESOCKETTIMEDOUT`、`ABORT_ERR` → `UPSTREAM_TIMEOUT`；其余 → `UPSTREAM_ERROR`，`providerCode` 取错误码或错误名（截断 20 字符）。
 - 适配层再用 `raceTimeout` 兜一层超时（默认 3000 ms，环境变量可调，限制在 1000–8000 ms），因为云上 socket 超时信号可能先返回别的错误。超时后传输层结果被丢弃，不重试。
 - 非 200、JSON 解析失败、解析后结构不合法都归 `UPSTREAM_ERROR`，`providerCode` 分别为 `HTTP_<code>`、`BAD_JSON`、`BAD_SHAPE`；供应商给了轨迹但全部不可校验时 `providerCode` 为 `NO_VALID_TRACE`。
-- 同一请求只出站一次。限流、冷却与 `retryAfterSeconds` 如今已由 `limiter.ts` 接在 `handler.js` 上：同票 30 分钟冷却、成员 10 分钟 10 次、跨实例共用仓库文档。快递100 的「24 小时不超过 48 次」尚未单独计数，按成员窗口与同票冷却间接约束，套餐确认后再收紧。
+- 同一请求只出站一次。限流、冷却与 `retryAfterSeconds` 由 `limiter.ts` 接在 `handler.js` 上：同票 30 分钟冷却、成员 10 分钟 10 次、跨实例共用独立额度文档。快递100 的「24 小时不超过 48 次」尚未单独按票计数，套餐确认后再收紧。
 
 ## 轨迹归一化
 
@@ -299,22 +299,22 @@ commit(revision, quota) → boolean               同一份文档的 revision CA
 | 出站期间撤权 / 交接 / 换票仍返回旧结果 | 延迟假供应商下把成员停用、置 `handoverPending`、替换运单号，三种情况均返回 `ok=true` | 回包前用同一份 `trackingTarget` 按最新文档复核，失效结果丢弃；已用额度保留 | 「出站期间成员被停用…」「出站期间包裹被交接…」「出站期间运单被换掉…」「出站期间被撤权时，连失败回包也要按最新权限丢弃」 |
 | 页面在换票或失权后仍写入在途回包 | 换票后旧结果显示在新运单旁；交接失权、成员停用后旧结果仍写回 `data.tracking` | 页面按查询代次 + 当前票（承运商 / 运单号 / 可见范围）核对，成功与失败回包都要过这一关；刷新时票变了就作废在途请求并解锁按钮 | 「an in-flight courier reply cannot land…after the ticket changes」「…dropped when handover removes the visible range」「…dropped when the member is revoked」「a late failure after the ticket changes…」「refreshing the same ticket keeps the in-flight query」 |
 
-复审附带的 12 项复现脚本（`review-e822-extra.test.js`）没有被直接放进仓库：其中的用例按上面的归属改写进 `tests/tracking-quota.test.ts`、`tests/tracking-integration.test.ts`、`tests/pages.test.js`，走各自套件已有的替身与断言风格，避免再引入一份只在特定 SHA 上成立的临时文件。
+复审的复现按归属纳入 `tests/tracking-quota.test.ts`、`tests/tracking-integration.test.ts` 和 `tests/tracking-page.test.ts`。第二轮复现覆盖字符串租约、字符串供应商日计数及空详情刷新，并断言坏额度不触发 CAS 或出站、空详情立即清空轨迹并解锁、迟到回包不会覆盖后续查询。
 
 ## 测试
 
 ```sh
 node --test "tests/**/*.test.{js,ts}"      # 全量业务回归
 node --test tests/tracking-adapter.test.ts # 只跑适配层
-node --test tests/tracking-quota.test.ts tests/tracking-integration.test.ts  # 只跑额度与接线
+node --test "tests/tracking-{quota,integration,page}.test.ts" # 额度、接线与页面
 ```
 
-`sh scripts/test-business.sh` 全量业务回归在本机（macOS，Node 24.18.0，已装 `tools/` 依赖）**298 项、298 通过、0 失败、0 跳过**；未装 `tools/` 依赖时，`tests/sample-qr.test.ts` 里需要参考解码器的 2 项会跳过（与物流无关）。其中：
+`sh scripts/test-business.sh` 跑全量业务回归。未装 `tools/` 依赖时，`tests/sample-qr.test.ts` 里需要参考解码器的 2 项会跳过（与物流无关）。物流用例分为：
 
 - `tests/tracking-adapter.test.ts` 20 项（适配层：契约、签名、状态、轨迹归一化、失败分类）。
-- `tests/tracking-quota.test.ts` 16 项（额度与租约：窗口、冷却、坏记录容错、容量失败关闭、供应商总额度、独立额度文档的 CAS 与故障注入）。
-- `tests/tracking-integration.test.ts` 19 项（接线：鉴权与可见范围、零出站零写入、仓库文档零写入、独立额度文档、同票并发、容量与存储异常、供应商额度、回包前复核、失败归类、回包与诊断脱敏）。
-- `tests/pages.test.js` 新增 8 项（快递签收与仓储核收分开展示、失败不回落旧结果、本地原型明确报未开通、换票 / 失权 / 停用 / 迟到失败四种在途作废、同票刷新不作废）。
+- `tests/tracking-quota.test.ts`：首次初始化、窗口、冷却、坏记录与容量失败关闭、供应商总额度、独立额度文档的 CAS 与故障注入。
+- `tests/tracking-integration.test.ts`：鉴权与可见范围、拒绝时零出站零写入、独立额度文档、同票并发、回包前复核、失败归类、回包与诊断脱敏。
+- `tests/tracking-page.test.ts`：快递签收与仓储核收分开展示、失败不回落旧结果、未开通、换票 / 失权 / 停用 / 空详情后作废旧请求，同票正常刷新保留在途查询。
 
 接线批次全部用在 `handler.js` 上注入的假供应商（假的 `http` 传输）与内存额度替身（`createMemoryQuotaStore()`，与集合实现同一 `read`/`commit` 契约）跑，没有真实出站、没有真实集合写入；同一票的并发用例是两个 handler 实例共用一份额度替身，验证只有一个能提交租约、只有一次出站，且仓库文档 revision 不变。
 

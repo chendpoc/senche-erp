@@ -19,7 +19,9 @@ function createQuotaStore(quotaCollection, documentId) {
     async read() {
       const { data } = await quotaCollection.where({ _id: documentId }).limit(1).get();
       const row = data[0];
-      return row ? { revision: row.revision, quota: row.quota } : { revision: 0, quota: null };
+      if (!row) return { revision: 0, quota: null };
+      if (row.revision === 0) throw new Error('invalid persisted quota revision');
+      return { revision: row.revision, quota: row.quota };
     },
     async commit(revision, quota) {
       if (revision === 0) {
@@ -28,7 +30,7 @@ function createQuotaStore(quotaCollection, documentId) {
         catch { return false; }
       }
       const { stats } = await quotaCollection.where({ _id: documentId, revision }).update({
-        data: { quota, revision: revision + 1 },
+        data: { quota: database.command.set(quota), revision: revision + 1 },
       });
       return stats.updated === 1;
     },

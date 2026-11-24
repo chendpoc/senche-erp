@@ -158,9 +158,17 @@ const overCapacity = await tracking.reserveQuota({ store: tight, ticket: 'cap-ti
 if (overCapacity.admitted || overCapacity.reason !== 'CAPACITY') fail(`冒烟失败：额度条目满了应拒绝，实际 ${JSON.stringify(overCapacity)}。`);
 if (tight.snapshot().quota.leases['cap-ticket-1'] === undefined) fail('冒烟失败：容量不足时不得淘汰仍有效的租约。');
 
+const damagedQuota = { ...tight.snapshot().quota, leases: { 'cap-ticket-1': { until: 'invalid' } } };
+const damaged = tracking.createMemoryQuotaStore(damagedQuota, { revision: 7 });
+const refused = await tracking.reserveQuota({ store: damaged, ticket: 'cap-ticket-1', member: 'cap-member', now: 6, limits: tightLimits });
+if (refused.admitted || refused.reason !== 'UNAVAILABLE' ||
+    JSON.stringify(await damaged.read()) !== JSON.stringify({ revision: 7, quota: damagedQuota })) {
+  fail('冒烟失败：损坏的额度记录必须拒绝且原样保留。');
+}
+
 console.log(`built ${relative(root, packageDir)}`);
 console.log(`compiled modules ${modules.length}`);
 console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
 console.log(`rewritten require .ts -> .js ${rewritten}`);
-console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量均拒绝）`);
+console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量/坏记录均拒绝）`);
 console.log('note 部署前仍需在函数目录安装依赖（wx-server-sdk），并按 docs/logistics-tracking-adapter.md 的未验项核对真实联调。');

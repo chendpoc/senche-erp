@@ -23,18 +23,17 @@ const byteLength = (value: unknown) => new TextEncoder().encode(JSON.stringify(v
 // 离线替身：本机回归、打包冒烟与本地联调用它验证与集合实现相同的 CAS 语义；
 // 生产入口注入真实集合实现（见 index.js），没注入就按「未开通」处理，不会静默跳过限流。
 function createMemoryQuotaStore(initial?: unknown, options?: { revision?: number }): MemoryQuotaStore {
-  const revision = options && Number.isSafeInteger(options.revision) ? Number(options.revision) : 0;
-  let record: { revision: number; quota: TrackingQuota } = { revision, quota: readTrackingQuota(initial) };
+  let record: QuotaRecord = { revision: options?.revision ?? (initial == null ? 0 : 1), quota: initial ?? null };
   return {
-    read: async () => ({ revision: record.revision, quota: readTrackingQuota(record.quota) }),
+    read: async () => structuredClone(record),
     commit: async (at, quota) => {
       if (at !== record.revision) return false;
-      record = { revision: at + 1, quota: readTrackingQuota(quota) };
+      record = { revision: at + 1, quota: structuredClone(quota) };
       return true;
     },
     snapshot: () => ({ revision: record.revision, quota: readTrackingQuota(record.quota) }),
     // 本地替身专用：直接写一份状态（等价于另一个写入方先把文档推进一格）
-    write: (quota) => { record = { revision: record.revision + 1, quota: readTrackingQuota(quota) }; },
+    write: (quota) => { record = { revision: record.revision + 1, quota }; },
   };
 }
 
@@ -47,10 +46,15 @@ async function reserveQuota({ store, ticket, member, now, limits = LIMITS, attem
     try { record = await store.read(); }
     catch { return { admitted: false, reason: 'UNAVAILABLE' }; }
     // 快照形状不对（读到了别的文档或被改坏）时不猜 revision：宁可拒绝出站
-    if (!record || !Number.isSafeInteger(record.revision) || record.revision < 0) {
+    if (!record || !Number.isSafeInteger(record.revision) || record.revision < 0 ||
+        record.revision === Number.MAX_SAFE_INTEGER ||
+        (record.revision === 0 ? record.quota !== null : record.quota == null)) {
       return { admitted: false, reason: 'UNAVAILABLE' };
     }
-    const admission = admitTrackingQuery({ quota: readTrackingQuota(record.quota), ticket, member, now, limits });
+    let quota: TrackingQuota;
+    try { quota = readTrackingQuota(record.quota); }
+    catch { return { admitted: false, reason: 'UNAVAILABLE' }; }
+    const admission = admitTrackingQuery({ quota, ticket, member, now, limits });
     if (!admission.admitted) return admission;
     // 字节上限在提交前判定：超了就失败关闭，不写坏文档，也不出站
     if (byteLength(admission.quota) > limits.maxQuotaBytes) return { admitted: false, reason: 'CAPACITY' };

@@ -18,7 +18,11 @@ Page(guardPage({
       throw error;
     }
     if (this.unloaded) return;
-    if (!result) { this.setData({ loading: false, sample: null }); return; }
+    if (!result) {
+      this.invalidateTracking();
+      this.setData({ loading: false, sample: null, units: [], logs: [], receipts: [], exceptions: [], user: {} });
+      return;
+    }
     const { sample } = result;
     this.detailScope = result.detailScope;
     if (this.detailScope) {

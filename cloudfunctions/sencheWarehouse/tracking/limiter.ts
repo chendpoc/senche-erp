@@ -33,14 +33,18 @@ const LIMIT_ENV = {
 const EMPTY_USAGE: TrackingProviderUsage = { day: '', dayCount: 0, month: '', monthCount: 0 };
 
 const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0;
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const record = (value: unknown): Record<string, unknown> | null =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
-const isDay = (value: unknown): value is string =>
-  typeof value === 'string' && /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/.test(value);
-const isMonth = (value: unknown): value is string =>
-  typeof value === 'string' && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(value);
+const record = (value: unknown): Record<string, unknown> | null => {
+  if (value === null || typeof value !== 'object') return null;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null ? value as Record<string, unknown> : null;
+};
+const isDay = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 const readPositive = (env: TrackingEnvironment | null | undefined, name: string) => {
   const value = Number(String((env && env[name]) || '').trim());
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
@@ -55,30 +59,36 @@ function readLimits(env: TrackingEnvironment | null | undefined): QuotaLimits {
   };
 }
 
-// 文档里的记录可能来自更早的版本或被改坏：形状不对的条目按不存在处理，
-// 只保留可以判定的部分，宁可多放行一次也不把坏值当成有效租约。
+const corrupt = (field: string) =>
+  Object.assign(new Error(`tracking quota record is malformed: ${field}`), { code: 'INVALID_QUOTA' });
+
 function readTrackingQuota(raw: unknown): TrackingQuota {
+  if (raw === undefined || raw === null) return { leases: {}, members: {}, provider: { ...EMPTY_USAGE } };
   const source = record(raw);
-  const leases: TrackingQuota['leases'] = {};
-  const members: TrackingQuota['members'] = {};
-  for (const [key, value] of Object.entries(record(source && source.leases) || {})) {
+  if (!source) throw corrupt('quota');
+  const leaseEntries = record(source.leases);
+  const memberEntries = record(source.members);
+  const usage = record(source.provider);
+  if (!leaseEntries) throw corrupt('leases');
+  if (!memberEntries) throw corrupt('members');
+  if (!usage) throw corrupt('provider');
+  const leases = Object.fromEntries(Object.entries(leaseEntries).map(([key, value]) => {
     const entry = record(value);
-    if (entry && isTime(entry.until)) leases[key] = { until: entry.until };
-  }
-  for (const [key, value] of Object.entries(record(source && source.members) || {})) {
+    if (key in Object.prototype || !entry || !isTime(entry.until)) throw corrupt('leases');
+    return [key, { until: entry.until }];
+  }));
+  const members = Object.fromEntries(Object.entries(memberEntries).map(([key, value]) => {
     const entry = record(value);
-    if (entry && isTime(entry.from) && isCount(entry.count)) {
-      members[key] = { from: entry.from, count: entry.count };
-    }
+    if (key in Object.prototype || !entry || !isTime(entry.from) || !isCount(entry.count) || entry.count === 0) throw corrupt('members');
+    return [key, { from: entry.from, count: entry.count }];
+  }));
+  const { day, month, dayCount, monthCount } = usage;
+  if (day === '' && month === '' && dayCount === 0 && monthCount === 0) {
+    return { leases, members, provider: { ...EMPTY_USAGE } };
   }
-  const usage = record(source && source.provider);
-  const provider: TrackingProviderUsage = {
-    day: usage && isDay(usage.day) ? usage.day : EMPTY_USAGE.day,
-    dayCount: usage && isCount(usage.dayCount) ? usage.dayCount : 0,
-    month: usage && isMonth(usage.month) ? usage.month : EMPTY_USAGE.month,
-    monthCount: usage && isCount(usage.monthCount) ? usage.monthCount : 0,
-  };
-  return { leases, members, provider };
+  if (!isDay(day) || month !== day.slice(0, 7) || !isCount(dayCount) || !isCount(monthCount) ||
+      dayCount === 0 || dayCount > monthCount || monthCount === Number.MAX_SAFE_INTEGER) throw corrupt('provider');
+  return { leases, members, provider: { day, month, dayCount, monthCount } };
 }
 
 const retryAfter = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 1000));

@@ -27,20 +27,62 @@ const limits = (overrides: Partial<QuotaLimits> = {}): QuotaLimits => ({ ...LIMI
 const reserve = (store: MemoryQuotaStore, ticket: string, member: string, now: number, custom?: Partial<QuotaLimits>) =>
   reserveQuota({ store, ticket, member, now, limits: limits(custom) });
 
-test('坏形状的额度记录按不存在处理，可判定的部分照常保留', () => {
+test('合法初始状态是空额度，损坏的持久记录判为不可用而不是空额度', () => {
   assert.deepEqual(readTrackingQuota(undefined), empty());
-  assert.deepEqual(readTrackingQuota('nope'), empty());
-  assert.deepEqual(readTrackingQuota([]), empty());
-  const quota = readTrackingQuota({
-    leases: { 'parcel-1': { until: NOW + 1000 }, bad: { until: 'later' }, null: null, array: [] },
-    members: { 'buyer-1': { from: NOW - 1000, count: 3 }, broken: { from: NOW, count: -1 }, nan: { from: 'x', count: 1 } },
-    provider: { day: '2026-11-24', dayCount: 7, month: '2026-13', monthCount: 'x' },
-  });
-  assert.deepEqual(quota, {
+  assert.deepEqual(readTrackingQuota(null), empty());
+  assert.deepEqual(readTrackingQuota(empty()), empty());
+  assert.deepEqual(readTrackingQuota({
     leases: { 'parcel-1': { until: NOW + 1000 } },
     members: { 'buyer-1': { from: NOW - 1000, count: 3 } },
-    provider: { day: '2026-11-24', dayCount: 7, month: '', monthCount: 0 },
+    provider: { day: '2026-11-24', dayCount: 7, month: '2026-11', monthCount: 70 },
+  }), {
+    leases: { 'parcel-1': { until: NOW + 1000 } },
+    members: { 'buyer-1': { from: NOW - 1000, count: 3 } },
+    provider: { day: '2026-11-24', dayCount: 7, month: '2026-11', monthCount: 70 },
   });
+  for (const raw of [
+    'nope', [], {}, { ...empty(), leases: null }, { ...empty(), provider: null },
+    { ...empty(), leases: { 'parcel-1': { until: String(NOW + 1000) } } },
+    { ...empty(), leases: [] },
+    { ...empty(), members: { 'buyer-1': { from: NOW, count: -1 } } },
+    { ...empty(), members: { 'buyer-1': { from: 'x', count: 1 } } },
+    { ...empty(), provider: { day: '2026-11-24', dayCount: '1', month: '2026-11', monthCount: 1 } },
+    { ...empty(), provider: { day: '2026-02-30', dayCount: 1, month: '2026-02', monthCount: 1 } },
+    { ...empty(), provider: { day: '2026-11-24', dayCount: 1, month: '2026-10', monthCount: 1 } },
+    { ...empty(), provider: { day: '', dayCount: 3, month: '', monthCount: 0 } },
+  ]) {
+    assert.throws(() => readTrackingQuota(raw), { code: 'INVALID_QUOTA' }, `应拒绝 ${JSON.stringify(raw)}`);
+  }
+});
+
+test('损坏的租约记录拒绝出站，且不覆盖原始记录', async () => {
+  const corrupt = {
+    leases: { 'parcel-1': { until: String(NOW + 30 * 60 * 1000) } },
+    members: {}, provider: { ...empty().provider },
+  };
+  const store = createMemoryQuotaStore(corrupt, { revision: 7 });
+  assert.deepEqual(await reserve(store, 'parcel-1', 'buyer-1', NOW), { admitted: false, reason: 'UNAVAILABLE' });
+  assert.deepEqual(await store.read(), { revision: 7, quota: corrupt }, '坏记录原样保留，留给人工排查');
+});
+
+test('损坏的供应商计数拒绝出站，不会把已到顶的日额度重置掉', async () => {
+  const corrupt = { leases: {}, members: {}, provider: { day: '2026-11-24', dayCount: '1', month: '2026-11', monthCount: 1 } };
+  const store = createMemoryQuotaStore(corrupt, { revision: 7 });
+  assert.deepEqual(await reserve(store, 'parcel-2', 'buyer-2', NOW, { providerDailyLimit: 1 }), {
+    admitted: false, reason: 'UNAVAILABLE',
+  });
+  assert.deepEqual(await store.read(), { revision: 7, quota: corrupt });
+});
+
+test('只有未创建的额度文档可首次初始化，已存在但缺失额度的文档不写入', async () => {
+  const missing = createMemoryQuotaStore();
+  assert.deepEqual(await missing.read(), { revision: 0, quota: null });
+  assert.deepEqual(await reserve(missing, 'parcel-1', 'buyer-1', NOW), { admitted: true, revision: 1 });
+  assert.equal(missing.snapshot().quota.provider.dayCount, 1);
+
+  const damaged = createMemoryQuotaStore(null, { revision: 7 });
+  assert.deepEqual(await reserve(damaged, 'parcel-1', 'buyer-1', NOW), { admitted: false, reason: 'UNAVAILABLE' });
+  assert.deepEqual(await damaged.read(), { revision: 7, quota: null });
 });
 
 test('放行时同时写入同票租约、成员计数与供应商用量，且不改动传入的额度', () => {

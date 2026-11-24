@@ -368,6 +368,29 @@ test('额度容量到顶时，仍在冷却的同票依旧返回限流而不是�
   assert.equal(h.calls.length, 0);
 });
 
+test('额度文档损坏时在出站前拒绝，且不覆盖坏记录', async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const empty = tracking.readTrackingQuota(undefined);
+  for (const damaged of [
+    { ...empty, leases: { 'parcel-101': { until: String(Date.now() + 30 * 60 * 1000) } } },
+    { ...empty, members: { 'buyer-1': { from: Date.now(), count: '10' } } },
+    { ...empty, provider: { day, dayCount: '1', month: day.slice(0, 7), monthCount: 1 } },
+    null,
+  ]) {
+    const store = tracking.createMemoryQuotaStore(damaged, { revision: 7 });
+    const fixture = harness({ env: { ...ENV, SENCHE_TRACKING_PROVIDER_DAILY_LIMIT: '1' }, quota: store });
+    const warehouseBefore = fixture.doc();
+    let writes = 0;
+    const commit = store.commit;
+    store.commit = (...args) => { writes += 1; return commit(...args); };
+    parity(await fixture.call(buyer, ['sample-1']), 'LIMITER_UNAVAILABLE');
+    assert.equal(fixture.calls.length, 0);
+    assert.equal(writes, 0);
+    assert.deepEqual(await store.read(), { revision: 7, quota: damaged });
+    assert.deepEqual(fixture.doc(), warehouseBefore);
+  }
+});
+
 test('额度存储读写异常时拒绝出站，不写仓库文档', async () => {
   const h = harness();
   h.quotaStore.read = async () => { throw new Error('collection unavailable'); };
