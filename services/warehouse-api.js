@@ -255,6 +255,7 @@ function pendingEntry(entry, expected) {
   return {
     v: entry.v, requestId: entry.requestId, fields: entry.fields || {}, scope: entry.scope || null,
     intent: entry.intent || '', review: entry.review || '',
+    submittedAsBuyer: entry.submittedAsBuyer === true,
     attempts: Number.isSafeInteger(entry.attempts) ? entry.attempts : 0,
     verifiable: Boolean(verifiable),
   };
@@ -275,7 +276,7 @@ api.readPendingCreate = (workspace) => {
   return pendingEntry(entry, scope);
 };
 // 写槽只记录「即将发出」：内容与意图一旦带未知结果发出就不能在此处改写
-api.savePendingCreate = ({ workspace, requestId, intent, review, fields }) => {
+api.savePendingCreate = ({ workspace, requestId, intent, review, fields, submittedAsBuyer }) => {
   const scope = pendingScope(workspace);
   if (!scope) throw new Error('无法确认当前工作区，请重新进入页面后再提交');
   const key = pendingKey(scope);
@@ -291,6 +292,7 @@ api.savePendingCreate = ({ workspace, requestId, intent, review, fields }) => {
   const entry = {
     v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
     // 同一内容的重发累加次数：内容、意图与令牌都不变才算同一次重发，便于看出该号被发送过几次
+    submittedAsBuyer: existing ? existing.submittedAsBuyer : submittedAsBuyer === true,
     attempts: sameContent ? existing.attempts + 1 : 1,
   };
   wx.setStorageSync(key, entry);

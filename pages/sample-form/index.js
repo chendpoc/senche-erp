@@ -5,12 +5,17 @@ const defaults = () => ({ typeId: '', name: '', brand: '', category: [], spec: '
 const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
-function renderPending(slot, user) {
-  const fields = slot?.fields;
-  if (!fields || maySeePrivate(user) || !(fields.cost || fields.contact || fields.sheetChange)) return slot;
-  // The frozen command stays in its original scoped receipt. Only status/closure can use it after a privilege loss.
-  const metadata = { ...slot }; delete metadata.fields;
-  return { ...metadata, restrictedReplay: true };
+function canReplay(slot, user) {
+  if (maySeePrivate(user)) return true;
+  const { cost, contact, sheetChange } = slot.fields;
+  if (cost || contact) return false;
+  if (!sheetChange) return true;
+  return user?.role === 'buyer' && slot.submittedAsBuyer === true && sheetChange.op === 'replace' &&
+    sheetChange.visibility === 'admin' && Boolean(sheetChange.fileId && sheetChange.ticket);
+}
+function renderPending(slot) {
+  if (!slot) return null;
+  return { requestId: slot.requestId, scope: slot.scope, verifiable: slot.verifiable };
 }
 function blankPrivate(form) {
   const safe = { ...form };
@@ -146,6 +151,7 @@ async function confirmScope(page, options = {}) {
     return SCOPE_CHANGED;
   }
   // 停写只挡写入：核实与结束原号必须在停写期间照常可用，否则窗口内无法收敛
+  options.onConfirmed?.(state.user);
   const paused = Boolean(state.createPaused);
   if (paused !== page.data.createPaused) page.setData({ createPaused: paused });
   if (paused && options.writing) return PAUSE_HINT;
@@ -304,13 +310,15 @@ async function resolvePending(page) {
 async function replayPending(page) {
   const pending = page.data.pending;
   if (!pending || typeof api.saveSample !== 'function') return true;
-  if (pending.restrictedReplay) { pageToast(page, '原提交含当前不可查看的字段，请核实结果或结束原号'); return true; }
-  const frozen = { fields: pending.fields, intent: pending.intent, review: pending.review || '' };
-  // 重放也是一次发送：发出前重新确认同一归属与兼容协议，停写期间保持原号不动
-  const blocked = await confirmScope(page, { writing: true });
+  const round = captureRound(page);
+  let user;
+  const blocked = await confirmScope(page, { writing: true, onConfirmed: current => { user = current; } });
   if (blocked === UNLOADED_STOP) return true;
   if (blocked) { pageError(page, blocked); return true; }
-  const round = captureRound(page);
+  if (page.formHidden || !page.data.pending || !sameRound(page, round)) return true;
+  const frozen = api.readPendingCreate(round.scope);
+  if (!frozen?.verifiable || frozen.requestId !== round.requestId) { pageToast(page, '本机原编号已变化，请重新进入后核对'); return true; }
+  if (!canReplay(frozen, user)) { pageToast(page, '原提交含当前不可查看的字段，请核实结果或结束原号'); return true; }
   let saved;
   try {
     saved = await api.saveSample(frozen.fields, '', pending.requestId, { intent: frozen.intent, review: frozen.review, scope: page.data.workspace });
@@ -417,14 +425,15 @@ async function send(page, fields) {
   let round = null;
   if (creating) {
     // 每次发送前重新确认同一归属与兼容协议：换账号、换仓、云函数回滚或停写都在写槽之前停下
-    const blocked = await confirmScope(page, { writing: true });
+    let currentUser;
+    const blocked = await confirmScope(page, { writing: true, onConfirmed: current => { currentUser = current; } });
     // 快照落地的同时页面可能已退出：此后既不写本机槽，也不发出这次保存
     if (blocked === UNLOADED_STOP) return { unloaded: true };
     if (blocked) { pageError(page, blocked); return; }
     if (typeof api.savePendingCreate === 'function') {
       // 同步落盘再发：槽里写的已经是「已发出、结果未知」；写盘失败直接抛出，没有本机原号就不发送
-      const stored = api.savePendingCreate({ workspace: page.data.workspace, requestId, intent, review, fields });
-      page.setData({ pending: stored });
+      const stored = api.savePendingCreate({ workspace: page.data.workspace, requestId, intent, review, fields, submittedAsBuyer: currentUser?.role === 'buyer' });
+      page.setData({ pending: renderPending(stored) });
     }
     // 落盘之后再捕获本轮：回包消费与清槽都绑到这条原号
     round = captureRound(page);
@@ -577,7 +586,7 @@ Page(guardPage({
       locked: Boolean(options.id && form.status !== 'pending'), form, photoPreviews: form.imageUrls || form.images,
       photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
-      pending: renderPending(slot, user), pendingHint, createPaused: Boolean(state.createPaused), stale: false,
+      pending: renderPending(slot), pendingHint, createPaused: Boolean(state.createPaused), stale: false,
       categoryLabel: selected?.label || '', error: lostSelection ? '原分类已不可用，请重新选择' : '',
     });
     this.formLoaded = true;
@@ -672,7 +681,7 @@ Page(guardPage({
       }
       const slot = !this.data.id && api.readPendingCreate ? api.readPendingCreate(state.workspace) : null;
       this.suspendedDraft = null;
-      this.setData({ user, form, pending: renderPending(slot, user), checkingAccess: false,
+      this.setData({ user, form, pending: renderPending(slot), checkingAccess: false,
         loading: false, offline: false, error: '', createPaused: Boolean(state.createPaused) });
       if (!slot) updateDraftCategory(this, state);
     } catch (error) {
