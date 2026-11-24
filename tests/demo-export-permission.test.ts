@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { planPermission } from '../scripts/demo-export-permission.mts';
+
+const doc = { _id: 'demo-20261123', revision: 3, payload: JSON.stringify({
+  members: { currentAccount: 'a', secondAccount: 'b' }, state: {
+    users: [{ id: 'a', role: 'admin', name: '合成甲', active: true }, { id: 'b', role: 'buyer', name: '合成乙', active: true }],
+    logSequence: 9, logs: [], samples: [{ id: 'kept' }],
+  },
+}) };
+
+test('owner-approved export changes one bound admin and atomically records the change once', () => {
+  const grant = planPermission(doc, 'a', 'grant', 'approval-A')!;
+  const next = { ...doc, ...grant };
+  const state = JSON.parse(grant.payload).state;
+  assert.equal(next.revision, 4);
+  assert.equal(state.users[0].sampleExport, true);
+  assert.deepEqual(state.users[1], JSON.parse(doc.payload).state.users[1]);
+  assert.deepEqual(state.samples, [{ id: 'kept' }]);
+  assert.deepEqual(state.logs[0].changes, [{ field: '台账导出', before: '关闭', after: '开启' }]);
+  assert.equal(planPermission(next, 'a', 'grant', 'approval-A'), null);
+  assert.throws(() => planPermission(next, 'a', 'revoke', 'approval-A'));
+  const revoke = planPermission(next, 'a', 'revoke', 'approval-B')!;
+  assert.equal(JSON.parse(revoke.payload).state.users[0].sampleExport, undefined);
+  assert.throws(() => planPermission({ ...doc, ...revoke }, 'a', 'grant', 'approval-A'));
+});
+
+test('invalid, unbound, disabled, and ambiguous grant targets are refused', () => {
+  assert.throws(() => planPermission(doc, 'b', 'grant', 'approval-A'));
+  assert.throws(() => planPermission({ ...doc, _id: 'main' }, 'a', 'grant', 'approval-A'));
+  for (const mutate of [
+    (p) => { delete p.members.currentAccount; }, (p) => { p.members.other = 'a'; },
+    (p) => { p.state.users[0].active = false; }, (p) => { p.state.users.push(p.state.users[0]); },
+  ]) {
+    const data = JSON.parse(doc.payload);
+    mutate(data);
+    assert.throws(() => planPermission({ ...doc, payload: JSON.stringify(data) }, 'a', 'grant', 'approval-A'));
+  }
+});
