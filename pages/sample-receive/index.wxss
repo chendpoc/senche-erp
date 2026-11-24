@@ -211,3 +211,18 @@ page { background: #f3f3f3; }
 .receipt-exception { display: inline-block; padding: 14rpx 0 4rpx; color: #ad5815; font-size: 25rpx; }
 
 .receipt-ordinal { display: inline-block; margin-right: 8rpx; padding: 0 8rpx; border-radius: 6rpx; background: #e8f0ff; color: #0052d9; font-size: 23rpx; }
+
+.shelf-panel { padding: 0 32rpx calc(20rpx + env(safe-area-inset-bottom)); border-radius: 26rpx 26rpx 0 0; }
+.shelf-handle { width: 64rpx; height: 8rpx; margin: 16rpx auto 8rpx; background: #ddd; border-radius: 4rpx; }
+.shelf-head { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 52rpx 18rpx 0; border-bottom: 1rpx solid #eee; }
+.shelf-head .popup-title { margin: 0; font-size: 32rpx; font-weight: 600; }
+.shelf-head .shelf-manage { padding: 0; font-size: 26rpx; color: #0052d9; }
+.shelf-options { max-height: 45vh; }
+.shelf-option { margin: 14rpx 1rpx; border: 2rpx solid #eee; border-radius: 14rpx; --td-radio-bg-color: #f7f7f7; }
+.shelf-selected { border-color: #0052d9; --td-radio-bg-color: #f0f4ff; }
+.shelf-label { display: flex; align-items: center; gap: 10rpx; font-size: 28rpx; font-weight: 600; }
+.selection-badge,.empty-badge { border-radius: 4rpx; padding: 2rpx 6rpx; font-size: 20rpx; }
+.selection-badge { color: white; background: #0052d9; }
+.empty-badge { color: #666; background: #eee; }
+.shelf-hint { color: #777; font-size: 22rpx; text-align: center; padding: 14rpx 0; }
+.shelf-buttons { display: grid; grid-template-columns: 1fr 1fr; border-top: 1rpx solid #eee; padding-top: 16rpx; }
