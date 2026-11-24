@@ -140,6 +140,24 @@ Page(guardPage({
   showLogs() { this.setData({ logsVisible: true }); },
   closeLogs() { this.setData({ logsVisible: false }); },
   toggleArchive() { this.setData({ archiveVisible: !this.data.archiveVisible }); },
+  async editNumberPrefix() {
+    const rules = this.data.numberPrefixes;
+    if (this.data.user.role !== 'admin' || !rules || this.changingPrefix) return;
+    this.changingPrefix = true;
+    try {
+      const field = await choose('编号规则', [
+        { kind: 'sample', label: '寄样编号 · ' + rules.sample },
+        { kind: 'type', label: '规格合集编号 · ' + rules.type },
+      ]);
+      if (!field) return;
+      const current = rules[field.kind];
+      const value = await prompt('修改新建编号前缀', '1–12 位字母或数字，以字母开头', current);
+      if (!value || value.toUpperCase() === current) return;
+      try { await api.setNumberPrefix(field.kind, current, value.toUpperCase()); }
+      finally { await this.refresh(); }
+      toast('编号前缀已更新');
+    } finally { this.changingPrefix = false; }
+  },
   async manageUsers() {
     if (api.isCloud) {
       wx.navigateTo({ url: '/pages/membership/index?mode=admin' });

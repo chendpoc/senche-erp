@@ -84,33 +84,6 @@
         >{{item.active ? '停用' : '恢复'}}</t-button>
       </view>
     </view>
-    <view
-      wx:if="{{people.numberPrefixes}}"
-      class="section"
-    >
-      <view class="title">编号规则</view>
-      <view class="muted">新寄样及新建规格按当前前缀编号。已有合集新增单件沿用原合集编号。</view>
-      <view class="row">
-        <text>寄样编号前缀 · {{people.numberPrefixes.sample}}</text>
-        <t-button
-          size="small"
-          variant="outline"
-          data-kind="sample"
-          bind:tap="editNumberPrefix"
-          disabled="{{busy}}"
-        >修改</t-button>
-      </view>
-      <view class="row">
-        <text>规格合集前缀 · {{people.numberPrefixes.type}}</text>
-        <t-button
-          size="small"
-          variant="outline"
-          data-kind="type"
-          bind:tap="editNumberPrefix"
-          disabled="{{busy}}"
-        >修改</t-button>
-      </view>
-    </view>
     <view class="section">
       <view class="title">待指派事项</view>
       <view wx:if="{{!people.duties.length}}">暂无待指派事项</view>

@@ -248,7 +248,7 @@ function tasks(s) {
 function snapshot(s) {
   const u = current(s); const samples = s.samples.filter((v) => !v.deleted).map((v) => view(s, v));
   const permittedParcels = s.parcels.filter((p) => u.role === 'admin' || s.samples.some((v) => v.parcelId === p.id && v.ownerId === u.id && !v.deleted) || s.exceptions.some((e) => e.kind === 'unclaimed' && e.parcelId === p.id && e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))));
-  return clone({ user: u, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: new Set(s.units.filter(a => a.shelfId === v.id && a.status === 'stored').map(a => a.sampleId)).size, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
+  return clone({ user: u, numberPrefixes: u.role === 'admin' ? numberPrefixes(s) : undefined, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: new Set(s.units.filter(a => a.shelfId === v.id && a.status === 'stored').map(a => a.sampleId)).size, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
 }
 function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
@@ -323,6 +323,20 @@ const api = {
   }),
   deleteSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(!v.deleted, '已归档'); v.deleted = true; v.deletedAt = now(); v.deletedBy = current(s).id; log(s, v, '软删除样品', '归档；库存、异常和历史保留'); }),
   // 规格档案的归档与可见范围：归档关闭新寄样选用，既有寄样、编号与库存归属不受影响
+  setNumberPrefix: async (kind, previous, value) => transaction(state => {
+    admin(state);
+    assert(['type', 'sample'].includes(kind), '请选择编号类型');
+    assert(typeof value === 'string' && /^[A-Z][A-Z0-9]{0,11}$/.test(value), '请输入 1–12 位大写字母或数字，以字母开头');
+    const prefixes = numberPrefixes(state);
+    assert(previous === prefixes[kind] || value === prefixes[kind], '编号前缀已变更，请刷新后重试');
+    if (value !== prefixes[kind]) {
+      const field = kind === 'sample' ? '寄样编号前缀' : '规格合集编号前缀';
+      state.numberPrefixes = { ...prefixes, [kind]: value };
+      log(state, null, '修改编号规则', field + ' ' + previous + ' → ' + value);
+      Object.assign(state.logs[0], {objectKind: 'settings', objectId: 'number-' + kind, objectName: field,
+        changes: [{ field, before: previous, after: value }]});
+    }
+  }),
   updateType: async (id, fields) => transaction((s) => {
     admin(s);
     const t = s.types.find((a) => a.id === id); assert(t, '规格档案不存在');
@@ -499,4 +513,4 @@ const api = {
   return api;
 }
 
-module.exports = { numberPrefixes, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };
+module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };

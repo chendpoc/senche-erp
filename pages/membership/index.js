@@ -1,5 +1,5 @@
 const api = require('../../services/warehouse-api');
-const { confirm, prompt, toast } = require('../../services/page-utils');
+const { confirm, toast } = require('../../services/page-utils');
 
 const roleOptions = ['采购', '样品间管理员'];
 const roles = ['buyer', 'admin'];
@@ -32,18 +32,6 @@ Page({
       const result = await api.joinStatus();
       this.setData({ status: result.status, phoneVerified: result.phoneVerified || false, reason: result.reason || '' });
     }
-  },
-  editNumberPrefix(event) {
-    const kind = event.currentTarget.dataset.kind;
-    const current = this.data.people?.numberPrefixes?.[kind];
-    if (!current) return;
-    return this.run(async () => {
-      const value = await prompt(kind === 'sample' ? '寄样编号前缀' : '规格合集编号前缀', '1–12 位字母或数字，以字母开头', current);
-      if (!value || value.toUpperCase() === current) return;
-      try { await api.setNumberPrefix(kind, current, value.toUpperCase()); }
-      finally { await this.refresh(); }
-      toast('编号前缀已更新');
-    });
   },
   setToken(event) { this.setData({ token: event.detail.value.trim() }); },
   setName(event) { this.setData({ name: event.detail.value }); },

@@ -807,7 +807,7 @@ test('admin numbering settings apply to future records, keep existing labels and
   const oldDetails = (await h.run(admin, 'getSample', original.id)).sample;
   assert.match(oldDetails.code, /^SY-/);
   assert.match(oldDetails.typeCode, /^YP-/);
-  assert.deepEqual((await h.run(admin, 'getMembershipAdmin')).numberPrefixes, { sample: 'SY', type: 'YP' });
+  assert.deepEqual((await h.run(admin, 'getSnapshot')).numberPrefixes, { sample: 'SY', type: 'YP' });
   assert.equal((await h.raw(buyer, 'setNumberPrefix', ['sample', 'SY', 'GH'])).ok, false);
   assert.equal((await h.raw(admin, 'setNumberPrefix', ['type', 'YP', 'bad/prefix'])).ok, false);
   await h.run(admin, 'setNumberPrefix', 'sample', 'SY', 'GH');
