@@ -901,6 +901,15 @@ Page(guardPage({
       } finally { if (!this.unloaded) this.setData({ saving: false }); }
     });
   },
+  async cancelForm() {
+    if (this.data.saving || this.data.selectingImages || this.data.selectingSheet || this.cancelling) return;
+    this.cancelling = true;
+    try {
+      if (this.dirty && !(await confirm('放弃本次修改？', '本页尚未保存的内容将丢失。', '放弃修改'))) return;
+      wx.disableAlertBeforeUnload();
+      backToList();
+    } finally { this.cancelling = false; }
+  },
   goBack: backToList,
   // 待核实区域的独立入口：停写期间也能再次核实与结束原号，不必经过提交按钮
   async verifyPending() {

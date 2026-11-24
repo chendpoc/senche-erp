@@ -1,5 +1,5 @@
 type AuditRow = {
-  id: string; sampleId?: string; sampleName?: string; sampleCode?: string; objectName?: string;
+  id: string; detail?: string; archived?: boolean; changes?: {field:string;before:string;after:string}[]; sampleId?: string; sampleName?: string; sampleCode?: string; objectName?: string;
   objectId?: string; parcelId?: string; actor?: string; actorRole?: string; action: string; time: string;
 };
 type Filters = { object: string; actor: string; action: string; since: string; until: string };
@@ -20,12 +20,13 @@ function selectRows(rows: AuditRow[], filters: Filters) {
 }
 
 Component({
-  properties: { rows: { type: Array, value: [] }, filterable: { type: Boolean, value: false } },
-  data: { filters: empty(), draft: empty(), editing: false, active: false, selected: '', visibleRows: [], error: '' },
+  properties: { rows: { type: Array, value: [] }, filterable: { type: Boolean, value: false }, timeline: { type: Boolean, value: false } },
+  data: { filters: empty(), draft: empty(), editing: false, active: false, selected: '', currentEvent: null as AuditRow | null, visibleRows: [], error: '' },
   observers: {
     rows(rows: AuditRow[]) {
       const visibleRows = selectRows(rows || [], this.data.filters);
-      this.setData({visibleRows, selected: visibleRows.some((row) => row.id === this.data.selected) ? this.data.selected : ''});
+      const currentEvent = visibleRows.find((row) => row.id === this.data.selected) || null;
+      this.setData({ visibleRows, selected: currentEvent?.id || '', currentEvent });
     },
   },
   methods: {
@@ -41,15 +42,22 @@ Component({
         this.setData({ error: '结束日期应等于或晚于开始日期' }); return;
       }
       this.setData({ filters, active: Object.values(filters).some((v) => String(v).trim()),
-        visibleRows: selectRows(this.data.rows,filters), editing: false, selected: '', error: '' });
+        visibleRows: selectRows(this.data.rows,filters), editing: false, selected: '', currentEvent: null, error: '' });
     },
     clear() {
       this.setData({ filters: empty(), draft: empty(), editing: false, active: false,
         visibleRows: this.data.rows, selected: '', error: '' });
     },
+    searchObject(event) {
+      const filters = {...this.data.filters, object: event.detail.value || ''};
+      this.setData({ filters, active: Object.values(filters).some((value) => String(value).trim()),
+        visibleRows: selectRows(this.data.rows, filters), selected: '', currentEvent: null });
+    },
     inspect(event) {
       const id = event.currentTarget.dataset.id;
-      this.setData({ selected: this.data.selected === id ? '' : id });
+      const currentEvent = this.data.visibleRows.find((row) => row.id === id) || null;
+      this.setData({ selected: currentEvent?.id || '', currentEvent });
     },
+    closeDetail() { this.setData({selected: '', currentEvent: null}); },
   },
 });

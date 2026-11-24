@@ -54,7 +54,10 @@
         >{{sample.code}}</text>
       </view>
     </view>
-    <view class="detail-links">
+    <view
+      wx:if="{{tab === 'archive'}}"
+      class="detail-links"
+    >
       <view
         class="detail-link"
         bind:tap="openCode"
@@ -92,7 +95,7 @@
       </view>
     </view>
     <navigator
-      wx:if="{{user.role === 'admin' && user.sampleExport && !sample.deleted}}"
+      wx:if="{{tab === 'archive' && user.role === 'admin' && user.sampleExport && !sample.deleted}}"
       class="panel menu-row link"
       url="/pages/sample-export/index?id={{sample.id}}"
     >导出本条样品</navigator>
@@ -516,11 +519,25 @@
         >记录进展</t-button>
       </view>
       <view class="panel">
-        <audit-log rows="{{logs}}" />
+        <audit-log
+          rows="{{logs}}"
+          timeline
+        />
       </view>
     </block>
     <view
-      wx:if="{{sample.canEdit || sample.canReceive}}"
+      wx:if="{{tab === 'history'}}"
+      class="footer-actions history-return"
+    >
+      <t-button
+        block
+        variant="outline"
+        data-tab="archive"
+        bind:tap="changeTab"
+      >返回档案</t-button>
+    </view>
+    <view
+      wx:elif="{{sample.canEdit || sample.canReceive}}"
       class="footer-actions"
     >
       <t-button
@@ -656,3 +673,5 @@
     </view>
   </view>
 </t-popup>
+
+<include src="./actions.wxml" />
