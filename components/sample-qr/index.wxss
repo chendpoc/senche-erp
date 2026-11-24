@@ -1,7 +1,6 @@
 .sample-qr { margin: 0 auto; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 12rpx; background: #fff; }
-.canvas { display: block; }
-.is-ready { opacity: 1; }
-.is-pending { opacity: 0; }
+.scratch { position: fixed; left: -10000px; top: 0; pointer-events: none; }
+.visible-code { display: block; width: 100%; height: 100%; }
 .state { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10rpx; padding: 18rpx; text-align: center; background: #fff; }
 .state-title { font-size: 26rpx; color: #1f2329; }
 .state-hint { font-size: 22rpx; color: #8993a2; }

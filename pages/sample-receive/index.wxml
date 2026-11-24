@@ -144,6 +144,11 @@
           </view>
           <text class="badge due-count">待收 {{item.expectedQuantity}} 件</text>
         </view>
+        <navigator
+          wx:if="{{phase === 'edit' && !saving}}"
+          class="receipt-exception"
+          url="/pages/sample-detail/index?id={{item.id}}&action=receiptException"
+        >标记包裹异常</navigator>
       </view>
       <view
         wx:if="{{error && !dialogVisible}}"
@@ -202,8 +207,18 @@
               class="receipt-item"
             >
               <view class="receipt-item-header">
-                <text class="entry-name">{{item.name}}</text>
+                <view class="entry-name">
+                  <text
+                    wx:if="{{selectedCount > 1}}"
+                    class="receipt-ordinal"
+                  >{{receiptOrder[item.id]}}</text>
+                  <text>{{item.name}}</text>
+                </view>
                 <text class="receipt-code">{{item.code}}</text>
+                <text
+                  wx:if="{{selectedCount > 1 && item.submitterName}}"
+                  class="receipt-submitter"
+                >原提交人 · {{item.submitterName}}</text>
               </view>
               <view class="receipt-grid">
                 <view class="receipt-quantity">

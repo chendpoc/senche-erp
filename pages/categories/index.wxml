@@ -1,3 +1,33 @@
+<t-navbar
+  title="{{!picking ? '' : '选择样品分类'}}"
+  t-class-left="{{!picking ? 'catalog-navbar-left' : ''}}"
+  t-class-center="{{!picking ? 'catalog-navbar-no-center' : ''}}"
+>
+  <view
+    slot="left"
+    class="catalog-navbar"
+  >
+    <button
+      class="nav-back"
+      aria-label="返回"
+      bind:tap="goBack"
+    >
+      <t-icon
+        name="chevron-left"
+        size="21"
+      />
+    </button>
+    <text
+      wx:if="{{!picking}}"
+      class="catalog-navbar-title"
+    >分类管理</text>
+    <button
+      wx:if="{{!picking && allowed}}"
+      class="nav-add"
+      bind:tap="startAdd"
+    >新增一级分类</button>
+  </view>
+</t-navbar>
 <view class="catalog">
   <view wx:if="{{loading}}">正在读取分类…</view>
   <view
@@ -5,7 +35,10 @@
     class="warning"
   >{{error}}</view>
   <block wx:if="{{allowed}}">
-    <view class="path">
+    <view
+      wx:if="{{picking}}"
+      class="path"
+    >
       <button
         class="crumb"
         bind:tap="backToRoot"
@@ -22,7 +55,10 @@
         >{{item.name}}</button>
       </block>
     </view>
-    <view class="rows">
+    <view
+      wx:if="{{picking}}"
+      class="rows"
+    >
       <view
         wx:for="{{children}}"
         wx:key="id"
@@ -52,53 +88,204 @@
         class="empty"
       >{{activeId ? '此分类暂无子分类' : '暂无分类'}}</view>
     </view>
-    <view class="footer">
+    <block wx:if="{{!picking}}">
+      <view class="tree">
+        <view
+          wx:for="{{tree}}"
+          wx:key="id"
+          class="tree-row {{menu.id === item.id ? 'active-row' : ''}}"
+          style="padding-left:{{24 + (item.path.length - 1) * 32}}rpx"
+        >
+          <button
+            class="tree-name"
+            data-id="{{item.id}}"
+            bind:tap="toggleNode"
+          >
+            <t-icon
+              name="{{item.hasChildren ? (item.expanded ? 'chevron-down' : 'chevron-right') : 'circle-filled'}}"
+              size="{{item.hasChildren ? '18' : '7'}}"
+            />
+            {{item.name}}
+          </button>
+          <button
+            class="more-action"
+            data-id="{{item.id}}"
+            aria-label="{{item.name}}的操作"
+            bind:tap="actions"
+          >
+            <t-icon
+              name="ellipsis"
+              size="18"
+            />
+          </button>
+        </view>
+      </view>
+      <view class="manage-hint">点击分类右侧按钮可进行新增子级、重命名或删除维护</view>
+    </block>
+    <view
+      wx:else
+      class="footer"
+    >
       <t-button
-        wx:if="{{picking}}"
         theme="primary"
         disabled="{{!activeId}}"
         bind:tap="pick"
         block
       >选用当前分类</t-button>
-      <t-button
-        wx:else
-        theme="primary"
-        icon="add"
-        bind:tap="startAdd"
-        block
-      >{{activeId ? '新增子分类' : '新增一级分类'}}</t-button>
     </view>
   </block>
+  <t-popup
+    visible="{{!!menu}}"
+    placement="bottom"
+    bind:visible-change="closeMenu"
+  >
+    <view class="manage-sheet">
+      <view class="handle"></view>
+      <view class="menu-context">
+        <view>
+          <text>已选分类操作</text>
+          <view>{{menu.name}}</view>
+        </view>
+        <text
+          wx:if="{{menu.parentId}}"
+          class="context-path"
+        >{{menu.label}}</text>
+      </view>
+      <button
+        class="menu-item"
+        bind:tap="menuAdd"
+      >
+        <t-icon
+          class="menu-ico primary-ico"
+          name="add"
+          size="19"
+        />
+        <view class="menu-label">添加子分类</view>
+        <t-icon
+          name="chevron-right"
+          size="17"
+        />
+      </button>
+      <button
+        class="menu-item"
+        bind:tap="menuRename"
+      >
+        <t-icon
+          class="menu-ico"
+          name="edit-2"
+          size="18"
+        />
+        <view class="menu-label">重命名</view>
+        <t-icon
+          name="chevron-right"
+          size="17"
+        />
+      </button>
+      <button
+        class="menu-item danger-item"
+        bind:tap="askRemove"
+        disabled="{{menu.hasChildren || menu.hasSamples}}"
+      >
+        <t-icon
+          class="menu-ico"
+          name="delete"
+          size="18"
+        />
+        <view>
+          删除分类
+          <text
+            wx:if="{{menu.hasChildren || menu.hasSamples}}"
+            class="menu-help"
+          >含子分类或已关联样品，暂不可删除</text>
+        </view>
+      </button>
+      <view class="sheet-cancel">
+        <button bind:tap="closeMenu">取消</button>
+      </view>
+    </view>
+  </t-popup>
   <t-popup
     visible="{{!!edit}}"
     placement="bottom"
     bind:visible-change="closeEdit"
   >
-    <view class="editor">
-      <view class="heading">{{edit === 'rename' ? '重命名分类' : '新增分类'}}</view>
-      <view class="muted">上级分类 · {{editParent}}</view>
-      <input
-        class="name-input"
-        placeholder="分类名称"
-        value="{{editName}}"
-        bindinput="inputName"
-        disabled="{{busy}}"
-      />
-      <view
-        wx:if="{{editError}}"
-        class="warning"
-      >{{editError}}</view>
-      <view class="buttons">
-        <t-button
-          variant="outline"
+    <view class="manage-sheet">
+      <view class="handle"></view>
+      <view class="sheet-title">
+        {{edit === 'rename' ? '重命名分类' : (editParent === '全部分类' ? '新增一级分类' : '新增子分类')}}
+        <button
+          aria-label="关闭表单"
+          bind:tap="closeEdit"
+        >
+          <t-icon
+            name="close"
+            size="20"
+          />
+        </button>
+      </view>
+      <view class="editor-fields">
+        <view class="parent-box">
+          <text>所属父级分类（只读）</text>
+          <view>{{editParent}}</view>
+        </view>
+        <view class="field-title">
+          <text>*</text>
+          分类名称
+        </view>
+        <input
+          class="name-input"
+          placeholder="请输入分类名称"
+          value="{{editName}}"
+          bindinput="inputName"
+          disabled="{{busy}}"
+        />
+        <view class="field-hint">同一父分类下名称不可重复</view>
+        <view
+          wx:if="{{editError}}"
+          class="warning"
+        >{{editError}}</view>
+      </view>
+      <view class="sheet-buttons">
+        <button
           disabled="{{busy}}"
           bind:tap="closeEdit"
-        >取消</t-button>
-        <t-button
-          theme="primary"
+        >取消</button>
+        <button
+          class="primary-button"
           loading="{{busy}}"
           bind:tap="save"
-        >保存</t-button>
+        >确定</button>
+      </view>
+    </view>
+  </t-popup>
+  <t-popup
+    visible="{{!!removing}}"
+    placement="center"
+    bind:visible-change="cancelRemove"
+  >
+    <view class="remove-dialog">
+      <view class="trash-mark">
+        <t-icon
+          name="delete"
+          size="25"
+        />
+      </view>
+      <view class="remove-title">删除分类？</view>
+      <view class="remove-desc">将删除“{{removing.name}}”，此操作不会删除样品。</view>
+      <view class="remove-info">
+        <text>分类路径</text>
+        <view>{{removing.label}}</view>
+      </view>
+      <view class="remove-buttons">
+        <button
+          disabled="{{busy}}"
+          bind:tap="cancelRemove"
+        >取消</button>
+        <button
+          loading="{{busy}}"
+          class="delete-button"
+          bind:tap="remove"
+        >删除</button>
       </view>
     </view>
   </t-popup>

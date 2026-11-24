@@ -10,8 +10,7 @@ type PageData = {
   filtered: { id: string }[];
   categoryOptions: { label: string }[];
   draftCategoryIndex: number;
-  parentIndex: number;
-  categoryChildren: { index: number; label: string }[];
+  categoryColumns: { parent: number; active: number; choices: { index: number; label: string }[] }[];
   emptySummary: string;
   statusIndex: number;
   hasFilters: boolean;
@@ -64,15 +63,23 @@ test('buyer category draft, status, search and ownership combine and can be clea
   assert.ok(category > 0);
   const parent = page.data.categoryOptions.findIndex((option) => option.label === '家居生活');
   page.stageCategory(categoryEvent(parent));
-  assert.equal(page.data.parentIndex, parent);
-  assert.ok(page.data.categoryChildren.some((child) => child.index === category && child.label === '杯壶器皿'));
+  assert.equal(page.data.categoryColumns[1].parent, parent);
+  assert.ok(page.data.categoryColumns[1].choices.some((child) => child.index === category && child.label === '杯壶器皿'));
+  const opts = page.data.categoryOptions as { id: string; label: string; parentId: string; name: string; path: string[] }[];
+  const deep = opts.length;
+  const leaf = deep + 1;
+  opts.push({ id: 'ceramic', label: '陶瓷杯', name: '陶瓷杯', parentId: opts[category].id, path: [...opts[category].path, '陶瓷杯'] },
+    { id: 'mug', label: '马克杯', name: '马克杯', parentId: 'ceramic', path: [...opts[category].path, '陶瓷杯', '马克杯'] });
+  page.stageCategory(categoryEvent(leaf));
+  assert.deepEqual(page.data.categoryColumns.map(column => column.parent), [parent, category, deep]);
+  assert.deepEqual(page.data.categoryColumns.map(column => column.active), [category, deep, leaf]);
   page.stageCategory(categoryEvent(category));
+  assert.deepEqual(page.data.categoryColumns.map(column => column.parent), [0, parent, category]);
   assert.equal(ids().length, 8);
   page.closeCategories();
   page.openCategories();
   assert.equal(page.data.draftCategoryIndex, 0);
-  assert.equal(page.data.parentIndex, 0);
-  assert.deepEqual(page.data.categoryChildren, []);
+  assert.deepEqual(page.data.categoryColumns.map(column => column.parent), [0]);
   page.stageCategory(categoryEvent(category));
   page.applyCategory();
   assert.deepEqual(ids(), ['sample-1', 'sample-8']);

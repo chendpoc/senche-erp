@@ -5,11 +5,22 @@
   <canvas
     id="qr-canvas"
     type="2d"
-    class="canvas {{status === 'ready' ? 'is-ready' : 'is-pending'}}"
+    class="scratch"
     style="width:{{viewSize}}px;height:{{viewSize}}px"
   />
+  <image
+    wx:if="{{status === 'ready' && previewPath}}"
+    class="visible-code"
+    src="{{previewPath}}"
+    mode="aspectFit"
+    aria-label="可扫描二维码"
+  />
   <view
-    wx:if="{{status === 'empty'}}"
+    wx:elif="{{status === 'rendering'}}"
+    class="state"
+  >正在准备码图…</view>
+  <view
+    wx:elif="{{status === 'empty'}}"
     class="state"
   >
     <text class="state-title">样品码待生成</text>

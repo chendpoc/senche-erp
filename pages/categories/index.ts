@@ -1,5 +1,5 @@
 const api = require('../../services/warehouse-api');
-const { catalogOptions, confirm, guardPage, toast } = require('../../services/page-utils');
+const { backToList, catalogOptions, guardPage, toast } = require('../../services/page-utils');
 
 type CategoryNode = {
   id: string; parentId: string; name: string; label: string; path: string[];
@@ -9,12 +9,13 @@ type RowEvent = { currentTarget: { dataset: { id: string } } };
 
 Page(guardPage({
   data: { picking: false, allowed: false, loading: true, busy: false, error: '', activeId: '',
-    current: null, trail: [], children: [], edit: '', editName: '', editParent: '', editError: '' },
+    current: null, trail: [], children: [], tree: [], expanded: [], menu: null, removing: null, edit: '', editName: '', editParent: '', editError: '' },
   onLoad(options) {
     this.initialId = options.id || '';
     this.setData({ picking: options.mode === 'pick' });
     wx.setNavigationBarTitle({ title: this.data.picking ? '选择样品分类' : '分类管理' });
   },
+  goBack: backToList,
   onShow() { return this.refresh(); },
   onUnload() { this.gone = true; },
   async refresh() {
@@ -24,13 +25,14 @@ Page(guardPage({
       if (this.gone || revision !== this.revision) return;
       const allowed = this.data.picking || state.user.role === 'admin';
       this.nodes = allowed ? catalogOptions(state) : [];
+      if (!allowed) this.setData({ menu: null, removing: null, edit: '' });
       this.setData({ allowed, loading: false, error: allowed ? '' : '仅管理员可维护分类' });
       this.enter(this.initialId || this.data.activeId);
       this.initialId = '';
     } catch (error) {
       if (this.gone || revision !== this.revision) return;
       this.nodes = [];
-      this.setData({ allowed: false, loading: false, error: error.message || '无法读取分类' });
+      this.setData({ menu: null, removing: null, edit: '', tree: [], allowed: false, loading: false, error: error.message || '无法读取分类' });
     }
   },
   enter(id: string) {
@@ -39,7 +41,20 @@ Page(guardPage({
     const activeId = current?.id || '';
     const trail: CategoryNode[] = [];
     for (let node = current; node; node = nodes.find(row => row.id === node.parentId)) trail.unshift(node);
-    this.setData({ current, activeId, trail, children: nodes.filter(node => node.parentId === activeId) });
+    const expanded: string[] = this.data.expanded;
+    const visible = new Set(['']);
+    const tree = nodes.filter(node => {
+      if (!visible.has(node.parentId)) return false;
+      if (expanded.includes(node.id)) visible.add(node.id);
+      return true;
+    }).map(node => ({ ...node, expanded: expanded.includes(node.id) }));
+    this.setData({ current, activeId, trail, tree, children: nodes.filter(node => node.parentId === activeId) });
+  },
+  toggleNode(event: RowEvent) {
+    const id = event.currentTarget.dataset.id;
+    const expanded: string[] = this.data.expanded;
+    this.setData({ expanded: expanded.includes(id) ? expanded.filter(value => value !== id) : [...expanded, id] });
+    this.enter(this.data.activeId);
   },
   navigate(event: RowEvent) { if (!this.data.busy) this.enter(event.currentTarget.dataset.id); },
   backToRoot() { if (!this.data.busy) this.enter(''); },
@@ -52,24 +67,29 @@ Page(guardPage({
   openEdit(operation: string, node: CategoryNode | null) {
     if (this.data.picking || !this.data.allowed || this.data.busy) return;
     this.editNode = node;
+    this.setData({ menu: null });
     this.setData({ edit: operation, editName: operation === 'rename' ? node?.name : '',
       editParent: (operation === 'rename' ? node?.path.slice(0, -1).join(' / ') : node?.label) || '全部分类', editError: '' });
   },
   closeEdit() { if (!this.data.busy) this.setData({ edit: '', editError: '' }); },
   inputName(event) { this.setData({ editName: event.detail.value, editError: '' }); },
-  async actions(event: RowEvent) {
+  actions(event: RowEvent) {
     if (!this.data.allowed || this.data.picking || this.data.busy) return;
     const node = this.nodes.find((entry: CategoryNode) => entry.id === event.currentTarget.dataset.id);
-    if (!node) return;
-    const index = await new Promise(resolve => wx.showActionSheet({ itemList: ['新增子分类', '重命名', '删除分类'],
-      success: result => resolve(result.tapIndex), fail: () => resolve(-1) }));
-    if (index === 0) this.openEdit('add', node);
-    if (index === 1) this.openEdit('rename', node);
-    if (index !== 2) return;
-    if (node.hasChildren || node.hasSamples) { toast('含子分类或关联样品，无法删除'); return; }
-    if (await confirm('删除空分类', '确定删除「' + node.label + '」？', '删除')) {
-      await this.write({ operation: 'remove', id: node.id, previousName: node.name });
-    }
+    if (node) this.setData({ menu: node });
+  },
+  closeMenu() { this.setData({ menu: null }); },
+  menuAdd() { if (this.data.menu) this.openEdit('add', this.data.menu); },
+  menuRename() { if (this.data.menu) this.openEdit('rename', this.data.menu); },
+  askRemove() {
+    const node = this.data.menu;
+    if (!node || node.hasChildren || node.hasSamples || this.data.picking || !this.data.allowed) return;
+    this.setData({ menu: null, removing: node });
+  },
+  cancelRemove() { if (!this.data.busy) this.setData({ removing: null }); },
+  async remove() {
+    const node = this.data.removing;
+    if (node) await this.write({ operation: 'remove', id: node.id, previousName: node.name });
   },
   async save() {
     const node = this.editNode;
@@ -85,13 +105,13 @@ Page(guardPage({
     try {
       await api.maintainCategory(command);
       if (this.gone) return;
-      this.setData({ edit: '' });
+      this.setData({ edit: '', removing: null });
       await this.refresh();
       toast('分类已更新');
     } catch (error) {
       if (this.gone) return;
       await this.refresh();
-      this.setData(this.data.edit ? { editError: error.message } : { error: error.message });
+      this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
     } finally { if (!this.gone) this.setData({ busy: false }); }
   },
 }));

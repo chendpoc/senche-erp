@@ -1,0 +1,34 @@
+.action-confirm { width: 84vw; max-width: 660rpx; max-height: 84vh; overflow-y: auto; box-sizing: border-box; background: #fff; border-radius: 16rpx; padding-top: 32rpx; color: #202124; }
+.action-title { text-align: center; font-size: 32rpx; font-weight: 650; }
+.action-subtitle, .confirmation-hint { color: #666; font-size: 24rpx; }
+.action-subtitle { text-align: center; margin: 8rpx 28rpx 24rpx; }
+.action-facts, .archive-subject { margin: 0 28rpx; border-radius: 8rpx; background: #f5f5f5; padding: 12rpx 18rpx; }
+.action-facts > view, .exception-row, .exception-meta, .exception-heading, .exception-subject { display: flex; justify-content: space-between; gap: 16rpx; align-items: baseline; }
+.action-facts > view { padding: 6rpx 0; font-size: 26rpx; }
+.action-facts text:first-child { color: #666; flex: none; }
+.action-facts text:last-child { text-align: right; overflow-wrap: anywhere; }
+.action-link, .confirmation-hint t-icon, .exception-subject text:last-child { color: #0052d9; }
+.confirmation-hint { margin: 18rpx 28rpx; }
+.archive-symbol { color: #c43b37; text-align: center; margin-bottom: 12rpx; }
+.archive-subject { text-align: center; font-size: 24rpx; color: #666; margin-bottom: 24rpx; }
+.archive-subject view:first-child { color: #222; font-size: 29rpx; font-weight: 600; }
+.action-options, .exception-actions { display: grid; grid-template-columns: 1fr 1fr; }
+.action-options button, .exception-actions button, .exception-close { margin: 0; padding: 12rpx; border: 0; border-radius: 0; background: white; font-size: 28rpx; }
+.action-options button::after, .exception-actions button::after, .exception-close::after { border: 0; }
+.action-options { border-top: 1rpx solid #ddd; }
+.action-options button + button { border-left: 1rpx solid #ddd; }
+.archive-danger { color: #c43b37; }
+.exception-form { padding: 16rpx 26rpx calc(18rpx + env(safe-area-inset-bottom)); max-height: 80vh; box-sizing: border-box; overflow-y: auto; background: #fff; }
+.exception-handle { margin: 0 auto 10rpx; width: 72rpx; height: 7rpx; border-radius: 4rpx; background: #ddd; }
+.exception-heading { font-weight: 650; font-size: 34rpx; align-items: center; }
+.exception-close { font-weight: 400; color: #666; min-width: 64rpx; }
+.exception-subject, .exception-meta { background: #f5f5f5; border-radius: 8rpx; padding: 18rpx; overflow-wrap: anywhere; }
+.exception-subject, .exception-row, .exception-label { font-size: 28rpx; }
+.exception-row { padding: 16rpx 0; }
+.exception-row text { color: #0052d9; }
+.exception-label { display: block; margin: 8rpx 0; }
+.exception-form textarea { width: 100%; height: 128rpx; box-sizing: border-box; background: #fafafa; border: 1rpx solid #d8d8d8; border-radius: 8rpx; padding: 12rpx; }
+.exception-meta { color: #626262; font-size: 24rpx; }
+.exception-actions { margin-top: 18rpx; gap: 16rpx; }
+.exception-actions button { border-radius: 8rpx; background: #f1f1f1; }
+.exception-actions button:last-child { background: #0052d9; color: white; }

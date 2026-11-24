@@ -1,3 +1,4 @@
+@import "../../styles/warehouse-maintenance.wxss";
 page { background: #f3f4f6; color: #171717; }
 .catalog { padding: 28rpx 24rpx 164rpx; }
 .path { display: flex; flex-wrap: wrap; align-items: center; gap: 4rpx; margin-bottom: 20rpx; color: #777; }
@@ -17,3 +18,5 @@ page { background: #f3f4f6; color: #171717; }
 .name-input { border-bottom: 1rpx solid #ccc; padding: 20rpx 0; margin: 16rpx 0 28rpx; }
 .buttons { display: flex; justify-content: flex-end; gap: 16rpx; }
 .warning { color: #ba3023; margin: 12rpx 0; }
+
+.catalog { padding:0 0 140rpx; }
