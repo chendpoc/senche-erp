@@ -670,18 +670,10 @@
 >
   <view class="popup-body">
     <view class="popup-title">操作记录</view>
-    <view class="muted">{{user.role === 'admin' ? '全部样品的操作记录' : '自己提交的样品记录'}} · 共 {{logs.length}} 条</view>
-    <view class="divider"></view>
-    <view class="timeline">
-      <view
-        wx:for="{{logs}}"
-        wx:key="id"
-        class="timeline-item"
-      >
-        <view class="timeline-title">{{item.action}} · {{item.sampleName}}</view>
-        <view class="muted">{{item.detail}}</view>
-        <view class="muted small">{{item.actor}} · {{item.time}}</view>
-      </view>
-    </view>
+    <audit-log
+      wx:if="{{logsVisible}}"
+      rows="{{logs}}"
+      filterable="{{user.role === 'admin'}}"
+    />
   </view>
 </t-popup>

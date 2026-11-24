@@ -802,6 +802,22 @@ test('an issuing request names a real sample id', async () => {
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['sample-missing'])).code, 'REJECTED');
 });
 
+test('a camera result has an independent idempotent audit command; resolving the sample token stays read only', async () => {
+  const {h,sample,member} = await qrWorld();
+  const {payload} = await h.run(buyer,'getOrCreateSampleQr',sample.id);
+  const before = h.doc().revision;
+  const resolved = await h.run(buyer,'resolveCode',payload);
+  assert.equal(h.doc().revision,before);
+  const args = [resolved.kind,resolved.sampleId,member.id,'scan-20261125-000001'];
+  await Promise.all([h.run(buyer,'recordCameraScan',...args), h.run(buyer,'recordCameraScan',...args)]);
+  const audit = (await h.run(admin,'getSnapshot')).logs.filter((x) => x.detail === '相机识别');
+  assert.equal(audit.length,1);
+  assert.equal(audit[0].actorId,member.id);
+  assert.equal(audit[0].sampleCode,sample.code);
+  assert.ok(!JSON.stringify(audit).includes(payload));
+  assert.equal((await h.raw(unknown,'recordCameraScan',args)).code,'MEMBERSHIP');
+});
+
 test('categories use stable IDs across hierarchy changes, guard in-use nodes and preserve historical names', async () => {
   const { h, sample } = await seed();
   // Old deployed rows used paths only. First mutation must recover their identities before a rename.
@@ -868,7 +884,11 @@ test('shelf names and QR references stay stable across maintenance, archived sto
   const replacement = await write({ operation: 'add', name: 'C-12' });
   assert.notEqual(replacement.id, row.id);
   assert.deepEqual(await h.run(buyer, 'resolveCode', code), { kind: 'deletedShelf' });
+  const reader = (await h.run(buyer, 'getSnapshot')).user;
+  assert.equal((await h.raw(buyer, 'recordCameraScan', ['shelf', row.id, reader.id, 'scan-retired-shelf-0001'])).ok, false);
+  await h.run(buyer, 'recordCameraScan', 'shelf', replacement.id, reader.id, 'scan-active-shelf-00002');
   const snapshot = await h.run(admin, 'getSnapshot');
+  assert.equal(snapshot.logs.filter(event => event.action === '扫码查询' && event.objectId === replacement.id).length, 1);
   assert.ok(!snapshot.shelves.some(shelf => shelf.id === row.id));
   const audit = snapshot.logs.find(log => log.objectId === row.id && log.action === '重命名货架');
   assert.deepEqual(audit.changes, [{ field: '货架名称', before: 'B-4', after: 'C-12' }]);

@@ -843,7 +843,7 @@ test('only the current camera scan opens a detail after the buyer dismisses and 
   global.wx.scanCode = options => camera.push(options);
   global.wx.navigateTo = ({url}) => opened.push(url);
   const slow = deferred();
-  h.api.resolveCode = code => code === 'old-code' ? slow.promise : Promise.resolve({sampleId:'sample-2'});
+  h.api.resolveCode = code => code === 'old-code' ? slow.promise : Promise.resolve({kind:'sample',sampleId:'sample-2'});
   p.openScan(); p.realScan();
   const first = camera.shift().success({result:'old-code'}); p.closeScan();
   p.openScan(); p.realScan(); await camera.shift().success({result:'new-code'});

@@ -1,5 +1,5 @@
 const api = require('../../services/warehouse-api');
-const { toast, confirm, detail, prompt, choose, guardPage, catalogOptions } = require('../../services/page-utils');
+const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions } = require('../../services/page-utils');
 
 type PickerEvent = { detail: { value: string | number } };
 type CategoryTap = { currentTarget: { dataset: { index: number } } };
@@ -132,10 +132,11 @@ Page(guardPage({
     this.closeScan(); detail(id);
   },
   realScan() {
+    const attempt = cameraAttempt(this.data.user.id);
     const lookup = this.beginLookup();
     wx.scanCode({
       scanType: ['qrCode'],
-      success: ({ result }) => { if (this.activeLookup === lookup) return this.resolveInput(result, lookup); },
+      success: ({ result }) => { if (this.activeLookup === lookup) return this.resolveInput(result, lookup, attempt); },
       fail: (error) => { if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
     });
   },
@@ -195,13 +196,18 @@ Page(guardPage({
     const code = await prompt('输入类型、单件、寄样或货架编号');
     if (code && this.activeLookup === lookup) await this.resolveInput(code, lookup);
   },
-  async resolveInput(code, lookup = this.beginLookup()) {
+  async resolveInput(code, lookup = this.beginLookup(), attempt = null) {
     let result;
     try { result = await api.resolveCode(code); }
     catch (error) { if (this.activeLookup === lookup) throw error; return; }
     if (this.activeLookup !== lookup) return;
     if (!result) { toast('未找到对应编号'); return; }
     if (result.kind === 'deletedShelf') { toast('货架已删除'); return; }
+    if (attempt) {
+      try { await recordResolvedScan(api, attempt, result); }
+      catch (error) { if (this.activeLookup === lookup) toast('扫码记录未确认，请重新扫码'); return; }
+      if (this.activeLookup !== lookup) return;
+    }
     this.setData({ scanVisible: false });
     if (result.sampleId) { wx.navigateTo({url:'/pages/sample-detail/index?id=' + encodeURIComponent(result.sampleId) + (result.unitId ? '&unitId=' + encodeURIComponent(result.unitId) : '')}); return; }
     if (result.shelfId) {
