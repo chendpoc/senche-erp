@@ -25,10 +25,6 @@ const external = /(?:^|\/)(?:miniprogram_npm|node_modules|vendor|dist|build|cove
 const localComponent = /^(?:\/|\.\/|\.\.\/)/;
 const script = /\.(?:[cm]?js|[cm]?ts)$/;
 const javaScript = /\.(?:[cm]?js|jsx)$/;
-// Cloud functions deploy as plain CommonJS to the WeChat CloudBase runtime with no build step
-// (`main` points at `index.js` in cloudfunctions/sencheWarehouse/package.json), so the TypeScript
-// rule cannot apply there; they stay JavaScript and keep the existing lint until that migration.
-const cloudFunction = /^cloudfunctions\//;
 
 export const isQualitySource = (file: string) => file.endsWith('.wxml') || script.test(file) || javaScript.test(file);
 const inMirror = (file: string, mirrors: string[]) => mirrors.some((dir) => file.startsWith(dir + '/'));
@@ -39,7 +35,6 @@ export function addedJavaScript(
   const checkedScripts = new Set(current.scripts);
   const checkedTemplates = new Set(current.templates);
   return [...files].filter((file) => javaScript.test(file) && !baseFiles.has(file) && !external.test(file) &&
-    !cloudFunction.test(file) &&
     (checkedScripts.has(file) || checkedTemplates.has(file.replace(/\.[^.]+$/, '.wxml')) ||
       !inMirror(file, previousScope.mirrorDirectories))).sort();
 }
