@@ -920,13 +920,13 @@ test('choosing, canceling and removing a sheet changes only the pending form', a
   const p = h.page('sample-form');
   await p.onLoad({});
   let picked = false;
-  wx.chooseMessageFile = options => {
+  global.wx.chooseMessageFile = options => {
     assert.deepEqual(options.extension, ['pdf', 'xls', 'xlsx']);
     if (picked) options.fail({ errMsg: 'chooseMessageFile:fail cancel' });
     else options.success({ tempFiles: [{ path: '/tmp/a', name: '产品表.pdf', size: 123 }] });
     picked = true;
   };
-  wx.getFileSystemManager = () => ({ saveFile: args => args.success({ savedFilePath: '/saved/a' }) });
+  global.wx.getFileSystemManager = () => ({ saveFile: args => args.success({ savedFilePath: '/saved/a' }) });
   await p.chooseSheet();
   assert.deepEqual(p.data.form.sheetChange, { op:'replace', name:'产品表.pdf', path:'/saved/a', visibility:'admin' });
   await p.chooseSheet();
