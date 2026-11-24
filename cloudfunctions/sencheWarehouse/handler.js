@@ -1,5 +1,5 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
-const { createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
+const { selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
 const { membershipAction, readActions, writeActions, publicActions, verifiedPhoneKey } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
 
@@ -31,7 +31,7 @@ const READS = new Set([EXPORT_READ, EXPORT_FILE, 'getSnapshot', 'getSample', 're
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
-  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', CREATE_SEAL, SAMPLE_QR, TRACKING_QUERY,
+  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', 'maintainCategory', CREATE_SEAL, SAMPLE_QR, TRACKING_QUERY,
 ]);
 const DETAIL_WRITE_ARITY = new Map([
   ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
@@ -203,6 +203,7 @@ function canonicalCreate(fields, intent, admin) {
       normalized[field] = flatList(source[field]);
     } else normalized[field] = flatText(source[field]);
   }
+  if (source.categoryId) normalized.categoryId = source.categoryId;
   // 只对实际图片的分组签名；无分组时保留既有请求的原始摘要。
   if (Array.isArray(source.photoKinds) && source.photoKinds.some(Boolean)) {
     normalized.photoKinds = source.photoKinds;
@@ -225,7 +226,8 @@ function readCreateIntent(value) {
 function createCandidates(state, fields, viewer) {
   const name = flatName(fields.name);
   if (!name) return [];
-  const category = Array.isArray(fields.category) ? fields.category.join(' / ') : '';
+  const selection = selectedCategory(categoryCatalog(state), fields);
+  const category = selection ? selection.path.join(' / ') : (Array.isArray(fields.category) ? fields.category.join(' / ') : '');
   return state.types
     // 只列有共享依据的档案：因历史寄样获得的查阅资格不能变成他人的新选资格
     .filter((type) => typeShared(state, type, viewer) && flatName(type.name) === name)

@@ -107,7 +107,7 @@
         <view class="facts-heading">基础属性</view>
         <view class="kv">
           <text class="key">商品分类</text>
-          <text class="value">{{sample.category[0]}} / {{sample.category[1]}}</text>
+          <text class="value">{{categoryLabel}}</text>
         </view>
         <view class="kv">
           <text class="key">寄样数量</text>
@@ -577,7 +577,7 @@
       </view>
       <view class="qr-identity-line qr-meta">
         <text>提交人 · {{sample.submitterName}}</text>
-        <text>{{sample.category[0]}} / {{sample.category[1]}}</text>
+        <text>{{categoryLabel}}</text>
       </view>
     </view>
     <view class="qr-display">
@@ -599,6 +599,9 @@
       <sample-qr
         wx:else
         payload="{{qrPayload}}"
+        label-title="{{sample.name}}"
+        label-code="{{sample.code}}"
+        exportable="{{codeVisible}}"
         size="180"
       />
       <view class="qr-caption">使用小程序扫码，查看该样品档案</view>

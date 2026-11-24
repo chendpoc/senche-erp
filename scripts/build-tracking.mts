@@ -22,7 +22,8 @@ import type { OutboundRequest, OutboundResponse, TrackingFacade } from '../cloud
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const functionSourceDir = join(root, 'cloudfunctions', 'sencheWarehouse');
-const packageDir = join(root, 'build', 'tracking-function');
+const isolatedOutput = process.argv[2];
+const packageDir = isolatedOutput ?? join(root, 'build', 'tracking-function');
 const trackingDir = join(packageDir, 'tracking');
 const tsc = join(root, 'tools', 'node_modules', 'typescript', 'bin', 'tsc');
 const fixtures = join(root, 'tests', 'fixtures', 'tracking');
@@ -35,13 +36,24 @@ if (!existsSync(tsc)) {
   fail('未找到 tools 里锁定的 typescript：先执行 `npm --prefix tools ci --ignore-scripts`。');
 }
 
-rmSync(packageDir, { recursive: true, force: true });
+if (isolatedOutput) {
+  if (existsSync(packageDir)) fail('隔离函数输出目录必须尚不存在。');
+} else {
+  rmSync(packageDir, { recursive: true, force: true });
+}
 mkdirSync(trackingDir, { recursive: true });
-execFileSync(process.execPath, [tsc, '-p', join(root, 'tools', 'tsconfig.tracking-package.json')], { stdio: 'inherit' });
+execFileSync(process.execPath, [
+  tsc, '-p', join(root, 'tools', 'tsconfig.tracking-package.json'), '--outDir', trackingDir,
+], { stdio: 'inherit' });
 
 // 函数目录的现有入口与配置原样复制，保持 `main: index.js` 的部署形状；源码 .ts 不入包。
 const copied: string[] = [];
-for (const entry of readdirSync(functionSourceDir).sort()) {
+const functionFiles = isolatedOutput
+  ? execFileSync('git', ['ls-files', '-z', '--', 'cloudfunctions/sencheWarehouse/'], { cwd: root, encoding: 'utf8' })
+    .split('\0').filter(Boolean).map((file) => file.slice('cloudfunctions/sencheWarehouse/'.length))
+    .filter((entry) => !entry.includes('/'))
+  : readdirSync(functionSourceDir).sort();
+for (const entry of functionFiles) {
   const source = join(functionSourceDir, entry);
   if (!statSync(source).isFile() || entry.endsWith('.ts')) continue;
   cpSync(source, join(packageDir, entry));

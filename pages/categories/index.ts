@@ -1,0 +1,97 @@
+const api = require('../../services/warehouse-api');
+const { catalogOptions, confirm, guardPage, toast } = require('../../services/page-utils');
+
+type CategoryNode = {
+  id: string; parentId: string; name: string; label: string; path: string[];
+  hasChildren?: boolean; hasSamples?: boolean;
+};
+type RowEvent = { currentTarget: { dataset: { id: string } } };
+
+Page(guardPage({
+  data: { picking: false, allowed: false, loading: true, busy: false, error: '', activeId: '',
+    current: null, trail: [], children: [], edit: '', editName: '', editParent: '', editError: '' },
+  onLoad(options) {
+    this.initialId = options.id || '';
+    this.setData({ picking: options.mode === 'pick' });
+    wx.setNavigationBarTitle({ title: this.data.picking ? '选择样品分类' : '分类管理' });
+  },
+  onShow() { return this.refresh(); },
+  onUnload() { this.gone = true; },
+  async refresh() {
+    const revision = this.revision = (this.revision || 0) + 1;
+    try {
+      const state = await api.getSnapshot();
+      if (this.gone || revision !== this.revision) return;
+      const allowed = this.data.picking || state.user.role === 'admin';
+      this.nodes = allowed ? catalogOptions(state) : [];
+      this.setData({ allowed, loading: false, error: allowed ? '' : '仅管理员可维护分类' });
+      this.enter(this.initialId || this.data.activeId);
+      this.initialId = '';
+    } catch (error) {
+      if (this.gone || revision !== this.revision) return;
+      this.nodes = [];
+      this.setData({ allowed: false, loading: false, error: error.message || '无法读取分类' });
+    }
+  },
+  enter(id: string) {
+    const nodes: CategoryNode[] = this.nodes || [];
+    const current = nodes.find(node => node.id === id) || null;
+    const activeId = current?.id || '';
+    const trail: CategoryNode[] = [];
+    for (let node = current; node; node = nodes.find(row => row.id === node.parentId)) trail.unshift(node);
+    this.setData({ current, activeId, trail, children: nodes.filter(node => node.parentId === activeId) });
+  },
+  navigate(event: RowEvent) { if (!this.data.busy) this.enter(event.currentTarget.dataset.id); },
+  backToRoot() { if (!this.data.busy) this.enter(''); },
+  pick() {
+    if (!this.data.picking || !this.data.current || !this.data.allowed) return;
+    this.getOpenerEventChannel().emit('categoryPicked', this.data.current);
+    wx.navigateBack();
+  },
+  startAdd() { this.openEdit('add', this.data.current); },
+  openEdit(operation: string, node: CategoryNode | null) {
+    if (this.data.picking || !this.data.allowed || this.data.busy) return;
+    this.editNode = node;
+    this.setData({ edit: operation, editName: operation === 'rename' ? node?.name : '',
+      editParent: (operation === 'rename' ? node?.path.slice(0, -1).join(' / ') : node?.label) || '全部分类', editError: '' });
+  },
+  closeEdit() { if (!this.data.busy) this.setData({ edit: '', editError: '' }); },
+  inputName(event) { this.setData({ editName: event.detail.value, editError: '' }); },
+  async actions(event: RowEvent) {
+    if (!this.data.allowed || this.data.picking || this.data.busy) return;
+    const node = this.nodes.find((entry: CategoryNode) => entry.id === event.currentTarget.dataset.id);
+    if (!node) return;
+    const index = await new Promise(resolve => wx.showActionSheet({ itemList: ['新增子分类', '重命名', '删除分类'],
+      success: result => resolve(result.tapIndex), fail: () => resolve(-1) }));
+    if (index === 0) this.openEdit('add', node);
+    if (index === 1) this.openEdit('rename', node);
+    if (index !== 2) return;
+    if (node.hasChildren || node.hasSamples) { toast('含子分类或关联样品，无法删除'); return; }
+    if (await confirm('删除空分类', '确定删除「' + node.label + '」？', '删除')) {
+      await this.write({ operation: 'remove', id: node.id, previousName: node.name });
+    }
+  },
+  async save() {
+    const node = this.editNode;
+    const name = this.data.editName.trim();
+    if (!name) { this.setData({ editError: '请填写分类名称' }); return; }
+    await this.write(this.data.edit === 'rename'
+      ? { operation: 'rename', id: node.id, previousName: node.name, name }
+      : { operation: 'add', parentId: node?.id || '', name });
+  },
+  async write(command) {
+    if (!this.data.allowed || this.data.picking || this.data.busy) return;
+    this.setData({ busy: true, editError: '', error: '' });
+    try {
+      await api.maintainCategory(command);
+      if (this.gone) return;
+      this.setData({ edit: '' });
+      await this.refresh();
+      toast('分类已更新');
+    } catch (error) {
+      if (this.gone) return;
+      await this.refresh();
+      this.setData(this.data.edit ? { editError: error.message } : { error: error.message });
+    } finally { if (!this.gone) this.setData({ busy: false }); }
+  },
+}));
