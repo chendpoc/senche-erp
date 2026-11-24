@@ -1,3 +1,4 @@
+@import "../../styles/warehouse-maintenance.wxss";
 page { background: #f3f4f6; color: #171717; }
 .shelf-page { padding: 24rpx 24rpx 160rpx; }
 .shelf-heading, .row { background: #fff; padding: 20rpx; display: flex; gap: 12rpx; align-items: center; border-bottom: 1rpx solid #eee; }
@@ -16,3 +17,8 @@ page { background: #f3f4f6; color: #171717; }
 .buttons { display: flex; justify-content: flex-end; gap: 16rpx; }
 .warning { color: #ba3023; margin: 12rpx 0; }
 .tag-sheet { display: flex; flex-direction: column; align-items: center; gap: 18rpx; }
+
+.shelf-page { padding:0 0 140rpx; }
+.shelf-row { margin:16rpx 24rpx;padding:18rpx;border:1rpx solid #eee;border-radius:20rpx; }
+.shelf-row .qr-link { display:flex;gap:8rpx;align-items:center;font-size:24rpx;background:#f5f6f8;border-radius:10rpx;padding:4rpx 12rpx; }
+.remove-info>view { display:flex;justify-content:space-between; }
