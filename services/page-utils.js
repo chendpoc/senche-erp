@@ -13,7 +13,14 @@ function backToList() {
   if (pages.length > 1) wx.navigateBack();
   else wx.reLaunch({ url: '/pages/samples/index' });
 }
-module.exports = { toast, confirm, eventValue, detail, backToList, sampleThumbnail };
+function cameraAttempt(memberId) {
+  return { memberId, id: 'scan-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) };
+}
+function recordResolvedScan(api, attempt, result) {
+  const field = { sample: 'sampleId', unit: 'unitId', type: 'typeId', shelf: 'shelfId' }[result.kind];
+  return api.recordCameraScan(result.kind, result[field], attempt.memberId, attempt.id);
+}
+module.exports = { toast, confirm, eventValue, detail, backToList, sampleThumbnail, cameraAttempt, recordResolvedScan };
 
 // Native input prompts keep cancelled actions free of business writes.
 function prompt(title, placeholder = '', value = '') {
