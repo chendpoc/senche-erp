@@ -1,0 +1,27 @@
+{
+  "EBusinessID": "1000000",
+  "ShipperCode": "YTO",
+  "LogisticCode": "YT0000000000000",
+  "Success": true,
+  "State": "2",
+  "Traces": [
+    {
+      "AcceptTime": "2026-11-19 18:40:12",
+      "AcceptStation": "【杭州市】快件已发出，下一站【上海转运中心】",
+      "Location": "杭州市",
+      "Action": "2"
+    },
+    {
+      "AcceptTime": "2026-11-20 08:15:00",
+      "AcceptStation": "【上海市】快件已到达 上海转运中心",
+      "Location": "上海市",
+      "Action": "2"
+    },
+    {
+      "AcceptTime": "2026-11-18 16:02:00",
+      "AcceptStation": "【广州市】圆通速递 已揽收",
+      "Location": "广州市",
+      "Action": "1"
+    }
+  ]
+}
