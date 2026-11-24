@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+# Install the staged lockfile in isolation and read source bytes from the index tree.
+tree=$(git write-tree)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+git archive --output="$scratch/tools.tar" "$tree" tools
+tar -xf "$scratch/tools.tar" -C "$scratch"
+(cd "$scratch/tools" && npm ci --ignore-scripts --no-audit --no-fund --prefer-offline)
+node --experimental-strip-types "$scratch/tools/quality/check.mts" --tree "$tree"

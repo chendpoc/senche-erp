@@ -7,12 +7,10 @@ const USERS = [
   { id: 'buyer-chen', name: '陈嘉', role: 'buyer', department: '食品选品组' },
   { id: 'admin', name: '周宁', role: 'admin', department: '样品间负责人' },
 ];
-const clone = (value) => JSON.parse(JSON.stringify(value));
-const now = () => {
-  const date = new Date();
-  const pad = (v) => String(v).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-};
+// 本地存档与回包都要完整序列化：解析失败时按数据损坏报错，不能静默变成 undefined
+function clone(value) {
+  try { return JSON.parse(JSON.stringify(value)); } catch { throw new Error('本地数据格式异常，请保留数据并联系管理员'); }
+}
 function seedV1() {
   const specs = [
     ['轻量随行保温杯', '山野造物', 0, 0, 'pending', 'buyer-lin', 3, 'SF1438926057812', '28.50', '双层真空保温；轻量杯身；食品接触级内胆'],
@@ -81,7 +79,58 @@ function db() {
 const { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current } = require('../cloudfunctions/sencheWarehouse/warehouse');
 const persist = (state) => { wx.setStorageSync(STORAGE_KEY, clone(state)); memory = state; };
 const api = createWarehouseApi(db, persist);
+// 本地原型的样品码令牌派生：无随机数来源，按编号确定性生成 32 位小写十六进制（仅本地原型，不是安全随机）
+function localQrToken(sampleId) {
+  const source = 'senche-local-sample-qr:' + sampleId;
+  const parts = [];
+  let hash = 0x811c9dc5;
+  for (let round = 0; round < 4; round += 1) {
+    for (let index = 0; index < source.length; index += 1) {
+      hash = (hash ^ source.charCodeAt(index)) >>> 0;
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    hash = (hash ^ (hash >>> 13)) >>> 0;
+    hash = Math.imul(hash, 0x5bd1e995) >>> 0;
+    hash = (hash ^ (hash >>> 15)) >>> 0;
+    parts.push(hash.toString(16).padStart(8, '0'));
+  }
+  return parts.join('');
+}
+const plainResolveCode = api.resolveCode;
+// 页面按错误码区分「确定未落账」与「结果未知」，本地实现沿用云函数 handler 的同一套映射
+const PASS_THROUGH_CODES = new Set(['RECEIPT_CONFLICT']);
+Object.keys(api).forEach((action) => {
+  const fn = api[action];
+  api[action] = async (...args) => {
+    try { return await fn(...args); } catch (error) {
+      if (error && !PASS_THROUGH_CODES.has(error.code)) error.code = 'REJECTED';
+      throw error;
+    }
+  };
+});
 Object.assign(api, {
+  // 本地原型没有服务端的随机数来源：按样品编号派生固定令牌，同一记录反复打开得到同一个码，
+  // 且不落库（令牌映射属云函数文档层，不属 state）。条码格式与云端发码一致：SENCHE:SQ1:<32 位小写十六进制>
+  getOrCreateSampleQr: async (sampleId) => {
+    const state = db(); const user = current(state);
+    const sample = state.samples.find((row) => row.id === sampleId);
+    if (!sample || (sample.deleted && user.role !== 'admin')) throw new Error('样品已归档或不存在');
+    return { payload: 'SENCHE:SQ1:' + localQrToken(sampleId), created: false };
+  },
+  // 本地原型沿用云端规则：形如新码的输入只按令牌解析，坏码与无权一律查无可见记录，不落回旧编号搜索
+  resolveCode: async (code) => {
+    const scanned = String(code === undefined || code === null ? '' : code).trim();
+    if (!/^SENCHE:SQ/i.test(scanned)) return plainResolveCode(scanned);
+    if (!/^SENCHE:SQ1:[0-9a-f]{32}$/.test(scanned)) return null;
+    const state = db(); const user = current(state);
+    const sample = state.samples.find((row) => 'SENCHE:SQ1:' + localQrToken(row.id) === scanned);
+    return sample && (!sample.deleted || user.role === 'admin') ? { kind: 'sample', sampleId: sample.id } : null;
+  },
+  // 本地原型也下发范围与协议标识：页面在每个建档动作前会确认，缺失时按旧版云函数处理
+  getSnapshot: async () => {
+    const state = db(); const user = current(state);
+    return { ...snapshot(state), workspace: { id: '0000000000000000', memberId: user.id, accountId: '0'.repeat(64) }, createProtocol: 2, createPaused: false };
+  },
   switchUser: async (id) => {
     const state = clone(db()); current(state);
     if (!state.users.some((user) => user.id === id && user.active)) throw new Error('该身份不存在或已停用');
@@ -90,6 +139,14 @@ Object.assign(api, {
   getDraft: async () => { const u = current(db()); return clone(wx.getStorageSync(`${DRAFT_KEY}.${u.id}`) || null); },
   saveDraft: async (fields) => { const u = current(db()); wx.setStorageSync(`${DRAFT_KEY}.${u.id}`, clone(fields)); return { success: true }; },
   clearDraft: async () => { const u = current(db()); wx.removeStorageSync(`${DRAFT_KEY}.${u.id}`); },
-  reset: async () => { const s = db(); admin(s); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
+  // `admin` 不是 warehouse 的导出：这里用同一判定的等价写法，顺手清掉基线条目里记录的 no-undef
+  reset: async () => { const s = db(); assert(current(s).role === 'admin', '仅管理员可操作'); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
 });
+// 建档写入的回包同样带本轮范围：页面在落地前会核对
+const plainSaveSample = api.saveSample;
+api.saveSample = async (...args) => {
+  const result = await plainSaveSample(...args);
+  const { workspace } = await api.getSnapshot();
+  return { ...result, scope: workspace, createProtocol: 2 };
+};
 module.exports = api;

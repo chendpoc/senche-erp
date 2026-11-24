@@ -1,6 +1,8 @@
 const int = (v) => Number.isSafeInteger(Number(v)) && Number(v) > 0 && Number(v) <= 10000;
 const text = (v) => String(v || '').trim();
 const assert = (v, message) => { if (!v) throw new Error(message); };
+// 编号冲突是唯一需要页面区分处理的业务错误：handler 只透传带此码的错误
+const conflict = (message) => { const error = new Error(message); error.code = 'RECEIPT_CONFLICT'; throw error; };
 const STATUSES = { pending: '待寄出', transit: '运输中', stored: '核收结算' };
 const CATEGORIES = [
   { name: '家居生活', children: ['杯壶器皿', '家纺收纳', '清洁日用'] },
@@ -8,7 +10,22 @@ const CATEGORIES = [
   { name: '个护美妆', children: ['身体护理', '护肤彩妆'] },
 ];
 
-const clone = (value) => JSON.parse(JSON.stringify(value));
+// 落库与回包都要完整序列化：解析失败时按数据损坏报错，不能静默变成 undefined
+function clone(value) {
+  try { return JSON.parse(JSON.stringify(value)); } catch { throw new Error('本地数据格式异常，请保留数据并联系管理员'); }
+}
+// 新建规格档案的默认共享范围：档案是仓库内共用资料，新建由买手显式选择「新建规格档案」并在界面说明可见范围
+const NEW_TYPE_VISIBILITY = 'public';
+// 三态比较器：查重后两侧不会相等，但违反比较器约定换引擎就可能翻车
+const byKey = (a, b) => (a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0));
+// 收货操作标识只留在库内用于对账，对买手与重放返回都无意义
+const OPERATION_FIELDS = ['commandId', 'commandBy'];
+const stripOperation = (receipt) => {
+  if (!receipt) return receipt;
+  const copy = { ...receipt };
+  OPERATION_FIELDS.forEach((key) => delete copy[key]);
+  return copy;
+};
 const now = () => {
   const date = new Date();
   const pad = (v) => String(v).padStart(2, '0');
@@ -22,12 +39,44 @@ function parcel(s, carrier, trackingNo) {
   if (!p) { p = { id: key(s, 'parcel'), carrier, trackingNo }; s.parcels.push(p); }
   return p;
 }
+function mintUnit(s, sample, fields) {
+  const type = s.types.find(item => item.id === sample.typeId);
+  type.nextUnit += 1;
+  const code = type.code + '-' + String(type.nextUnit).padStart(5, '0');
+  const unit = { id: key(s, 'unit'), code, typeId: type.id, sampleId: sample.id, ...fields };
+  s.units.push(unit);
+  return unit;
+}
 function mint(s, sample, receipt) {
-  const t = s.types.find((v) => v.id === sample.typeId);
   for (let i = 0; i < Number(receipt.quantity); i += 1) {
-    t.nextUnit += 1;
-    const code = `${t.code}-${String(t.nextUnit).padStart(5, '0')}`;
-    s.units.push({ id: key(s, 'unit'), code, typeId: t.id, sampleId: sample.id, shelfId: receipt.shelfId, status: 'stored', receivedAt: receipt.receivedAt });
+    mintUnit(s, sample, { shelfId: receipt.shelfId, status: 'stored', receivedAt: receipt.receivedAt });
+  }
+}
+const unitLabels = { stored: '在库', consumed: '已领用', returned: '已退样', scrapped: '已报废',
+  pendingShelf: '待上架', quarantined: '隔离待处置', voided: '已冲销' };
+function validateArrivals(s) {
+  const arrivals = s.arrivals || [];
+  const seen = new Set();
+  for (const arrival of arrivals) {
+    assert(!seen.has(arrival.id) && s.samples.some(item => item.id === arrival.sampleId)
+      && s.parcels.some(item => item.id === arrival.parcelId), '后补批次引用无效');
+    seen.add(arrival.id);
+  }
+  for (const unit of s.units) {
+    if (!unit.arrivalId) {
+      assert(['stored', 'consumed', 'returned', 'scrapped'].includes(unit.status)
+        && s.shelves.some(item => item.id === unit.shelfId), '本地单件库位无效');
+      continue;
+    }
+    assert(arrivals.some(item => item.id === unit.arrivalId && item.sampleId === unit.sampleId)
+      && ['replacement', 'excess'].includes(unit.arrivalKind), '后补单件引用无效');
+    const hasShelf = s.shelves.some(item => item.id === unit.shelfId);
+    const validStatuses = unit.arrivalKind === 'replacement'
+      ? ['pendingShelf', 'stored', 'consumed', 'returned', 'scrapped', 'voided']
+      : ['quarantined', 'voided'];
+    const requiresShelf = ['stored', 'consumed', 'returned', 'scrapped'].includes(unit.status);
+    assert(validStatuses.includes(unit.status) && (!requiresShelf || hasShelf), '后补单件库位或状态无效');
+    assert(unit.status !== 'voided' || unit.correction?.reason, '冲销必须保留原因');
   }
 }
 function validateState(s) {
@@ -37,66 +86,156 @@ function validateState(s) {
   assert(s.users.every((u) => ['buyer', 'admin'].includes(u.role) && typeof u.active === 'boolean') && s.users.some((u) => u.active && u.role === 'admin') && s.users.some((u) => u.id === s.userId), '本地人员数据无效');
   const has = (rows, id) => rows.some((v) => v.id === id);
   assert(s.types.every((t) => text(t.code) && Number.isSafeInteger(t.nextUnit) && t.nextUnit >= 0) && new Set(s.types.map((t) => t.code)).size === s.types.length, '本地类型编号无效');
+  // 规格档案的归档／可见范围／规格是可选字段：历史档案缺字段仍按公开、未归档、规格未登记处理
+  assert(s.types.every((t) => (t.spec === undefined || typeof t.spec === 'string') &&
+    (t.archived === undefined || typeof t.archived === 'boolean') &&
+    (t.visibility === undefined || t.visibility === 'public' || t.visibility === 'private') &&
+    (t.ownerId === undefined || t.ownerId === null || text(t.ownerId)) &&
+    (t.category === undefined || (Array.isArray(t.category) && t.category.length <= 2))), '本地规格档案字段无效');
   assert(s.samples.every((v) => text(v.code) && int(v.quantity) && ['pending', 'transit', 'stored'].includes(v.status) && typeof v.settled === 'boolean' && has(s.types, v.typeId) && has(s.parcels, v.parcelId) && has(s.users, v.ownerId) && has(s.users, v.submitterId) && Array.isArray(v.category)), '本地样品引用无效');
   assert(new Set(s.samples.map((v) => v.code)).size === s.samples.length, '本地寄样编号重复');
   assert(s.receipts.every((r) => int(r.quantity) && has(s.samples, r.sampleId) && has(s.shelves, r.shelfId)), '本地收货引用无效');
-  assert(s.units.every((v) => text(v.code) && ['stored', 'consumed', 'returned', 'scrapped'].includes(v.status) && has(s.samples, v.sampleId) && has(s.types, v.typeId) && has(s.shelves, v.shelfId) && s.samples.find((r) => r.id === v.sampleId).typeId === v.typeId) && new Set(s.units.map((v) => v.code)).size === s.units.length, '本地单件引用无效');
+  assert(s.units.every((v) => text(v.code) && Object.prototype.hasOwnProperty.call(unitLabels, v.status) && has(s.samples, v.sampleId) && has(s.types, v.typeId) && s.samples.find((r) => r.id === v.sampleId).typeId === v.typeId) && new Set(s.units.map((v) => v.code)).size === s.units.length, '本地单件引用无效');
   assert(s.exceptions.every((e) => ['open', 'resolved'].includes(e.status) && has(s.users, e.assigneeId) && has(s.parcels, e.parcelId) && (!e.sampleId || has(s.samples, e.sampleId))), '本地异常引用无效');
   assert(s.parcels.every((p) => text(p.carrier) && text(p.trackingNo)), '本地包裹数据无效');
+  validateArrivals(s);
   return s;
 }
 function current(s) { const u = s.users.find((v) => v.id === s.userId); assert(u && u.active, '当前身份已停用'); return u; }
 function admin(s) { assert(current(s).role === 'admin', '仅管理员可操作'); }
 function row(s, id) { const v = s.samples.find((r) => r.id === id); assert(v, '样品不存在'); assert(!v.deleted || current(s).role === 'admin', '样品已归档'); return v; }
-function editable(s, v) { assert(current(s).role === 'admin' || v.ownerId === current(s).id, '无样品操作权限'); }
+function editable(s, v) { assert(current(s).role === 'admin' || (!v.handoverPending && v.ownerId === current(s).id), '无样品操作权限'); }
 function log(s, sample, action, detail, parcelId) {
   const u = current(s); s.logSequence += 1;
   s.logs.unshift({ id: `log-${s.logSequence}`, sampleId: sample ? sample.id : '', parcelId: parcelId || (sample && sample.parcelId) || '', sampleName: sample ? sample.name : '待认领包裹', actorId: u.id, actor: u.name, action, detail, time: now() });
 }
 function received(s, v) { return s.receipts.filter((r) => r.sampleId === v.id).reduce((n, r) => n + Number(r.quantity), 0); }
 function remaining(s, v) { return v.settled ? 0 : Math.max(0, v.quantity - received(s, v)); }
-function own(s, v) { return current(s).role === 'admin' || v.ownerId === current(s).id; }
+function own(s, v) { return current(s).role === 'admin' || (!v.handoverPending && v.ownerId === current(s).id); }
+// 共享依据只认档案上明确写出的可见范围：历史档案缺 visibility 时不得默认公开
+function typeShared(s, t, user) {
+  if (!t) return false;
+  const viewer = user || current(s);
+  if (viewer.role === 'admin') return true;
+  if (t.ownerId === viewer.id) return true;
+  return t.visibility === 'public';
+}
+// 查阅资格在共享依据之外，还包括本人既有寄样所属的档案：历史归属与扫码照常，但不因此获得新选资格
+function typeVisible(s, t, user) {
+  if (typeShared(s, t, user)) return true;
+  if (!t) return false;
+  const viewer = user || current(s);
+  return s.samples.some((v) => v.typeId === t.id && !v.deleted && v.ownerId === viewer.id);
+}
+// 归档只关掉「新寄样选用」：原寄样、扫码与库存归属继续按原档案办理
+function typeSelectable(s, t, user) { return typeShared(s, t, user) && !t.archived; }
+// 档案分类优先取档案自存的分类；历史档案只由有权查阅的在办寄样推导，归档寄样不贡献档案资料
+function typeCategory(s, t, user) {
+  if (Array.isArray(t.category) && t.category.length) return t.category.join(' / ');
+  const viewer = user || current(s);
+  const shared = typeShared(s, t, viewer);
+  const counts = new Map();
+  for (const sample of s.samples) {
+    if (sample.typeId !== t.id || sample.deleted) continue;
+    // 无权查阅他人寄样的成员不能借分类推导看到其资料
+    if (viewer.role !== 'admin' && !shared && sample.ownerId !== viewer.id) continue;
+    if (Array.isArray(sample.category) && sample.category.length) {
+      const label = sample.category.join(' / ');
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+  }
+  const ranked = [...counts.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1));
+  return ranked.length ? ranked[0][0] : '';
+}
 function exceptionView(s, e) {
   const u = s.users.find((v) => v.id === e.assigneeId);
-  return { ...clone(e), assigneeName: u ? u.name : '', notes: clone(e.notes || []) };
+  return { ...clone(e), assigneeName: e.handoverPending ? '待指派' : u ? u.name : '', notes: clone(e.notes || []) };
+}
+function arrivalSummary(s, sample, availableQty) {
+  const late = s.units.filter(unit => unit.sampleId === sample.id && unit.arrivalId && unit.status !== 'voided');
+  const close = sample.shortCloseSnapshot;
+  return {
+    declaredQty: sample.quantity,
+    actualArrivalQty: received(s, sample) + late.length,
+    closedShortageQty: close?.shortage ?? null,
+    unfilledQty: close ? Math.max(0, close.shortage - late.filter(unit => unit.arrivalKind === 'replacement').length) : null,
+    excessPendingQty: late.filter(unit => unit.arrivalKind === 'excess' && unit.status === 'quarantined').length,
+    availableQty,
+  };
+}
+function unitView(s, sample, unit) {
+  const copy = { ...unit };
+  if (!own(s, sample)) {
+    delete copy.reason;
+    delete copy.destination;
+    delete copy.correction;
+  }
+  return copy;
+}
+function stripSensitiveResult(value) {
+  if (Array.isArray(value)) return value.map(stripSensitiveResult);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !['cost', 'contact'].includes(key))
+    .map(([key, field]) => [key, key === 'sensitiveVisible' ? false : stripSensitiveResult(field)]));
+}
+// 档案标识与带档案编号前缀的单件编号按同一查阅资格脱敏：读出口（寄样视图、货架扫码）共用这一处规则
+function typeFieldsHidden(s, typeId, viewer) {
+  return !typeVisible(s, s.types.find((row) => row.id === typeId), viewer);
 }
 function view(s, v) {
-  const u = current(s); const sensitive = u.role === 'admin'; const logistics = own(s, v);
+  const u = current(s); const sensitive = u.sensitiveView === true; const logistics = own(s, v);
   const copy = clone(v); const t = s.types.find((a) => a.id === v.typeId);
-  copy.typeCode = t.code;
-  copy.ownerName = s.users.find((a) => a.id === v.ownerId).name;
+  // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露档案关联 ID 与编号
+  const typeReadable = typeVisible(s, t, u);
+  copy.typeCode = typeReadable ? t.code : '';
+  copy.typeId = typeReadable ? v.typeId : '';
+  copy.typeReadable = typeReadable;
+  copy.ownerName = v.handoverPending ? '待指派' : s.users.find((a) => a.id === v.ownerId).name;
   copy.submitterName = s.users.find((a) => a.id === v.submitterId).name;
   copy.statusLabel = STATUSES[v.status]; copy.statusTheme = { pending: 'warning', transit: 'primary', stored: 'success' }[v.status];
-  copy.canEdit = own(s, v); copy.canReceive = sensitive && v.status === 'transit' && !v.settled;
+  copy.canEdit = u.role === 'admin' || (!v.handoverPending && v.ownerId === u.id); copy.canReceive = u.role === 'admin' && v.status === 'transit' && !v.settled;
   copy.sensitiveVisible = sensitive; copy.logisticsVisible = logistics;
   copy.receivedQuantity = received(s, v); copy.remainingQuantity = remaining(s, v); copy.receivableQuantity = copy.remainingQuantity; copy.historicalGap = v.quantity - copy.receivedQuantity;
-  copy.units = s.units.filter((a) => a.sampleId === v.id).map((a) => ({ ...a, shelfName: (s.shelves.find((b) => b.id === a.shelfId) || {}).name || '', statusLabel: { stored: '在库', consumed: '已消耗', returned: '已退样', scrapped: '已报废' }[a.status] }));
+  copy.units = s.units.filter((a) => a.sampleId === v.id).map((a) => ({ ...unitView(s, v, a), ...(typeReadable ? {} : { typeId: '', code: '' }), shelfName: (s.shelves.find((b) => b.id === a.shelfId) || {}).name || '', statusLabel: unitLabels[a.status] }));
   copy.stockQuantity = copy.units.filter((a) => a.status === 'stored').length;
+  copy.arrivalSummary = arrivalSummary(s, v, copy.stockQuantity);
+  if (!logistics) {
+    delete copy.shortCloseSnapshot;
+    delete copy.shortCloseReason;
+  }
+  copy.arrivals = logistics ? (s.arrivals || []).filter(item => item.sampleId === v.id)
+    .map(({ id, parcelId, evidenceRef, receivedAt, quantity }) => ({
+      id, parcel: s.parcels.find(item => item.id === parcelId), evidenceRef, receivedAt, quantity,
+    })) : [];
   copy.receipts = clone(s.receipts.filter((a) => a.sampleId === v.id));
-  copy.exceptions = s.exceptions.filter((a) => a.sampleId === v.id && (logistics || a.assigneeId === u.id)).map((a) => { const e = exceptionView(s, a); if (!logistics) delete e.parcelId; return e; });
+  copy.exceptions = s.exceptions.filter((a) => a.sampleId === v.id && (logistics || (a.assigneeId === u.id && !a.handoverPending))).map((a) => { const e = exceptionView(s, a); if (!logistics) delete e.parcelId; return e; });
   copy.shelfName = v.receipt ? (s.shelves.find((a) => a.id === v.receipt.shelfId) || {}).name || '待分配' : '待分配';
   copy.icon = { 家居生活: 'shop', 食品饮料: 'gift', 个护美妆: 'heart' }[v.category[0]] || 'image'; copy.color = { 家居生活: 'blue', 食品饮料: 'orange', 个护美妆: 'green' }[v.category[0]] || 'blue';
   if (!sensitive) { delete copy.cost; delete copy.contact; }
   if (logistics) copy.parcel = clone(s.parcels.find((a) => a.id === v.parcelId));
   else { delete copy.carrier; delete copy.trackingNo; delete copy.parcelId; copy.receipts = []; if (copy.receipt) copy.receipt = { ...copy.receipt, note: '' }; }
-  copy.nextAction = v.status === 'pending' ? `待 ${copy.ownerName} 寄出` : (!v.settled ? '待管理员核收' : '核收已结算');
+  // view() 是唯一读出口，两个分支之后统一剔除，首次返回与 commands 重放返回因此逐字节一致
+  copy.receipts = copy.receipts.map(stripOperation);
+  if (copy.receipt) copy.receipt = stripOperation(copy.receipt);
+  copy.nextAction = v.status === 'pending' ? `待 ${copy.ownerName} 寄出` : (v.settled ? '核收已结算' : '待管理员核收');
   return copy;
 }
 function tasks(s) {
   const all = []; const admins = s.users.filter((v) => v.active && v.role === 'admin'); const receiving = admins[0];
   s.samples.forEach((v) => {
     if (v.status === 'pending' || !v.settled) {
-      const assigned = v.status === 'pending' && !v.deleted ? s.users.find((a) => a.id === v.ownerId) : receiving;
+      const assigned = v.status === 'pending' && !v.deleted && !v.handoverPending ? s.users.find((a) => a.id === v.ownerId) : receiving;
       all.push({ id: `task-${v.id}`, kind: v.status === 'pending' ? 'ship' : 'receive', sampleId: v.id, parcelId: v.parcelId, title: v.name, reason: (v.deleted ? '归档后由管理员接管 · ' : '') + (v.status === 'pending' ? '待寄出' : `待核收 ${remaining(s, v)} 件`), assigneeId: assigned.id, assigneeName: assigned.name });
     }
   });
-  s.exceptions.filter((e) => e.status === 'open').forEach((e) => { const archived = e.sampleId && s.samples.some((v) => v.id === e.sampleId && v.deleted); const assigned = archived ? receiving : s.users.find((a) => a.id === e.assigneeId); all.push({ id: `task-${e.id}`, kind: e.sampleId ? 'exception' : 'unclaimed', sampleId: e.sampleId || '', parcelId: e.parcelId, exceptionId: e.id, title: e.kind === 'unclaimed' ? '待认领包裹' : '样品异常', reason: (archived ? '归档后由管理员接管 · ' : '') + e.note, assigneeId: assigned.id, assigneeName: assigned.name }); });
+  s.exceptions.filter((e) => e.status === 'open').forEach((e) => { const archived = e.sampleId && s.samples.some((v) => v.id === e.sampleId && v.deleted); const assigned = archived || e.handoverPending ? receiving : s.users.find((a) => a.id === e.assigneeId); all.push({ id: `task-${e.id}`, kind: e.sampleId ? 'exception' : 'unclaimed', sampleId: e.sampleId || '', parcelId: e.parcelId, exceptionId: e.id, title: e.kind === 'unclaimed' ? '待认领包裹' : '样品异常', reason: (archived ? '归档后由管理员接管 · ' : '') + e.note, assigneeId: assigned.id, assigneeName: assigned.name }); });
   return all.filter((v) => current(s).role === 'admin' || v.assigneeId === current(s).id).map((v) => { if (current(s).role !== 'admin' && v.sampleId && !s.samples.some((r) => r.id === v.sampleId && r.ownerId === current(s).id)) { const copy = { ...v }; delete copy.parcelId; return copy; } return v; });
 }
 function snapshot(s) {
   const u = current(s); const samples = s.samples.filter((v) => !v.deleted).map((v) => view(s, v));
-  const permittedParcels = s.parcels.filter((p) => u.role === 'admin' || s.samples.some((v) => v.parcelId === p.id && v.ownerId === u.id && !v.deleted) || s.exceptions.some((e) => e.kind === 'unclaimed' && e.parcelId === p.id && e.assigneeId === u.id && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))));
-  return clone({ user: u, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.map((t) => ({ ...t, stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: samples.filter((a) => a.receipt && a.receipt.shelfId === v.id).length, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
+  const permittedParcels = s.parcels.filter((p) => u.role === 'admin' || s.samples.some((v) => v.parcelId === p.id && v.ownerId === u.id && !v.deleted) || s.exceptions.some((e) => e.kind === 'unclaimed' && e.parcelId === p.id && e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))));
+  return clone({ user: u, users: s.users, categories: CATEGORIES, samples, archivedSamples: u.role === 'admin' ? s.samples.filter((v) => v.deleted).map((v) => view(s, v)) : [], types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.map((v) => ({ ...v, count: new Set(s.units.filter(a => a.shelfId === v.id && a.status === 'stored').map(a => a.sampleId)).size, stockQuantity: s.units.filter((a) => a.shelfId === v.id && a.status === 'stored').length })), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && v.ownerId === u.id)) });
 }
 function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
@@ -124,8 +263,8 @@ const api = {
   saveSample: async (fields, id) => transaction((s) => {
     let v = id ? row(s, id) : null; if (v) editable(s, v);
     const data = {};
-    ['name', 'brand', 'category', 'quantity', 'supplier', 'description', 'sellingPoints', 'carrier', 'trackingNo', 'images'].forEach((k) => { if (fields[k] !== undefined) data[k] = clone(fields[k]); });
-    if (current(s).role === 'admin') ['cost', 'contact'].forEach((k) => { if (fields[k] !== undefined) data[k] = fields[k]; });
+    ['name', 'brand', 'category', 'spec', 'quantity', 'supplier', 'description', 'sellingPoints', 'carrier', 'trackingNo', 'images'].forEach((k) => { if (fields[k] !== undefined) data[k] = clone(fields[k]); });
+    if (current(s).sensitiveView === true) ['cost', 'contact'].forEach((k) => { if (fields[k] !== undefined) data[k] = fields[k]; });
     const merged = { ...(v || {}), ...data };
     assert(text(merged.name) && text(merged.supplier), '请填写样品名称和厂家');
     assert(int(merged.quantity), '数量应为1至10000的整数');
@@ -136,29 +275,81 @@ const api = {
     const p = parcel(s, merged.carrier, merged.trackingNo);
     if (!v) {
       let t = fields.typeId ? s.types.find((a) => a.id === fields.typeId) : null; assert(!fields.typeId || t, '样品类型不存在');
-      if (!t) { const tid = key(s, 'type'); t = { id: tid, code: `YP-${now().slice(0, 7).replace('-', '')}-${s.sequence}`, name: text(merged.name), nextUnit: 0 }; s.types.push(t); }
+      if (t) {
+        // 选用已有档案：只登记本次寄样，档案的归档状态与共享依据沿用同一判定
+        assert(!t.archived, '该规格档案已归档，不能用于新寄样');
+        assert(typeSelectable(s, t), '样品类型不存在');
+      } else {
+        // 新建档案必须有可辨认规格，否则同名档案无法人工区分
+        assert(text(merged.spec), '请填写可辨认规格');
+        const tid = key(s, 'type');
+        // 新建档案默认在仓库内共享：买手已显式选择「新建规格档案」且界面说明可见范围，
+        // 否则同事无法在候选里核对同名档案；可见范围仍由管理员 updateType 收窄
+        t = { id: tid, code: `YP-${now().slice(0, 7).replace('-', '')}-${s.sequence}`, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), ownerId: current(s).id, visibility: NEW_TYPE_VISIBILITY, archived: false, nextUnit: 0 };
+        s.types.push(t);
+      }
       const sid = key(s, 'sample'); v = { id: sid, code: `SY-${s.sequence}`, typeId: t.id, submitterId: current(s).id, ownerId: current(s).id, status: 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false }; s.samples.unshift(v);
     } else if (fields.typeId) assert(fields.typeId === v.typeId, '现有寄样记录不能更换类型');
     Object.assign(v, data, { quantity: Number(merged.quantity), parcelId: p.id, carrier: p.carrier, trackingNo: p.trackingNo, updatedAt: now() });
     log(s, v, id ? '修改样品' : '新增样品', '保存公共样品资料'); return view(s, v);
   }),
   deleteSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(!v.deleted, '已归档'); v.deleted = true; v.deletedAt = now(); v.deletedBy = current(s).id; log(s, v, '软删除样品', '归档；库存、异常和历史保留'); }),
+  // 规格档案的归档与可见范围：归档关闭新寄样选用，既有寄样、编号与库存归属不受影响
+  updateType: async (id, fields) => transaction((s) => {
+    admin(s);
+    const t = s.types.find((a) => a.id === id); assert(t, '规格档案不存在');
+    if (fields.archived !== undefined) assert(typeof fields.archived === 'boolean', '归档状态无效');
+    if (fields.visibility !== undefined) assert(fields.visibility === 'public' || fields.visibility === 'private', '可见范围无效');
+    assert(fields.archived !== undefined || fields.visibility !== undefined, '请选择要修改的档案设置');
+    if (fields.archived !== undefined) t.archived = fields.archived;
+    if (fields.visibility !== undefined) t.visibility = fields.visibility;
+    t.updatedAt = now(); t.updatedBy = current(s).id;
+    log(s, null, '修改规格档案', `${t.code} ${t.name}；归档 ${t.archived ? '是' : '否'}；范围 ${t.visibility === 'private' ? '私有' : '公开'}`);
+    return { ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'private' ? 'private' : 'public' };
+  }),
   shipSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(v.status === 'pending', '样品已寄出'); v.status = 'transit'; v.shippedAt = now(); log(s, v, '确认寄出', '包裹已寄出'); return view(s, v); }),
   receiveSamples: async (entries, commandId) => transaction((s) => {
     admin(s); assert(text(commandId), '收货请求缺少操作编号');
-    const fingerprint = JSON.stringify(entries); const cid = `${current(s).id}:${commandId}`;
-    if (s.commands[cid]) { assert(s.commands[cid].fingerprint === fingerprint, '操作编号已用于其他收货内容'); return s.commands[cid].result; }
-    assert(Array.isArray(entries) && entries.length && new Set(entries.map((e) => e.id)).size === entries.length, '请选择样品，不可重复');
-    entries.forEach((e) => { const v = row(s, e.id); assert(v.status === 'transit' && !v.settled, '该寄样已结算或尚未寄出'); assert(int(e.quantity) && Number(e.quantity) <= remaining(s, v), '本次实收不能超过待收数量，超收请补建记录'); assert(s.shelves.some((sh) => sh.id === e.shelfId), '请选择有效货架'); if (Number(e.quantity) < remaining(s, v)) assert(text(e.note), '请填写少件说明'); });
-    const result = entries.map((e) => {
-      const v = row(s, e.id); const receipt = { id: key(s, 'receipt'), sampleId: v.id, quantity: Number(e.quantity), shelfId: e.shelfId, receiver: current(s).name, receivedAt: now(), note: text(e.note) };
+    const cid = `${current(s).id}:${text(commandId)}`;
+    assert(Array.isArray(entries) && entries.length, '请选择样品，不可重复');
+    // 先按规范化 sampleId 查重，指纹才有确定定义：重复行的相对次序不可判定
+    const ids = entries.map((e) => text(e.id));
+    assert(ids.every(Boolean) && new Set(ids).size === ids.length, '请选择样品，不可重复');
+    const rows = entries.map((e, i) => [ids[i], Number(e.quantity), text(e.shelfId), text(e.note)])
+      .sort(byKey);
+    const fingerprint = JSON.stringify({ v: 2, rows });
+    const record = s.commands[cid];
+    if (record) {
+      // 旧记录只有指纹没有版本号，必须按当时的 JSON.stringify(entries) 原样比对，不能与新指纹混比
+      const expected = record.v === 2 ? fingerprint : JSON.stringify(entries);
+      if (record.fingerprint !== expected) conflict('操作编号已用于其他收货内容');
+      return record.result;
+    }
+    // 编号格式只约束新操作，排在重放之后，历史短编号仍可重放
+    assert(/^[A-Za-z0-9-]{16,96}$/.test(text(commandId)), '收货请求编号无效');
+    // 有收货痕迹却没有原结果时服务端无法按编号定性，再写一次就是重复入账：fail-closed，交给页面核实
+    if (s.receipts.some((r) => r.commandBy === current(s).id && r.commandId === text(commandId))) {
+      conflict('该操作编号已有收货记录但缺少原结果，请联系管理员核实');
+    }
+    entries.forEach((e, i) => { const v = row(s, ids[i]); assert(v.status === 'transit' && !v.settled, '该寄样已结算或尚未寄出'); assert(int(e.quantity) && Number(e.quantity) <= remaining(s, v), '本次实收不能超过待收数量，超收请补建记录'); assert(s.shelves.some((sh) => sh.id === text(e.shelfId)), '请选择有效货架'); if (Number(e.quantity) < remaining(s, v)) assert(text(e.note), '请填写少件说明'); });
+    const result = entries.map((e, i) => {
+      const v = row(s, ids[i]); const receipt = { id: key(s, 'receipt'), sampleId: v.id, quantity: Number(e.quantity), shelfId: text(e.shelfId), receiver: current(s).name, receivedAt: now(), note: text(e.note), commandId: text(commandId), commandBy: current(s).id };
       s.receipts.push(receipt); mint(s, v, receipt); v.receipt = receipt;
       if (received(s, v) === v.quantity) { v.settled = true; v.status = 'stored'; }
-      else if (!s.exceptions.some((ex) => ex.sampleId === v.id && ex.kind === 'quantity' && ex.status === 'open')) newException(s, v, { kind: 'quantity', note: receipt.note, assigneeId: v.ownerId });
-      log(s, v, '签收入库', `本次实收 ${e.quantity} 件，货架 ${s.shelves.find((sh) => sh.id === e.shelfId).name}`); return view(s, v);
+      else if (!s.exceptions.some((ex) => ex.sampleId === v.id && ex.kind === 'quantity' && ex.status === 'open')) newException(s, v, { kind: 'quantity', note: receipt.note, assigneeId: s.users.some(u => u.id === v.ownerId && u.active) && !v.handoverPending ? v.ownerId : current(s).id });
+      log(s, v, '签收入库', `本次实收 ${e.quantity} 件，货架 ${s.shelves.find((sh) => sh.id === text(e.shelfId)).name}`); return view(s, v);
     });
-    s.commands[cid] = { fingerprint, result }; return result;
+    s.commands[cid] = { v: 2, fingerprint, result }; return result;
   }),
+  // 只读核实：不包 transaction()，查询本身不写库、不涨 revision
+  receiptResult: async (commandId) => {
+    const s = db(); admin(s);
+    assert(text(commandId), '缺少操作编号');
+    const record = s.commands[`${current(s).id}:${text(commandId)}`];
+    if (record) return clone({ status: 'found', result: record.result });
+    const mine = s.receipts.some((r) => r.commandBy === current(s).id && r.commandId === text(commandId));
+    return { status: mine ? 'inconsistent' : 'absent' };
+  },
   disposeUnits: async (sampleId, unitIds, action, reason, destination) => transaction((s) => {
     admin(s); const v = row(s, sampleId);
     assert(['consumed', 'returned', 'scrapped'].includes(action) && text(reason), '请选择处置动作并填写原因');
@@ -169,13 +360,79 @@ const api = {
     log(s, v, { consumed: '消耗', returned: '退样', scrapped: '报废' }[action], `${units.map((a) => a.code).join('、')}；${text(reason)}${destination ? `；去向 ${text(destination)}` : ''}`); return view(s, v);
   }),
   openException: async (sampleId, fields) => transaction((s) => { const v = row(s, sampleId); editable(s, v); assert(fields.kind !== 'unclaimed', '无档案包裹请使用待认领入口'); return exceptionView(s, newException(s, v, fields)); }),
-  addExceptionNote: async (id, note) => transaction((s) => { const e = s.exceptions.find((a) => a.id === id); assert(e && e.status === 'open' && (current(s).role === 'admin' || current(s).id === e.assigneeId), '无异常跟进权限'); assert(text(note), '请填写跟进说明'); e.notes.push({ note: text(note), actorId: current(s).id, actor: current(s).name, time: now() }); log(s, e.sampleId ? row(s, e.sampleId) : null, '异常跟进', text(note), e.parcelId); return exceptionView(s, e); }),
+  addExceptionNote: async (id, note) => transaction((s) => { const e = s.exceptions.find((a) => a.id === id); assert(e && e.status === 'open' && (current(s).role === 'admin' || (current(s).id === e.assigneeId && !e.handoverPending)), '无异常跟进权限'); assert(text(note), '请填写跟进说明'); e.notes.push({ note: text(note), actorId: current(s).id, actor: current(s).name, time: now() }); log(s, e.sampleId ? row(s, e.sampleId) : null, '异常跟进', text(note), e.parcelId); return exceptionView(s, e); }),
   resolveException: async (id, fields) => transaction((s) => {
     admin(s); const e = s.exceptions.find((a) => a.id === id); assert(e && e.status === 'open' && text(fields.resolution), '请选择未解决异常并填写处理结果'); assert(e.kind !== 'unclaimed' || e.sampleId, '请先关联认领记录');
     const v = e.sampleId ? row(s, e.sampleId) : null;
-    if (fields.shortClose) { assert(e.kind === 'quantity' && v.status === 'transit' && !v.settled, '仅运输中的数量异常可短收结清'); v.settled = true; v.status = 'stored'; v.shortClosedAt = now(); v.shortCloseReason = text(fields.resolution); }
+    if (fields.shortClose) {
+      assert(e.kind === 'quantity' && v && v.status === 'transit' && !v.settled, '仅运输中的数量异常可短收结清');
+      const actual = received(s, v);
+      assert(actual < v.quantity, '已收齐，请刷新记录');
+      v.settled = true;
+      v.status = 'stored';
+      v.shortClosedAt = now();
+      v.shortCloseReason = text(fields.resolution);
+      v.shortCloseSnapshot = { declared: v.quantity, received: actual, shortage: v.quantity - actual,
+        evidence: v.shortCloseReason, closedAt: v.shortClosedAt, operationKey: 'short-close:' + e.id };
+    }
     if (e.kind === 'quantity') assert(v.settled, '请先补收齐或明确短收结清');
     Object.assign(e, { status: 'resolved', resolution: text(fields.resolution), resolvedAt: now(), resolvedBy: current(s).id }); log(s, v, '解决异常', e.resolution, e.parcelId); return exceptionView(s, e);
+  }),
+  receiveLateArrival: async (sampleId, fields) => transaction((s) => {
+    admin(s);
+    const sample = row(s, sampleId);
+    assert(sample.shortCloseSnapshot, '此寄样没有可核对的短少结案快照');
+    const evidenceRef = text(fields.evidenceRef);
+    const quantity = Number(fields.quantity);
+    const carrier = text(fields.carrier);
+    const trackingNo = text(fields.trackingNo).replace(/\s/g, '').toUpperCase();
+    assert(evidenceRef && evidenceRef.length <= 120 && int(quantity) && quantity <= 100, '请填写可核实的批次凭据和 1–100 件实收量');
+    assert(Boolean(carrier) === Boolean(trackingNo) && carrier.length <= 60 && trackingNo.length <= 100,
+      '新运单需要快递公司和运单号');
+    s.arrivals ||= [];
+    const parcelId = carrier ? parcel(s, carrier, trackingNo).id : sample.parcelId;
+    const previous = s.arrivals.find(item => item.sampleId === sampleId && item.evidenceRef === evidenceRef);
+    if (previous) {
+      assert(previous.quantity === quantity && previous.parcelId === parcelId, '该批次凭据已用于其他内容');
+      return { id: previous.id };
+    }
+    const unfilled = arrivalSummary(s, sample, 0).unfilledQty;
+    const batch = { id: key(s, 'arrival'), sampleId, parcelId, evidenceRef, quantity, receiverId: current(s).id,
+      receivedAt: now(), operationKey: 'arrival:' + sampleId + ':' + evidenceRef };
+    s.arrivals.push(batch);
+    for (let index = 0; index < quantity; index += 1) {
+      const replacement = index < unfilled;
+      mintUnit(s, sample, { arrivalId: batch.id, arrivalKind: replacement ? 'replacement' : 'excess',
+        status: replacement ? 'pendingShelf' : 'quarantined', receivedAt: batch.receivedAt });
+    }
+    log(s, sample, '后补到货', batch.id + ' · 实收 ' + quantity + ' 件', parcelId);
+    return { id: batch.id };
+  }),
+  shelveLateUnit: async (sampleId, unitId, shelfId) => transaction((s) => {
+    admin(s);
+    const sample = row(s, sampleId);
+    const unit = s.units.find(item => item.id === unitId && item.sampleId === sampleId);
+    assert(unit?.arrivalKind === 'replacement' && s.shelves.some(shelf => shelf.id === shelfId), '请选择可上架的抵补单件和有效库位');
+    if (unit.status === 'stored' && unit.shelfId === shelfId) return { id: unit.id };
+    assert(unit.status === 'pendingShelf', '单件已流转，请刷新');
+    Object.assign(unit, { shelfId, status: 'stored', shelvedAt: now() });
+    log(s, sample, '后补上架', unit.code + ' · ' + shelfId);
+    return { id: unit.id };
+  }),
+  correctLateUnit: async (sampleId, unitId, expectedStatus, rawReason) => transaction((s) => {
+    admin(s);
+    const sample = row(s, sampleId);
+    const unit = s.units.find(item => item.id === unitId && item.sampleId === sampleId);
+    const reason = text(rawReason);
+    assert(unit?.arrivalId && reason && reason.length <= 200, '请选择后补单件并填写更正原因');
+    if (unit.status === 'voided' && unit.correction?.reason === reason && unit.correction.previous === expectedStatus) return { id: unit.id };
+    assert(['pendingShelf', 'quarantined', 'stored'].includes(expectedStatus) && unit.status === expectedStatus,
+      '单件状态已变化或实物已离库，请先核实流转记录');
+    unit.correction = { reason, previous: unit.status, at: now(), actorId: current(s).id,
+      operationKey: 'arrival-correction:' + unit.id };
+    unit.status = 'voided';
+    log(s, sample, '冲销误录后补件', unit.code + ' · ' + reason);
+    return { id: unit.id };
   }),
   openUnclaimedParcel: async (fields) => transaction((s) => { admin(s); const p = parcel(s, fields.carrier, fields.trackingNo); assert(!s.exceptions.some((e) => e.parcelId === p.id && e.kind === 'unclaimed' && e.status === 'open'), '该包裹已有待认领异常'); const e = newException(s, null, { ...fields, kind: 'unclaimed' }, p.id); return { parcel: p, exception: exceptionView(s, e) }; }),
   linkParcelException: async (id, sampleId) => transaction((s) => { admin(s); const e = s.exceptions.find((a) => a.id === id); const v = row(s, sampleId); assert(e && e.kind === 'unclaimed' && e.status === 'open' && !e.sampleId && v.parcelId === e.parcelId, '请选择该待认领包裹对应的寄样记录'); e.sampleId = v.id; log(s, v, '认领包裹', '关联寄样档案，仍需核收'); return exceptionView(s, e); }),
@@ -184,12 +441,28 @@ const api = {
   resolveCode: async (code) => {
     const s = db(); current(s); code = text(code).replace(/^SENCHE:(SAMPLE|SHELF|TYPE|UNIT):/, '');
     const v = s.samples.find((a) => a.code === code || a.id === code); const unit = s.units.find((a) => a.code === code || a.id === code);
-    if (unit) { const source = s.samples.find((a) => a.id === unit.sampleId); if (source.deleted && current(s).role !== 'admin') return null; return { kind: 'unit', sampleId: source.id, unitId: unit.id, units: clone([unit]) }; }
+    if (unit) {
+      const source = s.samples.find((a) => a.id === unit.sampleId); const readerForUnit = current(s);
+      if (source.deleted && readerForUnit.role !== 'admin') return null;
+      // 单件扫码与寄样视图、货架扫码同一规则：无权查阅档案时不带出档案标识与带前缀的单件编号
+      const hidden = typeFieldsHidden(s, unit.typeId, readerForUnit);
+      return { kind: 'unit', sampleId: source.id, unitId: unit.id, units: clone([{ ...unitView(s, source, unit), code: hidden ? '' : unit.code, typeId: hidden ? '' : unit.typeId }]) };
+    }
     if (v && code === v.id && (!v.deleted || current(s).role === 'admin')) return { kind: 'sample', sampleId: v.id };
     const t = s.types.find((a) => a.code === code || a.id === code); const shelf = s.shelves.find((a) => a.code === code || a.id === code || code === `senche://shelf/${a.id}`);
+    // 私有档案不通过扫码扩大可见范围；归档档案仍按原编号可查，既有寄样、单件与库存归属不变
+    if (t && !typeVisible(s, t)) return null;
     if (!t && !shelf) return v && (!v.deleted || current(s).role === 'admin') ? { kind: 'sample', sampleId: v.id } : null;
     const units = s.units.filter((a) => a.status === 'stored' && (t ? a.typeId === t.id : a.shelfId === shelf.id));
-    const result = { kind: t ? 'type' : 'shelf', units: clone(units.map((a) => ({ id: a.id, code: a.code, typeId: a.typeId, shelfId: a.shelfId, status: a.status }))), samples: s.samples.filter((a) => (!a.deleted || current(s).role === 'admin') && (t ? a.typeId === t.id : units.some((un) => un.sampleId === a.id))).map((a) => view(s, a)) };
+    // 货架视图也按可见字段过滤：无权查阅的档案不借货架扫码带出编号或寄样资料，本人归属仍可查
+    const reader = current(s);
+    const readable = (sample) => reader.role === 'admin' || sample.ownerId === reader.id ||
+      typeVisible(s, s.types.find((a) => a.id === sample.typeId), reader);
+    const result = { kind: t ? 'type' : 'shelf', units: clone(units.map((a) => {
+      // 单件编号带档案编号前缀：与寄样视图同一规则，无权查阅时只留物理归属，不留档案标识
+      const hidden = typeFieldsHidden(s, a.typeId, reader);
+      return { id: a.id, code: hidden ? '' : a.code, typeId: hidden ? '' : a.typeId, shelfId: a.shelfId, status: a.status };
+    })), samples: s.samples.filter((a) => (!a.deleted || current(s).role === 'admin') && readable(a) && (t ? a.typeId === t.id : units.some((un) => un.sampleId === a.id))).map((a) => view(s, a)) };
     if (t) { result.typeId = t.id; result.type = { ...t, stockQuantity: units.length }; } else result.shelfId = shelf.id;
     return result;
   },
@@ -198,4 +471,4 @@ const api = {
   return api;
 }
 
-module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current };
+module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };

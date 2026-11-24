@@ -1,45 +1,267 @@
 const api = require('../../services/warehouse-api');
-const { toast, confirm, backToList } = require('../../services/page-utils');
-const { prompt, choose, guardPage } = require('../../services/page-utils');
+const { toast, backToList, guardPage } = require('../../services/page-utils');
+
+// 这些错误码都发生在 commit 之前，可以确定未落账；其余一律按「结果未知」核实
+const NOT_LANDED = new Set(['REJECTED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
+const blank = (value) => value === '' || value === null || value === undefined || String(value).trim() === '';
+
+// 入库核验窗的弹层行为：打开、关闭、取消/确认、键盘高度与数量步进。
+// 小程序页面脚本保持单文件——仓库没有跨文件 `.ts` require 的解析约定（Node 与
+// 开发者工具规则不同），所以这段页面逻辑留在同文件，由 tests/receipt-sheet.test.ts 覆盖。
+const receiptSheet = {
+  openReceiptSheet() {
+    const { allowed, dialogVisible, phase, saving, selectedCount, shelves } = this.data;
+    if (!allowed || dialogVisible || phase !== 'edit' || saving || !selectedCount || !shelves.length) return;
+    this.setData({ dialogVisible: true, error: '' });
+  },
+
+  dialogClose() {
+    const { dialogVisible, phase, saving } = this.data;
+    if (!dialogVisible || saving || (phase !== 'edit' && phase !== 'pending')) return;
+    this.setData({
+      dialogVisible: false, phase: 'edit', error: '',
+      shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
+      keyboardHeight: 0, focusedField: '',
+    });
+  },
+
+  dialogAction(event) {
+    const index = event.currentTarget?.dataset.index ?? event.detail.index;
+    if (index === 0) return this.dialogClose();
+    const { allowed, dialogVisible, phase, saving, shelfVisible } = this.data;
+    if (index !== 1 || !allowed || !dialogVisible || saving || shelfVisible) return;
+
+    // 确认时按最新输入校验并冻结草稿
+    if (phase === 'edit') this.submit();
+    if (this.data.phase !== 'pending') return;
+    this.setData({ dialogVisible: false, keyboardHeight: 0, focusedField: '' });
+    return this.write();
+  },
+
+  receiptVisibilityChange(event) {
+    if (!event.detail.visible) this.dialogClose();
+  },
+
+  receiptKeyboardChange(event) {
+    if (!this.data.dialogVisible) return;
+    const keyboardHeight = event.detail.height;
+    this.setData({ keyboardHeight, focusedField: keyboardHeight ? event.currentTarget.dataset.focusId : '' });
+  },
+
+  stepQuantity(event) {
+    if (Number.isFinite(event.detail.value)) this.input(event);
+  },
+};
+
 Page(guardPage({
-  data: { loading: true, allowed: false, entries: [], shelves: [], selectedCount: 0, saving: false, receiver: '', finished: false, receivedCount: 0, error: '', parcelQuery: '' },
-  onLoad(options) { this.sampleId = options.id || ''; },
+  ...receiptSheet,
+  data: {
+    loading: true, allowed: false, entries: [], shelves: [], shelfKeys: { label: 'name', value: 'id' }, selectedCount: 0, allSelected: false,
+    saving: false, receiver: '', error: '', parcelQuery: '',
+    phase: 'edit', pending: null, dialogVisible: false, keyboardHeight: 0, focusedField: '',
+    shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
+    notice: '', conflictMessage: '', receivedCount: 0, partial: false,
+  },
+  onLoad(options) {
+    this.sampleId = options.id || '';
+    // 核实请求的序列边界：每次核实递增；完成、换操作或退出页面后，在途回包返回时即失效
+    this.verifyToken = 0;
+    this.unloaded = false;
+    // 写入锁（conflict / inconsistent）与「确实发生过同号冲突」分开记录：只有后者能声称修改未生效
+    this.writeLock = '';
+    this.conflictSeen = false;
+  },
+  onUnload() {
+    this.unloaded = true;
+    this.verifyToken += 1;
+    this.guardUnload(false);
+  },
   async onShow() {
     const state = await api.getSnapshot();
     if (state.user.role !== 'admin') { this.setData({ allowed: false, loading: false }); return; }
     const candidates = state.samples.concat(state.archivedSamples || []).filter((s) => s.status === 'transit' && (!this.sampleId || s.id === this.sampleId));
     const previous = this.data.entries;
+    const stale = [];
     const entries = candidates.map((sample) => {
       const old = previous.find((entry) => entry.id === sample.id);
-      return { visible: true, id: sample.id, name: sample.name, code: sample.code, expectedQuantity: sample.remainingQuantity, parcelText: (sample.parcel ? sample.parcel.carrier + ' ' + sample.parcel.trackingNo : ''), quantity: old ? old.quantity : String(sample.remainingQuantity), checked: old ? old.checked : Boolean(this.sampleId), shelfIndex: old ? old.shelfIndex : 0, shelfId: old ? old.shelfId : (state.shelves[0] || {}).id || '', note: old ? old.note : '' };
+      const shelf = old ? state.shelves.find((row) => row.id === old.shelfId) : null;
+      const tooMany = Boolean(old) && !blank(old.quantity) && Number(old.quantity) > sample.remainingQuantity;
+      if (tooMany) stale.push(`${sample.name}：待收量已变化，请重新核对`);
+      if (old && old.shelfId && !shelf) stale.push(`${sample.name}：原选货架已不可用，请重新选择`);
+      return {
+        visible: true, id: sample.id, name: sample.name, code: sample.code, expectedQuantity: sample.remainingQuantity,
+        parcelText: (sample.parcel ? sample.parcel.carrier + ' ' + sample.parcel.trackingNo : ''),
+        quantity: old && !tooMany ? old.quantity : '',
+        shelfId: shelf ? shelf.id : '', shelfName: shelf ? shelf.name : '',
+        checked: old ? old.checked : Boolean(this.sampleId), note: old ? old.note : '',
+      };
     });
     entries.forEach((e) => { e.visible = !this.data.parcelQuery || e.parcelText.includes(this.data.parcelQuery); });
-    this.setData({ allowed: true, loading: false, entries, shelves: state.shelves, receiver: state.user.name }); this.updateCount();
+    this.setData({ allowed: true, loading: false, entries, shelves: state.shelves, receiver: state.user.name });
+    this.updateCount();
+    if (stale.length) toast(stale[0]);
   },
-  parcelSearch(e) { const parcelQuery = e.detail.value; this.setData({parcelQuery, entries:this.data.entries.map((x) => ({...x,visible:!parcelQuery || x.parcelText.includes(parcelQuery)}))}); this.updateCount(); },
+  parcelSearch(e) { const parcelQuery = e.detail.value; this.setData({ parcelQuery, entries: this.data.entries.map((x) => ({ ...x, visible: !parcelQuery || x.parcelText.includes(parcelQuery) })) }); this.updateCount(); },
   updateCount() { const selectedCount = this.data.entries.filter((e) => e.visible && e.checked).length; this.setData({ selectedCount, allSelected: Boolean(this.data.entries.some((e) => e.visible) && selectedCount === this.data.entries.filter((e) => e.visible).length) }); },
-  toggle(e) { const index = e.currentTarget.dataset.index; this.setData({ [`entries[${index}].checked`]: !this.data.entries[index].checked }); this.updateCount(); },
+  // t-checkbox 是受控组件，只改勾选状态，不碰件数与货架
+  toggle(e) { const index = e.currentTarget.dataset.index; this.setData({ [`entries[${index}].checked`]: e.detail.checked }); this.updateCount(); },
   toggleAll() { const checked = !this.data.allSelected; this.setData({ entries: this.data.entries.map((entry) => ({ ...entry, checked: entry.visible ? checked : entry.checked })) }); this.updateCount(); },
   input(e) { const { index, field } = e.currentTarget.dataset; this.setData({ [`entries[${index}].${field}`]: e.detail.value, error: '' }); },
-  changeShelf(e) { const index = e.currentTarget.dataset.index; const shelfIndex = Number(e.detail.value); this.setData({ [`entries[${index}].shelfIndex`]: shelfIndex, [`entries[${index}].shelfId`]: this.data.shelves[shelfIndex].id }); },
-  async submit() {
-    if (this.data.saving) return;
-    const entries = this.data.entries.filter((e) => e.checked && (!this.data.parcelQuery || e.parcelText.includes(this.data.parcelQuery)));
+  // 全部到货是显式动作：只有点了才把该行填成待收量
+  fillExpected(e) { const index = e.currentTarget.dataset.index; this.setData({ [`entries[${index}].quantity`]: String(this.data.entries[index].expectedQuantity), error: '' }); },
+  openShelf(e) {
+    if (this.data.saving || this.data.phase === 'submitting') return;
+    const index = Number(e.currentTarget.dataset.index);
+    this.setData({ shelfVisible: true, shelfTargetIndex: index, shelfChoice: this.data.entries[index].shelfId || '' });
+  },
+  shelfVisibleChange(e) { if (!e.detail.visible) this.setData({ shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '' }); },
+  pickShelf(e) {
+    const index = this.data.shelfTargetIndex;
+    const shelf = this.data.shelves.find((row) => row.id === e.detail.value);
+    const patch = { shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '', error: '' };
+    if (index >= 0 && shelf) { patch[`entries[${index}].shelfId`] = shelf.id; patch[`entries[${index}].shelfName`] = shelf.name; }
+    this.setData(patch);
+  },
+  // 校验顺序：未勾选 → 未填 → 非整数/越界 → 未选库位 → 差异无备注。
+  // 先判空再判数值：Number('') === 0，否则空白输入会被报成「越界」而不是「请填写」
+  submit() {
+    if (this.data.saving || this.data.phase !== 'edit') return;
+    const entries = this.selected();
     if (!this.data.shelves.length) { toast('当前没有可选货架'); return; }
     if (!entries.length) { toast('请先选择需要入库的样品'); return; }
-    const invalid = entries.find((e) => !Number.isInteger(Number(e.quantity)) || Number(e.quantity) < 1 || Number(e.quantity) > e.expectedQuantity);
-    if (invalid) { const error = `${invalid.name}：本次实收应为正整数且不超过待收量`; this.setData({ error }); toast(error); return; }
-    const differences = entries.filter((e) => Number(e.quantity) !== e.expectedQuantity);
-    if (differences.some((e) => !e.note.trim())) { const error = '实收数量与寄样数量不一致，请填写差异备注'; this.setData({ error }); toast(error); return; }
-    const message = `将由 ${this.data.receiver} 确认 ${entries.length} 件样品档案入库，共实收 ${entries.reduce((n, e) => n + Number(e.quantity), 0)} 件实物。${differences.length ? `\n其中 ${differences.length} 件档案存在数量差异，已附备注。` : ''}`;
-    if (!await confirm('确认签收入库', message, '确认入库')) return;
-    this.setData({ saving: true, error: '' });
+    const missing = entries.find((entry) => blank(entry.quantity));
+    if (missing) return this.fail(`${missing.name}：请填写本次实收件数，未到货请取消勾选`);
+    const invalid = entries.find((entry) => !Number.isInteger(Number(entry.quantity)) || Number(entry.quantity) < 1 || Number(entry.quantity) > entry.expectedQuantity);
+    if (invalid) return this.fail(`${invalid.name}：本次实收应为 1 至 ${invalid.expectedQuantity} 的整数`);
+    const withoutShelf = entries.find((entry) => !entry.shelfId);
+    if (withoutShelf) return this.fail(`${withoutShelf.name}：请选择入库货架`);
+    const withoutNote = entries.filter((entry) => Number(entry.quantity) !== entry.expectedQuantity).find((entry) => blank(entry.note));
+    if (withoutNote) return this.fail(`${withoutNote.name}：数量与待收不一致，请填写差异说明`);
+    const rows = entries.map((entry) => ({
+      id: entry.id, name: entry.name, code: entry.code, expectedQuantity: entry.expectedQuantity,
+      quantity: Number(entry.quantity), shelfId: entry.shelfId, shelfName: entry.shelfName,
+      note: blank(entry.note) ? '' : String(entry.note).trim(),
+    }));
+    const pending = { commandId: this.carryId(), rows, count: rows.length, total: rows.reduce((n, row) => n + row.quantity, 0), differences: rows.filter((row) => row.quantity !== row.expectedQuantity).length };
+    // 换操作：先前在途的核实回包不得再改写这一次的结果
+    this.verifyToken += 1;
+    this.setData({ phase: 'pending', pending, dialogVisible: true, error: '', notice: '', conflictMessage: '' });
+  },
+  selected() { return this.data.entries.filter((entry) => entry.checked && (!this.data.parcelQuery || entry.parcelText.includes(this.data.parcelQuery))); },
+  fail(message) { this.setData({ error: message }); toast(message); },
+  // 编号在页面会话内只生成一次，只在完成态清空；内容改了也不换号，冲突交给服务端挡
+  carryId() {
+    if (!this.commandId) this.commandId = 'receive-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    return this.commandId;
+  },
+  async write() {
+    const pending = this.data.pending;
+    // 写入入口只有「确认弹层」与「重试原内容」两条，二者都先进入 pending；其余相位一律不写
+    if (!pending || this.data.saving || this.data.phase !== 'pending') return;
+    this.setData({ saving: true, phase: 'submitting', error: '' });
     try {
-      const signature = JSON.stringify(entries);
-      if (this.commandSignature !== signature) { this.commandSignature = signature; this.commandId = 'receive-' + Date.now() + '-' + Math.random().toString(36).slice(2); }
-      const received = await api.receiveSamples(entries, this.commandId);
-      this.setData({ finished: true, receivedCount: received.length, partial: entries.some((e) => Number(e.quantity) < e.expectedQuantity) });
+      const result = await api.receiveSamples(pending.rows.map((row) => ({ id: row.id, quantity: row.quantity, shelfId: row.shelfId, note: row.note })), pending.commandId);
+      this.complete(result);
+    } catch (error) {
+      await this.recover(error);
     } finally { this.setData({ saving: false }); }
+  },
+  // 完成态只描述服务端结果：冲突恢复时落账的是原提交，用被驳回的本地编辑判断待收会误报
+  complete(result) {
+    // 完成态由一次核实/写入落定，重复回包不再叠加，也不改写已完成的显示
+    if (this.data.phase === 'done') return;
+    const rows = Array.isArray(result) ? result : [];
+    const partial = rows.some((row) => Number(row.remainingQuantity) > 0);
+    this.verifyToken += 1;
+    this.guardUnload(false);
+    this.commandId = '';
+    this.writeLock = '';
+    this.conflictSeen = false;
+    this.setData({ phase: 'done', receivedCount: rows.length, partial, pending: null, dialogVisible: false, notice: '', error: '' });
+  },
+  async recover(error) {
+    const code = error && error.code;
+    if (code === 'RECEIPT_CONFLICT') {
+      // 这里才是「确实发生了同号冲突」：写入锁与「修改未生效」的提示都只由它置位，并跨核实保持
+      this.writeLock = 'conflict';
+      this.conflictSeen = true;
+      this.setData({ phase: 'conflict', notice: '该操作编号已被另一份内容占用，正在核对原结果' });
+      await this.reconcile();
+      return;
+    }
+    if (NOT_LANDED.has(code)) {
+      const message = (error && error.message) || '操作未完成';
+      this.setData({ phase: 'edit', error: message });
+      toast(message);
+      return;
+    }
+    // 网络中断、UNAVAILABLE 等：结果未知，只做只读核实，绝不自动再写一笔
+    this.setData({ phase: 'unverified', notice: '本次提交结果未确认，正在按操作编号核实' });
+    this.guardUnload(true);
+    await this.reconcile();
+  },
+  // absent 只表示查询时点没有记录，在途请求仍可能落账：编号与冻结内容都保留。
+  // 每个核实请求都带一个序列号；完成、换操作或退出页面后，旧的成功与失败回包一律丢弃
+  async reconcile() {
+    const pending = this.data.pending;
+    if (!pending) return;
+    this.verifyToken += 1;
+    const token = this.verifyToken;
+    const commandId = pending.commandId;
+    const check = await api.receiptResult(commandId).catch(() => null);
+    if (this.unloaded || this.verifyToken !== token || !this.data.pending || this.data.pending.commandId !== commandId) return;
+    if (!check) { this.setData({ notice: '暂时无法核实本次收货，可稍后点击「重新核实」' }); return; }
+    if (check.status === 'found') {
+      // 只有真发生过同号冲突时，查到原结果才说明本次修改没有生效
+      if (this.conflictSeen) this.setData({ conflictMessage: '原提交已落账，本次修改未生效' });
+      this.complete(check.result);
+      return;
+    }
+    // 收货痕迹存在却没有原结果时服务端无法按编号重放，同号再写一次就是重复入账：只留只读核实
+    if (check.status === 'inconsistent') {
+      // 只锁同号写入，不据此声称修改失败：这与同号冲突是两件事
+      this.writeLock = this.writeLock || 'inconsistent';
+      this.setData({ phase: 'inconsistent', notice: '该操作编号已有收货记录但缺少原结果，请联系管理员核实；本页不再重复写入' });
+      this.guardUnload(true);
+      return;
+    }
+    // 锁态按来源判断，不按当前相位反推：absent 不是解除同号冲突锁的依据，否则下一次就能用同号再写一笔
+    if (this.writeLock) {
+      // 文案同样按来源分流：没收到过同号冲突时不能称「编号冲突」，否则普通结果未知会被误报成冲突
+      const conflicting = this.writeLock === 'conflict';
+      this.setData({ phase: 'inconsistent', notice: conflicting
+        ? '编号冲突但查不到收货记录，数据不一致，请联系管理员核实；本页不再重复写入'
+        : '该操作编号的记录需人工核实，数据不一致，请勿重复提交；本页不再重复写入' });
+      this.guardUnload(true);
+      return;
+    }
+    // 纯结果未知（没有收到冲突）按既定路径回到可重试的编辑态
+    this.setData({ phase: 'edit', notice: '未查到本次收货记录，可重试原内容，或修改后重试（仍使用同一操作编号）' });
+    this.guardUnload(false);
+    toast('未查到本次收货记录，请确认后重试');
+  },
+  guardUnload(on) {
+    if (on && wx.enableAlertBeforeUnload) wx.enableAlertBeforeUnload({ message: '本次收货结果尚未确认，确定离开？' });
+    if (!on && wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload();
+  },
+  // 重试与改稿只在「查询不可用」的待核实态开放；核实到不一致后同号写入可能重复入账
+  retryOriginal() {
+    if (this.data.saving || this.data.phase !== 'unverified' || !this.data.pending) return;
+    // 换操作边界：先前在途的核实回包不得再改写这次重试
+    this.verifyToken += 1;
+    this.setData({ phase: 'pending', conflictMessage: '' });
+    return this.write();
+  },
+  editAfterUnknown() {
+    if (this.data.saving || this.data.phase !== 'unverified') return;
+    this.verifyToken += 1;
+    this.setData({ phase: 'edit', notice: '', conflictMessage: '' });
+    this.guardUnload(false);
+  },
+  // 重复核实由序列号收敛：后发起的核实使先前在途的核实失效，不需要额外的按钮禁用态
+  verifyAgain() {
+    if (this.data.saving) return;
+    return this.reconcile();
   },
   goBack: backToList,
   toWorkbench() { wx.reLaunch({ url: '/pages/samples/index' }); },

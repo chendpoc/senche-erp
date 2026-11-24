@@ -1,0 +1,26 @@
+{
+  "name": "senche-erp-quality",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "scripts": {
+    "build:tracking": "node --experimental-strip-types ../scripts/build-tracking.mts",
+    "check": "node --experimental-strip-types quality/check.mts",
+    "hooks:install": "git config --local core.hooksPath .githooks",
+    "test:quality": "node --experimental-strip-types --test quality/*.test.mts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.tracking.json"
+  },
+  "devDependencies": {
+    "@tofrankie/prettier-plugin-wxml": "0.1.0",
+    "@types/node": "22.20.5",
+    "angular-html-parser": "10.4.0",
+    "eslint": "10.15.0",
+    "jsqr": "1.4.0",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.73.0"
+  },
+  "version": "0.0.0"
+}
