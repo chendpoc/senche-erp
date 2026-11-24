@@ -354,6 +354,14 @@
         class="panel"
       >
         <view
+          wx:if="{{numberPrefixes}}"
+          class="menu-row link"
+          bindtap="editNumberPrefix"
+        >
+          <text class="grow">编号规则</text>
+          <text>修改新建编号前缀</text>
+        </view>
+        <view
           class="menu-row link"
           bindtap="manageUsers"
         >人员加入 / 交接停用</view>

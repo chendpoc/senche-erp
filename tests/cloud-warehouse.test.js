@@ -802,6 +802,39 @@ test('an issuing request names a real sample id', async () => {
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['sample-missing'])).code, 'REJECTED');
 });
 
+test('admin numbering settings apply to future records, keep existing labels and reject stale changes', async () => {
+  const { h, sample: original } = await seed(2);
+  const oldDetails = (await h.run(admin, 'getSample', original.id)).sample;
+  assert.match(oldDetails.code, /^SY-/);
+  assert.match(oldDetails.typeCode, /^YP-/);
+  assert.deepEqual((await h.run(admin, 'getSnapshot')).numberPrefixes, { sample: 'SY', type: 'YP' });
+  assert.equal((await h.raw(buyer, 'setNumberPrefix', ['sample', 'SY', 'GH'])).ok, false);
+  assert.equal((await h.raw(admin, 'setNumberPrefix', ['type', 'YP', 'bad/prefix'])).ok, false);
+  await h.run(admin, 'setNumberPrefix', 'sample', 'SY', 'GH');
+  await h.run(admin, 'setNumberPrefix', 'type', 'YP', 'SKU');
+  assert.equal((await h.raw(admin, 'setNumberPrefix', ['sample', 'SY', 'ZZ'])).ok, false);
+  await h.run(admin, 'setNumberPrefix', 'sample', 'SY', 'GH');
+  const next = await create(h, buyer, { ...fields, name: '新规格示例' }, 'create-numbered-0001');
+  assert.match(next.code, /^GH-[0-9]+$/);
+  assert.match(next.typeCode, /^SKU-[0-9]{6}-[0-9]+$/);
+  const replay = await create(h, buyer, { ...fields, name: '新规格示例' }, 'create-numbered-0001');
+  assert.equal(replay.id, next.id);
+  assert.equal((await h.run(admin, 'getSample', replay.id)).sample.code, next.code);
+  const reused = await create(h, buyer, { ...fields, typeId: oldDetails.typeId }, 'create-existing-001', { intent: 'useExisting' });
+  assert.match(reused.code, /^GH-/);
+  assert.equal(reused.typeCode, oldDetails.typeCode);
+  await h.run(admin, 'receiveSamples', [{ id: original.id, quantity: 2, shelfId: 'shelf-a' }], C('prefix'));
+  const retained = (await h.run(admin, 'getSample', original.id)).sample;
+  assert.equal(retained.code, oldDetails.code);
+  assert.equal(retained.typeCode, oldDetails.typeCode);
+  assert.ok(retained.units.every(unit => unit.code.startsWith(oldDetails.typeCode + '-')));
+  assert.equal((await h.run(buyer, 'resolveCode', retained.units[0].code)).sampleId, original.id);
+  const changes = (await h.run(admin, 'getSnapshot')).logs.filter(event => event.action === '修改编号规则');
+  assert.equal(changes.length, 2);
+  assert.deepEqual(changes.find(event => event.objectId === 'number-sample').changes,
+    [{ field: '寄样编号前缀', before: 'SY', after: 'GH' }]);
+});
+
 test('an information sheet is bound to its creator and target, opens only after a fresh visibility check', async () => {
   const prefix = 'cloud://isolated-test-env.bucket/';
   const h = harness({ filePrefix: prefix, upload: async (path) => prefix + path,
