@@ -35,32 +35,86 @@
     class="warning"
   >{{error}}</view>
   <block wx:if="{{viewing && shelf}}">
-    <view class="shelf-heading">
-      <text class="heading">{{shelf.name}}</text>
-      <button
-        class="action"
-        data-id="{{shelf.id}}"
-        bind:tap="showCode"
-      >货架码</button>
+    <view class="shelf-overview">
+      <view class="shelf-heading">
+        <t-icon
+          class="shelf-symbol"
+          name="view-list"
+          size="24"
+        />
+        <view class="grow">
+          <view class="heading">货架名称：{{shelf.name}}</view>
+          <text class="muted">扫码查询该货架样品</text>
+        </view>
+        <button
+          class="action code-action"
+          data-id="{{shelf.id}}"
+          bind:tap="showCode"
+        >
+          <t-icon
+            name="qrcode"
+            size="22"
+          />
+          货架码
+        </button>
+      </view>
+      <view class="stock-total">
+        <text></text>
+        当前在库：{{rows.length}} 条样品
+      </view>
+    </view>
+    <view class="stock-search">
+      <t-icon
+        name="search"
+        size="18"
+      />
+      <input
+        placeholder="在当前货架中搜索样品名称/编号"
+        bindinput="searchShelf"
+        value="{{search}}"
+      />
     </view>
     <view
-      wx:for="{{rows}}"
+      wx:for="{{filtered}}"
       wx:key="id"
-      class="row"
+      class="stock-card"
       data-id="{{item.id}}"
       bind:tap="openSample"
       role="button"
     >
-      <view class="grow">
-        {{item.name}}
-        <view class="muted">{{item.code}}{{item.archived ? ' · 已归档' : ''}}</view>
+      <image
+        wx:if="{{item.thumb}}"
+        class="stock-thumb"
+        src="{{item.thumb}}"
+        mode="aspectFill"
+        data-id="{{item.id}}"
+        binderror="thumbnailError"
+      />
+      <view
+        wx:else
+        class="stock-thumb placeholder"
+      >
+        <t-icon
+          name="{{item.icon || 'image'}}"
+          size="28"
+        />
       </view>
-      <text>{{item.quantity}} 件在库</text>
+      <view class="grow">
+        <view class="stock-line">
+          <text class="stock-name">{{item.name}}</text>
+          <text class="stock-badge">{{item.archived ? '已归档' : '在库'}}</text>
+        </view>
+        <view class="stock-line">
+          <text class="stock-code">{{item.code}}</text>
+          <text class="stock-owner">买手：{{item.owner}}</text>
+        </view>
+        <view class="stock-foot">
+          <text>货架：{{shelf.name}} · {{item.quantity}} 件</text>
+          <text wx:if="{{item.received}}">入库：{{item.received}}</text>
+        </view>
+      </view>
     </view>
-    <view
-      wx:if="{{!rows.length}}"
-      class="empty"
-    >当前货架暂无可见在库样品</view>
+    <view class="stock-end">{{!rows.length ? '当前货架暂无可见在库样品' : (!filtered.length ? '未找到匹配的样品' : '已显示货架 ' + shelf.name + ' 全部匹配样品')}}</view>
   </block>
   <block wx:elif="{{admin && !viewing}}">
     <view
@@ -268,15 +322,30 @@
       wx:if="{{codeVisible && tag}}"
       class="sheet tag-sheet"
     >
-      <view class="heading">货架二维码</view>
-      <text>{{tag.name}}</text>
-      <sample-qr
-        payload="{{payload}}"
-        label-title="{{tag.name}}"
-        label-code="{{tag.code}}"
-        exportable="{{codeVisible}}"
-        size="180"
-      />
+      <view class="tag-title">货架二维码</view>
+      <view class="tag-meta">
+        <view>
+          货架名称
+          <text>{{tag.name}}</text>
+        </view>
+        <text class="tag-count">{{viewing ? rows.length : tag.count}} 条样品</text>
+      </view>
+      <view class="tag-frame">
+        <sample-qr
+          class="shelf-label-code"
+          payload="{{payload}}"
+          label-title="{{tag.name}}"
+          label-code="{{tag.code}}"
+          exportable="{{codeVisible}}"
+          size="178"
+        >
+          <view class="tag-hint">用于小程序内扫描查询</view>
+        </sample-qr>
+      </view>
+      <button
+        class="tag-close"
+        bind:tap="hideCode"
+      >关闭</button>
     </view>
   </t-popup>
 </view>
