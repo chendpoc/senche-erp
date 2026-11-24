@@ -1939,3 +1939,22 @@ test('a local draft deletion failure still opens the QR after ownership has been
   assert.deepEqual(h.navigations, [`/pages/sample-detail/index?id=${saved.id}&saved=created`]);
   assert.equal(page.data.stale, false);
 });
+
+test('a cached private draft is projected and scrubbed on disk when its original member loses sensitive viewing', async () => {
+  const h = await setup(); h.setOpenId(admin);
+  const state = await h.api.getSnapshot();
+  let allowed = true;
+  h.api.getSnapshot = async () => ({ ...state, user:{...state.user,sensitiveView:allowed} });
+  const draft = { name:'普通标题', brand:'未保存品牌', cost:'旧成本', contact:'旧联系人', sensitiveVisible:true,
+    sheet:{name:'旧保密文件.pdf',visibility:'admin'}, sheetChange:{op:'replace',name:'旧选择.pdf',visibility:'admin'} };
+  await h.api.saveDraft(draft,state);
+  assert.deepEqual(await h.api.getDraft(state),draft);
+  allowed = false;
+  const current = await h.api.getDraft(state);
+  assert.deepEqual(current,{name:'普通标题',brand:'未保存品牌',sensitiveVisible:false});
+  const key = [...h.store.keys()].find(k => k.startsWith('senche.cloud.draft.'));
+  assert.deepEqual(h.store.get(key), current);
+  await h.api.saveDraft({...draft,brand:'普通品牌更新'},state);
+  assert.equal(h.store.get(key).cost,undefined);
+  assert.equal(h.store.get(key).brand,'普通品牌更新');
+});
