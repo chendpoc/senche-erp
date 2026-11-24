@@ -484,6 +484,15 @@
       </view>
     </block>
     <block wx:else>
+      <view class="row between history-note">
+        <t-button
+          wx:if="{{sample.canEdit && !sample.deleted}}"
+          size="small"
+          variant="outline"
+          disabled="{{busy || retryWrite}}"
+          bind:tap="addSampleNote"
+        >记录进展</t-button>
+      </view>
       <view class="panel">
         <audit-log rows="{{logs}}" />
       </view>
