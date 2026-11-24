@@ -277,3 +277,13 @@ test('the same ticket can be queried anew after an empty detail without receivin
   assert.deepEqual(page.data.tracking, trackResult);
   assert.equal(page.data.trackingPending, false);
 });
+
+test('a settled receipt renders the receipt once in the warehouse timeline', async () => {
+  const fixture = harness();
+  await fixture.api.switchUser('admin');
+  const page = fixture.page();
+  page.onLoad({id:'sample-3'}); await page.refresh();
+  const completed = page.data.timeline.filter(row => row.title === '核收已结清');
+  assert.equal(completed.length,1);
+  assert.match(completed[0].text || '',/累计实收/);
+});

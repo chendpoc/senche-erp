@@ -1,7 +1,7 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
-const { prompt, choose, guardPage, photoSections, previewPhotoGroup, openSheetDocument } = require('../../services/page-utils');
+const { prompt, choose, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
   data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
@@ -39,9 +39,16 @@ Page(guardPage({
     result.exceptions = result.exceptions || sample.exceptions || [];
     result.receipts = result.receipts || sample.receipts || [];
     const timeline = [];
-    if (sample.receipt) timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐', text: `${sample.receipt.receiver} · 实收 ${sample.receipt.quantity} 件 · ${sample.receipt.shelfName || sample.shelfName}`, time: sample.receipt.receivedAt });
+    if (sample.receipt) {
+      const receipt = sample.receipt;
+      const total = sample.settled ? `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件` : `仍待核收 ${sample.remainingQuantity} 件`;
+      timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐',
+        text: `${receipt.receiver} · 实收 ${receipt.quantity} 件 · ${receipt.shelfName || sample.shelfName} · ${total}`, time: receipt.receivedAt });
+    }
     if (sample.status !== 'pending') {
-      timeline.push({ title: sample.settled ? '核收已结清' : (sample.receipt ? '已部分入库' : '运输中'), text: sample.settled ? ('累计实收 ' + sample.receivedQuantity + ' 件，历史差额 ' + sample.historicalGap + ' 件') : ('仍待管理员核收 ' + sample.remainingQuantity + ' 件'), time: sample.receipt ? sample.receipt.receivedAt : '' });
+      if (!sample.receipt) timeline.push(sample.settled
+        ? { title: '核收已结清', text: `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件`, time: '' }
+        : { title: '运输中', text: `仍待管理员核收 ${sample.remainingQuantity} 件`, time: '' });
       timeline.push({ title: '已寄出', text: '已在仓库确认寄出', time: sample.shippedAt });
     }
     timeline.push({ title: '待寄出', text: sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息', time: sample.createdAt });
@@ -329,7 +336,12 @@ Page(guardPage({
   clearCover(e) {
     if (e.currentTarget.dataset.src === this.data.coverUrl) this.setData({ coverUrl: '' });
   },
-  previewImage(e) { previewPhotoGroup(this.data.photoSections, e.currentTarget.dataset.index); },
+  previewImage(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const group = this.data.photoSections.find(item => item.rows.some(row => row.index === index && row.src));
+    if (group && this.data.sample) wx.navigateTo({ url: '/pages/sample-gallery/index?id=' + encodeURIComponent(this.data.sample.id) +
+      '&group=' + encodeURIComponent(group.name) + '&index=' + index });
+  },
   async previewSheet() {
     const revision = this.refreshRevision;
     const file = await api.getSampleSheet(this.id);

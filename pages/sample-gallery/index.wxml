@@ -1,0 +1,83 @@
+<view class="gallery">
+  <view
+    wx:if="{{loading || error}}"
+    class="message"
+  >
+    <text>{{error || '正在读取图片…'}}</text>
+    <button
+      wx:if="{{error}}"
+      bindtap="goBack"
+    >返回档案</button>
+  </view>
+  <block wx:else>
+    <view class="gallery-stage">
+      <swiper
+        class="stage"
+        current="{{current}}"
+        bindchange="changePhoto"
+      >
+        <swiper-item
+          wx:for="{{photos}}"
+          wx:key="index"
+        >
+          <image
+            class="picture"
+            src="{{item.src}}"
+            mode="aspectFit"
+            bindtap="zoom"
+            aria-label="查看大图"
+          />
+        </swiper-item>
+      </swiper>
+      <block wx:if="{{photos.length > 1}}">
+        <button
+          class="step previous"
+          bindtap="changePhoto"
+          disabled="{{current === 0}}"
+          data-index="{{current - 1}}"
+          aria-label="上一张"
+        >
+          <t-icon
+            name="chevron-left"
+            size="20"
+          />
+        </button>
+        <button
+          class="step next"
+          bindtap="changePhoto"
+          disabled="{{current + 1 === photos.length}}"
+          data-index="{{current + 1}}"
+          aria-label="下一张"
+        >
+          <t-icon
+            name="chevron-right"
+            size="20"
+          />
+        </button>
+      </block>
+    </view>
+    <view class="thumbnail-bar">
+      <scroll-view
+        scroll-x
+        class="thumbnails"
+        enable-flex
+        scroll-into-view="{{'thumb-' + current}}"
+      >
+        <button
+          wx:for="{{photos}}"
+          wx:key="index"
+          id="thumb-{{index}}"
+          class="thumbnail {{index === current ? 'selected' : ''}}"
+          data-index="{{index}}"
+          bindtap="changePhoto"
+          aria-label="{{name}}第 {{index + 1}} 张"
+        >
+          <image
+            src="{{item.src}}"
+            mode="aspectFill"
+          />
+        </button>
+      </scroll-view>
+    </view>
+  </block>
+</view>
