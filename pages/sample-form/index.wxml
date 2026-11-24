@@ -153,7 +153,7 @@
         <text
           wx:else
           class="muted small"
-        >{{form.sheetChange.op === 'replace' ? '上传的原件仅管理员可见' : '公开规格表'}}</text>
+        >{{form.sheetChange.op === 'replace' ? '上传的原件仅获准管理员可见' : '公开规格表'}}</text>
         <view class="sheet-actions">
           <t-button
             variant="outline"
@@ -170,7 +170,7 @@
         </view>
       </block>
       <block wx:else>
-        <text class="muted small">PDF、XLS 或 XLSX，最大 512 KiB。原件仅管理员可见。</text>
+        <text class="muted small">PDF、XLS 或 XLSX，最大 512 KiB。原件仅获准管理员可见。</text>
         <view class="sheet-actions">
           <t-button
             variant="outline"

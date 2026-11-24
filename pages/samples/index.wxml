@@ -466,7 +466,7 @@
       <view class="hint"><t-icon
           name="lock-on"
           size="16"
-        /> {{user.role === 'admin' ? '你可以管理全部样品、查看保密信息并确认入库。' : '你可以查看全部样品，只能编辑自己负责的样品。成本及供货联系人仅管理员可见。'}}</view>
+        /> {{user.role === 'admin' ? '你可以管理全部样品并确认入库。' : '你可以查看全部样品，只能编辑自己负责的样品。'}}{{user.sensitiveView ? '你已获准查看成本和供货联系人。' : ''}}</view>
       <view class="section-title">{{isCloud ? "微信成员" : "演示设置"}}</view>
       <view class="panel">
         <view

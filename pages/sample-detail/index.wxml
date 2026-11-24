@@ -188,7 +188,7 @@
             size="20"
           />
           <text class="grow">{{sample.sheet.name}}</text>
-          <text class="small">{{sample.sheet.visibility === 'public' ? '公开规格表' : '仅管理员'}}</text>
+          <text class="small">{{sample.sheet.visibility === 'public' ? '公开规格表' : '仅获准管理员'}}</text>
         </button>
       </block>
       <view class="section-title">样品图片</view>
