@@ -1,10 +1,13 @@
 const api = require('../../services/warehouse-api');
-const { toast, confirm, detail } = require('../../services/page-utils');
-const { prompt, choose, guardPage } = require('../../services/page-utils');
+const { toast, confirm, detail, prompt, choose, guardPage } = require('../../services/page-utils');
+
+type PickerEvent = { detail: { value: string | number } };
+type CategoryTap = { currentTarget: { dataset: { index: number } } };
 Page(guardPage({
   data: {
     tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
+    categoryVisible: false, draftCategoryIndex: 0, statusIndex: 0,
     scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
@@ -16,9 +19,10 @@ Page(guardPage({
     try {
       state = await api.getSnapshot();
     } catch (error) {
-      if (!['MEMBERSHIP', 'IDENTITY'].includes(error.code)) throw error;
+      const failure = error as { code?: string; message?: string };
+      const accessDenied = ['MEMBERSHIP', 'IDENTITY'].includes(failure.code || '');
       this.setData({ user: {}, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
-        loading: false, accessDenied: true, error: error.message });
+        loading: false, accessDenied, error: failure.message || '无法连接云仓库' });
       return;
     }
     const categoryOptions = [{ label: '全部分类', path: [] }];
@@ -38,23 +42,46 @@ Page(guardPage({
       const text = [s.name, s.code, s.brand, s.supplier, s.ownerName, s.trackingNo, s.typeCode].join(' ').toLowerCase();
       return (!query || text.includes(query)) && (!status || s.status === status) && (!onlyMine || s.ownerId === user.id) && category.every((c, i) => s.category[i] === c) && (!shelfId || (s.units || []).some((u) => u.status === 'stored' && u.shelfId === shelfId));
     });
-    this.setData({ filtered, hasFilters: Boolean(query || status || onlyMine || categoryIndex || shelfId) });
+    const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
+    this.setData({ filtered, statusIndex, hasFilters: Boolean(query || status || onlyMine || categoryIndex || shelfId) });
   },
-  changeTab(e) { this.setData({ tab: e.currentTarget.dataset.tab }); wx.pageScrollTo({ scrollTop: 0, duration: 0 }); },
+  changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
+  setTab(tab: 'library' | 'workbench' | 'profile') {
+    this.setData({ tab });
+    wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+  },
   search(e) { this.setData({ keyword: e.detail.value }); this.applyFilters(); },
   changeStatus(e) { this.setData({ status: e.currentTarget.dataset.status }); this.applyFilters(); },
-  changeCategory(e) { this.setData({ categoryIndex: Number(e.detail.value) }); this.applyFilters(); },
+  pickStatus(e: PickerEvent) {
+    const selected = this.data.statuses[Number(e.detail.value)];
+    if (!selected) return;
+    this.setData({ status: selected.value });
+    this.applyFilters();
+  },
+  changeCategory(e: PickerEvent) { this.setData({ categoryIndex: Number(e.detail.value) }); this.applyFilters(); },
+  openCategories() {
+    this.setData({ draftCategoryIndex: this.data.categoryIndex, categoryVisible: true });
+  },
+  stageCategory(e: CategoryTap) {
+    this.setData({ draftCategoryIndex: e.currentTarget.dataset.index });
+  },
+  closeCategories() { this.setData({ categoryVisible: false }); },
+  applyCategory() {
+    if (!this.data.categoryVisible) return;
+    this.setData({ categoryVisible: false, categoryIndex: this.data.draftCategoryIndex });
+    this.applyFilters();
+  },
   toggleMine() { this.setData({ onlyMine: !this.data.onlyMine }); this.applyFilters(); },
   resetFilters() { this.setData({ keyword: '', status: '', onlyMine: false, categoryIndex: 0, shelfId: '', shelfLabel: '' }); this.applyFilters(); },
-  openSample(e) { detail(e.detail.id || e.currentTarget.dataset.id); },
+  openSample(e) { detail(e.detail?.id || e.currentTarget.dataset.id); },
   addSample() { wx.navigateTo({ url: '/pages/sample-form/index' }); },
   receive() { wx.navigateTo({ url: '/pages/sample-receive/index' }); },
-  showStatus(e) { this.resetFilters(); this.setData({ tab: 'library', status: e.currentTarget.dataset.status }); this.applyFilters(); },
-  showMine() { this.resetFilters(); this.setData({ tab: 'library', onlyMine: true }); this.applyFilters(); },
+  showStatus(e) { this.resetFilters(); this.setData({ status: e.currentTarget.dataset.status }); this.applyFilters(); this.setTab('library'); },
+  showMine() { this.resetFilters(); this.setData({ onlyMine: true }); this.applyFilters(); this.setTab('library'); },
   openShelf(e) {
     const shelf = this.data.shelves.find((s) => s.id === e.currentTarget.dataset.id);
     if (!shelf) return;
-    this.resetFilters(); this.setData({ tab: 'library', shelfId: shelf.id, shelfLabel: `${shelf.area} · ${shelf.name}`, scanVisible: false }); this.applyFilters();
+    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: `${shelf.area} · ${shelf.name}`, scanVisible: false }); this.applyFilters(); this.setTab('library');
   },
   openScan() { this.setData({ scanVisible: true }); },
   closeScan() { this.setData({ scanVisible: false }); },

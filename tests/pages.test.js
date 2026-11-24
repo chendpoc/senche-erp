@@ -10,7 +10,7 @@ function harness() {
     showToast: (v) => notifications.push(v.title),
     showModal: (o) => o.success(modals.shift() || {confirm:false}),
     showActionSheet: (o) => { assert.ok(o.itemList.length <= 6); const index = sheets.shift(); if (index === undefined) o.fail(); else o.success({tapIndex:index}); },
-    setNavigationBarTitle() {}, enableAlertBeforeUnload() {}, disableAlertBeforeUnload() {},
+    pageScrollTo() {}, setNavigationBarTitle() {}, enableAlertBeforeUnload() {}, disableAlertBeforeUnload() {},
   };
   const servicePath = require.resolve('../services/mock-api'); delete require.cache[servicePath];
   const api = require(servicePath);
@@ -18,7 +18,7 @@ function harness() {
   require.cache[cloudPath] = { id: cloudPath, filename: cloudPath, loaded: true, exports: api };
   function page(name) {
     let definition; global.Page = (v) => { definition = v; };
-    const file = require.resolve(`../pages/${name}/index`); delete require.cache[file]; require(file);
+    const file = require.resolve(name === 'samples' ? '../pages/samples/index.ts' : `../pages/${name}/index`); delete require.cache[file]; require(file);
     return Object.assign({},definition,{data:structuredClone(definition.data),setData(values) {
       for (const [key,value] of Object.entries(values)) {
         const parts = key.replace(/\[(\d+)\]/g,'.$1').split('.'); let target = this.data;
