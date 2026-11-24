@@ -1,0 +1,114 @@
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const build = join(root, 'build');
+const generated = join(root, 'config', 'generated');
+const client = join(generated, 'cloud-release.js');
+const demoFunction = join(build, 'demo-functions', 'sencheWarehouseDemo');
+const lock = join(build, '.root-release-lock');
+const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+const completeSha = /^[a-f0-9]{40}$/;
+const demo = JSON.parse(readFileSync(join(root, 'config', 'demo-target.json'), 'utf8'));
+const approvedTarget = {
+  appId: 'wxdbd4937796c689f8',
+  envId: 'cloud1-d1gwqdgc1e2160a77',
+  functionName: 'sencheWarehouseDemo',
+  collection: 'senche_demo_warehouse',
+  document: 'demo-20261123',
+  imageDirectory: 'senche-demo/20261123/',
+};
+
+function checkTree() {
+  const dirty = git('status', '--porcelain=v1', '--untracked-files=no');
+  const unexpected = git('ls-files', '-z', '--others', '--exclude-standard').split('\0').filter((file) =>
+    file && file !== 'AGENTS.md' && !file.startsWith('.multica/') &&
+    file !== 'cloudfunctions/sencheWarehouse/package-lock.json');
+  if (dirty || unexpected.length) throw new Error('构建需要干净的提交树，请先提交或移出改动与未跟踪文件。');
+  return git('rev-parse', 'HEAD').trim();
+}
+
+function manifest(mode: 'demo' | 'production', sourceSha: string) {
+  const project = JSON.parse(readFileSync(join(root, 'project.config.json'), 'utf8'));
+  if (project.appid !== approvedTarget.appId ||
+    Object.keys(demo).length !== Object.keys(approvedTarget).length ||
+    Object.entries(approvedTarget).some(([key, value]) => demo[key] !== value)) {
+    throw new Error('项目或演示目标与已核准值不一致。');
+  }
+  return mode === 'demo' ? { ...approvedTarget, sourceSha } : {
+    appId: approvedTarget.appId, envId: approvedTarget.envId, functionName: 'sencheWarehouse', sourceSha,
+  };
+}
+
+function run() {
+  const [command, mode, pin, ...extra] = process.argv.slice(2);
+  if ((command !== 'prepare' && command !== 'verify') || (mode !== 'demo' && mode !== 'production') ||
+    extra.length || (command === 'prepare' ? !completeSha.test(pin ?? '') : pin !== undefined)) {
+    throw new Error('用法: node --experimental-strip-types scripts/root-release.mts prepare <demo|production> <完整 HEAD SHA>，或 verify <demo|production>');
+  }
+  const sourceSha = checkTree();
+  const release = manifest(mode, sourceSha);
+  const clientSource = 'module.exports = ' + JSON.stringify({ ...release, mode }, null, 2) + ';\n';
+  const functionSource = JSON.stringify(release, null, 2) + '\n';
+  if (command === 'verify') {
+    if (existsSync(lock) || !existsSync(client) || readFileSync(client, 'utf8') !== clientSource ||
+      (mode === 'demo' && (!existsSync(join(demoFunction, 'demo-release.json')) ||
+        readFileSync(join(demoFunction, 'demo-release.json'), 'utf8') !== functionSource))) {
+      throw new Error(`缺少、过时或不匹配的 ${mode} 清单，请先用完整 HEAD SHA 重新准备。`);
+    }
+    console.log(`verified ${mode} ${sourceSha}`);
+    return;
+  }
+  if (pin !== sourceSha) throw new Error('指定 SHA 必须等于当前干净的 HEAD。');
+
+  mkdirSync(build, { recursive: true });
+  mkdirSync(lock);
+  let scratch: string | undefined;
+  let previousFunction: string | undefined;
+  let installed = false;
+  try {
+    scratch = mkdtempSync(join(build, '.root-release-'));
+    const stagedFunction = join(scratch, 'sencheWarehouseDemo');
+    if (mode === 'demo') {
+      execFileSync(process.execPath, [
+        '--experimental-strip-types', join(root, 'scripts', 'build-tracking.mts'), stagedFunction,
+      ], { cwd: root, stdio: 'inherit' });
+      writeFileSync(join(stagedFunction, 'demo-release.json'), functionSource);
+    }
+    if (checkTree() !== sourceSha) throw new Error('构建期间 HEAD 变化，请重试。');
+    mkdirSync(generated, { recursive: true });
+    const stagedClient = join(scratch, 'cloud-release.js');
+    writeFileSync(stagedClient, clientSource);
+    if (mode === 'demo') {
+      mkdirSync(join(build, 'demo-functions'), { recursive: true });
+      if (existsSync(demoFunction)) {
+        const backup = join(mkdtempSync(join(build, '.previous-demo-')), 'sencheWarehouseDemo');
+        renameSync(demoFunction, backup);
+        previousFunction = backup;
+      }
+      renameSync(stagedFunction, demoFunction);
+      installed = true;
+    }
+    renameSync(stagedClient, client);
+  } catch (error) {
+    if (installed) rmSync(demoFunction, { recursive: true });
+    if (previousFunction) renameSync(previousFunction, demoFunction);
+    throw error;
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    rmSync(lock, { recursive: true, force: true });
+  }
+  console.log(`prepared ${mode} ${sourceSha}`);
+  if (mode === 'demo') console.log('function: build/demo-functions/sencheWarehouseDemo');
+}
+
+try {
+  run();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+}

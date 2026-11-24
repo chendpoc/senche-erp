@@ -1,6 +1,11 @@
 {
   "description": "样品仓储交互原型",
-  "cloudfunctionRoot": "cloudfunctions/",
+  "cloudfunctionRoot": "build/demo-functions/",
+  "scripts": {
+    "beforeCompile": "node --experimental-strip-types scripts/root-release.mts verify demo",
+    "beforePreview": "node --experimental-strip-types scripts/root-release.mts verify demo",
+    "beforeUpload": "node --experimental-strip-types scripts/root-release.mts verify production"
+  },
   "packOptions": {
     "ignore": [
       {
@@ -15,6 +20,13 @@
         "type": "folder",
         "value": "demos"
       },
+      { "type": "folder", "value": "build" },
+      { "type": "folder", "value": "dist" },
+      { "type": "folder", "value": "cloudfunctions" },
+      { "type": "folder", "value": "scripts" },
+      { "type": "folder", "value": "tools" },
+      { "type": "folder", "value": ".multica" },
+      { "type": "file", "value": "AGENTS.md" },
       {
         "type": "folder",
         "value": ".cloudbase"
@@ -32,7 +44,9 @@
         "value": "样品线上仓储管理小程序方案.md"
       }
     ],
-    "include": []
+    "include": [
+      { "type": "file", "value": "config/generated/cloud-release.js" }
+    ]
   },
   "setting": {
     "urlCheck": false,
@@ -41,6 +55,7 @@
     "es6": true,
     "postcss": true,
     "compileHotReLoad": false,
+    "scriptsEnable": true,
     "preloadBackgroundData": false,
     "minified": true,
     "autoAudits": false,
@@ -76,7 +91,7 @@
   "compileType": "miniprogram",
   "libVersion": "3.6.3",
   "appid": "wxdbd4937796c689f8",
-  "projectname": "TDesign",
+  "projectname": "Senche ERP",
   "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},
   "condition": {
