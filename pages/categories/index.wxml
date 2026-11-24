@@ -232,13 +232,24 @@
           <text>*</text>
           分类名称
         </view>
-        <input
-          class="name-input"
-          placeholder="请输入分类名称"
-          value="{{editName}}"
-          bindinput="inputName"
-          disabled="{{busy}}"
-        />
+        <view class="name-control">
+          <input
+            class="name-input"
+            placeholder="请输入分类名称"
+            value="{{editName}}"
+            bindinput="inputName"
+            disabled="{{busy}}"
+          />
+          <button
+            wx:if="{{editName && !busy}}"
+            class="clear-name"
+            aria-label="清空分类名称"
+            bind:tap="clearName"
+          ><t-icon
+              name="close-circle-filled"
+              size="17"
+            /></button>
+        </view>
         <view class="field-hint">同一父分类下名称不可重复</view>
         <view
           wx:if="{{editError}}"

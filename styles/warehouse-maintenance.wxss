@@ -51,3 +51,7 @@
 .catalog-navbar .nav-back { min-height:72rpx;width:46rpx;display:flex;align-items:center;justify-content:flex-start; }
 .catalog-navbar-title { flex:1;font-size:31rpx;font-weight:600;color:#171717; }
 .catalog-navbar .nav-add { font-size:26rpx;font-weight:600;color:#0052d9;min-height:72rpx;margin-right:16rpx; }
+
+.name-control { position: relative; }
+.name-control .name-input { padding-right: 80rpx; }
+.manage-sheet .clear-name { position: absolute; right: 0; top: 0; bottom: 0; width: 76rpx; display: flex; align-items: center; justify-content: center; color: #999; }

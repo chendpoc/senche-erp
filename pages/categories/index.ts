@@ -71,6 +71,7 @@ Page(guardPage({
     this.setData({ edit: operation, editName: operation === 'rename' ? node?.name : '',
       editParent: (operation === 'rename' ? node?.path.slice(0, -1).join(' / ') : node?.label) || '全部分类', editError: '' });
   },
+  clearName() { if (this.data.edit && !this.data.busy) this.setData({ editName: '', editError: '' }); },
   closeEdit() { if (!this.data.busy) this.setData({ edit: '', editError: '' }); },
   inputName(event) { this.setData({ editName: event.detail.value, editError: '' }); },
   actions(event: RowEvent) {

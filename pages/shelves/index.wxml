@@ -195,13 +195,24 @@
           <text>*</text>
           货架名称
         </view>
-        <input
-          class="name-input"
-          placeholder="请输入货架名称"
-          value="{{name}}"
-          bindinput="changeName"
-          disabled="{{busy}}"
-        />
+        <view class="name-control">
+          <input
+            class="name-input"
+            placeholder="请输入货架名称"
+            value="{{name}}"
+            bindinput="changeName"
+            disabled="{{busy}}"
+          />
+          <button
+            wx:if="{{name && !busy}}"
+            class="clear-name"
+            aria-label="清空货架名称"
+            bind:tap="clearName"
+          ><t-icon
+              name="close-circle-filled"
+              size="17"
+            /></button>
+        </view>
         <view class="field-hint">货架名称不可重复</view>
         <view
           wx:if="{{editError}}"

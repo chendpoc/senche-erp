@@ -55,6 +55,7 @@ Page(guardPage({
     this.editShelf = shelf;
     this.setData({ menu: null, edit: operation, name: shelf?.name || '', editError: '' });
   },
+  clearName() { if (this.data.edit && !this.data.busy) this.setData({ name: '', editError: '' }); },
   closeEdit() { if (!this.data.busy) this.setData({ edit: '', editError: '' }); },
   changeName(event) { this.setData({ name: event.detail.value, editError: '' }); },
   actions(event: RowEvent) {
