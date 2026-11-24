@@ -394,14 +394,14 @@ test('an SDK -1 photo failure reports the encoded request size band and keeps th
   fill(p, { name: '图片大小诊断', trackingNo: 'PHOTO-DIAG', images: [photo] });
   chooseNewArchive(p);
   const form = structuredClone(p.data.form);
-  const originalCall = wx.cloud.callFunction;
+  const originalCall = global.wx.cloud.callFunction;
   const actions = [];
   let encoded = jpeg;
-  wx.getFileSystemManager = () => ({
+  global.wx.getFileSystemManager = () => ({
     stat({ success }) { success({ stats: { size: Buffer.from(encoded, 'base64').length } }); },
     readFile({ success }) { success({ data: encoded }); },
   });
-  wx.cloud.callFunction = async (options) => {
+  global.wx.cloud.callFunction = async (options) => {
     actions.push(options.data.action);
     if (options.data.action === 'uploadImage') throw {
       errCode: -1, errMsg: 'fixture SDK detail with private-photo and private-token',
@@ -422,7 +422,7 @@ test('an SDK -1 photo failure reports the encoded request size band and keeps th
   encoded = maximum.toString('base64');
   await p.submit();
   let copied;
-  wx.setClipboardData = ({ data }) => { copied = data; };
+  global.wx.setClipboardData = ({ data }) => { copied = data; };
   p.copyFailureDiagnostic();
   const diagnostic = JSON.parse(copied);
   assert.equal(diagnostic.stage, 'upload-photo');
