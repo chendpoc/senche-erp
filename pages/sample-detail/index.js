@@ -13,21 +13,17 @@ Page(guardPage({
   },
   async onShow() { await this.refresh(); },
   async refresh() {
+    const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let result;
     try { result = await api.getSample(this.id); }
     catch (error) {
-      if (!this.unloaded && ['IDENTITY', 'MEMBERSHIP'].includes(error.code)) {
-        this.invalidateTracking();
-        this.clearCode();
-        this.setData({ sample: null, units: [], logs: [], receipts: [], exceptions: [], user: {} });
-      }
+      if (this.unloaded || revision !== this.refreshRevision) return;
+      if (['IDENTITY', 'MEMBERSHIP'].includes(error.code)) this.clearDetail();
       throw error;
     }
-    if (this.unloaded) return;
+    if (this.unloaded || revision !== this.refreshRevision) return;
     if (!result) {
-      this.invalidateTracking();
-      this.clearCode();
-      this.setData({ loading: false, sample: null, units: [], logs: [], receipts: [], exceptions: [], user: {} });
+      this.clearDetail();
       return;
     }
     const { sample } = result;
@@ -51,11 +47,20 @@ Page(guardPage({
     const stockShelves = [...new Set(result.units.filter((unit) => unit.status === 'stored').map((unit) => unit.shelfName).filter(Boolean))];
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, timeline, stockLocation, coverUrl, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    this.setData({ ...result, error: '', timeline, stockLocation, coverUrl, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
       await this.openCode();
     }
+  },
+  clearDetail() {
+    this.refreshRevision = (this.refreshRevision || 0) + 1;
+    this.invalidateTracking();
+    this.clearCode();
+    this.detailScope = '';
+    this.pendingDetail = null;
+    this.setData({ loading: false, error: '', sample: null, user: {}, units: [], receipts: [], exceptions: [], shelves: [],
+      logs: [], timeline: [], stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '' });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
   // 并递增代次让在途请求作废，旧回包无论成功还是失败都不得落到新票或已失权的页面上
@@ -160,8 +165,7 @@ Page(guardPage({
       const result = await api.getSample(this.id);
       if (this.unloaded) return;
       if (!result?.user || result.user.id !== operation.userId || result.detailScope !== operation.scope) {
-        this.setData({ sample: null, user: {}, units: [], logs: [], retryWrite: false });
-        this.pendingDetail = null;
+        this.clearDetail();
         toast('成员身份或仓库已变化，请重新打开档案');
         return;
       }
@@ -171,9 +175,8 @@ Page(guardPage({
     } catch (error) {
       if (this.unloaded) return;
       if (['MEMBERSHIP', 'IDENTITY', 'SCOPE'].includes(error.code)) {
-        this.setData({ sample: null, user: {}, units: [], logs: [] });
-      }
-      if (dispatched && ['REJECTED', 'CAPACITY'].includes(error.code) && !this.data.retryWrite) {
+        this.clearDetail();
+      } else if (dispatched && ['REJECTED', 'CAPACITY'].includes(error.code) && !this.data.retryWrite) {
         this.clearDetailOperation(operation);
       } else {
         this.setData({ retryWrite: true });

@@ -774,3 +774,79 @@ test('a late sample code response cannot overwrite the retried one',async () => 
   assert.equal(p.data.qrPayload,'SENCHE:SQ1:' + 'a'.repeat(32));
   assert.equal(p.data.qrPending,false);
 });
+
+test('detail discards late reads after access loss and dismisses the selling card',async () => {
+  const h = harness(); await h.api.switchUser('admin');
+  const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); await p.onShow();
+  const previous = await h.api.getSample('sample-1');
+  const slow = deferred(); h.api.getSample = () => slow.promise;
+  const earlier = p.onShow();
+  await p.openCode(); p.openCard();
+  h.api.getSample = async () => { throw Object.assign(new Error('成员已停用'), {code:'MEMBERSHIP'}); };
+  await p.onShow(); slow.resolve(previous); await earlier;
+  assert.equal(p.data.sample,null);
+  assert.equal(p.data.error,'成员已停用');
+  assert.equal(p.data.codeVisible,false); assert.equal(p.data.cardVisible,false);
+  assert.deepEqual(p.data.sellingPoints,[]); assert.deepEqual(p.data.timeline,[]);
+  assert.equal(p.data.coverUrl,'');
+});
+
+test('library discards late reads after access loss and closes its open sheets',async () => {
+  const h = harness(); await h.api.switchUser('admin');
+  const p = h.page('samples'); await p.onShow();
+  const previous = await h.api.getSnapshot();
+  const slow = deferred(); h.api.getSnapshot = () => slow.promise;
+  const earlier = p.onShow();
+  p.openScan(); p.showLogs(); p.openCategories();
+  h.api.getSnapshot = async () => { throw Object.assign(new Error('成员已停用'), {code:'MEMBERSHIP'}); };
+  await p.onShow(); slow.resolve(previous); await earlier;
+  assert.equal(p.data.accessDenied,true); assert.equal(p.data.error,'成员已停用');
+  assert.deepEqual(p.data.filtered,[]); assert.deepEqual(p.data.shelves,[]);
+  assert.deepEqual(p.data.myTransit,[]); assert.deepEqual(p.data.pendingReceive,[]);
+  assert.equal(p.data.logsVisible,false); assert.equal(p.data.scanVisible,false); assert.equal(p.data.categoryVisible,false);
+});
+
+test('an older error does not replace a successful reconnection on either page',async () => {
+  const h = harness(); await h.api.switchUser('admin');
+  for (const [page, method] of [['samples','getSnapshot'],['sample-detail','getSample']]) {
+    const p = h.page(page);
+    if (page === 'sample-detail') p.onLoad({id:'sample-1'});
+    const read = h.api[method];
+    const slow = deferred(); h.api[method] = () => slow.promise;
+    const earlier = p.onShow();
+    h.api[method] = read; await p.onShow();
+    slow.reject(Object.assign(new Error('过期的身份错误'), {code:'IDENTITY'})); await earlier;
+    assert.equal(p.data.user.id,'admin');
+    assert.equal(p.data.error,'');
+  }
+  assert.deepEqual(h.notifications,[]);
+});
+
+test('a foreground refresh preserves a category being picked until the buyer confirms',async () => {
+  const h = harness();
+  const p = h.page('samples'); await p.onShow();
+  const snapshot = await h.api.getSnapshot();
+  const slow = deferred(); h.api.getSnapshot = () => slow.promise;
+  const refresh = p.onShow();
+  const child = p.data.categoryOptions.findIndex(option => option.path.length === 2);
+  p.openCategories(); p.stageCategory(tap(child));
+  slow.resolve(snapshot); await refresh;
+  assert.equal(p.data.categoryIndex,0);
+  assert.equal(p.data.draftCategoryIndex,child);
+  p.applyCategory();
+  assert.equal(p.data.categoryIndex,child);
+});
+
+test('only the current camera scan opens a detail after the buyer dismisses and rescans',async () => {
+  const h = harness(); const p = h.page('samples'); await p.onShow();
+  const camera = []; const opened = [];
+  global.wx.scanCode = options => camera.push(options);
+  global.wx.navigateTo = ({url}) => opened.push(url);
+  const slow = deferred();
+  h.api.resolveCode = code => code === 'old-code' ? slow.promise : Promise.resolve({sampleId:'sample-2'});
+  p.openScan(); p.realScan();
+  const first = camera.shift().success({result:'old-code'}); p.closeScan();
+  p.openScan(); p.realScan(); await camera.shift().success({result:'new-code'});
+  slow.resolve({sampleId:'sample-1'}); await first;
+  assert.deepEqual(opened,['/pages/sample-detail/index?id=sample-2']);
+});

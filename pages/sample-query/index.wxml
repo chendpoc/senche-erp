@@ -172,6 +172,9 @@
         wx:if="{{item.image}}"
         class="query-thumb"
         src="{{item.image}}"
+        data-id="{{item.id}}"
+        data-src="{{item.image}}"
+        binderror="onThumbnailError"
         mode="aspectFill"
         lazy-load
       />

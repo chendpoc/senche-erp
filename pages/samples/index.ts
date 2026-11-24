@@ -24,28 +24,36 @@ Page(guardPage({
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
   async onShow() { await this.refresh(); },
+  onUnload() { this.unloaded = true; this.activeLookup = null; },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   async refresh() {
+    const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
     try {
       state = await api.getSnapshot({ thumbnails: true });
     } catch (error) {
+      if (this.unloaded || revision !== this.refreshRevision) return;
       const failure = error as { code?: string; message?: string };
       const accessDenied = ['MEMBERSHIP', 'IDENTITY'].includes(failure.code || '');
+      this.activeLookup = null;
       this.setData({ user: {}, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
+        counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
+        scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false,
         loading: false, accessDenied, error: failure.message || '无法连接云仓库' });
       return;
     }
+    if (this.unloaded || revision !== this.refreshRevision) return;
     const categoryOptions: CategoryOption[] = [{ label: '全部分类', path: [] }];
     state.categories.forEach((c) => {
       categoryOptions.push({ label: c.name, path: [c.name] });
       c.children.forEach((child) => categoryOptions.push({ label: `${c.name} / ${child}`, path: [c.name, child] }));
     });
-    const oldCategory = this.data.categoryOptions[this.data.categoryIndex]?.label;
-    const categoryIndex = Math.max(0, categoryOptions.findIndex((option) => option.label === oldCategory));
+    const matchCategory = (index: number) => categoryOptions.findIndex(option => option.label === this.data.categoryOptions[index]?.label);
+    const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
+    const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
     const categoryParents = categoryOptions.flatMap((option, index) => option.path.length < 2 ? [{ label: option.label, index }] : []);
     this.setData({ ...state, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
-      ...categoryDraft(categoryOptions, categoryIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
+      ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     this.applyFilters();
   },
   applyFilters() {
@@ -102,16 +110,27 @@ Page(guardPage({
     if (!shelf) return;
     this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: `${shelf.area} · ${shelf.name}`, scanVisible: false }); this.applyFilters(); this.setTab('library');
   },
-  openScan() { this.setData({ scanVisible: true }); },
-  closeScan() { this.setData({ scanVisible: false }); },
-  async demoScanSample(e) { const id = e.currentTarget.dataset.id; await api.logScan(id); this.closeScan(); detail(id); },
+  openScan() { this.activeLookup = null; this.setData({ scanVisible: true }); },
+  closeScan() { this.activeLookup = null; this.setData({ scanVisible: false }); },
+  beginLookup() {
+    const lookup = {};
+    this.activeLookup = lookup;
+    return lookup;
+  },
+  async demoScanSample(e) {
+    const id = e.currentTarget.dataset.id;
+    const lookup = this.beginLookup();
+    try { await api.logScan(id); }
+    catch (error) { if (this.activeLookup === lookup) throw error; return; }
+    if (this.activeLookup !== lookup) return;
+    this.closeScan(); detail(id);
+  },
   realScan() {
+    const lookup = this.beginLookup();
     wx.scanCode({
       scanType: ['qrCode'],
-      success: async ({ result }) => {
-        try { await this.resolveInput(result); } catch (error) { toast(error.message); }
-      },
-      fail: (error) => { if (!/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
+      success: ({ result }) => { if (this.activeLookup === lookup) return this.resolveInput(result, lookup); },
+      fail: (error) => { if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
     });
   },
   openMembership() { wx.navigateTo({ url: '/pages/membership/index' }); },
@@ -165,16 +184,23 @@ Page(guardPage({
     else if (this.data.user.role === 'admin') await this.claimParcel({currentTarget:{dataset:{id:task.exceptionId}}});
     else { const note = await prompt('追加包裹认领跟进说明'); if (note) { await api.addExceptionNote(task.exceptionId,note); await this.refresh(); } }
   },
-  async findCode() { const code = await prompt('输入类型、单件、寄样或货架编号'); if (code) await this.resolveInput(code); },
-  async resolveInput(code) {
-    const result = await api.resolveCode(code);
+  async findCode() {
+    const lookup = this.beginLookup();
+    const code = await prompt('输入类型、单件、寄样或货架编号');
+    if (code && this.activeLookup === lookup) await this.resolveInput(code, lookup);
+  },
+  async resolveInput(code, lookup = this.beginLookup()) {
+    let result;
+    try { result = await api.resolveCode(code); }
+    catch (error) { if (this.activeLookup === lookup) throw error; return; }
+    if (this.activeLookup !== lookup) return;
     if (!result) { toast('未找到对应编号'); return; }
-    this.closeScan();
+    this.setData({ scanVisible: false });
     if (result.sampleId) { wx.navigateTo({url:'/pages/sample-detail/index?id=' + encodeURIComponent(result.sampleId) + (result.unitId ? '&unitId=' + encodeURIComponent(result.unitId) : '')}); return; }
     if (result.shelfId) { this.openShelf({currentTarget:{dataset:{id:result.shelfId}}}); return; }
     const rows = result.samples || [];
     const selected = await choose('合集在库 ' + ((result.type || {}).stockQuantity || 0) + ' 件',rows.map((x) => ({label:x.name + ' · ' + x.code,id:x.id})));
-    if (selected) detail(selected.id);
+    if (selected && this.activeLookup === lookup) detail(selected.id);
   },
   async resetData() { if (await confirm('重置演示数据', '将重置 V1.4 本地演示样品与操作记录，原版数据和草稿保留。', '重置')) { await api.reset(); this.resetFilters(); await this.refresh(); toast('演示数据已重置'); } },
 }));

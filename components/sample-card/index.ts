@@ -1,3 +1,5 @@
+const { sampleThumbnail } = require('../../services/page-utils');
+
 type CardSample = {
   thumbnailUrl?: string;
   images?: string[];
@@ -16,8 +18,7 @@ Component({
   data: { imageSrc: '', imageFailed: false, compactStatus: '', shelfText: '' },
   observers: {
     'sample, compact'(sample: CardSample, compact: boolean) {
-      const first = sample.images?.[0] || '';
-      const imageSrc = sample.thumbnailUrl ?? (first.startsWith('cloud://') ? '' : first);
+      const imageSrc = sampleThumbnail(sample);
       this.setData({ imageSrc, imageFailed: false });
       if (!compact) return;
       const inStock = (sample.units || []).filter((unit) => unit.status === 'stored');

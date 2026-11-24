@@ -68,6 +68,28 @@ function harness(t, read) {
   return { page, navigations, toasts, camera: () => camera, refreshEnds: () => refreshEnds };
 }
 
+test('quick search uses signed thumbnails and ignores stale image errors after refreshing', async (t) => {
+  let url = 'https://example.test/old';
+  const { page } = harness(t, async (options) => {
+    assert.deepEqual(options, { thumbnails: true });
+    const snapshot = fixture();
+    Object.assign(snapshot.samples[0], { images: ['cloud://private/image'], thumbnailUrl: url });
+    snapshot.samples[1].images = ['cloud://private/no-signature'];
+    snapshot.samples[2].images = ['/assets/local-fixture.jpg'];
+    return snapshot;
+  });
+  await page.onShow();
+  assert.deepEqual(page.data.cards.map((card) => card.image), [url, '', '/assets/local-fixture.jpg']);
+  const fail = (src) => page.onThumbnailError({ currentTarget: { dataset: { id: 's/1?x=y', src } } });
+  const oldUrl = url;
+  url = 'https://example.test/new';
+  await page.onShow();
+  fail(oldUrl);
+  assert.equal(page.data.cards[0].image, url);
+  fail(url);
+  assert.equal(page.data.cards[0].image, '');
+});
+
 test('keywords are trimmed and support case-insensitive identifiers, brand and supplier', async (t) => {
   const { page } = harness(t, async () => fixture());
   await page.onShow();
