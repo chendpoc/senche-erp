@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
 const config = require('../config/cloudbase');
+delete config.sourceSha;
+Object.assign(config, { mode: 'production', functionName: 'sencheWarehouse' });
 const accountOf = (openId) => require('node:crypto').createHash('sha256').update(openId).digest('hex');
 
 const admin = 'openid-admin-0000000000000000';
@@ -41,7 +43,7 @@ function harness(release) {
     },
   });
   global.wx = {
-    getAccountInfoSync: () => ({ miniProgram: { appId } }),
+    getAccountInfoSync: () => ({ miniProgram: { appId, envVersion: release ? 'develop' : 'release' } }),
     getStorageSync: (key) => structuredClone(store.get(key)),
     setStorageSync: (key, value) => { if (failWrites) throw new Error('disk full'); store.set(key, structuredClone(value)); },
     removeStorageSync: (key) => { if (failWrites) throw new Error('disk full'); store.delete(key); },
@@ -542,7 +544,7 @@ test('a 5 MB photo is compressed to the actual byte limit and keeps its original
 test('demo streams the original near-5 MB photo to storage and retries against one sample', async (t) => {
   const release = { ...require('../config/demo-target.json'), sourceSha: 'a'.repeat(40) };
   const oldConfig = { ...config };
-  Object.assign(config, release);
+  Object.assign(config, release, { mode: 'demo' });
   t.after(() => {
     for (const key of Object.keys(release)) delete config[key];
     Object.assign(config, oldConfig);

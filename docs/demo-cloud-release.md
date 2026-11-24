@@ -12,17 +12,25 @@
 
 不改 `sencheWarehouse`、`senche_warehouse/main`、共享权限或计费配置。桶保持 `PRIVATE`，专用集合拒绝客户端直读、直写。若资源规则无法保留现有隔离，停止写入并在 CDPF-22 记录证据。
 
-## 由固定提交生成客户端与函数
+## 在唯一仓库根准备固定版本
+
+根目录的设计参考文件 `样品仓储_小程序UI演示_V1.pdf` 可以保留在本机。构建与上传都排除此文件。验收时在同一根项目依次核对七项发布身份、新建一条带图样品、退出重进预览图片、扫描并回读同一样品 ID。
 
 ```sh
-node scripts/build-demo-release.cjs <完整候选SHA> dist/demo-20261123
+npm --prefix tools ci --ignore-scripts
+node --experimental-strip-types scripts/root-release.mts prepare demo "$(git rev-parse HEAD)"
+node --experimental-strip-types scripts/root-release.mts verify demo
 ```
 
-输出目录须尚不存在。该命令只读取选定 Git 提交，在新目录展开已跟踪文件，生成带相同 SHA 和目标的客户端与函数配置；不会联网或写云端。构建中只保留 `dist/demo-20261123/cloudfunctions/sencheWarehouseDemo/` 作为事件函数源码，包含 `package.json` 和微信手机号 OpenAPI 声明。不要从普通源码目录直接上传函数或用普通源码目录作为演示入口。
+使用仓库工具链的 Node.js 22.13+ 或 24+。准备只接受干净的当前提交和其完整 SHA。客户端使用根目录的应用源码，编译器将 `config/generated/cloud-release.js` 带入客户端包。专用函数在 `build/demo-functions/sencheWarehouseDemo/`，同一命令写入配套清单、编译物流模块并跑离线冒烟。两个目录均由 Git 忽略。重复准备保留上一份生成函数包。准备和核对命令均在本机执行。
 
-在已经授权的环境选择 **专用函数**，确认 Node.js 事件运行时、依赖与手机号 OpenAPI 配置。只为该函数设置 `SENCHE_STORAGE_PREFIX`（同一授权环境经控制面核对的实际默认桶 fileID 前缀，形如 `cloud://<envId>.<bucket>/`，不含对象路径）和 `SENCHE_PHONE_BINDING_SECRET`（专用随机密钥，在云端安全保存；更换会影响已有手机号绑定）。演示构建从已审文件读取数据库位置和图片目录，旧版 `SENCHE_WAREHOUSE_*` 不覆盖它。不要将密钥、OpenID、手机号、登录凭据或临时签名链接写入证据或提交。
+微信开发者工具只导入仓库根。普通「编译」和「预览」使用 `project.config.json` 中启用的预处理命令，检查提交、工作树和两份清单。工具须启用「自定义处理命令」，其 PATH 须可执行上述 Node.js。使用自动化入口或首次打开项目时，先在终端执行 `verify demo`。缺失清单时客户端保持离线，SHA 或目标不同的云端在业务调用前拒绝。旧 `scripts/build-demo-release.cjs` 仅供历史固定提交重建及恢复，现有回退包可继续保留。
 
-客户端入口：在微信开发者工具导入生成目录，核对 AppID，使用已列入体验/预览权限的真实微信账号打开预览。不要发布正式线上版。首个业务调用前客户端做只读 `checkRelease`；它要求原生微信身份，返回公共目标及 SHA，不读仓库。函数使用微信上下文核对实际 AppID 和环境，使用 [腾讯云内置变量 SCF_FUNCTIONNAME](https://cloud.tencent.com/document/product/583/30228) 核对实际函数。运行态任一项缺失或不符，返回 `TARGET` 并停止；不得用用户自填的环境变量替代平台证据。管理员 `getTarget` 单独核对实际函数所读的目标和 SHA，不提交数据变更。
+在已经授权的环境，从根项目的 `cloudfunctionRoot` 选择唯一的 **`sencheWarehouseDemo`**，确认 Node.js 事件运行时、依赖与手机号 OpenAPI 配置。只为该函数设置 `SENCHE_STORAGE_PREFIX`（同一授权环境经控制面核对的实际默认桶 fileID 前缀，形如 `cloud://<envId>.<bucket>/`，不含对象路径）和 `SENCHE_PHONE_BINDING_SECRET`（专用随机密钥，在云端安全保存；更换会影响已有手机号绑定）。演示构建从已审文件读取数据库位置和图片目录，旧版 `SENCHE_WAREHOUSE_*` 不覆盖它。不要将密钥、OpenID、手机号、登录凭据或临时签名链接写入证据或提交。
+
+客户端入口从同一个根项目预览。核对 AppID，使用已获预览权限的真实微信账号。首个业务调用前客户端做只读 `checkRelease`，要求原生微信身份并返回公共目标及 SHA。函数使用微信上下文和 [腾讯云内置变量 SCF_FUNCTIONNAME](https://cloud.tencent.com/document/product/583/30228) 核对运行态。任一项缺失或不符时返回 `TARGET` 并停止。管理员 `getTarget` 单独核对实际函数目标和 SHA。
+
+需要正式线上发布时，由已有授权的发布流程显式执行 `prepare production <完整 HEAD SHA>` 和 `verify production`，再从根项目上传。正式配置仅在微信 `release` 运行态允许连接共享函数，演示配置拒绝 `release`。准备正式包后恢复开发或演示时，重新运行 `prepare demo <完整 HEAD SHA>`。
 
 新建规格的候选核对签名需要私密密钥。专用函数优先使用已有专用 `SENCHE_WAREHOUSE_SIGNING_KEY`，没有时从 `SENCHE_PHONE_BINDING_SECRET` 派生用途独立的签名密钥。密钥均缺失时暂停新规格建档。复验应覆盖「新建规格」及「选用已有规格」两条路径；更新部署前先处理未核实的原编号，不从新客户端自动向旧函数重发。
 
@@ -43,5 +51,5 @@ node scripts/build-demo-release.cjs <完整候选SHA> dist/demo-20261123
 
 1. 部署前复核授权五项、专用规则、实际桶及函数源码摘要。记录共享文档只读基线（版本/摘要，无原文）；确认专用文档是本次批次。部署后，在真实微信入口核对 `checkRelease` 和管理员 `getTarget` 返回完整目标。先留取一条管理员小范围读写和重进读回证据。若实际身份、配置或 SDK 运行信息缺失，停在写前并报错。
 2. 数据验证在原始固定源码树运行 `node scripts/demo/cli.cjs plan`、`selftest` 和带实时专用文档、真实身份的 `apply` 干跑（见 `scripts/demo/README.md`）。脚本只出预检，没有云端写入适配器。使用受限写入方式前复核文档 ID、版本、授权及差异；状态不符就停止，不替换正在验收的仓库。采购 A/B 不用离线占位；停用场景可以在隔离验收中停用获准账号并复验。非成员账号始终不入种子。
-3. 真机上传实拍，确认 fileID 在专用目录，保存并退出重进，确认记录和图片仍可预览；角色有权时走函数获取临时链接，非成员不得读取仓库，未获授权的客户端不得借目录规则直接访问。记录路径与结果，不保存签名。复核共享文档守恒和 384 KiB 容量余量。E2E 门禁使用生成目录作为 `SENCHE_E2E_PROJECT`，从原始源码执行脚本，并显式提供同一个 `SENCHE_E2E_SOURCE_SHA` 及已有各项目标白名单配置。
+3. 真机上传实拍，确认 fileID 在专用目录，保存并退出重进，确认记录和图片仍可预览；角色有权时走函数获取临时链接，非成员不得读取仓库，未获授权的客户端不得借目录规则直接访问。记录路径与结果，不保存签名。复核共享文档守恒和 384 KiB 容量余量。E2E 门禁以已准备的仓库根为 `SENCHE_E2E_PROJECT`，显式提供同一个 `SENCHE_E2E_SOURCE_SHA` 及已有各项目标白名单配置。
 4. 仅当版本、目标、数据及身份齐备时启动 CDPF-20。部署、目录或账号任一步失败时停在专用资源，保留脱敏记录和原始版本；不能用本地结果补写成通过。
