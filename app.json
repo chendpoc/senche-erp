@@ -3,11 +3,13 @@
   "pages": [
     "pages/samples/index",
     "pages/sample-query/index",
+    "pages/sample-export/index",
     "pages/sample-detail/index",
     "pages/sample-form/index",
     "pages/sample-receive/index",
     "pages/membership/index",
-    "pages/categories/index"
+    "pages/categories/index",
+    "pages/shelves/index"
   ],
   "themeLocation": "theme.json",
   "usingComponents": {

@@ -900,6 +900,47 @@ test('a camera result has an independent idempotent audit command; resolving the
   assert.equal((await h.raw(unknown,'recordCameraScan',args)).code,'MEMBERSHIP');
 });
 
+test('export endpoints honor server identity and warehouse revision and never grant or audit in the main record', async () => {
+  const { createRequire } = require('node:module');
+  const tool = createRequire(require('node:path').resolve('tools/package.json'));
+  const service = require('../cloudfunctions/sencheWarehouse/export/index.ts');
+  const records = new Map();
+  const h = harness({
+    exportService: { filterOptions: service.filterOptions, run: (input) => service.run({ ...input, excel: tool('exceljs/dist/exceljs.min.js'), engine: tool('re2js').RE2JS }) },
+    exportJournal: {
+      read: async key => records.get(key) || null,
+      insert: async (key, row) => { records.set(key,row); return row; },
+    }
+  });
+  const query = { scope: 'all' };
+  assert.equal((await h.raw(admin, 'previewSampleExport', [query])).code, 'EXPORT_ACCESS');
+  assert.equal(h.doc().revision, 0);
+  await h.run(admin, 'getSnapshot');
+  await h.run(admin, 'addUser', { name: '主管', role: 'admin', openId: admin2 });
+  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer, sampleExport: true });
+  const second = (await h.run(admin2,'getSnapshot')).user;
+  assert.equal((await h.raw(admin2,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
+  assert.equal((await h.raw(buyer,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
+  assert.equal((await h.raw(unknown,'previewSampleExport',[query])).code,'MEMBERSHIP');
+  assert.equal((await h.run(admin2,'getSnapshot',{exportOptions:true})).exportFilterOptions,undefined);
+  h.patch(data=>{data.state.users.find(u=>u.id===second.id).sampleExport=true;});
+  const choices = (await h.run(admin2,'getSnapshot',{exportOptions:true})).exportFilterOptions;
+  assert.ok(choices.owners.some(u=>u.id===second.id && u.name===second.name));
+  const sample = await create(h,admin,fields,'create-test-export-001');
+  const before = h.doc().revision;
+  const preview = await h.run(admin2,'previewSampleExport',query);
+  assert.deepEqual(preview.preview.map(row=>row.code),[sample.code]);
+  assert.equal((await h.run(admin2,'exportSamplesXlsx',query,preview.previewToken,'export-handler-test-001')).count,1);
+  assert.equal(h.doc().revision,before);assert.equal(records.size,1);
+  assert.doesNotMatch(h.doc().payload,/export-handler-test-001/);
+  await h.run(admin, 'shipSample', sample.id);
+  assert.equal((await h.raw(admin2,'exportSamplesXlsx',[query,preview.previewToken,'export-handler-test-001'])).code,'EXPORT_STALE');
+  await h.run(admin,'setMemberActive',second.id,false);
+  assert.equal((await h.raw(admin2,'previewSampleExport',[query])).code,'MEMBERSHIP');
+  await h.run(admin,'setMemberActive',second.id,true,'admin');
+  assert.equal((await h.raw(admin2,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
+});
+
 test('categories use stable IDs across hierarchy changes, guard in-use nodes and preserve historical names', async () => {
   const { h, sample } = await seed();
   // Old deployed rows used paths only. First mutation must recover their identities before a rename.
@@ -965,4 +1006,40 @@ test('sample progress notes are scoped, retry-safe, retained on archive and only
   const history = await get(admin);
   assert.ok(history.logs.some(event => event.id === notes[0].id));
   assert.equal((await write(admin, note, 'detail-after-archive-2026', history.detailScope)).ok, false);
+});
+
+test('shelf names and QR references stay stable across maintenance, archived stock blocks removal and old labels stay retired', async () => {
+  const { h, sample } = await seed(2);
+  const write = command => h.run(admin, 'maintainShelf', command);
+  const denied = command => h.raw(admin, 'maintainShelf', [command]);
+  assert.equal((await h.raw(buyer, 'maintainShelf', [{ operation: 'add', name: 'B-4' }])).ok, false);
+  const row = await write({ operation: 'add', name: ' B-4 ' });
+  const code = 'senche://shelf/' + row.id;
+  assert.deepEqual((await h.run(buyer, 'resolveCode', code)).samples, []);
+  assert.equal((await denied({ operation: 'add', name: 'B-4' })).ok, false);
+  await h.run(admin, 'receiveSamples', [{ id: sample.id, quantity: 2, shelfId: row.id }], C('shelves'));
+  await write({ operation: 'rename', id: row.id, previousName: 'B-4', name: 'C-12' });
+  const details = (await h.run(admin, 'getSample', sample.id)).sample;
+  assert.equal(details.units[0].shelfName, 'C-12');
+  assert.equal(details.receipts[0].shelfName, 'B-4');
+  assert.equal((await h.run(admin, 'resolveCode', code)).shelfId, row.id);
+  const remove = { operation: 'remove', id: row.id, previousName: 'C-12' };
+  assert.equal((await denied(remove)).ok, false);
+  await h.run(admin, 'deleteSample', sample.id);
+  assert.equal((await denied(remove)).ok, false);
+  await h.run(admin, 'disposeUnits', sample.id, details.units.map(unit => unit.id), 'consumed', '已消耗');
+  await write(remove);
+  assert.deepEqual(await h.run(buyer, 'resolveCode', code), { kind: 'deletedShelf' });
+  const replacement = await write({ operation: 'add', name: 'C-12' });
+  assert.notEqual(replacement.id, row.id);
+  assert.deepEqual(await h.run(buyer, 'resolveCode', code), { kind: 'deletedShelf' });
+  const reader = (await h.run(buyer, 'getSnapshot')).user;
+  assert.equal((await h.raw(buyer, 'recordCameraScan', ['shelf', row.id, reader.id, 'scan-retired-shelf-0001'])).ok, false);
+  await h.run(buyer, 'recordCameraScan', 'shelf', replacement.id, reader.id, 'scan-active-shelf-00002');
+  const snapshot = await h.run(admin, 'getSnapshot');
+  assert.equal(snapshot.logs.filter(event => event.action === '扫码查询' && event.objectId === replacement.id).length, 1);
+  assert.ok(!snapshot.shelves.some(shelf => shelf.id === row.id));
+  const audit = snapshot.logs.find(log => log.objectId === row.id && log.action === '重命名货架');
+  assert.deepEqual(audit.changes, [{ field: '货架名称', before: 'B-4', after: 'C-12' }]);
+  assert.ok(!(await h.run(admin, 'getSample', sample.id)).shelves.some(shelf => shelf.id === row.id));
 });

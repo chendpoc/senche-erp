@@ -263,6 +263,7 @@ Page({
     try {
       const result = isSampleQr && !SAMPLE_QR_FORMAT.test(code) ? null : await warehouse.resolveCode(code);
       if (revision !== this._scanRevision) return;
+      if (result?.kind === 'deletedShelf') { wx.showToast({ title: '货架已删除', icon: 'none' }); return; }
       const open = this.destinationFor(result, isSampleQr);
       if (!open) { wx.showToast({ title: '未找到可查看的记录', icon: 'none' }); return; }
       if (attempt) {

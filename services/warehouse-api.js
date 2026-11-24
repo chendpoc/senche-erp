@@ -97,9 +97,9 @@ const api = { isCloud: true };
   'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'applyMembership', 'createInvite', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote', 'addSampleNote',
-  'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'maintainCategory', 'getOrCreateSampleQr', 'queryTracking',
+  'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'maintainCategory', 'maintainShelf', 'getOrCreateSampleQr', 'queryTracking',
   'getSampleSheet',
-  'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate',
+  'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate', 'previewSampleExport', 'exportSamplesXlsx',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
 

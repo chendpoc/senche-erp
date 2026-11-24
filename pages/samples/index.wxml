@@ -184,6 +184,10 @@
             class="link"
           >分类管理</navigator>
           <navigator
+            url="/pages/shelves/index"
+            class="link"
+          >货架管理</navigator>
+          <navigator
             url="/pages/sample-query/index"
             class="link"
           >样品快查</navigator>
@@ -198,6 +202,11 @@
             <text>新增样品</text>
           </button>
         </view>
+        <navigator
+          wx:if="{{shelfId}}"
+          class="row between buyer-applied link"
+          url="/pages/shelves/index?id={{shelfId}}"
+        >{{shelfLabel}} · 查看货架与标签</navigator>
         <view
           wx:if="{{hasFilters && filtered.length}}"
           class="row between buyer-applied"
@@ -265,6 +274,11 @@
     </block>
     <block wx:elif="{{tab === 'workbench'}}">
       <view class="page-title">{{user.role === 'admin' ? '样品间工作台' : '我的工作台'}}</view>
+      <navigator
+        wx:if="{{user.role === 'admin' && user.sampleExport}}"
+        class="panel menu-row link"
+        url="/pages/sample-export/index"
+      >导出样品台账</navigator>
       <view class="work-actions">
         <view
           class="action-tile"
@@ -399,7 +413,7 @@
             />
           </view>
           <view class="grow">
-            <view>{{item.name}} <text class="muted small">{{item.area}}</text></view>
+            <view>{{item.name}}</view>
             <view class="muted small">{{item.code}}</view>
           </view>
           <text class="muted">{{item.stockQuantity}} 件在库</text>
@@ -656,7 +670,7 @@
       data-id="{{item.id}}"
       bindtap="openShelf"
     >
-      <text>{{item.name}} · {{item.area}}</text>
+      <text>{{item.name}}</text>
       <text class="link">查看 {{item.stockQuantity}} 件在库</text>
     </view>
   </view>
