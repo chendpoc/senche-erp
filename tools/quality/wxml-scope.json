@@ -1,5 +1,7 @@
 {
-  "ownUnregisteredTemplates": [],
+  "ownUnregisteredTemplates": [
+    "components/sample-qr/index.wxml"
+  ],
   "mirrorDirectories": [
     "components/demo-block",
     "components/demo-header",

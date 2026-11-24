@@ -53,7 +53,7 @@
       >
         <input
           class="query-code"
-          placeholder="输入寄样、单件、类型或货架编号"
+          placeholder="输入样品码或编号"
           value="{{manualCode}}"
           confirm-type="search"
           disabled="{{scanPending}}"

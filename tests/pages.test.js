@@ -733,3 +733,46 @@ test('detail reopens with the original operation after an uncertain response and
   assert.equal(reopened.data.retryWrite, false);
   assert.ok(![...h.store.keys()].some(key => key.startsWith('senche.detail.v1:')));
 });
+
+// CDPF-25 样品码弹层：打开时才按需取码，失败可重试，迟到回包不得覆盖重试结果
+test('the sample code popup fetches the code on demand and retries after a failure',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); await p.refresh();
+  const calls = []; const minted = h.api.getOrCreateSampleQr;
+  h.api.getOrCreateSampleQr = async (id) => { calls.push(id); return minted(id); };
+  assert.equal(p.data.qrPayload,'');
+  const opening = p.openCode();
+  assert.equal(p.data.codeVisible,true);
+  await opening;
+  assert.deepEqual(calls,['sample-1']);
+  assert.match(p.data.qrPayload,/^SENCHE:SQ1:[0-9a-f]{32}$/);
+  assert.equal(p.data.qrError,''); assert.equal(p.data.qrPending,false);
+  // 已经有码就不再请求：入库、出库后重开弹层还是同一张码
+  assert.equal((await p.openCode()),undefined);
+  assert.deepEqual(calls,['sample-1']);
+  // 失败留在弹层里可重试，不影响档案本身
+  p.setData({qrPayload:''});
+  h.api.getOrCreateSampleQr = async () => { throw new Error('样品码暂时无法生成，请稍后重试'); };
+  await p.openCode();
+  assert.equal(p.data.qrError,'样品码暂时无法生成，请稍后重试');
+  assert.equal(p.data.qrPending,false);
+  assert.ok(p.data.sample && p.data.sample.id === 'sample-1');
+  h.api.getOrCreateSampleQr = minted;
+  await p.retryCode();
+  assert.equal(p.data.qrError,'');
+  assert.match(p.data.qrPayload,/^SENCHE:SQ1:[0-9a-f]{32}$/);
+});
+
+test('a late sample code response cannot overwrite the retried one',async () => {
+  const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
+  const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); await p.refresh();
+  const slow = deferred(); const fast = deferred(); const queue = [slow,fast];
+  h.api.getOrCreateSampleQr = () => queue.shift().promise;
+  const first = p.loadSampleQr(); const second = p.loadSampleQr();
+  fast.resolve({payload:'SENCHE:SQ1:' + 'a'.repeat(32)});
+  await second;
+  slow.resolve({payload:'SENCHE:SQ1:' + 'b'.repeat(32)});
+  await first;
+  assert.equal(p.data.qrPayload,'SENCHE:SQ1:' + 'a'.repeat(32));
+  assert.equal(p.data.qrPending,false);
+});

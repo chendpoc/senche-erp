@@ -616,3 +616,143 @@ test('repeating the same detail operation is read-only and a changed request can
   assert.equal((await h.raw(buyer, 'openException', [sample.id, { ...fields, note: '另一条' }, args[2]])).code, 'CONFLICT');
   assert.equal((await h.run(admin, 'getSample', sample.id)).exceptions.length, 1);
 });
+
+// CDPF-25 样品二维码：码面只有不透明令牌，映射留在服务端文档顶层，与 state 并列
+const QR_PAYLOAD = /^SENCHE:SQ1:[0-9a-f]{32}$/;
+const QR_PREFIX = 'SENCHE:SQ1:';
+
+async function qrWorld(options) {
+  const h = harness(options);
+  await h.run(admin, 'getSnapshot');
+  const member = await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  const sample = await create(h, buyer, fields, 'create-sample-qr-01');
+  return { h, member, sample };
+}
+
+test('a saved sample is issued its own opaque code that no ordinary response carries', async () => {
+  const { h, sample } = await qrWorld();
+  const second = await create(h, buyer, { ...fields, trackingNo: 'QR-SECOND' }, 'create-sample-qr-02');
+  const first = await h.run(buyer, 'getOrCreateSampleQr', sample.id);
+  const other = await h.run(buyer, 'getOrCreateSampleQr', second.id);
+  assert.match(first.payload, QR_PAYLOAD);
+  assert.match(other.payload, QR_PAYLOAD);
+  assert.notEqual(first.payload, other.payload);
+  // 建档那次提交已经发码：详情弹层第一次取码不写库
+  assert.equal(first.created, false);
+  const settled = h.doc().revision;
+  assert.deepEqual(await h.run(buyer, 'getOrCreateSampleQr', sample.id), first);
+  assert.equal(h.doc().revision, settled);
+  // 令牌只留在服务端：快照、详情回包和建档回执都不带
+  const token = first.payload.slice(QR_PREFIX.length);
+  assert.equal(JSON.parse(h.doc().payload).sampleQrTokens[sample.id], token);
+  const snapshot = await h.run(buyer, 'getSnapshot');
+  const detail = await h.run(buyer, 'getSample', sample.id);
+  assert.equal(JSON.stringify([snapshot, detail]).includes(token), false);
+});
+
+test('a historical sample is backfilled once and the mapping is never rewritten', async () => {
+  const { h, sample } = await qrWorld();
+  // 历史文档：没有顶层映射
+  h.patch((data) => { delete data.sampleQrTokens; });
+  const before = h.doc().revision;
+  const minted = await h.run(buyer, 'getOrCreateSampleQr', sample.id);
+  assert.match(minted.payload, QR_PAYLOAD);
+  assert.equal(minted.created, true);
+  assert.equal(h.doc().revision, before + 1);
+  const settled = h.doc().revision;
+  assert.deepEqual(await h.run(buyer, 'getOrCreateSampleQr', sample.id), { payload: minted.payload, created: false });
+  assert.equal(h.doc().revision, settled);
+  assert.deepEqual(Object.keys(JSON.parse(h.doc().payload).sampleQrTokens), [sample.id]);
+  // 幂等的补充不会碰到业务记录
+  assert.equal((await h.run(admin, 'getSnapshot')).samples.length, 1);
+});
+
+test('two devices opening the same historical code keep exactly one mapping', async () => {
+  const { h, sample } = await qrWorld({ gated: true });
+  h.patch((data) => { delete data.sampleQrTokens; });
+  const before = h.doc().revision;
+  const entry = h.gate();
+  const first = h.raw(buyer, 'getOrCreateSampleQr', [sample.id]);
+  await entry.reached.promise;
+  // 第二台设备在第一次提交落地前也判定缺码，它的 CAS 必然失败，只能重读已提交的赢家值
+  const second = h.raw(buyer, 'getOrCreateSampleQr', [sample.id]);
+  entry.release.resolve();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.ok, true, a.message);
+  assert.equal(b.ok, true, b.message);
+  assert.equal(a.data.payload, b.data.payload);
+  assert.match(a.data.payload, QR_PAYLOAD);
+  assert.equal(h.doc().revision, before + 1);
+  assert.deepEqual(Object.keys(JSON.parse(h.doc().payload).sampleQrTokens), [sample.id]);
+});
+
+test('shipping and receipt change the status, never the code', async () => {
+  const { h, sample } = await qrWorld();
+  const code = (await h.run(buyer, 'getOrCreateSampleQr', sample.id)).payload;
+  assert.deepEqual(await h.run(buyer, 'resolveCode', code), { kind: 'sample', sampleId: sample.id });
+  await h.run(buyer, 'shipSample', sample.id);
+  assert.deepEqual(await h.run(admin, 'resolveCode', code), { kind: 'sample', sampleId: sample.id });
+  await h.run(admin, 'receiveSamples', [{ id: sample.id, quantity: 2, shelfId: 'shelf-a' }], C('qr-receive'));
+  const latest = (await h.run(admin, 'getSample', sample.id)).sample;
+  assert.equal(latest.status, 'stored');
+  assert.deepEqual(await h.run(admin, 'resolveCode', code), { kind: 'sample', sampleId: sample.id });
+  assert.deepEqual(await h.run(buyer, 'getOrCreateSampleQr', sample.id), { payload: code, created: false });
+  // 解析只读：不写库、不涨 revision、不写扫码日志
+  const settled = h.doc().revision;
+  await h.run(buyer, 'resolveCode', code);
+  assert.equal(h.doc().revision, settled);
+  assert.equal(JSON.parse(h.doc().payload).state.logs.some((row) => row.action === '扫码查询'), false);
+});
+
+test('a damaged, unknown or unsupported code resolves to nothing instead of a legacy lookup', async () => {
+  const { h, sample } = await qrWorld();
+  const code = (await h.run(buyer, 'getOrCreateSampleQr', sample.id)).payload;
+  const token = code.slice(QR_PREFIX.length);
+  const bad = [
+    'SENCHE:SQ1:' + 'f'.repeat(32),          // 格式正确但不是本仓令牌
+    'SENCHE:SQ1:' + token.slice(0, 31),      // 位数不足
+    'SENCHE:SQ1:' + token + '0',             // 位数过多
+    'SENCHE:SQ1:' + token.toUpperCase(),     // 令牌只认小写
+    'SENCHE:SQ2:' + token,                   // 不支持的版本
+    'SENCHE:SQ1:',                           // 只有前缀
+    'SENCHE:SQ:' + token,                    // 缺版本号
+  ];
+  const settled = h.doc().revision;
+  for (const payload of bad) {
+    const result = await h.run(buyer, 'resolveCode', payload);
+    assert.equal(result, null, payload);
+  }
+  assert.equal(h.doc().revision, settled);
+  // 旧编号入口不受影响
+  assert.deepEqual(await h.run(buyer, 'resolveCode', 'SENCHE:SAMPLE:' + sample.id), { kind: 'sample', sampleId: sample.id });
+  assert.deepEqual(await h.run(buyer, 'resolveCode', code), { kind: 'sample', sampleId: sample.id });
+});
+
+test('an archived code opens for an administrator and gives a buyer nothing', async () => {
+  const { h, sample } = await qrWorld();
+  const code = (await h.run(buyer, 'getOrCreateSampleQr', sample.id)).payload;
+  await h.run(buyer, 'deleteSample', sample.id);
+  assert.equal(await h.run(buyer, 'resolveCode', code), null);
+  assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', [sample.id])).code, 'REJECTED');
+  assert.deepEqual(await h.run(admin, 'resolveCode', code), { kind: 'sample', sampleId: sample.id });
+  assert.deepEqual(await h.run(admin, 'getOrCreateSampleQr', sample.id), { payload: code, created: false });
+});
+
+test('a removed or disabled member gets nothing back from either code endpoint', async () => {
+  const { h, member, sample } = await qrWorld();
+  const code = (await h.run(buyer, 'getOrCreateSampleQr', sample.id)).payload;
+  assert.equal((await h.raw(unknown, 'resolveCode', [code])).code, 'MEMBERSHIP');
+  assert.equal((await h.raw(unknown, 'getOrCreateSampleQr', [sample.id])).code, 'MEMBERSHIP');
+  await h.run(admin, 'handoverUser', member.id, 'admin');
+  assert.equal((await h.raw(buyer, 'resolveCode', [code])).code, 'MEMBERSHIP');
+  assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', [sample.id])).code, 'MEMBERSHIP');
+  assert.equal((await h.raw(buyer, 'getSample', [sample.id])).code, 'MEMBERSHIP');
+  // 管理员仍能按码打开
+  assert.deepEqual(await h.run(admin, 'resolveCode', code), { kind: 'sample', sampleId: sample.id });
+});
+
+test('an issuing request names a real sample id', async () => {
+  const { h } = await qrWorld();
+  assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['../etc'])).code, 'ACTION');
+  assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['sample-missing'])).code, 'REJECTED');
+});

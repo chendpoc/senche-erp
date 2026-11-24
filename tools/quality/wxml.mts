@@ -1,34 +1,35 @@
 import wxml from '@tofrankie/prettier-plugin-wxml';
-import { parseHtml } from 'angular-html-parser';
+import { parseHtml, type ParseLocation } from 'angular-html-parser';
 import * as prettier from 'prettier';
 
-export function parseTemplate(source) {
+export function parseTemplate(source: string) {
   return parseHtml(source, { canSelfClose: true }).rootNodes;
 }
 
-export async function checkTemplate(source, file) {
+export async function checkTemplate(source: string, file: string): Promise<string[]> {
   if (/<!--\s*prettier-ignore\b/.test(source)) return ['不允许 prettier-ignore。'];
   try {
     // Check WXML expressions with the WXML parser. Reprinting mixed content can change text.
-    await prettier.format(source, {
+    const options = {
       filepath: file,
       plugins: [wxml],
       parser: 'wxml',
       wxmlStrict: true,
       wxmlFormat: false,
-    });
+    } satisfies prettier.Options & { wxmlStrict: boolean; wxmlFormat: boolean };
+    await prettier.format(source, options);
   } catch (error) {
-    return [`WXML 无法解析: ${error.message}`];
+    return [`WXML 无法解析: ${error instanceof Error ? error.message : String(error)}`];
   }
 
-  const messages = [];
-  const indentation = (location) => {
+  const messages: string[] = [];
+  const indentation = (location: ParseLocation) => {
     const prefix = source.slice(location.offset - location.col, location.offset);
     return /^[ \t]*$/.test(prefix) ? prefix : null;
   };
-  const report = (location, message) => messages.push(`${location.line + 1}:${location.col + 1} ${message}`);
+  const report = (location: ParseLocation, message: string) => messages.push(`${location.line + 1}:${location.col + 1} ${message}`);
 
-  function visit(nodes, depth) {
+  function visit(nodes: ReturnType<typeof parseTemplate>, depth: number) {
     for (const element of nodes) {
       if (element.kind !== 'element') continue;
       const start = element.startSourceSpan.start;

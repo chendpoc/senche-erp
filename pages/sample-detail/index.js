@@ -3,7 +3,7 @@ const { toast, confirm, backToList } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage } = require('../../services/page-utils');
 Page(guardPage({
-  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, sellingPoints: [], tabs: [{ value: 'archive', label: '样品档案' }, { value: 'logistics', label: '寄样物流' }, { value: 'history', label: '操作记录' }] },
+  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tabs: [{ value: 'archive', label: '样品档案' }, { value: 'logistics', label: '寄样物流' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
   onLoad(options) { this.id = options.id; this.unitId = options.unitId || ''; if (options.saved) toast('样品资料已保存'); },
   async onShow() { await this.refresh(); },
@@ -206,7 +206,32 @@ Page(guardPage({
   openCard() { this.setData({ cardVisible: true }); },
   closeCard() { this.setData({ cardVisible: false }); },
   copyCard() { const s = this.data.sample; wx.setClipboardData({ data: `${s.name}\n${s.brand}\n${s.code}\n${this.data.sellingPoints.map((p, i) => `${i + 1}. ${p}`).join('\n')}` }); },
-  openCode() { this.setData({ codeVisible: true }); },
+  openCode() {
+    this.setData({ codeVisible: true });
+    // 弹层打开时才取码：历史样品因此按需补一次，没打开过的记录不写库
+    if (this.data.qrPayload || this.data.qrPending) return undefined;
+    return this.loadSampleQr();
+  },
   closeCode() { this.setData({ codeVisible: false }); },
+  retryCode() { return this.loadSampleQr(); },
+  async loadSampleQr() {
+    if (this.unloaded) return;
+    // 每次取码带令牌：迟到的旧回包不会把重试后的结果改回去
+    const revision = (this.qrRevision || 0) + 1;
+    this.qrRevision = revision;
+    this.setData({ qrPending: true, qrError: '' });
+    let payload = '';
+    let failure = '';
+    try {
+      const result = await api.getOrCreateSampleQr(this.id);
+      payload = typeof result?.payload === 'string' ? result.payload : '';
+      if (!payload) failure = '样品码暂时无法生成，请稍后重试';
+    } catch (error) {
+      failure = error?.message || '样品码暂时无法生成，请稍后重试';
+    }
+    if (this.unloaded || revision !== this.qrRevision) return;
+    this.setData(payload ? { qrPayload: payload, qrPending: false, qrError: '' }
+      : { qrPending: false, qrError: failure });
+  },
   goBack: backToList,
 }));

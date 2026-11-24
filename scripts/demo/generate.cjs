@@ -212,6 +212,12 @@ async function buildSeed({ start, stepMinutes } = {}) {
     note(ledger, 'membership', { users, disabledId: users.disabled });
 
     const data = parsePayload(harness.doc().payload, '生成结果');
+    // 离线种子按「样品码功能上线前」的历史文档生成：样品都在，还没有码映射。
+    // 重放期间真实 saveSample 会按生产规则用 randomBytes 发码，这些令牌每次生成都不同，
+    // 会打破「同版本两次生成逐字节一致」；而演示要的正是历史样品的按需补码路径。
+    // 所以只在这里清掉重放产物，不注入任何固定令牌、不改云函数的发码逻辑：
+    // 真正取码时仍由服务端随机生成并落库，离线种子也不含可预测的码。
+    delete data.sampleQrTokens;
     validateState(data.state);
     const digest = createHash('sha256').update(JSON.stringify(data.state)).digest('hex');
     data.demo = {

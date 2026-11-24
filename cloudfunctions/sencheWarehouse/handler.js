@@ -1,4 +1,4 @@
-const { createHash, createHmac, randomUUID } = require('node:crypto');
+const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
 const { createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
 const { membershipAction, readActions, writeActions, publicActions, verifiedPhoneKey } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
@@ -21,12 +21,14 @@ const CREATE_SEAL = 'sealCreateRequest';
 const CREATE_REVIEW = 'reviewCreate';
 const PHOTO_RESERVE = 'reserveSamplePhoto';
 const PHOTO_FINALIZE = 'finalizeSamplePhoto';
+// 发码按需补齐：有码即返回且不写库，缺码才在自己那一段 CAS 里提交
+const SAMPLE_QR = 'getOrCreateSampleQr';
 const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult', CREATE_READ, CREATE_REVIEW]);
-// 封存列在 WRITES 只为通过动作白名单：它自带 CAS 分支，不进入通用提交块
+// 封存与发码列在 WRITES 只为通过动作白名单：两者自带 CAS 分支，不进入通用提交块
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
-  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', CREATE_SEAL,
+  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', CREATE_SEAL, SAMPLE_QR,
 ]);
 const DETAIL_WRITE_ARITY = new Map([
   ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
@@ -76,6 +78,46 @@ const flatList = (value) => (Array.isArray(value) ? value.map(flatText) : []);
 const flatName = (value) => flatText(value).replace(/\s+/g, ' ').toLowerCase();
 const isDigest = (value) => typeof value === 'string' && DIGEST.test(value);
 const isSampleId = (value) => typeof value === 'string' && SAMPLE_ID.test(value);
+
+// 样品二维码：码面只有不透明令牌，映射留在服务端，与 state 并列放在仓库文档顶层
+// 与人员邀请码分开命名空间；版本号进前缀，后续换算法不必回收已发出的纸签
+const SAMPLE_QR_PREFIX = 'SENCHE:SQ1:';
+const SAMPLE_QR_TOKEN = /^[0-9a-f]{32}$/;
+const SAMPLE_QR_PAYLOAD = /^SENCHE:SQ1:[0-9a-f]{32}$/;
+const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
+const sampleQrMap = (data) => (data.sampleQrTokens && typeof data.sampleQrTokens === 'object' &&
+  !Array.isArray(data.sampleQrTokens) ? data.sampleQrTokens : null);
+// 缺键才是「还没发码」：存在但形状不对的条目按未发码处理，重新签发而不是把坏值当令牌返回
+function readSampleQr(data, sampleId) {
+  const tokens = sampleQrMap(data);
+  if (!tokens || !Object.hasOwn(tokens, sampleId)) return '';
+  const token = tokens[sampleId];
+  return typeof token === 'string' && SAMPLE_QR_TOKEN.test(token) ? token : '';
+}
+// 128 位随机数，提交前核对同仓唯一；样品编号被新记录复用时旧令牌在这里被覆盖，旧纸签不再指向新样品
+function mintSampleQr(data, sampleId) {
+  const tokens = sampleQrMap(data) || (data.sampleQrTokens = {});
+  const used = new Set(Object.values(tokens));
+  let token = '';
+  do { token = randomBytes(16).toString('hex'); } while (used.has(token));
+  tokens[sampleId] = token;
+  return token;
+}
+const sampleQrPayload = (token) => (token ? SAMPLE_QR_PREFIX + token : '');
+function sampleQrSampleId(data, payload) {
+  const tokens = sampleQrMap(data);
+  if (!tokens) return '';
+  const token = payload.slice(SAMPLE_QR_PREFIX.length);
+  for (const [sampleId, value] of Object.entries(tokens)) {
+    if (value === token) return sampleId;
+  }
+  return '';
+}
+// 详情、发码与扫码共用同一条档案可见规则：归档只有管理员还能打开
+const sampleOpen = (data, sampleId, member) => {
+  const sample = data.state.samples.find((entry) => entry.id === sampleId);
+  return sample && (!sample.deleted || member.role === 'admin') ? sample : null;
+};
 
 // 本轮确认的范围：工作区、成员与已验证账号三项都要匹配，缺项或坏形状都按不匹配处理
 function readScope(value) {
@@ -363,7 +405,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     if (['addUser', 'handoverUser'].includes(action) && !allowLegacyEnrollment) {
       return { ok: false, code: 'ACTION', message: '请通过人员管理办理' };
     }
-    // 封存的 CAS 重试耗尽必须回结构化待核实，不能落成通用错误通道
+    // 封存与发码的 CAS 重试耗尽必须回结构化待核实，不能落成通用错误通道
     let sealConflict = false;
     try {
       let phoneKey;
@@ -467,6 +509,25 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
           return { ok: true, data: { ...SEALED_STATE, scope, createProtocol: CREATE_PROTOCOL } };
         }
+        if (action === SAMPLE_QR) {
+          const sampleId = flatText(args[0]);
+          if (!isSampleId(sampleId)) return { ok: false, code: 'ACTION', message: '样品编号无效' };
+          // 与 getSample 同一可见规则；不存在与无权同一文案，不借错误区别暴露他人档案
+          const sample = sampleOpen(data, sampleId, member);
+          if (!sample) return { ok: false, code: 'REJECTED', message: '样品已归档或不存在' };
+          const existing = readSampleQr(data, sampleId);
+          // 有码直接返回：不写库、不涨 revision，历史样品因此只会补一次
+          if (existing) return { ok: true, data: { payload: sampleQrPayload(existing), created: false } };
+          const token = mintSampleQr(data, sampleId);
+          const minted = JSON.stringify(data);
+          if (Buffer.byteLength(minted, 'utf8') > SEAL_LIMITS.payloadBytes) {
+            report('sample_qr_quota', { code: 'CAPACITY' });
+            return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };
+          }
+          // 并发首开只有一个提交能赢，输的一方重读后走「有码直接返回」分支
+          if (!await commit(doc.revision, minted)) continue;
+          return { ok: true, data: { payload: sampleQrPayload(token), created: true } };
+        }
         if (action === 'uploadImage') {
           if (directPhotoUpload) return { ok: false, code: 'IMAGE', message: '请重新进入页面后使用图片直传' };
           const [encoded] = args;
@@ -486,6 +547,16 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           return { ok: true, data: { fileId } };
         }
 
+        // 样品新码：只按新码的专用前缀和完整格式处理，坏码与不支持的版本一律查无可见记录，
+        // 不落回旧编号、单件、类型或货架流程，也不进人员邀请；解析只读，不写库、不涨 revision
+        if (action === 'resolveCode') {
+          const scanned = flatText(args[0]);
+          if (SAMPLE_QR_NAMESPACE.test(scanned)) {
+            if (!SAMPLE_QR_PAYLOAD.test(scanned)) return { ok: true, data: null };
+            const sample = sampleOpen(data, sampleQrSampleId(data, scanned), member);
+            return { ok: true, data: sample ? { kind: 'sample', sampleId: sample.id } : null };
+          }
+        }
         const creating = action === 'saveSample' && !args[1];
         const reviewing = action === CREATE_REVIEW;
         const requestId = reviewing ? args[1] : args[2];
@@ -587,6 +658,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           data.createRequests[`${userId}:${requestId}`] = intent
             ? { status: 'committed', digestVersion: 2, digest, id: result.id }
             : { digest, id: result.id };
+          // 与建档记录同一次提交发码：码和登记记录同生，重放已在终态返回，不会重复发码
+          mintSampleQr(data, result.id);
         }
         if ((initial && action !== 'getTarget' && !readActions.has(action)) || WRITES.has(action) || writeActions.has(action)) {
           const payload = JSON.stringify(data);
