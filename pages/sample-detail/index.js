@@ -1,7 +1,7 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
-const { prompt, choose, guardPage, photoSections, previewPhotoGroup, openSheetDocument } = require('../../services/page-utils');
+const { prompt, choose, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
   data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
@@ -329,7 +329,12 @@ Page(guardPage({
   clearCover(e) {
     if (e.currentTarget.dataset.src === this.data.coverUrl) this.setData({ coverUrl: '' });
   },
-  previewImage(e) { previewPhotoGroup(this.data.photoSections, e.currentTarget.dataset.index); },
+  previewImage(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const group = this.data.photoSections.find(item => item.rows.some(row => row.index === index && row.src));
+    if (group && this.data.sample) wx.navigateTo({ url: '/pages/sample-gallery/index?id=' + encodeURIComponent(this.data.sample.id) +
+      '&group=' + encodeURIComponent(group.name) + '&index=' + index });
+  },
   async previewSheet() {
     const revision = this.refreshRevision;
     const file = await api.getSampleSheet(this.id);
