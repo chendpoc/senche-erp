@@ -215,8 +215,16 @@ const CHANGE_FIELDS = {
   supplier: '厂家', description: '说明', sellingPoints: '卖点', carrier: '快递公司',
   trackingNo: '运单号', cost: '成本', contact: '供货联系方式',
 };
+function sheetChanges(before, after) {
+  if (before?.name === after?.name && before?.fileId === after?.fileId && before?.visibility === after?.visibility) return [];
+  const label = sheet => !sheet ? '' : sheet.visibility === 'public' ? '公开规格表' : '保密原件';
+  const replaced = before && after && (before.fileId !== after.fileId || before.name !== after.name);
+  const restricted = [before, after].some(sheet => sheet && sheet.visibility !== 'public');
+  return [{ field: '商品信息表', before: label(before), after: (replaced ? '已替换 · ' : '') + label(after),
+    ...(restricted ? { sensitive: true, privateSheet: true } : {}) }];
+}
 function sampleChanges(before, after) {
-  const changes = [];
+  const changes = sheetChanges(before.sheet, after.sheet);
   for (const [key, field] of Object.entries(CHANGE_FIELDS)) {
     const format = (v) => Array.isArray(v) ? v.join(' / ') : String(v ?? '');
     const oldValue = format(before[key]);
@@ -247,7 +255,8 @@ function projectLogs(s, rows) {
       copy.sampleCode = row.sampleCode || sample.code;
       copy.archived = Boolean(sample.deleted);
     }
-    if (row.changes) copy.changes = row.changes.filter((change) => !change.sensitive || viewer.sensitiveView === true);
+    if (row.changes) copy.changes = row.changes.filter(change =>
+      (!change.sensitive || viewer.sensitiveView === true) && (!change.privateSheet || viewer.role === 'admin'));
     return copy;
   });
 }
@@ -318,17 +327,42 @@ function stripSensitiveResult(value) {
   if (Array.isArray(value)) return value.map(stripSensitiveResult);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value)
-    .filter(([key]) => !['cost', 'contact'].includes(key))
+    .filter(([key, field]) => !['cost', 'contact'].includes(key) && !(key === 'sheet' && field?.visibility !== 'public'))
     .map(([key, field]) => [key, key === 'sensitiveVisible' ? false : stripSensitiveResult(field)]));
 }
 // 档案标识与带档案编号前缀的单件编号按同一查阅资格脱敏：读出口（寄样视图、货架扫码）共用这一处规则
 function typeFieldsHidden(s, typeId, viewer) {
   return !typeVisible(s, s.types.find((row) => row.id === typeId), viewer);
 }
+function sheetName(name) {
+  return typeof name === 'string' && name.length <= 100 &&
+    !/[\/\\\x00-\x1f\x7f]/.test(name) && /\.(pdf|xlsx?)$/i.test(name) && name.trim() === name;
+}
+function changeSheet(sample, change, user) {
+  if (change === undefined) return;
+  assert(change && typeof change === 'object', '信息表操作无效');
+  const previous = sample.sheet;
+  const reviewer = user.role === 'admin' && user.sensitiveView === true;
+  assert(!previous || previous.visibility === 'public' || reviewer, '已有保密信息表，请由管理员维护');
+  if (change.op === 'remove') { delete sample.sheet; return; }
+  assert(['admin', 'public'].includes(change.visibility), '请选择信息表可见范围');
+  assert(reviewer || change.visibility === 'admin', '公开信息表须经管理员核对');
+  if (change.op === 'visibility') {
+    assert(reviewer && previous, '仅管理员可修改现有信息表可见范围');
+    sample.sheet = { ...previous, visibility: change.visibility };
+    return;
+  }
+  assert(change.op === 'replace' && sheetName(change.name) && typeof change.fileId === 'string' && change.fileId, '信息表文件无效');
+  sample.sheet = { name: change.name, fileId: change.fileId, visibility: change.visibility };
+}
 function view(s, v) {
   const u = current(s); const sensitive = u.sensitiveView === true; const logistics = own(s, v);
   const copy = clone(v); const t = s.types.find((a) => a.id === v.typeId);
   // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露档案关联 ID 与编号
+  if (copy.sheet) {
+    if ((u.role === 'admin' && sensitive) || copy.sheet.visibility === 'public') delete copy.sheet.fileId;
+    else delete copy.sheet;
+  }
   const typeReadable = typeVisible(s, t, u);
   copy.typeCode = typeReadable ? t.code : '';
   copy.typeId = typeReadable ? v.typeId : '';
@@ -428,6 +462,14 @@ function transaction(fn) {
 }
 const api = {
   getSnapshot: async () => snapshot(db()),
+  getSampleSheet: async (id) => {
+    const s = db(); const user = current(s);
+    const sample = s.samples.find((item) => item.id === id && (!item.deleted || user.role === 'admin'));
+    const sheet = sample && sample.sheet;
+    assert(sheet && ((user.role === 'admin' && user.sensitiveView === true) || sheet.visibility === 'public'), '没有可查看的信息表');
+    return { name: sheet.name, fileId: sheet.fileId };
+  },
+
   maintainCategory: async command => transaction(s => maintainCategory(s, command)),
   getSample: async (id) => {
     const s = db(); current(s); const raw = s.samples.find((v) => v.id === id);
@@ -487,8 +529,9 @@ const api = {
       const sid = key(s, 'sample'); v = { id: sid, code: `SY-${s.sequence}`, typeId: t.id, submitterId: current(s).id, ownerId: current(s).id, status: 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false }; s.samples.unshift(v);
     } else if (fields.typeId) assert(fields.typeId === v.typeId, '现有寄样记录不能更换类型');
     const previous = id ? { ...v } : null;
+    changeSheet(v, fields.sheetChange, current(s));
     Object.assign(v, data, { quantity: Number(merged.quantity), parcelId: p.id, carrier: p.carrier, trackingNo: p.trackingNo, updatedAt: now() });
-    const changes = previous ? sampleChanges(previous, v) : null;
+    const changes = previous ? sampleChanges(previous, v) : v.sheet ? sheetChanges(null, v.sheet) : null;
     log(s, v, id ? '修改样品' : '新增样品', id ? '保存样品资料' : '建立寄样档案', null, changes ? { changes } : {});
     return view(s, v);
   }),
@@ -660,4 +703,4 @@ const api = {
   return api;
 }
 
-module.exports = { categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };
+module.exports = { sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };

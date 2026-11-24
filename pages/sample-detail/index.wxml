@@ -182,23 +182,43 @@
           </view>
         </view>
       </block>
+      <block wx:if="{{sample.sheet}}">
+        <view class="section-title">商品信息表附件</view>
+        <button
+          class="panel file-preview"
+          bindtap="previewSheet"
+        >
+          <t-icon
+            name="file"
+            size="20"
+          />
+          <text class="grow">{{sample.sheet.name}}</text>
+          <text class="small">{{sample.sheet.visibility === 'public' ? '公开规格表' : '仅管理员'}}</text>
+        </button>
+      </block>
       <view class="section-title">样品图片</view>
       <view
-        wx:if="{{sample.images.length}}"
-        class="photo-grid"
+        wx:for="{{photoSections}}"
+        wx:for-item="group"
+        wx:key="name"
+        class="panel"
       >
-        <image
-          wx:for="{{sample.imageUrls || sample.images}}"
-          wx:key="*this"
-          class="photo"
-          src="{{item}}"
-          mode="aspectFill"
-          data-index="{{index}}"
-          bindtap="previewImage"
-        />
+        <view class="group-heading">{{group.name}} · {{group.rows.length}} 张</view>
+        <view class="photo-grid">
+          <image
+            wx:for="{{group.rows}}"
+            wx:for-item="row"
+            wx:key="index"
+            class="photo"
+            src="{{row.src}}"
+            mode="aspectFill"
+            data-index="{{row.index}}"
+            bindtap="previewImage"
+          />
+        </view>
       </view>
       <view
-        wx:else
+        wx:if="{{!photoSections.length}}"
         class="panel muted row"
       >
         <t-icon

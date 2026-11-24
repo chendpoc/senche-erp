@@ -147,8 +147,9 @@ const handler = createHandler({
     // Only use the platform-issued URL. Do not follow redirects or accept a client-provided URL.
     return readPhotoUrl(file.tempFileURL);
   },
-  async temporaryUrls(fileList) {
-    const result = await cloud.getTempFileURL({ fileList });
+  async temporaryUrls(fileList, maxAge) {
+    const files = maxAge ? fileList.map(fileID => ({ fileID, maxAge })) : fileList;
+    const result = await cloud.getTempFileURL({ fileList: files });
     const urls = new Map(result.fileList.filter((item) => item.status === 0).map((item) => [item.fileID, item.tempFileURL]));
     return fileList.map((id) => urls.get(id) || '');
   },

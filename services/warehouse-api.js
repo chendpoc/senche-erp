@@ -98,6 +98,7 @@ const api = { isCloud: true };
   'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote',
   'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'maintainCategory', 'getOrCreateSampleQr', 'queryTracking',
+  'getSampleSheet',
   'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate', 'previewSampleExport', 'exportSamplesXlsx',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
@@ -128,6 +129,13 @@ async function uploadDirectPhoto(filePath, submission, beforeSend) {
   return call('finalizeSamplePhoto', [...args, uploaded.fileID], beforeSend);
 }
 
+api.uploadSheet = async (change, requestId, sampleId, scope) => {
+  const data = await new Promise((resolve, reject) => wx.getFileSystemManager().readFile({
+    filePath: change.path, encoding: 'base64', success: (r) => resolve(r.data), fail: reject,
+  }));
+  if (typeof data !== 'string' || data.length > 699052) throw new Error('信息表须在 512 KiB 以内');
+  return call('uploadSampleSheet', [change.name, data, requestId, sampleId || '', scope]);
+};
 api.uploadImages = async (paths, uploaded, beforeSend, getCanvas, submission) => {
   const files = [];
   if (paths.every((path) => path.startsWith('cloud://'))) return paths.slice();
