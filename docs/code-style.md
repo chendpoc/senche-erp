@@ -13,8 +13,10 @@ npm --prefix tools run check
 ```sh
 npm --prefix tools run typecheck
 npm --prefix tools run test:quality
-node --test tests/*.test.js tests/e2e/*.test.js
+node --test "tests/**/*.test.{js,ts}"
 ```
+
+业务回归用 `node --test "tests/**/*.test.{js,ts}"`（`sh scripts/test-business.sh` 与 `business-regression` 同一条命令），同时收 `.js` 和 `.ts`。部分 TS 用例（二维码解码）通过 `tools/` 的依赖加载源码，所以同一 job 先 `npm --prefix tools ci --ignore-scripts` 再跑用例；缺依赖时那几条会带原因跳过，不计入执行。
 
 `test:quality` 在临时仓库里实际提交并验证正反例。修改检查器、规则、依赖或工作流时也跑它，并用 actionlint 1.7.11 检查工作流。CI 用锁文件干净安装，再运行 `typecheck`、提交树检查和质量回归。
 
@@ -37,7 +39,9 @@ hook 和 CI 都按对照提交的入口及范围配置计算原检查清单。�
 
 JS/TS 使用 ESLint 检查未定义 JS 变量、不可达代码、重复键、未使用变量等语义规则。TS 使用专用解析器及规则。`tools/quality` 由 Node 去除类型后直接运行，并用 `tsc --noEmit` 严格检查。云函数类型检查和编译随云函数迁移接入。WXML 布局和 JS/TS 语义分别检查。
 
-新增自有源码路径使用 TypeScript。检查以目标树为准，拒绝新增的 `.js`、`.cjs`、`.mjs`、`.jsx`，也涵盖改名后产生的新路径。目标树已有的 JS 继续接受现有检查。依赖、生成目录及目标树已登记的镜像可排除，同名自有组件脚本仍纳入检查。
+新增自有源码路径使用 TypeScript。检查以目标树为准，拒绝新增的 `.js`、`.cjs`、`.mjs`、`.jsx`，也涵盖改名后产生的新路径。目标树已有的 JS 继续接受现有检查。依赖、生成目录及目标树已登记的镜像可排除，同名自有组件脚本仍纳入检查。`cloudfunctions/` 不做目录级例外：云函数按 CommonJS 直接部署到微信云开发运行时（`main` 指向 `index.js`），没有编译步骤，所以规则启用前写好的云函数只能和其它历史 JS 一样按锚定提交逐条登记；记录过的文件继续用 JavaScript 并接受现有 lint，新增、移动或改写的云函数 JS 仍按本规则拦截。云函数类型检查与编译随云函数迁移接入。
+
+写在本规则启用前的分支，`tools/quality/legacy-javascript.json` 记录一条锚定提交（`anchor`）及其上原样存在的路径和内容 SHA-256，用来抵消「相对 PR 目标提交全部算新增」的判定。条目只在路径与内容都与锚定提交完全一致时生效，因此新建路径、改写内容和改名移动依然被拦，被改过的文件必须转为 TypeScript 或删掉条目。锚定提交只能引用规则启用前的固定提交，不得更换；条目只能随文件转换、移动或删除而减少，不能新增或更新；目标树里不存在的条目属于仍在各自分支上的文件，不在这里报错。新增条目时会从仓库读取锚定提交核对内容，所以那个提交必须可读（`quality` 用 `fetch-depth: 0`）。
 
 `tools/quality/baseline.json` 为已有违规文件记录路径及内容 SHA-256。仅对应内容原样存在时可沿用。修改或改名的文件须通过检查，修复或删除后移除旧条目。初次基线锚定上述主分支提交，之后只能删除条目。可用 `npm --prefix tools run --silent check -- --report` 盘点当前违规，更新基线时只删除已解决的条目。
 

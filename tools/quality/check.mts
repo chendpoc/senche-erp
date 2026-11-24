@@ -10,8 +10,10 @@ import { addedJavaScript, bootstrapScope, isQualitySource, sources, type ReadSou
 import { checkTemplate } from './wxml.mts';
 
 type Baseline = Record<string, string>;
+type LegacyJavaScript = { anchor: string; files: Baseline };
 
 const baselinePath = 'tools/quality/baseline.json';
+const legacyPath = 'tools/quality/legacy-javascript.json';
 const scopePath = 'tools/quality/wxml-scope.json';
 const initialSource = '9e07c1bfeeef58a3bef5a1ce1b65c1a363654a49';
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -56,6 +58,42 @@ function changedSourcePaths(base: string, tree: string | undefined, files: Set<s
   return changed;
 }
 
+const atAnchor = (anchor: string, file: string, digest: string) => {
+  try {
+    return hash(readBlob(anchor, file)) === digest;
+  } catch {
+    return false;
+  }
+};
+
+// The TypeScript rule is evaluated against the pull request base, so a branch written before the
+// rule landed is measured as if every path it owns were new. `legacy-javascript.json` records the
+// paths and contents of one fixed pre-rule commit: an entry only covers a file that still sits at
+// that path with exactly that content, so a new path, a rewrite or a move stays a violation.
+function checkLegacyJavaScript(
+  legacy: LegacyJavaScript, previous: LegacyJavaScript | null, files: Set<string>, read: ReadSource,
+) {
+  const problems: string[] = [];
+  if (previous && previous.anchor !== legacy.anchor) {
+    return [`${legacyPath}: 存量 JavaScript 豁免的锚定提交不得更换（${previous.anchor} → ${legacy.anchor}）。`];
+  }
+  for (const [file, digest] of Object.entries(legacy.files)) {
+    if (files.has(file) && hash(read(file)) !== digest) {
+      problems.push(`${file}: 存量 JavaScript 豁免已过期；文件已修改或迁移，请删除该条目。`);
+      continue;
+    }
+    // A file that this tree does not carry belongs to work still on its own branch; the entry
+    // grants nothing here and stays until that branch converts, moves or deletes the file.
+    const recorded = previous
+      ? Object.hasOwn(previous.files, file) && previous.files[file] === digest
+      : atAnchor(legacy.anchor, file, digest);
+    if (!recorded) {
+      problems.push(`${file}: 存量 JavaScript 豁免不得新增或更新；只能记录锚定提交 ${legacy.anchor} 上原样存在的内容。`);
+    }
+  }
+  return problems;
+}
+
 async function check() {
   const { values: { base = 'HEAD', tree, report } } = parseArgs({
     options: { base: { type: 'string' }, tree: { type: 'string' }, report: { type: 'boolean' } },
@@ -81,8 +119,15 @@ async function check() {
       : bootstrapScope(treePaths(initialSource), (file) => readBlob(initialSource, file));
     problems.push(...checkScope(files, current, baseFiles, readBase, previousScope, previous,
       () => changedSourcePaths(base, tree, files, baseFiles)));
+    const legacy = JSON.parse(read(legacyPath)) as LegacyJavaScript;
+    const previousLegacy = baseFiles.has(legacyPath) ? JSON.parse(readBase(legacyPath)) as LegacyJavaScript : null;
+    problems.push(...checkLegacyJavaScript(legacy, previousLegacy, files, read));
     for (const file of addedJavaScript(files, baseFiles, current, previousScope)) {
-      problems.push(`${file}: 新增自有 JavaScript 路径必须使用 TypeScript。`);
+      // A path kept byte-identical since the recorded pre-rule commit is grandfathered; anything
+      // new, rewritten or moved still has to become TypeScript.
+      if (legacy.files[file] !== hash(read(file))) {
+        problems.push(`${file}: 新增自有 JavaScript 路径必须使用 TypeScript。`);
+      }
     }
   }
   const debt: Baseline = {};
