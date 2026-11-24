@@ -24,7 +24,9 @@ const PHOTO_FINALIZE = 'finalizeSamplePhoto';
 // 发码按需补齐：有码即返回且不写库，缺码才在自己那一段 CAS 里提交
 const SAMPLE_QR = 'getOrCreateSampleQr';
 const TRACKING_QUERY = 'queryTracking';
-const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult', CREATE_READ, CREATE_REVIEW]);
+const EXPORT_READ = 'previewSampleExport';
+const EXPORT_FILE = 'exportSamplesXlsx';
+const READS = new Set([EXPORT_READ, EXPORT_FILE, 'getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult', CREATE_READ, CREATE_REVIEW]);
 // 封存、发码与物流查询列在 WRITES 只为通过动作白名单：三者自带 CAS 分支，不进入通用提交块
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
@@ -356,7 +358,7 @@ function actualTarget(context) {
 
 function createHandler({ read, commit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
   imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
-  tracking = null, http = null, quotaStore = null,
+  tracking = null, http = null, quotaStore = null, exportService = null, exportJournal = null,
   report = () => {}, target = actualTarget, env = process.env }) {
   if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
   const workspaceId = demoRelease
@@ -514,6 +516,33 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         }
         // 本轮的确认范围：建档动作在写库前逐项比对工作区、成员与已验证账号
         const scope = { id: workspaceId, memberId: userId, accountId: identity };
+        if (action === EXPORT_READ || action === EXPORT_FILE) {
+          if (initial || member.role !== 'admin' || member.sampleExport !== true) {
+            return { ok: false, code: 'EXPORT_ACCESS', message: '当前成员没有样品导出授权' };
+          }
+          if (!exportService) return { ok: false, code: 'EXPORT_SETUP', message: '台账导出组件未部署' };
+          try {
+            const projection = await createWarehouseApi(() => data.state, () => {}).getSnapshot();
+            const output = await exportService.run({
+              action, args, scope, snapshot: projection, revision: doc.revision, journal: exportJournal,
+              secret: createEnv.SENCHE_WAREHOUSE_SIGNING_KEY || phoneSecret,
+              current: async () => {
+                const latest = await read();
+                if (!latest?.payload || latest.revision !== doc.revision) return false;
+                const fresh = JSON.parse(latest.payload);
+                const person = fresh.state.users.find((row) => row.id === fresh.members[identity]);
+                return person?.id === member.id && person.active === true && person.role === 'admin' && person.sampleExport === true;
+              },
+            });
+            return { ok: true, data: output };
+          } catch (error) {
+            if (['EXPORT_ACCESS','EXPORT_SETUP','EXPORT_QUERY','EXPORT_DATA','EXPORT_STALE','EXPORT_LIMIT','EXPORT_CONFLICT'].includes(error.code)) {
+              return { ok:false, code:error.code, message:error.message };
+            }
+            report('sample_export', {code:'UNAVAILABLE'});
+            return { ok:false, code:'EXPORT_UNAVAILABLE', message:'导出服务暂不可用，请重试' };
+          }
+        }
         const scopeMismatch = (expected) => (sameScope(expected, scope) ? null : SCOPE_ERROR);
         if (stagingPhoto) {
           if (!directPhotoUpload || initial) return { ok: false, code: 'SETUP', message: '演示仓库直传尚未启用' };
@@ -815,6 +844,10 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         if (action === 'getSnapshot' && result && typeof result === 'object') {
           // 稳定工作区与成员标识：客户端据此按 AppID／环境／工作区／已验证账号保存未决槽
           result.workspace = scope;
+          if (args[0]?.exportOptions === true && member.role === 'admin' &&
+              member.sampleExport === true && exportService?.filterOptions) {
+            result.exportFilterOptions = exportService.filterOptions(result);
+          }
           // 服务端能力标识：旧版云函数没有 workspace／createProtocol，新版客户端据此暂停建档而不是退回隐式新建
           result.createProtocol = CREATE_PROTOCOL;
           // 停写闸门也随快照下发：已打开的页面在每次动作前重取快照即可发现

@@ -2,7 +2,6 @@
   "anchor": "3f801e676a8b993e0469085fda3068b599fc436f",
   "note": "CDPF-25（PR #16）在 TypeScript 规则启用（#13 合并 8301a6c 之前）的分支提交。只放行该提交上原样存在的路径与内容；条目只能删除，不能新增或更新。",
   "files": {
-    "cloudfunctions/sencheWarehouse/membership.js": "f67d7701a7970ed816eea21ae892fbfa334ad5daf055c822da3b08b29661977b",
     "cloudfunctions/sencheWarehouse/photo-upload.js": "b4029fb19f9ef8ec48a80c72ae1b9b6cad32fcbc989c9174eca42aea84bc3dac",
     "pages/membership/index.js": "795b98bc41e490098afc710729d47bb50780332e8013a91571f189aa0e44f7c6",
     "scripts/build-demo-release.cjs": "415341e683ee85885a07053761cdf279b3cadd4874a14f47e2a3f5fead107e51",

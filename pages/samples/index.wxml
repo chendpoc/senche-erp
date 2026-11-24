@@ -261,6 +261,11 @@
     </block>
     <block wx:elif="{{tab === 'workbench'}}">
       <view class="page-title">{{user.role === 'admin' ? '样品间工作台' : '我的工作台'}}</view>
+      <navigator
+        wx:if="{{user.role === 'admin' && user.sampleExport}}"
+        class="panel menu-row link"
+        url="/pages/sample-export/index"
+      >导出样品台账</navigator>
       <view class="work-actions">
         <view
           class="action-tile"

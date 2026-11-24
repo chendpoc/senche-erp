@@ -801,3 +801,41 @@ test('an issuing request names a real sample id', async () => {
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['../etc'])).code, 'ACTION');
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['sample-missing'])).code, 'REJECTED');
 });
+
+test('export endpoints honor server identity and warehouse revision and never grant or audit in the main record', async () => {
+  const { createRequire } = require('node:module');
+  const tool = createRequire(require('node:path').resolve('tools/package.json'));
+  const service = require('../cloudfunctions/sencheWarehouse/export/index.ts');
+  const records = new Map();
+  const h = harness({
+    exportService: { filterOptions: service.filterOptions, run: (input) => service.run({ ...input, excel: tool('exceljs/dist/exceljs.min.js'), engine: tool('re2js').RE2JS }) },
+    exportJournal: {
+      read: async key => records.get(key) || null,
+      insert: async (key, row) => { records.set(key,row); return row; },
+    }
+  });
+  const query = { scope: 'all' };
+  assert.equal((await h.raw(admin, 'previewSampleExport', [query])).code, 'EXPORT_ACCESS');
+  assert.equal(h.doc().revision, 0);
+  await h.run(admin, 'getSnapshot');
+  await h.run(admin, 'addUser', { name: '主管', role: 'admin', openId: admin2 });
+  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer, sampleExport: true });
+  const second = (await h.run(admin2,'getSnapshot')).user;
+  assert.equal((await h.raw(admin2,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
+  assert.equal((await h.raw(buyer,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
+  assert.equal((await h.raw(unknown,'previewSampleExport',[query])).code,'MEMBERSHIP');
+  h.patch(data=>{data.state.users.find(u=>u.id===second.id).sampleExport=true;});
+  const sample = await create(h,admin,fields,'create-test-export-001');
+  const before = h.doc().revision;
+  const preview = await h.run(admin2,'previewSampleExport',query);
+  assert.deepEqual(preview.preview.map(row=>row.code),[sample.code]);
+  assert.equal((await h.run(admin2,'exportSamplesXlsx',query,preview.previewToken,'export-handler-test-001')).count,1);
+  assert.equal(h.doc().revision,before);assert.equal(records.size,1);
+  assert.doesNotMatch(h.doc().payload,/export-handler-test-001/);
+  await h.run(admin, 'shipSample', sample.id);
+  assert.equal((await h.raw(admin2,'exportSamplesXlsx',[query,preview.previewToken,'export-handler-test-001'])).code,'EXPORT_STALE');
+  await h.run(admin,'setMemberActive',second.id,false);
+  assert.equal((await h.raw(admin2,'previewSampleExport',[query])).code,'MEMBERSHIP');
+  await h.run(admin,'setMemberActive',second.id,true,'admin');
+  assert.equal((await h.raw(admin2,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
+});
