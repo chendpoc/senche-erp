@@ -1,14 +1,14 @@
 .action-confirm { width: 84vw; max-width: 660rpx; max-height: 84vh; overflow-y: auto; box-sizing: border-box; background: #fff; border-radius: 16rpx; padding-top: 32rpx; color: #202124; }
 .action-title { text-align: center; font-size: 32rpx; font-weight: 650; }
-.action-subtitle, .action-hint { color: #666; font-size: 24rpx; }
+.action-subtitle, .confirmation-hint { color: #666; font-size: 24rpx; }
 .action-subtitle { text-align: center; margin: 8rpx 28rpx 24rpx; }
 .action-facts, .archive-subject { margin: 0 28rpx; border-radius: 8rpx; background: #f5f5f5; padding: 12rpx 18rpx; }
 .action-facts > view, .exception-row, .exception-meta, .exception-heading, .exception-subject { display: flex; justify-content: space-between; gap: 16rpx; align-items: baseline; }
 .action-facts > view { padding: 6rpx 0; font-size: 26rpx; }
 .action-facts text:first-child { color: #666; flex: none; }
 .action-facts text:last-child { text-align: right; overflow-wrap: anywhere; }
-.action-link, .action-hint t-icon, .exception-subject text:last-child { color: #0052d9; }
-.action-hint { margin: 18rpx 28rpx; }
+.action-link, .confirmation-hint t-icon, .exception-subject text:last-child { color: #0052d9; }
+.confirmation-hint { margin: 18rpx 28rpx; }
 .archive-symbol { color: #c43b37; text-align: center; margin-bottom: 12rpx; }
 .archive-subject { text-align: center; font-size: 24rpx; color: #666; margin-bottom: 24rpx; }
 .archive-subject view:first-child { color: #222; font-size: 29rpx; font-weight: 600; }

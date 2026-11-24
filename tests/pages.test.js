@@ -1057,3 +1057,23 @@ test('shelf management refreshes stable tags, restricts buyers and clears retire
   await view.refresh();
   assert.match(view.data.error, /已删除/);
 });
+
+test('receipt exception entry checks role, validates the form, records once and returns to the receipt draft', async () => {
+  const h = harness(); let back = 0; global.wx.navigateBack = () => { back++; };
+  const buyer = h.page('sample-detail'); buyer.onLoad({ id: 'sample-4', action: 'receiptException' });
+  await buyer.onShow(); assert.equal(buyer.data.actionDialog, '');
+  await h.api.switchUser('admin');
+  const page = h.page('sample-detail'); page.onLoad({ id: 'sample-4', action: 'receiptException' });
+  await page.onShow(); assert.equal(page.data.actionDialog, 'exception');
+  await page.submitException(); assert.equal(page.data.exceptionDraft.error, '请选择异常类型');
+  for (const [key, value] of [['kindIndex', 1], ['note', '外包装破损'], ['assigneeIndex', 0]]) {
+    page.changeException({currentTarget:{dataset:{key}}, detail:{value}});
+  }
+  const before = (await h.api.getSample('sample-4')).sample.stockQuantity;
+  await Promise.all([page.submitException(),page.submitException()]);
+  const result = await h.api.getSample('sample-4');
+  assert.equal(result.sample.stockQuantity,before); assert.equal(result.exceptions.length,1); assert.equal(back,1);
+  const reopened = h.page('sample-detail'); reopened.onLoad({id:'sample-4',action:'receiptException'}); await reopened.onShow();
+  reopened.dismissAction(); assert.equal(back,2);
+  assert.equal((await h.api.getSample('sample-4')).exceptions.length,1);
+});

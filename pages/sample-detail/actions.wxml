@@ -50,7 +50,7 @@
     </view>
     <view
       wx:if="{{actionDialog === 'ship'}}"
-      class="action-hint"
+      class="confirmation-hint"
     >
       <t-icon
         name="info-circle"

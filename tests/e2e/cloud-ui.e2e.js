@@ -259,7 +259,7 @@ async function dispose(id, groups) {
 async function archiveSample(id) {
   await detail(id);
   await tap('.delete-row');
-  await nativeDialogClick('归档样品', 0.91, 0.54);
+  await tap('#confirm-detail-action');
   await waitFor('归档完成', () => data('archivedSamples'), (rows) => rows && rows.some((row) => row.id === id && row.deleted));
   await checkpoint('档案归档', { sampleId: id });
 }

@@ -8,6 +8,7 @@ Page(guardPage({
   onLoad(options) {
     this.id = options.id;
     this.unitId = options.unitId || '';
+    this.openReceiptException = options.action === 'receiptException';
     this.showCreatedQr = options.saved === 'created';
     if (options.saved) toast('样品资料已保存');
   },
@@ -51,6 +52,13 @@ Page(guardPage({
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
     this.setData({ ...result, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    if (this.openReceiptException) {
+      this.openReceiptException = false;
+      if (result.user.role === 'admin' && sample.canReceive && !this.data.retryWrite) {
+        this.receiptException = true;
+        await this.exceptionOpen();
+      }
+    }
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
       await this.openCode();
@@ -110,15 +118,18 @@ Page(guardPage({
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
   ship() {
-    if (this.data.sample?.canEdit && this.data.sample.status === 'pending' && !this.data.busy && !this.data.retryWrite)
+    if (this.data.sample?.canEdit && !this.data.sample.deleted && this.data.sample.status === 'pending' && !this.data.busy && !this.data.retryWrite)
       this.setData({ actionDialog: 'ship' });
   },
-  dismissAction() {
-    if (!this.data.busy) this.setData({ actionDialog: '', exceptionDraft: null });
+  dismissAction(event) {
+    if (this.data.busy || event?.detail?.visible === true) return;
+    const returnToReceipt = this.receiptException && this.data.actionDialog === 'exception';
+    this.setData({ actionDialog: '', exceptionDraft: null });
+    if (returnToReceipt) { this.receiptException = false; wx.navigateBack(); }
   },
   confirmAction() {
     const action = this.data.actionDialog;
-    if (!this.data.sample?.canEdit || !['ship', 'archive'].includes(action)) return;
+    if (!this.data.sample?.canEdit || this.data.sample.deleted || !['ship', 'archive'].includes(action)) return;
     if (action === 'ship' && this.data.sample.status !== 'pending') return;
     return this.withWrite(async () => {
       this.setData({ actionDialog: '' });
@@ -142,7 +153,7 @@ Page(guardPage({
     });
   },
   remove() {
-    if (this.data.sample?.canEdit && !this.data.busy && !this.data.retryWrite)
+    if (this.data.sample?.canEdit && !this.data.sample.deleted && !this.data.busy && !this.data.retryWrite)
       this.setData({ actionDialog: 'archive' });
   },
   toggleUnit(e) { const id = e.currentTarget.dataset.id; this.setData({units:this.data.units.map((u) => ({...u,selected:u.id === id ? !u.selected : u.selected}))}); },
@@ -210,6 +221,10 @@ Page(guardPage({
       this.setData({ retryWrite: false });
       toast(operation.message);
       await this.refresh();
+      if (this.receiptException && operation.action === 'openException' && !this.unloaded && !this.detailHidden) {
+        this.receiptException = false;
+        wx.navigateBack();
+      }
     }
   },
   retryDetailOperation() { return this.withWrite(() => this.replayDetailOperation(), true); },
