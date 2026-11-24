@@ -151,6 +151,7 @@ Object.assign(api, {
     const state = db(); const user = current(state);
     return { ...snapshot(state), workspace: { id: '0000000000000000', memberId: user.id, accountId: '0'.repeat(64) }, createProtocol: 2, createPaused: false };
   },
+  uploadSheet: async (change) => ({ name: change.name, fileId: change.path }),
   switchUser: async (id) => {
     const state = clone(db()); current(state);
     if (!state.users.some((user) => user.id === id && user.active)) throw new Error('该身份不存在或已停用');

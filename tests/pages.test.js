@@ -851,6 +851,17 @@ test('only the current camera scan opens a detail after the buyer dismisses and 
   assert.deepEqual(opened,['/pages/sample-detail/index?id=sample-2']);
 });
 
+test('photo viewer opens one group, retaining duplicates and uncategorized legacy photos', () => {
+  const { photoSections, previewPhotoGroup } = require('../services/page-utils');
+  const sections = photoSections(['a','b','c','d'], ['包装','样品实拍','包装'], ['A','B','C','D']);
+  const calls = [];
+  global.wx = { previewImage: (o) => calls.push(o) };
+  previewPhotoGroup(sections, 2);
+  previewPhotoGroup(sections, 3);
+  assert.deepEqual(calls, [{ current: 'C', urls: ['A','C'] }, { current: 'D', urls: ['D'] }]);
+  assert.deepEqual(sections.find(s => s.name === '未分类图片').rows, [{index:3,src:'D'}]);
+});
+
 test('shipment timeline uses original submitter after handover and reports warehouse dispatch without carrier evidence', async () => {
   const h = harness();
   await h.api.switchUser('admin');
@@ -902,6 +913,27 @@ test('shipping and archiving confirmations identify the sample and preserve the 
     if (originalStack) global.getCurrentPages = originalStack;
     else delete global.getCurrentPages;
   }
+});
+
+test('choosing, canceling and removing a sheet changes only the pending form', async () => {
+  const h = harness();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  let picked = false;
+  global.wx.chooseMessageFile = options => {
+    assert.deepEqual(options.extension, ['pdf', 'xls', 'xlsx']);
+    if (picked) options.fail({ errMsg: 'chooseMessageFile:fail cancel' });
+    else options.success({ tempFiles: [{ path: '/tmp/a', name: '产品表.pdf', size: 123 }] });
+    picked = true;
+  };
+  global.wx.getFileSystemManager = () => ({ saveFile: args => args.success({ savedFilePath: '/saved/a' }) });
+  await p.chooseSheet();
+  assert.deepEqual(p.data.form.sheetChange, { op:'replace', name:'产品表.pdf', path:'/saved/a', visibility:'admin' });
+  await p.chooseSheet();
+  assert.equal(p.data.form.sheetChange.path, '/saved/a');
+  p.removeSheet();
+  assert.equal(p.data.form.sheetChange, null);
+  assert.equal((await h.api.getSnapshot()).samples.some(s => s.sheet), false);
 });
 
 test('shelf picker stages by row, keeps drafts after managing, and rejects a removed option on return', async () => {
