@@ -499,10 +499,27 @@
         >记录进展</t-button>
       </view>
       <view class="panel">
-        <audit-log rows="{{logs}}" />
+        <audit-log
+          rows="{{logs}}"
+          timeline
+        />
       </view>
     </block>
-    <view class="footer-actions">
+    <view
+      wx:if="{{tab === 'history'}}"
+      class="footer-actions"
+    >
+      <t-button
+        block
+        variant="outline"
+        data-tab="archive"
+        bind:tap="changeTab"
+      >返回档案</t-button>
+    </view>
+    <view
+      wx:else
+      class="footer-actions"
+    >
       <t-button
         wx:if="{{sample.canEdit}}"
         variant="outline"

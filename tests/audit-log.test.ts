@@ -31,5 +31,11 @@ test('audit filters combine an object, actor, action and inclusive dates; cancel
   page.inspect({currentTarget:{dataset:{id:'catalog'}}});
   assert.equal(page.data.selected,'catalog');
   assert.deepEqual(page.data.visibleRows[0].changes,[{field:'分类路径',before:'家居 / 陶瓷',after:'家居 / 瓷器'}]);
-  component.observers.rows.call(page,[]); assert.equal(page.data.selected,'');
+  const replacement = {...rows[3], changes:[]};
+  component.observers.rows.call(page,[replacement]);
+  assert.deepEqual(page.data.currentEvent.changes,[]);
+  component.observers.rows.call(page,[]); assert.equal(page.data.selected,''); assert.equal(page.data.currentEvent,null);
+  page.clear(); page.searchObject({detail:{value:'旧日志'}});
+  page.inspect({currentTarget:{dataset:{id:'old'}}});
+  assert.equal(page.data.currentEvent.action,'新增样品'); page.closeDetail(); assert.equal(page.data.selected,'');
 });
