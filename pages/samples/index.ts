@@ -13,19 +13,20 @@ function categoryDraft(options: CategoryOption[], selected: number) {
     ancestors.unshift({ label: options[cursor].name, index: cursor });
     cursor = options.findIndex(node => node.id === options[cursor].parentId);
   }
-  const hasChildren = index > 0 && options.some(node => node.parentId === options[index].id);
-  const parentIndex = hasChildren || ancestors.length === 1 ? index : (ancestors[ancestors.length - 2]?.index || 0);
-  const children = parentIndex ? options.flatMap((node, childIndex) =>
-    node.parentId === options[parentIndex].id ? [{ label: node.name, index: childIndex }] : []) : [];
-  return { draftCategoryIndex: index, parentIndex, rootIndex: ancestors[0]?.index || 0,
-    categoryTrail: ancestors, categoryChildren: children };
+  const columns = [0, ...ancestors.map(node => node.index)].map((parent, depth) => ({
+    parent,
+    active: ancestors[depth]?.index ?? (depth === 0 ? 0 : -1),
+    choices: options.flatMap((node, child) =>
+      child && node.parentId === options[parent].id ? [{ label: node.name, index: child }] : []),
+  })).filter(column => column.choices.length);
+  return { draftCategoryIndex: index, categoryTrail: ancestors, categoryColumns: columns.slice(-3) };
 }
 
 Page(guardPage({
   data: {
     tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
-    categoryVisible: false, draftCategoryIndex: 0, parentIndex: 0, categoryChildren: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
+    categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
     sensitivePolicy: null, numberPrefixes: null, scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
@@ -62,8 +63,7 @@ Page(guardPage({
     const matchCategory = (index: number) => categoryOptions.findIndex(option => option.id === this.data.categoryOptions[index]?.id);
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
-    const categoryParents = categoryOptions.flatMap((option, index) => option.path.length < 2 ? [{ label: option.label, index }] : []);
-    this.setData({ ...state, sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
+    this.setData({ ...state, sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);

@@ -220,17 +220,18 @@
   font-size: 23rpx; line-height: 1.55; overflow-wrap: anywhere;
 }
 .buyer-category-path .current { background: #0052d9; color: #fff; }
-.buyer-category-columns { display: flex; height: 47vh; }
-.buyer-category-parents { background: #f4f4f4; width: 38%; }
-.buyer-category-children { flex: 1; min-width: 0; background: #fff; }
+.buyer-category-columns { display: flex; height: 42vh; }
+.buyer-category-column { background: #f4f4f4; flex: 1; min-width: 0; width: 0; }
+.buyer-category-column:nth-child(2) { background: #fafafa; }
+.buyer-category-column:last-child { background: #fff; }
 .buyer-category-columns .buyer-category-option {
   align-items: center; box-sizing: border-box; display: flex; font-size: 27rpx;
   gap: 10rpx; justify-content: space-between; line-height: 1.4; min-height: 82rpx;
   padding: 18rpx 24rpx; text-align: left; width: 100%;
 }
 .buyer-category-columns .buyer-category-selected { color: #0052d9; font-weight: 600; }
-.buyer-category-parents .buyer-category-selected { background: #fff; box-shadow: inset 5rpx 0 #0052d9; }
-.buyer-category-children .buyer-category-selected { background: #edf3ff; }
+.buyer-category-column .buyer-category-selected { background: #fff; box-shadow: inset 5rpx 0 #0052d9; }
+.buyer-category-column:last-child .buyer-category-selected { background: #edf3ff; box-shadow: none; }
 .buyer-category-prompt { padding: 26rpx 24rpx; font-size: 24rpx; color: #737373; }
 
 .sample-page.membership-entry {
