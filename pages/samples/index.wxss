@@ -1,4 +1,5 @@
 @import '../../styles/sample.wxss';
+@import './admin-preview.wxss';
 .overview { display: flex; gap: 36rpx; border-top: 1rpx solid #e1e7f0; border-bottom: 1rpx solid #e1e7f0; margin: 30rpx 0; padding: 28rpx 0; }
 .overview-main { display: flex; align-items: baseline; gap: 16rpx; flex: 1; }.overview-number { font-size: 76rpx; line-height: 1.1; font-weight: 600; color: #173c71; }
 .overview-side { display: flex; flex-direction: column; justify-content: center; gap: 20rpx; font-size: 24rpx; min-width: 230rpx; }.overview-side > view { display: flex; align-items: center; gap: 10rpx; }.count { margin-left: auto; font-weight: 600; }

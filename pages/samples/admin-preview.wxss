@@ -1,0 +1,35 @@
+.archive-sheet {
+  display: flex; flex-direction: column; height: 87vh; background: #fff; color: #171717;
+  border-radius: 24rpx 24rpx 0 0; overflow: hidden; font-size: 27rpx;
+}
+.archive-sheet-header { position: relative; display: flex; align-items: center; justify-content: center; height: 88rpx; flex-shrink: 0; border-bottom: 1rpx solid #ddd; }
+.archive-grip { width: 70rpx; height: 7rpx; border-radius: 6rpx; background: #d7d7d7; }
+.archive-close { position: absolute; right: 12rpx; top: 0; height: 88rpx; width: 88rpx; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0; background: transparent; color: #666; }
+.archive-close::after { border: 0; }
+.archive-sheet-scroll { flex: 1; min-height: 0; height: 0; }
+.archive-content { padding: 28rpx; }
+.archive-profile, .archive-section { border: 1rpx solid #dcdcdc; border-radius: 5rpx; margin-bottom: 24rpx; overflow: hidden; }
+.archive-profile { display: flex; align-items: flex-start; gap: 18rpx; background: #fafafa; padding: 20rpx; }
+.archive-thumb { width: 126rpx; height: 126rpx; flex-shrink: 0; border-radius: 4rpx; }
+.archive-placeholder { background: #eee; color: #888; display: flex; align-items: center; justify-content: center; }
+.archive-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; font-size: 23rpx; color: #666; overflow-wrap: anywhere; }
+.archive-name { font-size: 30rpx; font-weight: 600; color: #161616; }
+.archive-heading { display: flex; align-items: center; gap: 10rpx; padding: 16rpx 20rpx; background: #f8f8f8; border-bottom: 1rpx solid #ddd; font-weight: 600; }
+.archive-heading t-icon { color: #0052d9; }
+.archive-fact { display: flex; align-items: flex-start; justify-content: space-between; gap: 18rpx; padding: 19rpx 22rpx; border-bottom: 1rpx solid #eee; }
+.archive-fact text:first-child { color: #666; flex-shrink: 0; }
+.archive-fact text:last-child { text-align: right; overflow-wrap: anywhere; }
+.archive-fact:last-child { border: 0; }
+.archive-private { background: #fffbf9; border-color: #f6c9bf; }
+.archive-private .archive-heading { color: #ac3524; background: #fff1eb; border-color: #f3d2c8; }
+.archive-private .archive-heading t-icon { color: inherit; }
+.archive-private-row { display: flex; flex-direction: column; gap: 8rpx; margin: 18rpx 22rpx; padding: 14rpx; border: 1rpx solid #f1d7cf; background: #fff; overflow-wrap: anywhere; }
+.archive-private-row text:first-child { font-size: 22rpx; color: #765f56; }
+.archive-points { padding: 20rpx; white-space: pre-wrap; line-height: 1.6; }
+.archive-message { padding: 48rpx 22rpx; color: #666; text-align: center; }
+.archive-message button { margin-top: 26rpx; }
+.archive-tools { flex-shrink: 0; display: flex; gap: 12rpx; padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #ddd; background: #fff; }
+.archive-tools navigator { display: flex; align-items: center; justify-content: center; gap: 6rpx; min-height: 76rpx; border-radius: 6rpx; }
+.archive-more { width: 78rpx; border: 1rpx solid #ccc; }
+.archive-edit { padding: 0 26rpx; border: 1rpx solid #0052d9; color: #0052d9; }
+.archive-main { flex: 1; background: #0052d9; color: #fff; font-weight: 600; }

@@ -24,7 +24,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 
 Page(guardPage({
   data: {
-    tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
+    tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
     sensitivePolicy: null, numberPrefixes: null, scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
@@ -33,6 +33,7 @@ Page(guardPage({
   },
   onHide() {
     this.libraryHidden = true;
+    this.closeQuickSample();
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     // Keep the active camera lookup while the native scanner is in the foreground.
     this.setData({ loading: true, sensitivePolicy: null, samples: [], filtered: [], archivedSamples: [],
@@ -43,12 +44,14 @@ Page(guardPage({
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   async refresh() {
     if (this.libraryHidden) return;
+    if (this.data.quickId) this.closeQuickSample();
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
     try {
       state = await api.getSnapshot({ thumbnails: true });
     } catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
+      this.closeQuickSample();
       const failure = error as { code?: string; message?: string };
       const accessDenied = ['MEMBERSHIP', 'IDENTITY'].includes(failure.code || '');
       this.activeLookup = null;
@@ -59,6 +62,7 @@ Page(guardPage({
       return;
     }
     if (this.unloaded || revision !== this.refreshRevision) return;
+    this.closeQuickSample();
     const categoryOptions: CategoryOption[] = [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }, ...catalogOptions(state)];
     const matchCategory = (index: number) => categoryOptions.findIndex(option => option.id === this.data.categoryOptions[index]?.id);
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
@@ -114,6 +118,42 @@ Page(guardPage({
   },
   toggleMine() { this.setData({ onlyMine: !this.data.onlyMine }); this.applyFilters(); },
   resetFilters() { this.setData({ keyword: '', status: '', onlyMine: false, categoryIndex: 0, shelfId: '', shelfLabel: '' }); this.applyFilters(); },
+  openLibrarySample(e) {
+    if (this.data.user.role !== 'admin') return this.openSample(e);
+    return this.loadQuickSample(e.detail?.id || e.currentTarget.dataset.id);
+  },
+  async loadQuickSample(id: string) {
+    const member = this.data.user;
+    if (!id || member.role !== 'admin' || this.libraryHidden) return;
+    const request = this.quickRequest = {};
+    this.setData({ quickId: id, quickSample: null, quickError: '' });
+    try {
+      const { sample, user } = await api.getSample(id);
+      if (request !== this.quickRequest || this.unloaded || this.data.user.id !== member.id || this.data.user.role !== 'admin') return;
+      if (user?.role !== 'admin' || user.active === false || user.id !== member.id || sample?.id !== id) {
+        this.setData({ quickError: '当前身份无法查看此档案' });
+        return;
+      }
+      const privateVisible = this.data.user.sensitiveView === true && user.sensitiveView === true && sample.sensitiveVisible === true;
+      this.setData({ quickSample: {
+        name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.statusLabel,
+        image: (sample.imageUrls || [])[0] || sample.thumbnailUrl || '',
+        tracking: sample.logisticsVisible && sample.trackingNo ? [sample.carrier, sample.trackingNo].filter(Boolean).join(' · ') : '',
+        category: (sample.category || []).join(' / '), quantity: sample.quantity,
+        submitter: sample.submitterName, at: sample.createdAt, points: sample.sellingPoints || sample.description,
+        privateVisible, cost: privateVisible ? sample.cost : '', contact: privateVisible ? sample.contact : '',
+        canEdit: sample.canEdit && !sample.deleted, canReceive: sample.canReceive && !sample.deleted,
+      } });
+    } catch (error) {
+      if (request === this.quickRequest && !this.unloaded) this.setData({ quickError: error.message || '无法读取样品档案' });
+    }
+  },
+  retryQuickSample() { return this.loadQuickSample(this.data.quickId); },
+  closeQuickSample(e?) {
+    if (e?.detail?.visible === true) return;
+    this.quickRequest = null;
+    if (this.data.quickId) this.setData({ quickId: '', quickSample: null, quickError: '' });
+  },
   openSample(e) { detail(e.detail?.id || e.currentTarget.dataset.id); },
   addSample() { wx.navigateTo({ url: '/pages/sample-form/index' }); },
   receive() { wx.navigateTo({ url: '/pages/sample-receive/index' }); },
