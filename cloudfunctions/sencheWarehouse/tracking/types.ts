@@ -198,10 +198,18 @@ export interface ConfigModule {
   readTrackingConfig(env: TrackingEnvironment | null | undefined): TrackingConfig | null;
 }
 
-export interface QueryModule {
-  createTrackingService(options: TrackingServiceOptions): QueryTracking;
+/** 物流请求层的出站结果：已通过 HTTP 状态检查并解码成 JSON 的报文。 */
+export type JsonFetcher = (request: OutboundRequest) => Promise<unknown>;
+
+export interface RequestModule {
+  createRequester(options: { http: OutboundTransport; timeoutMs?: number }): JsonFetcher;
   raceTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T>;
   isTimeout(error: unknown): boolean;
+}
+
+/** 查询编排只管运单校验、渠道选择与领域结果；传输、超时和解码在请求层。 */
+export interface QueryModule {
+  createTrackingService(options: TrackingServiceOptions): QueryTracking;
 }
 
 export interface Kuaidi100Module {

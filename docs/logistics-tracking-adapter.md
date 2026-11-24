@@ -14,13 +14,14 @@
 | `cloudfunctions/sencheWarehouse/tracking/events.ts` | 轨迹节点归一化：时区、日历校验、去重、倒序、清洗 |
 | `cloudfunctions/sencheWarehouse/tracking/redact.ts` | 单号、手机号、诊断字段脱敏 |
 | `cloudfunctions/sencheWarehouse/tracking/config.ts` | 服务端环境变量读取与超时时长限制 |
-| `cloudfunctions/sencheWarehouse/tracking/query.ts` | 查询编排：前置校验、出站、超时、错误归类 |
+| `cloudfunctions/sencheWarehouse/tracking/request.ts` | 物流请求层：出站、超时、HTTP 状态检查、JSON 解码、传输错误映射 |
+| `cloudfunctions/sencheWarehouse/tracking/query.ts` | 查询编排：运单校验、渠道选择、领域结果组装 |
 | `cloudfunctions/sencheWarehouse/tracking/providers/kuaidi100.ts` | 快递100 适配器：签名、请求体、响应解析 |
 | `cloudfunctions/sencheWarehouse/tracking/providers/kdniao.ts` | 快递鸟 8002 适配器：签名、请求体、响应解析 |
 | `tools/tsconfig.tracking.json` | 适配层、回归用例与打包脚本的类型检查工程（`noEmit`） |
 | `tools/tsconfig.tracking-package.json` | 打包工程：编译成 CommonJS 到 `build/`，不入库 |
 | `scripts/build-tracking.mts` | 打包入口：编译、组装临时函数包、用合成夹具冒烟 |
-| `tests/tracking-adapter.test.ts` | 17 项离线回归（原 12 项 + 本轮 5 项） |
+| `tests/tracking-adapter.test.ts` | 20 项离线回归（17 项 + 复审修订 4 项，改写 1 项） |
 | `tests/fixtures/tracking/*.json` | 7 份脱敏合成夹具 |
 
 `handler.js`、`index.js`、`warehouse.js`、页面、`services/` 和部署配置均未改动，因此该目录目前不会被任何入口调用。`tools/package.json` 只新增 `build:tracking` 脚本并把 `typecheck` 扩到本模块；`.github/workflows/quality.yml` 增加一步打包冒烟，两项都只收紧检查，没有放宽任何规则。
@@ -50,15 +51,17 @@ node --test "tests/**/*.test.{js,ts}"   # 与 CI 的 business-regression 同款�
 3. 把函数目录现有入口与配置（`index.js`、`handler.js`、`warehouse.js`、`membership.js`、`photo-upload.js`、`config.json`、`package.json`、`demo-release.json`）复制进包，`tracking/` 只放编译产物；
 4. 加载**编译产物**（不是源码），用合成夹具和注入的替身传输跑冒烟：命中已签收轨迹、回包不含完整运单号、缺核验字段前置拒绝且零出站。
 
-2026-11-24 在本机（Windows，Node 24.21.0）实际输出：
+2026-11-24 在本机（macOS，Node 24.18.0）实际输出：
 
 ```text
-built build\tracking-function
-compiled modules 11
+built build/tracking-function
+compiled modules 12
 copied function files 8: config.json, demo-release.json, handler.js, index.js, membership.js, package.json, photo-upload.js, warehouse.js
-rewritten require .ts -> .js 5
-smoke FOUND delivered 4 events · 前置拒绝零出站
+rewritten require .ts -> .js 6
+smoke FOUND delivered 4 events · 无效轨迹 UPSTREAM_ERROR/NO_VALID_TRACE · 前置拒绝零出站
 ```
+
+同日 Windows（Node 24.21.0）在 11 模块的上一版上输出 `compiled modules 11`、`rewritten require .ts -> .js 5`，冒烟结论一致。
 
 包的编译目标是 ES2020／CommonJS。**目标云函数的 Node 运行时版本尚未核实**（见「真实联调缺项」第 9 项），本机只用 Node 24 跑过；部署前需在测试环境的实际运行时上重跑一次打包冒烟。部署还需要在函数目录安装 `wx-server-sdk`（依赖已在 `cloudfunctions/sencheWarehouse/package.json` 声明，本次不联网安装）。
 
@@ -85,7 +88,8 @@ const result = await queryTracking({ carrier, trackingNo }, { verification });
 }
 ```
 
-- `FOUND` 必有轨迹；`NO_TRACE` 固定 `events: []`、`status: 'unknown'`、`lastEventAt: null`。
+- `FOUND` 必有至少一条通过校验的轨迹；`NO_TRACE` 只表示供应商明确答复无轨迹或无数据，固定 `events: []`、`status: 'unknown'`、`lastEventAt: null`。
+- 供应商给了轨迹但没有任何节点通过时间与文本校验时不算 `NO_TRACE`，按上游数据不可校验抛 `UPSTREAM_ERROR`（`providerCode: NO_VALID_TRACE`）。
 - `source` 恒为 `provider`，适配层不产出缓存或样例来源；查询时间与最近更新分开返回，页面分别展示。
 - 轨迹描述只保留清洗后的文本，不回传供应商原始字段。
 
@@ -98,7 +102,7 @@ const result = await queryTracking({ carrier, trackingNo }, { verification });
 | `VERIFICATION_REQUIRED` | 承运商要求的面单核验字段缺失 | 否 |
 | `PROVIDER_NOT_CONFIGURED` | 未启用、供应商未知或凭据不全 | 否 |
 | `UPSTREAM_TIMEOUT` | 传输层超时信号或适配层自身超时 | 是，可能已计费，不自动重试 |
-| `UPSTREAM_ERROR` | 非 200、非法 JSON、结构不合法、供应商业务失败 | 是 |
+| `UPSTREAM_ERROR` | 非 200、非法 JSON、结构不合法、供应商业务失败、轨迹全部不可校验（`NO_VALID_TRACE`） | 是 |
 | `RATE_LIMITED` | 预留，本批未实现（属集成批次的限流存储） | — |
 
 ## 状态映射
@@ -144,13 +148,24 @@ const result = await queryTracking({ carrier, trackingNo }, { verification });
 | 京东商家码参数 | `resolveCarrier('kuaidi100', '京东物流')` 声明要 `customer`，但 `buildRequest` 只写 `phone`：缺字段时前置拒绝，给了也进不了请求体 | 快递100 的 `param` 没有商家编码字段；商家编码属于快递鸟 `CustomerName`。原表把快递鸟的要求错挂到快递100 上 | 「京东商家码只在快递鸟这一侧要求」「声明的核验字段都真的写进请求体」「快递鸟京东缺商家码在前置拒绝」 |
 | 非法日历日期 | `toIso('2026-02-30 10:00:00')` 返回 `2026-02-30T10:00:00+08:00`；`2025-02-29`、`2026-04-31` 同样放行 | 原来只校验日期 1–31，不校验当月天数与闰年 | 「非法日历日期不进入轨迹，闰年 2 月 29 日保留」「渠道时间都不可用时降级为无轨迹」 |
 
-第二个问题会让不存在的时刻进入轨迹列表并按字符串倒序参与「最近物流更新」，修法是按真实日历校验；全部节点都不可用时结果降级为 `NO_TRACE`，宁可显示无轨迹也不渲染不可校验的数据。
+第二个问题会让不存在的时刻进入轨迹列表并按字符串倒序参与「最近物流更新」，修法是按真实日历校验；不可校验的节点整条丢弃，只剩不可校验节点时按上游数据问题报错，不再当成无轨迹（见下一节）。
+
+## 独立复审阻断项与修订（第 2 轮）
+
+| 阻断 | 复审结论 | 修订 | 回归用例 |
+| --- | --- | --- | --- |
+| `tracking/query.ts` 同时承担传输超时、HTTP 状态检查、JSON 解码与传输错误映射 | 议题要求这些职责集中到请求层，查询模块只留运单校验、渠道选择与领域结果 | 新增 `tracking/request.ts`：`createRequester({ http, timeoutMs })` 返回「已解码报文」的 `fetchJson`，`raceTimeout`、`isTimeout`、非 200、`BAD_JSON` 与传输错误归类全部下沉；`query.ts` 不再出现 `response.status`、`JSON.parse` 或超时判断 | 「非 200、非法 JSON 与结构不合法都归为上游失败」（断言 `HTTP_502`／`BAD_JSON`／`BAD_SHAPE` 进诊断）、两类超时用例（顺带覆盖请求层的自查超时与传输层中断） |
+| 「供应商明确无轨迹」与「轨迹全部无效」都被返回成 `NO_TRACE` | 全无效是上游数据不可校验，不应呈现为供应商确认无轨迹 | `query.ts` 归一化后为空时抛 `UPSTREAM_ERROR`（`providerCode: NO_VALID_TRACE`），只有适配器判定的 `NO_TRACE` 才返回无轨迹；原用例中固化 `NO_TRACE` 的断言随之改写 | 「两家供应商明确无轨迹时返回 NO_TRACE…」「供应商有数据但轨迹全部不可校验时归为上游错误…」「部分轨迹不可校验时保留可校验节点…」「同一包裹的请求格式与签名输入不随回包变化」 |
+
+签名与参数编码没有移动，仍在 `providers/*.ts`，两条适配器的签名输入与线格式未变。请求层只盖物流这一处，仓库里没有第二个调用方，因此没有继续上提为通用出站模块。
 
 ## 错误分类与超时
 
+以上归类都在 `tracking/request.ts` 完成，`query.ts` 只消费解码后的报文；查询层不接触传输错误，也不做状态码判断。
+
 - 传输层抛错按类型归类：`AbortError`、`TimeoutError`、`ETIMEDOUT`、`ESOCKETTIMEDOUT`、`ABORT_ERR` → `UPSTREAM_TIMEOUT`；其余 → `UPSTREAM_ERROR`，`providerCode` 取错误码或错误名（截断 20 字符）。
 - 适配层再用 `raceTimeout` 兜一层超时（默认 3000 ms，环境变量可调，限制在 1000–8000 ms），因为云上 socket 超时信号可能先返回别的错误。超时后传输层结果被丢弃，不重试。
-- 非 200、JSON 解析失败、解析后结构不合法都归 `UPSTREAM_ERROR`，`providerCode` 分别为 `HTTP_<code>`、`BAD_JSON`、`BAD_SHAPE`。
+- 非 200、JSON 解析失败、解析后结构不合法都归 `UPSTREAM_ERROR`，`providerCode` 分别为 `HTTP_<code>`、`BAD_JSON`、`BAD_SHAPE`；供应商给了轨迹但全部不可校验时 `providerCode` 为 `NO_VALID_TRACE`。
 - 同一请求只出站一次；限流、冷却与 `retryAfterSeconds` 需要跨实例存储，属集成批次。快递100 文档要求同一单号查询间隔至少半小时、24 小时不超过 48 次，集成时按此设置租约。
 
 ## 轨迹归一化
@@ -159,7 +174,7 @@ const result = await queryTracking({ carrier, trackingNo }, { verification });
 - 时间必须落在真实日历上：月份 1–12、日期 1 到当月实际天数（含闰年）、时分秒不越界，否则整条节点丢弃。
 - 同一时刻同一文本视为渠道重复推送，去重；按时间倒序；上限 100 条；描述截断 200 字。
 - 描述里的手机号掩码为 `138****1234`，本次查询的运单号掩码为 `SF0****00`。
-- 时间不可用或文本为空的节点不进入轨迹；若供应商有数据但全部节点被丢弃，结果降级为 `NO_TRACE`。
+- 时间不可用或文本为空的节点不进入轨迹；若供应商有数据但全部节点被丢弃，抛 `UPSTREAM_ERROR`（`providerCode: NO_VALID_TRACE`），不返回 `NO_TRACE`。
 
 ## 诊断日志
 
@@ -172,7 +187,7 @@ node --test "tests/**/*.test.{js,ts}"      # 全量业务回归
 node --test tests/tracking-adapter.test.ts # 只跑本模块
 ```
 
-`tests/tracking-adapter.test.ts` 17 项全通过（原 12 项 + 本轮 5 项），全部离线、零出站。全量业务回归在本机（Windows）252 项、251 通过、1 失败：失败项是 `tests/e2e/cloud-ui.test.js` 的假命令用例，在未改动的 `main` 上同样失败（本机 Windows 专有，Linux CI 不出现）。
+`tests/tracking-adapter.test.ts` 20 项全通过（上一版 17 项，复审修订新增 4 项、改写 1 项），全部离线、零出站。`sh scripts/test-business.sh` 全量业务回归在本机（macOS，Node 24.18.0）**255 项、255 通过、0 失败**；上一版留记的 Windows 251/252（失败项为未改动 `main` 上同样失败的 Windows 专有假命令用例）在本机 Mac 不复现。
 
 | 夹具 | 验证点 |
 | --- | --- |
@@ -185,6 +200,8 @@ node --test tests/tracking-adapter.test.ts # 只跑本模块
 | `kdniao-error.json` | 单号不存在 → `UPSTREAM_ERROR`（与无轨迹区分） |
 
 其余覆盖：配置读取与超时区间、承运商与核验字段映射、核验字段确实进入请求体、京东商家码只在快递鸟一侧、状态码表、非法日历日期、HTTP/JSON/结构失败、两类超时与不重试、四类前置拒绝均为零出站、双供应商签名口径锁定。
+
+复审修订的三组回包（明确无轨迹、轨迹全部无效、部分有效）直接用合成报文写在用例里，不新增夹具文件：快递100 用 `state` + `data[].ftime`，快递鸟用 `Success` + `Traces[].AcceptTime`；同一包裹在三种回包下的请求体逐字节相等，且签名值与请求体里的签发输入对得上（快递100 `MD5(param+key+customer)`，快递鸟 `Base64(MD5(RequestData+AppKey))`）。
 
 未覆盖（无法离线验证）：真实供应商响应形态、签名是否被供应商接受、限流、鉴权与数据隔离、页面展示、云函数目标运行时的实际加载。
 

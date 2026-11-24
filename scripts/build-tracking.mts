@@ -109,9 +109,30 @@ try {
 if (rejected !== 'VERIFICATION_REQUIRED') fail(`冒烟失败：缺核验字段应在前置拒绝，实际 ${rejected || '未抛错'}。`);
 if (calls.length !== before) fail('冒烟失败：前置拒绝仍然发起了出站。');
 
+// 有数据但轨迹全部不可校验属于上游数据问题，不能呈现为供应商确认的无轨迹。
+const invalidQuery = tracking.createTrackingService({
+  config: { provider: 'kuaidi100', credentials: { customer: 'smoke-customer', key: 'smoke-key' }, timeoutMs: 50 },
+  http: (): OutboundResponse => ({
+    status: 200,
+    body: JSON.stringify({ state: '3', data: [{ ftime: '2026-02-30 10:00:00', context: '不存在的日期' }] }),
+  }),
+  nextRequestId: () => 'smoke-invalid',
+});
+let invalidCode = '';
+let invalidProviderCode = '';
+try {
+  await invalidQuery({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' }, { verification: { phone: '13800001234' } });
+} catch (error) {
+  invalidCode = (error as { code?: string }).code ?? '';
+  invalidProviderCode = (error as { providerCode?: string }).providerCode ?? '';
+}
+if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE') {
+  fail(`冒烟失败：全部无效轨迹应归为 UPSTREAM_ERROR/NO_VALID_TRACE，实际 ${invalidCode || '未抛错'}/${invalidProviderCode}。`);
+}
+
 console.log(`built ${relative(root, packageDir)}`);
 console.log(`compiled modules ${modules.length}`);
 console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
 console.log(`rewritten require .ts -> .js ${rewritten}`);
-console.log(`smoke FOUND ${found.status} ${found.events.length} events · 前置拒绝零出站`);
+console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站`);
 console.log('note 部署前仍需在函数目录安装依赖（wx-server-sdk），并按 docs/logistics-tracking-adapter.md 的未验项核对真实联调。');

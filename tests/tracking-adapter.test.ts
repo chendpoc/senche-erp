@@ -67,6 +67,33 @@ const reply = (payload: unknown, statusCode = 200): Respond => () => ({
   body: typeof payload === 'string' ? payload : JSON.stringify(payload),
 });
 
+function field(body: string, name: string): string {
+  const match = new RegExp('(?:^|&)' + name + '=([^&]*)').exec(body);
+  if (!match) throw new Error(`${name} 未出现在请求体`);
+  return match[1];
+}
+
+// 同一包裹在命中、无轨迹、轨迹全无效三种回包下的请求体：请求只取决于入参，与回包无关。
+async function bodiesFor(
+  configValue: TrackingConfig,
+  parcel: { carrier: string; trackingNo: string },
+  options: { verification?: Verification },
+  payloads: unknown[],
+): Promise<string[]> {
+  const bodies: string[] = [];
+  for (const payload of payloads) {
+    const { query, calls } = service(configValue, reply(payload));
+    try {
+      await query(parcel, options);
+    } catch (error) {
+      // 无效轨迹会被归为上游错误，请求体同样只取决于入参。
+    }
+    assert.equal(calls.length, 1);
+    bodies.push(calls[0].body);
+  }
+  return bodies;
+}
+
 test('配置只在启用且凭据齐全时生效，超时时长限制在 1–8 秒', () => {
   const credentials = { SENCHE_TRACKING_KUAIDI100_CUSTOMER: 'c', SENCHE_TRACKING_KUAIDI100_KEY: 'k' };
   assert.equal(readTrackingConfig({}), null);
@@ -170,14 +197,126 @@ test('非法日历日期不进入轨迹，闰年 2 月 29 日保留', () => {
   assert.deepEqual(normalized.map((event) => event.occurredAt), ['2026-11-20T09:00:00+08:00']);
 });
 
-test('渠道时间都不可用时降级为无轨迹，不渲染不可校验的数据', async () => {
-  const payload = { state: '3', data: [{ time: '2026-02-30 10:00:00', context: '不存在的日期' }] };
-  const { query } = service(KUAIDI100_CONFIG, reply(payload));
-  const result = await query(SF_PARCEL, { verification: PHONE });
-  assert.equal(result.outcome, 'NO_TRACE');
-  assert.deepEqual(result.events, []);
-  assert.equal(result.lastEventAt, null);
-  assert.equal(result.status, 'unknown');
+// —— 供应商明确无轨迹 / 轨迹全部无效 / 部分有效 ——
+
+const INVALID_TIME = '2026-02-30 10:00:00';
+const VALID_TIME = '2026-11-20 09:00:00';
+
+const KUAIDI100_ALL_INVALID = {
+  state: '3',
+  data: [
+    { ftime: INVALID_TIME, context: '不存在的日期' },
+    { time: '2026-04-31 08:00:00', context: '同样不存在' },
+  ],
+};
+const KUAIDI100_PARTIAL = {
+  state: '3',
+  data: [
+    { ftime: INVALID_TIME, context: '不存在的日期' },
+    { ftime: VALID_TIME, context: '已签收，签收人：本人' },
+  ],
+};
+const KDNIAO_ALL_INVALID = {
+  Success: true,
+  State: '3',
+  Traces: [{ AcceptTime: INVALID_TIME, AcceptStation: '不存在的日期' }],
+};
+const KDNIAO_PARTIAL = {
+  Success: true,
+  State: '2',
+  Traces: [
+    { AcceptTime: INVALID_TIME, AcceptStation: '不存在的日期' },
+    { AcceptTime: '2026-11-20 08:15:00', AcceptStation: '快件已到达杭州转运中心' },
+  ],
+};
+
+test('两家供应商明确无轨迹时返回 NO_TRACE，不渲染样例或缓存轨迹', async () => {
+  const kuaidi100NoResult = service(KUAIDI100_CONFIG, reply(fixture('kuaidi100-no-result.json')));
+  const noResult = await kuaidi100NoResult.query(SF_PARCEL, { verification: PHONE });
+  assert.equal(kuaidi100NoResult.calls.length, 1);
+  assert.equal(noResult.outcome, 'NO_TRACE');
+  assert.equal(noResult.source, 'provider');
+  assert.equal(noResult.status, 'unknown');
+  assert.deepEqual(noResult.events, []);
+  assert.equal(noResult.lastEventAt, null);
+
+  for (const name of ['kdniao-no-trace.json', 'kdniao-empty-traces.json']) {
+    const kdniaoNoTrace = service(KDNIAO_CONFIG, reply(fixture(name)));
+    const result = await kdniaoNoTrace.query(YTO_PARCEL);
+    assert.equal(result.outcome, 'NO_TRACE', name);
+    assert.equal(result.status, 'unknown', name);
+    assert.deepEqual(result.events, [], name);
+    assert.equal(result.lastEventAt, null, name);
+    assert.equal(kdniaoNoTrace.calls.length, 1, name);
+  }
+});
+
+test('供应商有数据但轨迹全部不可校验时归为上游错误，不冒充无轨迹', async () => {
+  const cases = [
+    { label: 'kuaidi100', config: KUAIDI100_CONFIG, parcel: SF_PARCEL, options: { verification: PHONE }, payload: KUAIDI100_ALL_INVALID },
+    { label: 'kdniao', config: KDNIAO_CONFIG, parcel: YTO_PARCEL, options: {}, payload: KDNIAO_ALL_INVALID },
+  ];
+  for (const item of cases) {
+    const reports: Array<{ stage: string; fields: Diagnostics }> = [];
+    const { query, calls } = service(item.config, reply(item.payload), (stage: string, fields: Diagnostics) => {
+      reports.push({ stage, fields });
+    });
+    await assert.rejects(query(item.parcel, item.options), (error: unknown) => {
+      const failure = error as { code?: string; providerCode?: string; requestId?: string; message?: string };
+      assert.equal(failure.code, 'UPSTREAM_ERROR', item.label);
+      assert.equal(failure.providerCode, 'NO_VALID_TRACE', item.label);
+      assert.equal(failure.requestId, 'req-001', item.label);
+      assert.equal(failure.message, '物流服务暂时不可用，请稍后重试', item.label);
+      return true;
+    });
+    assert.equal(calls.length, 1, item.label);
+    assert.equal(reports.length, 1, item.label);
+    assert.equal(reports[0].fields.outcome, 'FAILED', item.label);
+    assert.equal(reports[0].fields.code, 'UPSTREAM_ERROR', item.label);
+    assert.equal(reports[0].fields.providerCode, 'NO_VALID_TRACE', item.label);
+    assert.equal(reports[0].fields.eventCount, 0, item.label);
+    const logged = JSON.stringify(reports);
+    assert.ok(!logged.includes(INVALID_TIME), `${item.label} 诊断不应带原始节点时间`);
+    assert.ok(!logged.includes(item.parcel.trackingNo), `${item.label} 诊断不应带完整运单号`);
+  }
+});
+
+test('部分轨迹不可校验时保留可校验节点，最近更新取有效节点', async () => {
+  const kuaidi100Partial = service(KUAIDI100_CONFIG, reply(KUAIDI100_PARTIAL));
+  const fromKuaidi100 = await kuaidi100Partial.query(SF_PARCEL, { verification: PHONE });
+  assert.equal(fromKuaidi100.outcome, 'FOUND');
+  assert.equal(fromKuaidi100.status, 'delivered');
+  assert.deepEqual(fromKuaidi100.events.map((event) => event.occurredAt), ['2026-11-20T09:00:00+08:00']);
+  assert.equal(fromKuaidi100.lastEventAt, '2026-11-20T09:00:00+08:00');
+
+  const kdniaoPartial = service(KDNIAO_CONFIG, reply(KDNIAO_PARTIAL));
+  const fromKdniao = await kdniaoPartial.query(YTO_PARCEL);
+  assert.equal(fromKdniao.outcome, 'FOUND');
+  assert.equal(fromKdniao.status, 'in_transit');
+  assert.deepEqual(fromKdniao.events.map((event) => event.occurredAt), ['2026-11-20T08:15:00+08:00']);
+  assert.equal(fromKdniao.lastEventAt, '2026-11-20T08:15:00+08:00');
+  assert.ok(!JSON.stringify(fromKdniao).includes(INVALID_TIME));
+});
+
+test('同一包裹的请求格式与签名输入不随回包变化', async () => {
+  const kuaidi100Bodies = await bodiesFor(KUAIDI100_CONFIG, SF_PARCEL, { verification: PHONE }, [
+    fixture('kuaidi100-no-result.json'), KUAIDI100_ALL_INVALID, KUAIDI100_PARTIAL,
+  ]);
+  kuaidi100Bodies.forEach((body) => assert.equal(body, kuaidi100Bodies[0]));
+  const param = decodeURIComponent(field(kuaidi100Bodies[0], 'param'));
+  assert.equal(
+    field(kuaidi100Bodies[0], 'sign'),
+    kuaidi100.sign(param, KUAIDI100_CREDENTIALS.key, KUAIDI100_CREDENTIALS.customer),
+  );
+  assert.deepEqual(JSON.parse(param), { com: 'shunfeng', num: 'SF0000000000000', resultv2: '4', phone: '13800001234' });
+
+  const kdniaoBodies = await bodiesFor(KDNIAO_CONFIG, YTO_PARCEL, {}, [
+    fixture('kdniao-no-trace.json'), KDNIAO_ALL_INVALID, KDNIAO_PARTIAL,
+  ]);
+  kdniaoBodies.forEach((body) => assert.equal(body, kdniaoBodies[0]));
+  const requestData = field(kdniaoBodies[0], 'RequestData');
+  assert.equal(decodeURIComponent(field(kdniaoBodies[0], 'DataSign')), kdniao.sign(requestData, KDNIAO_CREDENTIALS.appKey));
+  assert.deepEqual(JSON.parse(decodeURIComponent(requestData)), { ShipperCode: 'YTO', LogisticCode: 'YT0000000000000' });
 });
 
 test('快递100 成功回包：去重倒序、补齐时区、清理手机号与运单号', async () => {
@@ -263,14 +402,34 @@ test('上游超时统一归为超时类型：传输层中断与自己兜的超�
 });
 
 test('非 200、非法 JSON 与结构不合法都归为上游失败', async () => {
-  const gateway = service(KUAIDI100_CONFIG, reply('{}', 502));
-  await assert.rejects(gateway.query(SF_PARCEL, { verification: PHONE }), { code: 'UPSTREAM_ERROR' });
+  const gatewayReports: Diagnostics[] = [];
+  const gateway = service(KUAIDI100_CONFIG, reply('{}', 502), (_stage: string, fields: Diagnostics) => {
+    gatewayReports.push(fields);
+  });
+  await assert.rejects(gateway.query(SF_PARCEL, { verification: PHONE }), (error: unknown) => {
+    assert.equal((error as { code?: string }).code, 'UPSTREAM_ERROR');
+    assert.equal((error as { providerCode?: string }).providerCode, 'HTTP_502');
+    return true;
+  });
+  assert.equal(gatewayReports[0].providerCode, 'HTTP_502');
 
-  const html = service(KUAIDI100_CONFIG, reply('<html>gateway</html>'));
-  await assert.rejects(html.query(SF_PARCEL, { verification: PHONE }), { code: 'UPSTREAM_ERROR' });
+  const htmlReports: Diagnostics[] = [];
+  const html = service(KUAIDI100_CONFIG, reply('<html>gateway</html>'), (_stage: string, fields: Diagnostics) => {
+    htmlReports.push(fields);
+  });
+  await assert.rejects(html.query(SF_PARCEL, { verification: PHONE }), (error: unknown) => {
+    assert.equal((error as { code?: string }).code, 'UPSTREAM_ERROR');
+    assert.equal((error as { providerCode?: string }).providerCode, 'BAD_JSON');
+    return true;
+  });
+  assert.equal(htmlReports[0].providerCode, 'BAD_JSON');
 
   const shape = service(KUAIDI100_CONFIG, reply({ message: 'ok' }));
-  await assert.rejects(shape.query(SF_PARCEL, { verification: PHONE }), { code: 'UPSTREAM_ERROR' });
+  await assert.rejects(shape.query(SF_PARCEL, { verification: PHONE }), (error: unknown) => {
+    assert.equal((error as { code?: string }).code, 'UPSTREAM_ERROR');
+    assert.equal((error as { providerCode?: string }).providerCode, 'BAD_SHAPE');
+    return true;
+  });
 });
 
 test('快递鸟在途回包按轨迹时间倒序并映射运输中，请求带 8002 与签名', async () => {
