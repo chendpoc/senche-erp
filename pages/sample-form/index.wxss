@@ -144,3 +144,10 @@ page { background: #f3f3f3; color: #191919; }
 .sheet-file { box-sizing: border-box; width: 100%; padding: 16rpx; margin: 0; background: #f5f7fb; border: 1rpx solid #dce3ee; border-radius: 6rpx; }
 .sheet-actions { padding-bottom: 16rpx; }
 .draft-action { text-align: right; }
+
+.tracking-input { display: flex; align-items: center; flex: 1; min-width: 0; gap: 12rpx; }
+.tracking-input input { flex: 1; min-width: 0; text-align: right; font-size: 26rpx; }
+.tracking-scan { display: flex; align-items: center; justify-content: center; flex: none; width: 80rpx; height: 80rpx; margin: 0; padding: 0; background: transparent; }
+.tracking-scan::after { border: 0; }
+.edit-form .tracking-input { flex-basis: 100%; }
+.edit-form .tracking-input input { box-sizing: border-box; min-height: 66rpx; padding: 10rpx 16rpx; background: #f8f8f8; border: 1rpx solid #e7e7e7; border-radius: 6rpx; text-align: left; }

@@ -87,6 +87,10 @@ function pageAlive(page) {
   return Boolean(page) && !page.data.stale && !page.unloaded;
 }
 
+async function waitForNativePicker(page) {
+  if (page.formHidden && !page.unloaded) await new Promise(done => { page.fileWaitingForShow = done; });
+  if (page.accessCheck) await page.accessCheck;
+}
 // 已退出页面的反馈静默收敛：不在已被替换的页面上弹提示，也不把错误写回去
 function pageToast(page, message) {
   if (!page.unloaded) toast(message);
@@ -710,12 +714,38 @@ Page(guardPage({
     this.setData({ 'form.quantity': String(value), error: '' });
     this.markDirty();
   },
+  async scanTrackingNo() {
+    const { user, workspace, form } = this.data;
+    const active = () => !this.unloaded && !this.formHidden && !this.data.checkingAccess && !this.data.locked &&
+      !this.data.saving && !this.data.stale && !this.data.unavailable && !this.data.offline &&
+      this.data.user.id === user.id && sameScope(this.data.workspace, workspace);
+    if (this.data.scanningTracking || this.data.selectingSheet || !active()) return;
+    const original = form.trackingNo;
+    this.setData({ scanningTracking: true });
+    try {
+      const { result } = await new Promise((resolve, reject) => wx.scanCode({
+        scanType: ['barCode', 'qrCode'], success: resolve, fail: reject,
+      }));
+      await waitForNativePicker(this);
+      if (!active() || this.data.form.trackingNo !== original) return;
+      const value = typeof result === 'string' ? result.trim().replace(/[ \t]/g, '').toUpperCase() : '';
+      if (!/^(?=.*[0-9])[A-Z0-9][A-Z0-9-]{0,39}$/.test(value)) {
+        pageToast(this, '未识别到运单号，请扫描面单条码或手动填写');
+        return;
+      }
+      if (value !== original) {
+        this.setData({ 'form.trackingNo': value, error: '' });
+        this.markDirty();
+      }
+    } catch (error) {
+      await waitForNativePicker(this);
+      if (active() && !/cancel/i.test(error?.errMsg || '')) pageToast(this, '扫码失败，请重试或手动填写运单号');
+    } finally {
+      if (!this.unloaded) this.setData({ scanningTracking: false });
+    }
+  },
   async chooseSheet() {
-    if (this.data.selectingSheet || this.data.saving) return;
-    const awaitReturn = async () => {
-      if (this.formHidden && !this.unloaded) await new Promise(done => { this.fileWaitingForShow = done; });
-      if (this.accessCheck) await this.accessCheck;
-    };
+    if (this.data.selectingSheet || this.data.scanningTracking || this.data.saving) return;
     const owner = this.data.user.id;
     const hadGrant = maySeePrivate(this.data.user);
     const active = () => !this.unloaded && !this.formHidden && !this.data.checkingAccess && !this.data.offline &&
@@ -726,7 +756,7 @@ Page(guardPage({
         count: 1, type: 'file', extension: ['pdf', 'xls', 'xlsx'],
         success: (r) => resolve(r.tempFiles[0]), fail: reject,
       }));
-      await awaitReturn();
+      await waitForNativePicker(this);
       if (!file || !active()) return;
       if (file.size > 524288 || !/\.(pdf|xlsx?)$/i.test(file.name) || file.name.length > 100) {
         throw new Error('请选择 512 KiB 以内的 PDF、XLS 或 XLSX 文件');
@@ -734,7 +764,7 @@ Page(guardPage({
       const path = await new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({
         tempFilePath: file.path, success: (r) => resolve(r.savedFilePath), fail: reject,
       }));
-      await awaitReturn();
+      await waitForNativePicker(this);
       if (!active()) return;
       this.setData({ 'form.sheetChange': { op: 'replace', name: file.name, path, visibility: 'admin' } });
       this.markDirty();
