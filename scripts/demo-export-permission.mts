@@ -5,7 +5,17 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const target = JSON.parse(readFileSync(new URL('../config/demo-target.json', import.meta.url), 'utf8'));
-const args = ['--appid', target.appId, '--env', target.envId, '--collection-name', target.collection];
+const approved = {
+  appId: 'wxdbd4937796c689f8', envId: 'cloud1-d1gwqdgc1e2160a77',
+  functionName: 'sencheWarehouseDemo', collection: 'senche_demo_warehouse', document: 'demo-20261123',
+  imageDirectory: 'senche-demo/20261123/',
+};
+export function checkTarget(config: Record<string, string>) {
+  if (!config || Object.entries(approved).some(([key, value]) => config[key] !== value)) {
+    throw new Error('仅支持已经核准的专用演示仓');
+  }
+}
+const args = ['--appid', approved.appId, '--env', approved.envId, '--collection-name', approved.collection];
 type WarehouseDoc = { _id: string; revision: number; payload: string };
 type Permission = 'grant' | 'revoke';
 type Member = { id: string; name: string; active: boolean; role: string; sampleExport?: boolean };
@@ -66,9 +76,7 @@ function main() {
       (apply !== undefined && (apply !== '--apply' || !/^[1-9]\d*$/.test(expected || '')))) {
     throw new Error('用法：grant|revoke <成员ID> <负责人授权单号> [--apply <预览的revision>]');
   }
-  if (target.functionName !== 'sencheWarehouseDemo' || target.collection !== 'senche_demo_warehouse' || target.document !== 'demo-20261123') {
-    throw new Error('仅支持专用演示仓');
-  }
+  checkTarget(target);
   const doc = read();
   const next = planPermission(doc, memberId, action as Permission, reference);
   if (!next || !apply) {
@@ -93,7 +101,7 @@ function main() {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try { main(); } catch (error) {
     // A child process error can contain a cloud response. Keep the warehouse payload private.
-    console.error(error instanceof Error && !('status' in error) ? error.message : '云数据库操作失败，请检查权限并回读');
+    console.error(error instanceof Error && !(error instanceof SyntaxError) && !('status' in error) ? error.message : '云数据库操作失败，请检查权限并回读');
     process.exitCode = 1;
   }
 }

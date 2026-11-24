@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { planPermission } from '../scripts/demo-export-permission.mts';
+import { readFileSync } from 'node:fs';
+import { checkTarget, planPermission } from '../scripts/demo-export-permission.mts';
 
 const doc = { _id: 'demo-20261123', revision: 3, payload: JSON.stringify({
   members: { currentAccount: 'a', secondAccount: 'b' }, state: {
@@ -36,4 +37,11 @@ test('invalid, unbound, disabled, and ambiguous grant targets are refused', () =
     mutate(data);
     assert.throws(() => planPermission({ ...doc, payload: JSON.stringify(data) }, 'a', 'grant', 'approval-A'));
   }
+});
+
+
+test('a substituted environment or application cannot address an identically named warehouse', () => {
+  const target = JSON.parse(readFileSync(new URL('../config/demo-target.json', import.meta.url), 'utf8'));
+  assert.doesNotThrow(() => checkTarget(target));
+  for (const key of Object.keys(target)) assert.throws(() => checkTarget({ ...target, [key]: 'other' }));
 });
