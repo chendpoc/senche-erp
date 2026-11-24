@@ -63,7 +63,8 @@ async function renderPng(component, data: CardData, active: () => boolean) {
     await new Promise<void>((resolve, reject) => {
       bitmap.onload = resolve;
       bitmap.onerror = reject;
-      bitmap.src = local;
+      // getImageInfo returns a package-relative path for bundled pictures.
+      bitmap.src = local.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(local) ? local : '/' + local;
     });
   }
   if (!active()) return '';

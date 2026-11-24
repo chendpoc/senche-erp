@@ -28,7 +28,7 @@ test('the real canvas export passes the preview PNG to the album and ignores can
     return image;
   }};
   globalThis.wx = {
-    getImageInfo: opt => opt.success({path:'local-photo'}),
+    getImageInfo: opt => opt.success({path:'assets/local-photo.png'}),
     canvasToTempFilePath: (opt, owner) => {
       assert.equal(owner,component); assert.equal(opt.canvas,canvas);
       assert.equal(opt.fileType,'png'); opt.success({tempFilePath:'wxfile://selling.png'});
@@ -40,7 +40,7 @@ test('the real canvas export passes the preview PNG to the album and ignores can
     setData(v){ Object.assign(this.data,v); },
     createSelectorQuery(){return {select(){return this;},fields(){return this;},exec(fn){fn([{node:canvas}]);}};} };
   await component.render();
-  assert.equal(getBitmap,'local-photo');
+  assert.equal(getBitmap,'/assets/local-photo.png');
   assert.equal(painted.length,1);
   assert.deepEqual(paintedText,['杯','SY-8','家居','轻便']);
   assert.equal(component.data.filePath,'wxfile://selling.png');
