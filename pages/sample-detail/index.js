@@ -12,6 +12,7 @@ Page(guardPage({
     try { result = await api.getSample(this.id); }
     catch (error) {
       if (!this.unloaded && ['IDENTITY', 'MEMBERSHIP'].includes(error.code)) {
+        this.invalidateTracking();
         this.setData({ sample: null, units: [], logs: [], receipts: [], exceptions: [], user: {} });
       }
       throw error;
@@ -35,32 +36,42 @@ Page(guardPage({
     }
     timeline.push({ title: '待寄出', text: `${sample.ownerName}已填报寄样信息`, time: sample.createdAt });
     // 清掉不属于当次运单的旧回包后再渲染，避免旧轨迹跟新运单同屏
-    if (this.trackingStale(sample)) this.setData({ tracking: null, trackingError: '', trackingRetryAfter: 0 });
+    this.settleTracking(sample);
     this.setData({ ...result, timeline, tabs: [{value:'archive',label:'样品档案'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'寄样物流'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
   },
-  // 轨迹只对当次运单成立：换票、失去可见范围或档案被改过之后必须清掉，
-  // 不能把上一张票的回包当成这次查询的结果
-  trackingStale(sample) {
-    const key = sample.logisticsVisible ? `${sample.carrier}|${sample.trackingNo || ''}` : '';
-    if (!this.data.tracking || this.trackingKey === key) return false;
-    this.trackingKey = '';
-    return true;
+  // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
+  // 并递增代次让在途请求作废，旧回包无论成功还是失败都不得落到新票或已失权的页面上
+  settleTracking(sample) {
+    const key = sample && sample.logisticsVisible ? `${sample.carrier}|${sample.trackingNo || ''}` : '';
+    if (key === this.trackingKey) return;
+    this.invalidateTracking();
   },
-  // 主动查询：只在用户点击时出站，回包带查询时间与来源；失败不保留上一次结果
+  invalidateTracking() {
+    this.trackingKey = '';
+    this.trackingGeneration = (this.trackingGeneration || 0) + 1;
+    this.setData({ tracking: null, trackingError: '', trackingRetryAfter: 0, trackingPending: false });
+  },
+  // 主动查询：只在用户点击时出站，回包带查询时间与来源；失败不保留上一次结果。
+  // 每次查询领一个代次，回包（成功或失败）先核对代次与当前票，换票或失权后的旧回包直接丢弃。
   async queryTracking() {
     if (this.unloaded || this.data.trackingPending) return;
     const sample = this.data.sample;
     if (!sample || !sample.logisticsVisible) return;
     if (!sample.trackingNo) { this.setData({ tracking: null, trackingError: '未填写运单号，无法查询' }); return; }
     const key = `${sample.carrier}|${sample.trackingNo}`;
+    // 在途请求也占住这个票标识：同一张票刷新时不清状态，换票时由 settleTracking 作废代次
+    this.trackingKey = key;
+    const generation = this.trackingGeneration = (this.trackingGeneration || 0) + 1;
+    const stillCurrent = () => !this.unloaded && generation === this.trackingGeneration &&
+      Boolean(this.data.sample && this.data.sample.logisticsVisible) &&
+      `${this.data.sample.carrier}|${this.data.sample.trackingNo || ''}` === key;
     this.setData({ trackingPending: true, trackingError: '', trackingRetryAfter: 0 });
     try {
       const result = await api.queryTracking(this.id);
-      if (this.unloaded) return;
-      this.trackingKey = key;
+      if (!stillCurrent()) return;
       this.setData({ tracking: result, trackingPending: false, trackingError: '' });
     } catch (error) {
-      if (this.unloaded) return;
+      if (!stillCurrent()) return;
       this.trackingKey = '';
       this.setData({
         tracking: null, trackingPending: false,

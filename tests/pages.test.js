@@ -837,3 +837,98 @@ test('the local prototype reports logistics as not provisioned instead of showin
   await h.api.switchUser('buyer-chen');
   await assert.rejects(h.api.queryTracking('sample-1'),/仅寄样人或管理员可查询该票物流/);
 });
+
+// 复审复现 3：页面在出站期间换票或失权，旧回包原来会写到新票或已失权的页面上。
+// 修订后页面按查询代次与当前票核对：成功与失败回包都要过这一关。
+const detailSample = (overrides) => Object.assign({
+  id:'sample-1', carrier:'圆通速递', trackingNo:'YT0000000000000', logisticsVisible:true,
+  status:'transit', settled:false, sellingPoints:'', createdAt:'2026-11-20 10:00:00',
+  shippedAt:'2026-11-20 11:00:00', receipt:null,
+}, overrides);
+const detailResult = (sample) => ({ sample, units:[], exceptions:[], receipts:[], logs:[], user:{} });
+const trackResult = { outcome:'FOUND',source:'provider',queriedAt:'2026-11-24T02:00:00.000Z',
+  lastEventAt:'2026-11-23T21:00:00+08:00',status:'delivered',statusLabel:'已签收',requestId:'req-1',
+  events:[{occurredAt:'2026-11-23T21:00:00+08:00',description:'快件已签收'}] };
+
+async function detailPage(h,sample) {
+  h.api.getSample = async () => detailResult(sample.current);
+  const p = h.page('sample-detail'); p.onLoad({id:'sample-1'}); await p.refresh();
+  return p;
+}
+
+test('an in-flight courier reply cannot land on the page after the ticket changes',async () => {
+  const h = harness();
+  const box = { current: detailSample() };
+  const p = await detailPage(h, box);
+  const slow = deferred();
+  h.api.queryTracking = () => slow.promise;
+  const pending = p.queryTracking();
+  box.current = detailSample({ trackingNo:'YT9999999999999' });
+  await p.refresh();
+  slow.resolve(trackResult);
+  await pending;
+  assert.equal(p.data.sample.trackingNo,'YT9999999999999');
+  assert.equal(p.data.tracking,null,'旧票的轨迹不得显示在新运单旁边');
+  assert.equal(p.data.trackingPending,false,'作废后页面要能立刻查新票');
+});
+
+test('an in-flight courier reply is dropped when handover removes the visible range',async () => {
+  const h = harness();
+  const box = { current: detailSample() };
+  const p = await detailPage(h, box);
+  const slow = deferred();
+  h.api.queryTracking = () => slow.promise;
+  const pending = p.queryTracking();
+  box.current = detailSample({ logisticsVisible:false });
+  await p.refresh();
+  slow.resolve(trackResult);
+  await pending;
+  assert.equal(p.data.sample.logisticsVisible,false);
+  assert.equal(p.data.tracking,null);
+});
+
+test('an in-flight courier reply is dropped when the member is revoked',async () => {
+  const h = harness();
+  const box = { current: detailSample() };
+  const p = await detailPage(h, box);
+  const slow = deferred();
+  h.api.queryTracking = () => slow.promise;
+  const pending = p.queryTracking();
+  h.api.getSample = async () => { throw Object.assign(new Error('成员已停用'),{ code:'MEMBERSHIP' }); };
+  // 页面外壳（guardPage）会吞掉刷新异常，只留 toast；这里核对的是页面数据被清空而非异常本身
+  await p.refresh();
+  slow.resolve(trackResult);
+  await pending;
+  assert.equal(p.data.sample,null);
+  assert.equal(p.data.tracking,null);
+});
+
+test('a late failure after the ticket changes cannot put an error beside the new number',async () => {
+  const h = harness();
+  const box = { current: detailSample() };
+  const p = await detailPage(h, box);
+  const slow = deferred();
+  h.api.queryTracking = () => slow.promise;
+  const pending = p.queryTracking();
+  box.current = detailSample({ trackingNo:'YT9999999999999' });
+  await p.refresh();
+  slow.reject(Object.assign(new Error('查询过于频繁，请稍后再试'),{ code:'RATE_LIMITED',retryAfterSeconds:42 }));
+  await pending;
+  assert.equal(p.data.tracking,null);
+  assert.equal(p.data.trackingError,'','旧票的失败提示不得落到新票上');
+  assert.equal(p.data.trackingRetryAfter,0);
+});
+
+test('refreshing the same ticket keeps the in-flight query and its result',async () => {
+  const h = harness();
+  const box = { current: detailSample() };
+  const p = await detailPage(h, box);
+  const slow = deferred();
+  h.api.queryTracking = () => slow.promise;
+  const pending = p.queryTracking();
+  await p.refresh();
+  slow.resolve(trackResult);
+  await pending;
+  assert.equal(p.data.tracking.statusLabel,'已签收','同一张票的刷新不得作废在途查询');
+  assert.equal(p.data.trackingPending,false);
+});

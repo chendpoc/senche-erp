@@ -8,6 +8,33 @@ const runningFunction = process.env.SCF_FUNCTIONNAME;
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const database = cloud.database();
 const collection = () => database.collection(deployment.collection);
+// 物流额度存在独立集合的独立文档里，用该文档自己的 revision CAS 提交（方案评审稿：
+// 限流记录放在仅服务端可读写的集合，供应商调用在原仓库文档的提交及冲突重试循环之外）。
+// 集合尚未开通时不注入额度存储，handler 按「未开通」拒绝出站，不会静默跳过限流。
+const quotaCollectionName = String(process.env.SENCHE_TRACKING_QUOTA_COLLECTION || '').trim();
+const quotaDocumentId = String(process.env.SENCHE_TRACKING_QUOTA_DOCUMENT || 'trackingQuota').trim();
+function createQuotaStore(quotaCollection, documentId) {
+  return {
+    // 文档不存在等价于还没有任何额度占用：revision 0，交给第一次放行用 add 建文档
+    async read() {
+      const { data } = await quotaCollection.where({ _id: documentId }).limit(1).get();
+      const row = data[0];
+      return row ? { revision: row.revision, quota: row.quota } : { revision: 0, quota: null };
+    },
+    async commit(revision, quota) {
+      if (revision === 0) {
+        // 并发首建只有一个能赢，输的一方重读后基于 revision 1 重新判定
+        try { await quotaCollection.add({ data: { _id: documentId, revision: 1, quota } }); return true; }
+        catch { return false; }
+      }
+      const { stats } = await quotaCollection.where({ _id: documentId, revision }).update({
+        data: { quota, revision: revision + 1 },
+      });
+      return stats.updated === 1;
+    },
+  };
+}
+const quotaStore = quotaCollectionName ? createQuotaStore(database.collection(quotaCollectionName), quotaDocumentId) : null;
 function readPhotoUrl(url) {
   return new Promise((resolve, reject) => {
     const request = https.get(url, { timeout: 5000 }, async (response) => {
@@ -72,6 +99,7 @@ const handler = createHandler({
   demoRelease,
   tracking,
   http: sendJson,
+  quotaStore,
   imageDirectory: demoRelease ? demoRelease.imageDirectory : undefined,
   target(context) {
     if (!demoRelease) return { ...deployment, envId: context.ENV || '' };

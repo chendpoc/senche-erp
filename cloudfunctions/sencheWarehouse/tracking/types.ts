@@ -29,7 +29,9 @@ export type TrackingCode =
   | 'PROVIDER_NOT_CONFIGURED'
   | 'UPSTREAM_TIMEOUT'
   | 'UPSTREAM_ERROR'
-  | 'RATE_LIMITED';
+  | 'RATE_LIMITED'
+  | 'PROVIDER_QUOTA'
+  | 'LIMITER_UNAVAILABLE';
 
 export type TrackingOutcome = 'FOUND' | 'NO_TRACE';
 
@@ -213,8 +215,9 @@ export interface QueryModule {
 }
 
 /**
- * 跨实例额度与同票租约。记录写在仓库文档里，由 handler 与其它写入共用同一次 CAS 提交，
- * 因此每个实例看到的是同一份额度，不需要额外集合或分布式锁。时间是毫秒时间戳。
+ * 跨实例额度与同票租约。记录写在独立的额度文档里（不是仓库文档），由 `quota-store.ts`
+ * 用同一份文档的 revision CAS 提交，因此每个实例看到的是同一份额度，
+ * 又不与仓库写入抢同一份文档。时间是毫秒时间戳。
  */
 export interface TrackingLease {
   /** 租约到期时刻；到期前同一票不再出站。 */
@@ -228,9 +231,20 @@ export interface TrackingMemberWindow {
   count: number;
 }
 
+/** 供应商总额度计数：跨日/跨月自动归零，与租约、成员窗口在同一次 CAS 里递增。 */
+export interface TrackingProviderUsage {
+  /** UTC 日期 `YYYY-MM-DD`；与当前日期不同即视为当天还没有调用。 */
+  day: string;
+  dayCount: number;
+  /** UTC 年月 `YYYY-MM`。 */
+  month: string;
+  monthCount: number;
+}
+
 export interface TrackingQuota {
   leases: Record<string, TrackingLease>;
   members: Record<string, TrackingMemberWindow>;
+  provider: TrackingProviderUsage;
 }
 
 export interface QuotaLimits {
@@ -238,9 +252,14 @@ export interface QuotaLimits {
   ticketCooldownMs: number;
   memberWindowMs: number;
   memberWindowCount: number;
-  /** 文档里最多保留的租约与成员窗口条数，超出按最接近到期的先丢。 */
+  /** 额度文档里最多保留的租约与成员窗口条数：满了拒绝新的，不淘汰仍有效的。 */
   maxLeases: number;
   maxMembers: number;
+  /** 额度文档序列化后的字节上限，超出即拒绝出站。 */
+  maxQuotaBytes: number;
+  /** 供应商日/月总额度；0 表示套餐未确认，只累计计数不设上限。 */
+  providerDailyLimit: number;
+  providerMonthlyLimit: number;
 }
 
 export interface AdmitInput {
@@ -249,16 +268,59 @@ export interface AdmitInput {
   ticket: string;
   member: string;
   now: number;
+  limits?: QuotaLimits;
 }
 
 export type AdmitResult =
   | { admitted: true; quota: TrackingQuota }
-  | { admitted: false; retryAfterSeconds: number };
+  | { admitted: false; reason: 'RATE_LIMITED'; retryAfterSeconds: number }
+  | { admitted: false; reason: 'PROVIDER_QUOTA' }
+  | { admitted: false; reason: 'CAPACITY' };
 
 export interface LimiterModule {
   LIMITS: QuotaLimits;
+  readLimits(env: TrackingEnvironment | null | undefined): QuotaLimits;
   readTrackingQuota(raw: unknown): TrackingQuota;
   admitTrackingQuery(input: AdmitInput): AdmitResult;
+}
+
+/** 额度文档的一份快照；`revision` 是 CAS 的比对依据。 */
+export interface QuotaRecord {
+  revision: number;
+  quota: unknown;
+}
+
+/** 原子额度存储：一次放行 = 读快照 → 判定 → 用 revision CAS 提交。 */
+export interface QuotaStore {
+  read(): Promise<QuotaRecord> | QuotaRecord;
+  commit(revision: number, quota: TrackingQuota): Promise<boolean> | boolean;
+}
+
+/** 离线替身：本机回归与打包冒烟用它验证 CAS 语义，生产入口注入集合实现。 */
+export interface MemoryQuotaStore extends QuotaStore {
+  snapshot(): { revision: number; quota: TrackingQuota };
+  write(quota: TrackingQuota): void;
+}
+
+export type ReserveReason = 'RATE_LIMITED' | 'PROVIDER_QUOTA' | 'CAPACITY' | 'UNAVAILABLE';
+
+export type ReserveResult =
+  | { admitted: true; revision: number }
+  | { admitted: false; reason: ReserveReason; retryAfterSeconds?: number };
+
+export interface ReserveInput {
+  store: QuotaStore | null | undefined;
+  ticket: string;
+  member: string;
+  now: number;
+  limits?: QuotaLimits;
+  /** CAS 重试次数；耗尽即按存储不可用处理，不放行。 */
+  attempts?: number;
+}
+
+export interface QuotaStoreModule {
+  createMemoryQuotaStore(initial?: unknown, options?: { revision?: number }): MemoryQuotaStore;
+  reserveQuota(input: ReserveInput): Promise<ReserveResult>;
 }
 
 export interface Kuaidi100Module {
@@ -290,8 +352,11 @@ export interface TrackingFacade {
   readTrackingConfig: ConfigModule['readTrackingConfig'];
   createTrackingService: QueryModule['createTrackingService'];
   LIMITS: LimiterModule['LIMITS'];
+  readLimits: LimiterModule['readLimits'];
   readTrackingQuota: LimiterModule['readTrackingQuota'];
   admitTrackingQuery: LimiterModule['admitTrackingQuery'];
+  createMemoryQuotaStore: QuotaStoreModule['createMemoryQuotaStore'];
+  reserveQuota: QuotaStoreModule['reserveQuota'];
   resolveCarrier: CarriersModule['resolveCarrier'];
   normalizeEvents: EventsModule['normalizeEvents'];
   maskPhones: RedactModule['maskPhones'];

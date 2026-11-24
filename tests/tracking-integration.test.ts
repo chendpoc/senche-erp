@@ -1,12 +1,14 @@
 /**
- * 物流查询接线的离线回归（CDPF-26 接线批次）。
+ * 物流查询接线的离线回归（CDPF-26 接线批次修订）。
  *
- * 走真实 handler、真实适配层，只把出站传输换成注入的假供应商，因此验的是接线本身：
- * 鉴权与可见范围、零出站、同票租约与并发、重试与失败归类、回包脱敏。
+ * 走真实 handler、真实适配层与真实额度判定，只把「出站传输」和「额度文档」换成注入的替身：
+ * 传输是本地假供应商，额度文档是内存 CAS 替身（与集合实现同一契约）。
+ * 因此验的是接线本身：鉴权与可见范围、零出站、独立额度文档、供应商总额度、容量失败关闭、
+ * 回包前的权限与运单复核，以及仓库文档不被查询写入。
  * 全程合成数据、零真实出站；未验项见 docs/logistics-tracking-adapter.md。
  */
 import type {
-  Diagnostics, OutboundRequest, OutboundResponse, TrackingFacade,
+  Diagnostics, MemoryQuotaStore, OutboundRequest, OutboundResponse, TrackingFacade,
 } from '../cloudfunctions/sencheWarehouse/tracking/types.ts';
 
 const test = require('node:test');
@@ -89,11 +91,19 @@ function seedPayload({ ownerId = 'buyer-1', carrier = '圆通速递', tickets = 
   };
 }
 
-function harness({ env = ENV, http, seed, omit }: { env?: Record<string, string>; http?: (request: OutboundRequest) => OutboundResponse | Promise<OutboundResponse>; seed?: Record<string, unknown>; omit?: 'tracking' | 'http' } = {}) {
+function harness({ env = ENV, http, seed, omit, quota }: {
+  env?: Record<string, string>;
+  http?: (request: OutboundRequest) => OutboundResponse | Promise<OutboundResponse>;
+  seed?: Record<string, unknown>;
+  omit?: 'tracking' | 'http' | 'quotaStore';
+  quota?: MemoryQuotaStore;
+} = {}) {
   let doc: { revision: number; payload?: string } = { revision: 1, payload: JSON.stringify(seed || seedPayload()) };
   const calls: OutboundRequest[] = [];
   const reports: { stage: string; fields: Diagnostics }[] = [];
   const respond = http || (() => ({ status: 200, body: JSON.stringify(DELIVERED) }));
+  // 额度文档是另一份文档：查询只写它，不碰仓库文档
+  const quotaStore = quota || tracking.createMemoryQuotaStore();
   const handler = createHandler({
     env,
     tracking: omit === 'tracking' ? null : tracking,
@@ -101,6 +111,7 @@ function harness({ env = ENV, http, seed, omit }: { env?: Record<string, string>
       calls.push(request);
       return respond(request);
     },
+    quotaStore: omit === 'quotaStore' ? null : quotaStore,
     read: async () => structuredClone(doc),
     commit: async (revision: number, payload: string) => {
       if (doc.revision !== revision) return false;
@@ -115,17 +126,41 @@ function harness({ env = ENV, http, seed, omit }: { env?: Record<string, string>
   });
   const call = async (openId: string, args: unknown[], appId = APP_ID) =>
     await handler({ action: 'queryTracking', args }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' }) as Result;
-  const quota = () => JSON.parse(doc.payload || '{}').trackingQuota;
+  const quotaOf = () => quotaStore.snapshot().quota;
+  const quotaRevision = () => quotaStore.snapshot().revision;
   const revision = () => doc.revision;
-  return { call, calls, reports, quota, revision, doc: () => doc };
+  // 测试里模拟「另一次写入」：只暴露用例真正会改的字段，避免整份 payload 走 any
+  const mutate = (fn: (payload: MutablePayload) => void) => {
+    const payload = JSON.parse(String(doc.payload)) as MutablePayload;
+    fn(payload);
+    doc = { revision: doc.revision + 1, payload: JSON.stringify(payload) };
+  };
+  return { call, calls, reports, quota: quotaOf, quotaRevision, quotaStore, revision, mutate, doc: () => doc };
 }
 
 type Result = { ok: boolean; code?: string; message?: string; retryAfterSeconds?: number; data?: Record<string, unknown> };
+type MutablePayload = {
+  state: {
+    users: { id: string; active: boolean }[];
+    samples: { handoverPending?: boolean; trackingNo: string }[];
+    parcels: { trackingNo: string }[];
+  };
+};
 
 const parity = (result: Result, code: string) => {
   assert.equal(result.ok, false, `应拒绝，实际返回 ${JSON.stringify(result)}`);
   assert.equal(result.code, code);
   assert.ok(result.message, '拒绝必须带固定文案');
+};
+
+const deferred = () => {
+  let release: (value: OutboundResponse) => void = () => {};
+  const promise = new Promise<OutboundResponse>((resolve) => { release = resolve; });
+  return { promise, resolve: release };
+};
+const until = async (ready: () => boolean) => {
+  for (let index = 0; index < 200 && !ready(); index += 1) await new Promise((resolve) => setTimeout(resolve, 1));
+  assert.ok(ready(), '等待条件未在预期时间内成立');
 };
 
 test('未授权身份在前置拒绝，且零出站零写入', async () => {
@@ -136,6 +171,7 @@ test('未授权身份在前置拒绝，且零出站零写入', async () => {
   parity(await h.call('openid-stranger-000000000000', ['sample-1']), 'MEMBERSHIP');
   assert.equal(h.calls.length, 0);
   assert.equal(h.revision(), before);
+  assert.equal(h.quotaRevision(), 0, '前置拒绝不得占额度');
 });
 
 test('非寄样人查不到这一票，管理员可以；被拒绝的一方零出站', async () => {
@@ -159,7 +195,7 @@ test('归档样品与非样品编号都在出站前挡住', async () => {
   assert.equal(h.revision(), before);
 });
 
-test('缺运单号、未配置与没装入适配层都在出站前拒绝，不写库也不占额度', async () => {
+test('缺运单号、未配置、没装入适配层与没有额度存储都在出站前拒绝，不占额度', async () => {
   const numberless = harness({ seed: seedPayload({ numberless: true }) });
   parity(await numberless.call(buyer, ['sample-1']), 'NO_TRACKING');
   // 环境变量未被负责人开通：不给凭据就按「服务未开通」，绝不猜默认值
@@ -170,11 +206,14 @@ test('缺运单号、未配置与没装入适配层都在出站前拒绝，不�
   parity(await noModule.call(buyer, ['sample-1']), 'PROVIDER_NOT_CONFIGURED');
   const noTransport = harness({ omit: 'http' });
   parity(await noTransport.call(buyer, ['sample-1']), 'PROVIDER_NOT_CONFIGURED');
+  // 额度集合尚未开通时不注入额度存储：宁可报未开通，也不在没有额度保护时出站
+  const noQuota = harness({ omit: 'quotaStore' });
+  parity(await noQuota.call(buyer, ['sample-1']), 'PROVIDER_NOT_CONFIGURED');
 
-  for (const run of [numberless, unconfigured, noModule, noTransport]) {
+  for (const run of [numberless, unconfigured, noModule, noTransport, noQuota]) {
     assert.equal(run.calls.length, 0);
-    assert.equal(run.revision(), 1, '前置拒绝不得写库');
-    assert.equal(run.quota(), undefined, '前置拒绝不得占额度');
+    assert.equal(run.revision(), 1, '前置拒绝不得写仓库文档');
+    assert.equal(run.quotaRevision(), 0, '前置拒绝不得占额度');
   }
 });
 
@@ -184,10 +223,12 @@ test('运单要求面单核验但页面没有采集渠道时，前置拒绝且�
   parity(await h.call(buyer, ['sample-1']), 'VERIFICATION_REQUIRED');
   assert.equal(h.calls.length, 0);
   assert.equal(h.revision(), before, '前置拒绝不该写库');
+  assert.equal(h.quotaRevision(), 0, '前置拒绝不该占额度');
 });
 
-test('成功查询带回来源、状态、查询时间与轨迹，并落下同票租约', async () => {
+test('成功查询带回来源、状态、查询时间与轨迹，额度只写独立文档', async () => {
   const h = harness();
+  const before = h.revision();
   const result = await h.call(buyer, ['sample-1']);
   assert.equal(result.ok, true);
   const data = result.data || {};
@@ -204,9 +245,14 @@ test('成功查询带回来源、状态、查询时间与轨迹，并落下同�
   assert.ok(!JSON.stringify(data).includes('13800001234'), '轨迹文本必须脱敏');
   assert.equal(h.calls.length, 1);
   assert.ok(h.calls[0].body.includes('YT0000000000000'), '出站请求带的是真实运单号');
+  // 限流状态在独立的额度文档里：仓库文档既不涨 revision，也不出现 trackingQuota
+  assert.equal(h.revision(), before, '查询不得写仓库文档，否则会与仓储写入抢 CAS');
+  assert.equal(JSON.parse(String(h.doc().payload)).trackingQuota, undefined);
+  assert.equal(h.quotaRevision(), 1);
   const quota = h.quota();
   assert.deepEqual(Object.keys(quota.leases), ['parcel-101']);
   assert.deepEqual(quota.members['buyer-1'], { from: quota.members['buyer-1'].from, count: 1 });
+  assert.equal(quota.provider.dayCount, 1);
   // 诊断走脱敏字段：单号只以掩码形式进日志
   const diagnostic = h.reports.find((entry) => entry.stage === 'tracking_query');
   assert.ok(diagnostic);
@@ -221,7 +267,8 @@ test('同票并发：两个实例只有一个出站，另一个拿到限流与�
   assert.equal(blocked.code, 'RATE_LIMITED');
   assert.ok(Number(blocked.retryAfterSeconds) > 0, '限流回包要告诉页面还要等多久');
   assert.equal(h.calls.length, 1, '并发时第二个请求不得出站');
-  assert.equal(h.revision(), 2, '只落一次租约');
+  assert.equal(h.quotaRevision(), 1, '只落一次租约');
+  assert.equal(h.revision(), 1, '并发查询也不碰仓库文档');
 });
 
 test('冷却期内重复点击零出站，冷却到期后可再查', async () => {
@@ -232,9 +279,9 @@ test('冷却期内重复点击零出站，冷却到期后可再查', async () =>
   assert.equal(h.calls.length, 1);
 
   // 把租约推到已过期，等价于等满 30 分钟；不靠改动实现里的时钟
-  const payload = JSON.parse(String(h.doc().payload));
-  payload.trackingQuota.leases['parcel-101'].until = Date.now() - 1;
-  h.doc().payload = JSON.stringify(payload);
+  const quota = h.quota();
+  quota.leases['parcel-101'].until = Date.now() - 1;
+  h.quotaStore.write(quota);
   const retried = await h.call(buyer, ['sample-1']);
   assert.equal(retried.ok, true);
   assert.equal(h.calls.length, 2);
@@ -283,4 +330,121 @@ test('成员窗口打满后限流，同票租约之外还有一层总量控制',
   const blocked = await h.call(buyer, [`sample-${limit + 1}`]);
   assert.equal(blocked.code, 'RATE_LIMITED');
   assert.equal(h.calls.length, limit, '被限额挡住的那次不得出站');
+});
+
+// 复审复现 1：容量到顶原来会淘汰仍有效的租约与成员窗口，于是同票冷却与成员限额都被绕过。
+test('额度容量到顶时拒绝出站，仍有效的租约不被淘汰', async () => {
+  const quota = tracking.createMemoryQuotaStore();
+  const seeded = tracking.readTrackingQuota(undefined);
+  for (let index = 0; index < tracking.LIMITS.maxLeases; index += 1) {
+    // 用不与样品包裹重名的票标识，确保被拒的原因是容量而不是同票冷却
+    seeded.leases[`busy-ticket-${index}`] = { until: Date.now() + 60 * 60 * 1000 };
+  }
+  quota.write(seeded);
+  const h = harness({ quota });
+  const before = h.quotaRevision();
+  const result = await h.call(buyer, ['sample-1']);
+  parity(result, 'CAPACITY');
+  assert.equal(h.calls.length, 0, '容量不足时不得出站');
+  assert.equal(h.quotaRevision(), before, '容量不足时不得改写额度文档');
+  assert.ok(h.quota().leases['parcel-101'] === undefined);
+  assert.ok(h.quota().leases['busy-ticket-0'], '仍有效的租约必须保留');
+  assert.equal(h.revision(), 1);
+});
+
+// 复审复现的另一半：容量到顶时仍有效的同票租约继续挡住重复查询（原实现会把它淘汰再放行一次）
+test('额度容量到顶时，仍在冷却的同票依旧返回限流而不是重新出站', async () => {
+  const quota = tracking.createMemoryQuotaStore();
+  const seeded = tracking.readTrackingQuota(undefined);
+  seeded.leases['parcel-101'] = { until: Date.now() + 30 * 60 * 1000 };
+  for (let index = 0; index < tracking.LIMITS.maxLeases - 1; index += 1) {
+    seeded.leases[`busy-ticket-${index}`] = { until: Date.now() + 60 * 60 * 1000 };
+  }
+  quota.write(seeded);
+  const h = harness({ quota });
+  const result = await h.call(buyer, ['sample-1']);
+  parity(result, 'RATE_LIMITED');
+  assert.ok(Number(result.retryAfterSeconds) > 0);
+  assert.equal(h.calls.length, 0);
+});
+
+test('额度存储读写异常时拒绝出站，不写仓库文档', async () => {
+  const h = harness();
+  h.quotaStore.read = async () => { throw new Error('collection unavailable'); };
+  const before = h.quotaRevision();
+  parity(await h.call(buyer, ['sample-1']), 'LIMITER_UNAVAILABLE');
+  assert.equal(h.calls.length, 0, '存储异常时不得出站');
+  assert.equal(h.quotaRevision(), before);
+  assert.equal(h.revision(), 1);
+
+  const commitFails = harness();
+  commitFails.quotaStore.commit = async () => { throw new Error('write conflict'); };
+  parity(await commitFails.call(buyer, ['sample-1']), 'LIMITER_UNAVAILABLE');
+  assert.equal(commitFails.calls.length, 0);
+});
+
+test('供应商日总额度可配置且原子执行：到顶后换票换人都拒绝出站', async () => {
+  const h = harness({
+    env: { ...ENV, SENCHE_TRACKING_PROVIDER_DAILY_LIMIT: '1' },
+    seed: seedPayload({ tickets: ['YT0000000000001', 'YT0000000000002'] }),
+  });
+  assert.equal((await h.call(buyer, ['sample-1'])).ok, true);
+  const blocked = await h.call(admin, ['sample-2']);
+  parity(blocked, 'PROVIDER_QUOTA');
+  assert.equal(h.calls.length, 1, '额度到顶后不得再出站');
+  assert.equal(h.quota().provider.dayCount, 1);
+});
+
+// 复审复现 2：出站期间成员被停用、包裹被交接或换票，原来仍会把旧回包返回给调用方。
+test('出站期间成员被停用：丢弃回包并返回 MEMBERSHIP，已用额度保留', async () => {
+  const provider = deferred();
+  const h = harness({ http: () => provider.promise });
+  const pending = h.call(buyer, ['sample-1']);
+  await until(() => h.calls.length === 1);
+  h.mutate((payload) => { payload.state.users.find((user) => user.id === 'buyer-1')!.active = false; });
+  provider.resolve({ status: 200, body: JSON.stringify(DELIVERED) });
+  const result = await pending;
+  parity(result, 'MEMBERSHIP');
+  assert.equal(h.calls.length, 1);
+  // 额度不退：那次已经出站，可能已计费；退额度等于给被撤权账号免费重试
+  assert.deepEqual(Object.keys(h.quota().leases), ['parcel-101']);
+});
+
+test('出站期间包裹被交接：丢弃回包，已用额度保留', async () => {
+  const provider = deferred();
+  const h = harness({ http: () => provider.promise });
+  const pending = h.call(buyer, ['sample-1']);
+  await until(() => h.calls.length === 1);
+  h.mutate((payload) => { payload.state.samples[0].handoverPending = true; });
+  provider.resolve({ status: 200, body: JSON.stringify(DELIVERED) });
+  parity(await pending, 'REJECTED');
+  assert.deepEqual(Object.keys(h.quota().leases), ['parcel-101']);
+});
+
+test('出站期间运单被换掉：丢弃旧票回包', async () => {
+  const provider = deferred();
+  const h = harness({ http: () => provider.promise });
+  const pending = h.call(buyer, ['sample-1']);
+  await until(() => h.calls.length === 1);
+  h.mutate((payload) => {
+    payload.state.samples[0].trackingNo = 'YT9999999999999';
+    payload.state.parcels[0].trackingNo = 'YT9999999999999';
+  });
+  provider.resolve({ status: 200, body: JSON.stringify(DELIVERED) });
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'REJECTED', '换票后的旧回包不得落到当前运单上');
+  // 旧票的租约仍在，页面对旧票重试会被冷却挡住
+  assert.deepEqual(Object.keys(h.quota().leases), ['parcel-101']);
+});
+
+test('出站期间被撤权时，连失败回包也要按最新权限丢弃', async () => {
+  const provider = deferred();
+  const h = harness({ http: () => provider.promise });
+  const pending = h.call(buyer, ['sample-1']);
+  await until(() => h.calls.length === 1);
+  h.mutate((payload) => { payload.state.samples[0].handoverPending = true; });
+  provider.resolve({ status: 502, body: 'upstream exploded' });
+  parity(await pending, 'REJECTED');
+  assert.equal(h.calls.length, 1);
 });

@@ -1,6 +1,6 @@
 # 物流查询适配层（CDPF-26）
 
-**状态：联调未通过。** 已分两批交付：离线适配层（第一批，已合入 `main`，merge commit `6455c29`）与详情页主动查询接线（第二批）。两批都用合成数据验证，没有获授权的供应商凭据，也没有可对照的真实运单。未部署、未开通付费能力、未申请云资源、未调用任何供应商接口。
+**状态：联调未通过。** 已分两批交付：离线适配层（第一批，已合入 `main`，merge commit `6455c29`）与详情页主动查询接线（第二批，草稿 PR，含第三轮复审修订）。两批都用合成数据验证，没有获授权的供应商凭据，也没有可对照的真实运单。未部署、未开通付费能力、未申请或变更任何云资源（额度集合尚未创建）、未调用任何供应商接口。
 
 ## 交付范围
 
@@ -16,15 +16,16 @@
 | `cloudfunctions/sencheWarehouse/tracking/config.ts` | 服务端环境变量读取与超时时长限制 |
 | `cloudfunctions/sencheWarehouse/tracking/request.ts` | 物流请求层：出站、超时、HTTP 状态检查、JSON 解码、传输错误映射 |
 | `cloudfunctions/sencheWarehouse/tracking/query.ts` | 查询编排：运单校验、渠道选择、领域结果组装 |
-| `cloudfunctions/sencheWarehouse/tracking/limiter.ts` | 跨实例额度与同票租约：纯函数，状态随仓库文档 CAS 提交（第二批） |
+| `cloudfunctions/sencheWarehouse/tracking/limiter.ts` | 跨实例额度与同票租约的纯函数判定：窗口、冷却、容量、供应商总额度（第二批，第三轮修订） |
+| `cloudfunctions/sencheWarehouse/tracking/quota-store.ts` | 独立额度文档的放行流程与本地替身：读快照 → 判定 → revision CAS 提交（第三轮新增） |
 | `cloudfunctions/sencheWarehouse/tracking/providers/kuaidi100.ts` | 快递100 适配器：签名、请求体、响应解析 |
 | `cloudfunctions/sencheWarehouse/tracking/providers/kdniao.ts` | 快递鸟 8002 适配器：签名、请求体、响应解析 |
 | `tools/tsconfig.tracking.json` | 适配层、回归用例与打包脚本的类型检查工程（`noEmit`） |
 | `tools/tsconfig.tracking-package.json` | 打包工程：编译成 CommonJS 到 `build/`，不入库 |
 | `scripts/build-tracking.mts` | 打包入口：编译、组装临时函数包、用合成夹具冒烟 |
 | `tests/tracking-adapter.test.ts` | 20 项离线回归（适配层：契约、签名、状态、轨迹归一化、失败分类） |
-| `tests/tracking-quota.test.ts` | 8 项离线回归（额度与租约：窗口、冷却、上限、坏记录容错） |
-| `tests/tracking-integration.test.ts` | 11 项离线回归（接线：鉴权、零出站、同票并发、重试、脱敏） |
+| `tests/tracking-quota.test.ts` | 16 项离线回归（额度与租约：窗口、冷却、坏记录容错、容量失败关闭、供应商总额度、独立文档 CAS） |
+| `tests/tracking-integration.test.ts` | 19 项离线回归（接线：鉴权、零出站、独立额度文档、同票并发、容量与存储异常、回包前复核、脱敏） |
 | `tests/fixtures/tracking/*.json` | 7 份脱敏合成夹具 |
 
 `handler.js`、`index.js`、页面与 `services/` 在第一批未改动；第二批把它们接上（见「详情页主动查询接线」）。`tools/package.json` 只新增 `build:tracking` 脚本并把 `typecheck` 扩到本模块；`.github/workflows/quality.yml` 增加一步打包冒烟，两项都只收紧检查，没有放宽任何规则。
@@ -124,15 +125,22 @@ const result = await queryTracking({ carrier, trackingNo }, { verification });
   → tracking/request.ts  注入的出站传输（index.js 的 sendJson）
 ```
 
-`handler.js` 在权限判定、解析出服务端样品之后调用：
+`handler.js` 在权限判定、解析出服务端样品之后依次做三件事：占额度、出站、回包前复核。
 
 ```js
-const admission = tracking.admitTrackingQuery({ quota, ticket, member: userId, now: Date.now() });
-if (!admission.admitted) return { ok: false, code: 'RATE_LIMITED', retryAfterSeconds: admission.retryAfterSeconds };
-data.trackingQuota = admission.quota;
-if (!await commit(doc.revision, JSON.stringify(data))) continue;  // 同票并发只有一个能赢
-return await runTrackingQuery(config, carrier, trackingNo);
+const resolved = trackingTarget(data, identity, sampleId);          // 鉴权 / 可见范围 / 运单 / 票
+if (resolved.error) return resolved.error;
+const reservation = await tracking.reserveQuota({                    // 独立额度文档的 CAS
+  store: quotaStore, ticket, member: userId, now: Date.now(), limits: tracking.readLimits(env),
+});
+if (!reservation.admitted) return rejectByReservation(reservation);  // RATE_LIMITED / PROVIDER_QUOTA / CAPACITY / LIMITER_UNAVAILABLE
+const reply = await runTrackingQuery(config, carrier, trackingNo);   // 一次出站，不自动重试
+const rechecked = trackingTarget(JSON.parse((await read()).payload), identity, sampleId);
+if (rechecked.error || 票 / 承运商 / 运单变了) return 丢弃回包;       // 已用额度不归还
+return reply;
 ```
+
+`trackingTarget` 是出站前与回包前共用的同一份判定，两次都按各自时刻的最新文档计算。
 
 ### 服务端鉴权与可见范围
 
@@ -148,23 +156,51 @@ return await runTrackingQuery(config, carrier, trackingNo);
 | 未启用、供应商未知或缺凭据；或部署包未装入适配层 | `PROVIDER_NOT_CONFIGURED` | `config.ts` 与受控 require |
 | 承运商未登记（含「其他快递」） | `UNSUPPORTED_CARRIER` | `carriers.ts` 的映射表 |
 | 承运商要求面单核验字段 | `VERIFICATION_REQUIRED` | 同表；页面尚无采集授权与入口 |
+| 额度集合未开通（未注入额度存储） | `PROVIDER_NOT_CONFIGURED` | `index.js` 的 `SENCHE_TRACKING_QUOTA_COLLECTION`；缺省不注入，宁可报未开通也不裸奔 |
+| 额度存储读/写异常、快照形状不对、CAS 重试耗尽 | `LIMITER_UNAVAILABLE` | `quota-store.ts`；零出站、零写入 |
+| 额度条目或额度文档字节到顶 | `CAPACITY` | `limiter.ts` / `quota-store.ts`；不淘汰仍有效的记录 |
+| 供应商日/月总额度到顶 | `PROVIDER_QUOTA` | `SENCHE_TRACKING_PROVIDER_DAILY_LIMIT` / `_MONTHLY_LIMIT` |
 
 承运商与核验字段在落租约之前就用适配层的 `resolveCarrier` 判一次：适配层也会拒，但那已经写掉一次租约，用户补齐信息后会被自己的租约挡半小时。映射表仍只有 `carriers.ts` 一份。
 
-### 跨实例限流
+### 跨实例限流（独立额度文档）
 
-状态存在仓库文档的 `trackingQuota` 里，与其它写入共用同一次 `commit(revision, payload)` CAS，因此**每个实例读到的是同一份额度**，不需要额外集合、分布式锁或新的云端资源。
+限流状态不在仓库文档里，而在**独立集合的独立额度文档**中。这是方案评审稿第 3 条的原意（「限流记录放在仅服务端可读写的集合，供应商调用在原仓库文档的提交及冲突重试循环之外执行」）。`tracking/quota-store.ts` 定义契约，`index.js` 用云数据库实现，本机回归与打包冒烟用 `createMemoryQuotaStore()` 替身验证：
+
+```text
+read()                  → { revision, quota }   只读这一份小文档
+commit(revision, quota) → boolean               同一份文档的 revision CAS
+```
+
+一次放行 = 读快照 → `limiter.ts` 纯函数判定 → CAS 提交；提交返回 false 说明另一个实例抢先，重读重判（最多 3 次）。仓储写入完全不受影响：查询既不提交仓库文档，也不推进它的 `revision`。
 
 | 限额 | 值 | 依据 |
 | --- | --- | --- |
 | 同票冷却（`ticketCooldownMs`） | 30 分钟 | 快递100 公开要求「同一单号查询间隔至少半小时」 |
 | 成员窗口（`memberWindowMs` / `memberWindowCount`） | 10 分钟 / 10 次 | 首期设计限额，兜住单账号调用量 |
-| 保留条目（`maxLeases` / `maxMembers`） | 60 / 200 | 兜住文档体积，超出按最接近到期的先丢 |
+| 租约/成员条目上限（`maxLeases` / `maxMembers`） | 2000 / 5000 | 只兜住额度文档体积；满了**拒绝新的**，不淘汰仍有效的 |
+| 额度文档字节上限（`maxQuotaBytes`） | 256 KiB | 提交前判定，超出即 `CAPACITY` |
+| 供应商日/月总额度（`providerDailyLimit` / `providerMonthlyLimit`） | 默认 0（仅计数），按套餐用 `SENCHE_TRACKING_PROVIDER_DAILY_LIMIT` / `SENCHE_TRACKING_PROVIDER_MONTHLY_LIMIT` 打开 | 与租约、成员窗口在同一次 CAS 里递增，跨日/跨月各自归零 |
 
+- **容量不足一律拒绝出站，不淘汰仍有效的记录。** 上一版在 60 条租约 / 200 个成员时删除「最接近到期」的条目，被复审复现为同票冷却与成员窗口一起失效（61 个成员各查一票后，第一票又能再出站一次，累计 62 次出站）。现在条目满了就是 `CAPACITY`，已有租约与窗口原样保留到自然到期。
+- **存储异常停止出站。** `read`/`commit` 抛错、快照 `revision` 形状不对、CAS 重试耗尽都返回 `LIMITER_UNAVAILABLE`，零出站、零写入；额度集合未开通（`SENCHE_TRACKING_QUOTA_COLLECTION` 未配置）时根本不注入存储，按 `PROVIDER_NOT_CONFIGURED` 处理，不会静默跳过限流。
+- **供应商总额度是预留但可执行的。** 计数一直在写（`provider.dayCount` / `provider.monthCount`），配置环境变量后到顶即 `PROVIDER_QUOTA`；因为与租约、成员窗口在同一次 CAS 里递增，不会出现「两个实例各自读到余额都够」的超发。
 - 租约键是包裹（`parcelId`），不是样品：同一包裹的两个样品共用一张票，也共用一条冷却。
-- 只有放行才写文档：被限流或前置拒绝的请求既不占用额度，也不延长已有冷却。
-- 上游失败（超时、非 200、全无效轨迹）**保留租约**：那一次已经出站、可能已计费，不能让页面按钮变成免费重试。
-- 文档里的额度记录按形状容错：坏条目按不存在处理，宁可多放一次也不把坏值当有效租约。
+- 只有放行才写额度文档：被限流、被容量挡住或前置拒绝的请求既不占用额度，也不延长已有冷却。
+- 上游失败（超时、非 200、全无效轨迹）**保留租约**：那一次已经出站、可能已计费，不能让页面按钮变成免费重试；出站后被撤权、交接或换票而丢弃回包时同样**不归还额度**。
+- 额度记录按形状容错：坏条目按不存在处理，宁可多放一次也不把坏值当成有效租约。
+
+#### 为什么从仓库文档搬出来：容量与 CAS 竞争
+
+| 维度 | 仓库文档（上一版） | 独立额度文档（本版） |
+| --- | --- | --- |
+| 写入粒度 | 每次放行重写整份仓库 payload（样品、类型、包裹、核收、建档记录……）并推进 `revision` | 只写一份只有租约 / 成员 / 供应商计数的文档 |
+| 与仓储写入的关系 | 与样品、建档、发码共用同一份文档的 CAS：查询高峰会让并发仓储写入落到 `continue` 重试，反之亦然 | 两类写入互不干涉，仓储写入的 CAS 竞争面不变 |
+| 容量占用 | 额度条目挤占仓库文档 384 KiB 预算，满载时会让无关的仓储写入拿到 `CAPACITY` | 额度体积只压在 `maxQuotaBytes` 上，与仓储容量无关 |
+| 原子性 | 与仓库写入同一次提交，天然原子 | 同一份额度文档的 revision CAS，同样原子；冲突只在本能力内部重试 |
+| 代价 | — | 多一个集合（仅服务端可读写）；需要一次云端资源开通（待授权） |
+
+仓库文档侧没有留下任何额度痕迹：查询不写仓库文档，`trackingQuota` 字段已移除。
 
 ### 页面展示
 
@@ -172,7 +208,7 @@ return await runTrackingQuery(config, carrier, trackingNo);
 
 - **快递状态（承运商）**：`statusLabel`、查询时间、最近物流更新、轨迹列表，并标出「数据来源：供应商实时查询」。只在用户点「查询物流」时出站，页面不缓存、不回落示例轨迹；失败时清掉上一次结果并展示固定文案与 `retryAfterSeconds`。
 - **仓储核收（本仓入库）**：原有的待核收/已入库时间线。快递 `delivered` 不写 `samples.status`，签收也不进仓储时间线。
-- 换票、失去可见范围或重新进入详情后，与当次运单不对应的旧轨迹会被清掉，不跟新票同屏。
+- 换票、失去可见范围或重新进入详情后，与当次运单不对应的旧轨迹会被清掉，不跟新票同屏。页面还给每次查询领一个代次：刷新时若当前票（承运商 + 运单号 + 可见范围）已变或已失权，代次递增让在途请求作废，成功与失败回包都要先过这一关，旧错误提示也不会落到新票上。
 
 本地原型（`services/mock-api.js`）没有凭据，直接报「物流服务尚未开通」，不返回本地或示例轨迹。
 
@@ -251,6 +287,20 @@ return await runTrackingQuery(config, carrier, trackingNo);
 
 `report(stage, fields)` 只上报白名单字段：`provider`、`carrier`、掩码后的 `trackingNo`、`requestId`、`outcome`、`status`、`code`、`providerCode`、`eventCount`、`durationMs`。不含原始报文、核验手机号、供应商文案、完整单号。`report` 自身抛错不影响查询结果。
 
+## 独立复审阻断项与修订（第 3 轮）
+
+复审在 `e822ca2` 上用合成数据与本地替身复现了三组问题，均为合入阻断。修订与对应回归：
+
+| 阻断 | 复现 | 修订 | 回归用例 |
+| --- | --- | --- | --- |
+| 容量上限会淘汰仍有效的限流状态 | 61 个成员各查一票后再查第一票，实际 `ok=true`、累计 62 次出站；200 个打满窗口的成员再加第 201 个，最早成员的窗口被淘汰后又放行 | 条目满了改为失败关闭（`CAPACITY`），只清真正过期的条目；上限随额度文档独立提到 2000 / 5000，并加 `maxQuotaBytes` 字节上限 | 「租约容量到顶后拒绝新的，仍有效的租约一条都不淘汰」「成员窗口容量到顶后只拒绝新成员」「额度容量到顶时拒绝出站…」「额度容量到顶时，仍在冷却的同票依旧返回限流」 |
+| 没有供应商总额度，无法执行套餐额度 | 同一窗口内 200 成员 × 10 次可放行 2000 次，只保留 60 条租约 | 额度文档里增加 `provider.dayCount` / `monthCount`，与租约、成员窗口同一次 CAS 递增；日/月上限由 `SENCHE_TRACKING_PROVIDER_DAILY_LIMIT` / `_MONTHLY_LIMIT` 配置，默认只计数 | 「供应商总额度可配置…跨日与跨月各自归零」「供应商日总额度可配置且原子执行」「供应商额度在独立文档里原子累计」 |
+| 仓库文档承载额度：容量与 CAS 竞争 | 额度增长使仓库文档超过 384 KiB 时所有仓储写入都可能拿到 `CAPACITY`；每次放行重写整份 payload 并推进 revision | 额度搬到独立集合文档（回到方案稿的独立服务端限流存储），仓库文档侧不再出现 `trackingQuota` | 「成功查询…额度只写独立文档」（断言仓库 revision 不变、无 `trackingQuota`）、「同票并发…」（额度文档 revision 1） |
+| 出站期间撤权 / 交接 / 换票仍返回旧结果 | 延迟假供应商下把成员停用、置 `handoverPending`、替换运单号，三种情况均返回 `ok=true` | 回包前用同一份 `trackingTarget` 按最新文档复核，失效结果丢弃；已用额度保留 | 「出站期间成员被停用…」「出站期间包裹被交接…」「出站期间运单被换掉…」「出站期间被撤权时，连失败回包也要按最新权限丢弃」 |
+| 页面在换票或失权后仍写入在途回包 | 换票后旧结果显示在新运单旁；交接失权、成员停用后旧结果仍写回 `data.tracking` | 页面按查询代次 + 当前票（承运商 / 运单号 / 可见范围）核对，成功与失败回包都要过这一关；刷新时票变了就作废在途请求并解锁按钮 | 「an in-flight courier reply cannot land…after the ticket changes」「…dropped when handover removes the visible range」「…dropped when the member is revoked」「a late failure after the ticket changes…」「refreshing the same ticket keeps the in-flight query」 |
+
+复审附带的 12 项复现脚本（`review-e822-extra.test.js`）没有被直接放进仓库：其中的用例按上面的归属改写进 `tests/tracking-quota.test.ts`、`tests/tracking-integration.test.ts`、`tests/pages.test.js`，走各自套件已有的替身与断言风格，避免再引入一份只在特定 SHA 上成立的临时文件。
+
 ## 测试
 
 ```sh
@@ -259,14 +309,14 @@ node --test tests/tracking-adapter.test.ts # 只跑适配层
 node --test tests/tracking-quota.test.ts tests/tracking-integration.test.ts  # 只跑额度与接线
 ```
 
-`sh scripts/test-business.sh` 全量业务回归在本机（macOS，Node 24.18.0，已装 `tools/` 依赖）**277 项、277 通过、0 失败、0 跳过**；未装 `tools/` 依赖时，`tests/sample-qr.test.ts` 里需要参考解码器的 2 项会跳过（与物流无关）。其中：
+`sh scripts/test-business.sh` 全量业务回归在本机（macOS，Node 24.18.0，已装 `tools/` 依赖）**298 项、298 通过、0 失败、0 跳过**；未装 `tools/` 依赖时，`tests/sample-qr.test.ts` 里需要参考解码器的 2 项会跳过（与物流无关）。其中：
 
 - `tests/tracking-adapter.test.ts` 20 项（适配层：契约、签名、状态、轨迹归一化、失败分类）。
-- `tests/tracking-quota.test.ts` 8 项（额度与租约：窗口、冷却、上限、坏记录容错、拒绝不改状态）。
-- `tests/tracking-integration.test.ts` 11 项（接线：鉴权与可见范围、零出站零写入、同票并发、冷却与重试、失败归类、回包与诊断脱敏）。
-- `tests/pages.test.js` 新增 3 项（快递签收与仓储核收分开展示、失败不回落旧结果、本地原型明确报未开通）。
+- `tests/tracking-quota.test.ts` 16 项（额度与租约：窗口、冷却、坏记录容错、容量失败关闭、供应商总额度、独立额度文档的 CAS 与故障注入）。
+- `tests/tracking-integration.test.ts` 19 项（接线：鉴权与可见范围、零出站零写入、仓库文档零写入、独立额度文档、同票并发、容量与存储异常、供应商额度、回包前复核、失败归类、回包与诊断脱敏）。
+- `tests/pages.test.js` 新增 8 项（快递签收与仓储核收分开展示、失败不回落旧结果、本地原型明确报未开通、换票 / 失权 / 停用 / 迟到失败四种在途作废、同票刷新不作废）。
 
-接线批次全部用在 `handler.js` 上注入的假供应商（假的 `http` 传输）跑，没有真实出站；同一票的并发用例是两个 handler 实例共用一份文档，验证只有一个能提交租约、只有一次出站。
+接线批次全部用在 `handler.js` 上注入的假供应商（假的 `http` 传输）与内存额度替身（`createMemoryQuotaStore()`，与集合实现同一 `read`/`commit` 契约）跑，没有真实出站、没有真实集合写入；同一票的并发用例是两个 handler 实例共用一份额度替身，验证只有一个能提交租约、只有一次出站，且仓库文档 revision 不变。
 
 | 夹具 | 验证点 |
 | --- | --- |
@@ -282,7 +332,7 @@ node --test tests/tracking-quota.test.ts tests/tracking-integration.test.ts  # �
 
 复审修订的三组回包（明确无轨迹、轨迹全部无效、部分有效）直接用合成报文写在用例里，不新增夹具文件：快递100 用 `state` + `data[].ftime`，快递鸟用 `Success` + `Traces[].AcceptTime`；同一包裹在三种回包下的请求体逐字节相等，且签名值与请求体里的签发输入对得上（快递100 `MD5(param+key+customer)`，快递鸟 `Base64(MD5(RequestData+AppKey))`）。
 
-未覆盖（无法离线验证）：真实供应商响应形态、签名是否被供应商接受、`index.js` 里的 https 传输本身（体积上限、不跟随重定向只在代码层面对齐，未用真实连接跑过）、云函数目标运行时的实际加载，以及查询过程中被撤权的时序。
+未覆盖（无法离线验证）：真实供应商响应形态、签名是否被供应商接受、`index.js` 里的 https 传输本身（体积上限、不跟随重定向只在代码层面完成对齐，未用真实连接跑过）、云函数目标运行时的实际加载、`index.js` 里云数据库版额度存储（只在本地替身上验证了同一契约），以及真实环境中的集合权限与并发写冲突率。
 
 ## 真实联调缺项
 
@@ -295,17 +345,17 @@ node --test tests/tracking-quota.test.ts tests/tracking-integration.test.ts  # �
 5. 签名口径沙箱核对：快递100 对 `param` 原文签名（与代码一致，仍需沙箱复核）；快递鸟 8002 公开文档写的是「请求内容(未编码)」，现实现按其 Demo 的常见写法签 URL 编码后的 `RequestData`，**两种读法结果不同，未验证**。这是本轮新增的显式风险项，联调第一件事就是核对 `DataSign`。
 6. 状态码与「无结果」语义核对：快递100 `500` 判无轨迹、`404/600/601` 等其他返回码的归类，`state` 6/7/9–14 的归类，快递鸟 `Reason` 文案与 `ReasonCode` 取值。
 7. 出站网络：云函数出口地址、供应商域名与访问策略，是否需要固定出口或白名单。
-8. 限流参数：跨实例额度、同票租约与 `retryAfterSeconds` 已接线并用合成数据验证；快递100 的「同票半小时、24 小时 48 次」需按套餐确认，且 24 小时 48 次尚未单独计数。
+8. 限流参数与额度集合：跨实例额度、同票租约、供应商日/月总额度与 `retryAfterSeconds` 已接线并用本地替身验证；额度集合本身（`SENCHE_TRACKING_QUOTA_COLLECTION` 指向的集合、仅服务端读写权限）尚未开通，属云端资源变更，待授权后创建并在测试环境核对并发写冲突率。快递100 的「同票半小时、24 小时 48 次」需按套餐确认，确认后把日/月上限写进环境变量。
 9. 运行时：目标云函数 Node 版本未核实。本机只在 Node 24.18 上跑过源码与打包产物，编译目标是 ES2020/CommonJS；需在测试环境的实际运行时上重跑 `build:tracking` 冒烟，包括 `index.js` 的受控 `require('./tracking')` 是否解析到编译产物。
 10. 展示与口径：页面「快递状态」「查询时间」「最近物流更新」已接在详情页，但未与真实轨迹对照，也未与 CDPF-15、CDPF-19 做同一票的联验。
-11. 权限与隔离：越权零出站、归档与非寄样人拒绝已用合成数据覆盖；查询过程中被撤权、以及目标环境的实际鉴权配置未验。
-12. 交付：部署授权、独立 PR 与 SHA、脱敏渠道对照记录。
+11. 权限与隔离：越权零出站、归档与非寄样人拒绝、查询过程中被撤权 / 交接 / 换票（回包丢弃、额度不归还）已用合成数据覆盖；目标环境的实际鉴权配置未验。
+12. 交付：部署授权、独立 PR 与 SHA、脱敏渠道对照记录。额度集合开通后只需配置集合名与文档名（`SENCHE_TRACKING_QUOTA_COLLECTION` / `SENCHE_TRACKING_QUOTA_DOCUMENT`），存储实现已在 `index.js` 就位。
 
 ## 与其它任务的边界
 
-- 第二批接入了 `cloudfunctions/sencheWarehouse/handler.js`（`queryTracking` 分支）、`index.js`（受控 `require('./tracking')` 与 https 传输）、`pages/sample-detail/`、`services/warehouse-api.js`、`services/mock-api.js`。`warehouse.js`、`membership.js` 与 `cloudbaserc.json` 仍未改，仓储口径与状态映射未动。
+- 第二批接入了 `cloudfunctions/sencheWarehouse/handler.js`（`queryTracking` 分支与回包前复核）、`index.js`（受控 `require('./tracking')`、https 传输与可选额度集合接线）、`pages/sample-detail/`、`services/warehouse-api.js`、`services/mock-api.js`。`warehouse.js`、`membership.js`、`cloudbaserc.json` 与创建集合的云端配置仍未改，仓储口径与状态映射未动。
 - 详情页的快递状态与仓储核收是两条口径：物流状态不写 `samples.status`，签收也不进仓储时间线。与 CDPF-15（仓储口径）、CDPF-19（详情入口）共同约定这一点。
 - 按 CDPF-28 的规则，新模块全部是 TypeScript，没有新增 JS 豁免、没有目录级例外；`tools/quality/legacy-javascript.json` 与 `baseline.json` 未改动，对 `handler.js` / `index.js` / 页面 / `services/` 的修改是对存量 JS 的修改，不新增受检路径。
 - 打包产物只在 `build/tracking-function/`，该目录被 `.gitignore` 覆盖；仓库里没有任何生成的 `.js`。
-- 回退方式：删掉 `handler.js` 的 `TRACKING_QUERY` 分支与 `index.js` 的 `tracking`／`http` 注入、页面与 `services/` 的相关行，即回到第一批的合适基线；适配层本身仍可独立存在（没接线时不会被任何入口调用）。
+- 回退方式：删掉 `handler.js` 的 `TRACKING_QUERY` 分支与 `index.js` 的 `tracking`／`http`／`quotaStore` 注入、页面与 `services/` 的相关行，即回到第一批的合适基线；适配层本身仍可独立存在（没接线时不会被任何入口调用）。额度集合尚未创建，因此没有需要清理的云端资源。
 - 供应商开通与真实运单联调仍待负责人授权，这两项未完成前不得把本功能当作验收通过。
