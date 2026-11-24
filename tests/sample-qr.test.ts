@@ -60,6 +60,7 @@ type QrRenderResult =
   | { status: 'failed'; reason: string; message: string };
 
 interface SampleQrData {
+  previewPath: string;
   status: 'empty' | 'ready' | 'failed';
   message: string;
   viewSize: number;
@@ -137,9 +138,10 @@ interface QrDecoderResult {
 type QrDecoder = (pixels: Uint8ClampedArray, width: number, height: number) => QrDecoderResult | null;
 
 // 仓库还没有小程序侧的 miniprogram-api-typings，这里只声明组件用到的全局成员。
+interface RasterCallbacks { success(result: { tempFilePath: string }): void; fail(error: unknown): void }
 interface WechatGlobals {
   Component?: (options: ComponentOptions) => void;
-  wx?: { getSystemInfoSync(): { pixelRatio: number } };
+  wx?: { getSystemInfoSync(): { pixelRatio: number }; canvasToTempFilePath(options: RasterCallbacks): void };
 }
 
 const test: TestRunner = require('node:test');
@@ -165,7 +167,7 @@ let registered: ComponentOptions | null = null;
 wechat.Component = (options: ComponentOptions) => {
   registered = options;
 };
-wechat.wx = { getSystemInfoSync: () => ({ pixelRatio: 2 }) };
+wechat.wx = { getSystemInfoSync: () => ({ pixelRatio: 2 }), canvasToTempFilePath: options => options.success({ tempFilePath: 'test-code.png' }) };
 const qr: SampleQrModule = require('../components/sample-qr/index.ts');
 
 // 解码验证依赖 tools 里的 jsQR；没有安装就跳过，不静默通过。
@@ -624,4 +626,25 @@ it('组件注册的就是导出的同一份定义', () => {
   assert.equal(registered, qr.componentOptions);
   assert.equal(registered.properties.payload.type, String);
   assert.equal(registered.properties.size.value, qr.DEFAULT_SIZE);
+});
+
+
+it('only exposes a raster from the current QR generation', () => {
+  const runtime = wechat.wx!;
+  const original = runtime.canvasToTempFilePath;
+  const queue: RasterCallbacks[] = [];
+  runtime.canvasToTempFilePath = options => queue.push(options);
+  try {
+    const { inst } = instance({ payload: 'first' });
+    inst.properties.payload = 'next';
+    inst.scheduleRender();
+    queue[0].success({ tempFilePath: 'stale.png' });
+    assert.equal(inst.data.previewPath, '');
+    queue[1].success({ tempFilePath: 'next.png' });
+    assert.equal(inst.data.previewPath, 'next.png');
+    inst.scheduleRender();
+    assert.equal(inst.data.previewPath, '');
+    queue[2].fail(new Error('failed'));
+    assert.equal(inst.data.status, 'failed');
+  } finally { runtime.canvasToTempFilePath = original; }
 });
