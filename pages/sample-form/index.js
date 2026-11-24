@@ -1,5 +1,6 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
+const { catalogOptions } = require('../../services/page-utils');
 const defaults = () => ({ typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
 const PHOTO_KINDS = ['样品实拍', '包装', '标签', '资质', '检测报告'];
 function photoSections(images, imageKinds, previews) {
@@ -106,6 +107,22 @@ function sameRound(page, round) {
   return (pending ? pending.requestId : (page.data.requestId || '')) === round.requestId;
 }
 
+// Preserve the rest of the draft across navigation. Never alter frozen fields of an
+// unresolved submission even if its category changes later.
+function updateDraftCategory(page, state) {
+  const id = page.data.form.categoryId;
+  if (!id || page.data.pending || !Array.isArray(state.categoryNodes)) return '';
+  const selected = state.categoryNodes.find(node => node.id === id);
+  if (!selected) {
+    const message = '原分类已删除，请重新选择分类';
+    page.setData({ 'form.categoryId': '', 'form.category': [], categoryLabel: '', error: message });
+    return message;
+  }
+  const label = selected.path.join(' / ');
+  if (label !== page.data.categoryLabel) page.setData({ 'form.category': selected.path, categoryLabel: label });
+  return '';
+}
+
 // 逐动作确认：每次发送与落地前重取快照。范围变化后整页作废并要求重进，不把新范围写回旧页面
 async function confirmScope(page, options = {}) {
   const confirmed = page.data.workspace;
@@ -128,7 +145,8 @@ async function confirmScope(page, options = {}) {
   // 停写只挡写入：核实与结束原号必须在停写期间照常可用，否则窗口内无法收敛
   const paused = Boolean(state.createPaused);
   if (paused !== page.data.createPaused) page.setData({ createPaused: paused });
-  return paused && options.writing ? PAUSE_HINT : '';
+  if (paused && options.writing) return PAUSE_HINT;
+  return options.writing ? updateDraftCategory(page, state) : '';
 }
 
 // 回包消费的唯一前置：回显本轮归属与兼容协议，消费时当前归属仍未变化，页面仍停在发出那一轮，终态形状可核对
@@ -479,7 +497,7 @@ async function preflight(page, fields) {
 }
 
 Page(guardPage({
-  data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryRanges: [], categoryIndexes: [0, 0], carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', failureDiagnostic: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
+  data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryLabel: '', carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', failureDiagnostic: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
   onLoad(options = {}) {
     // 退出后回包即失效：卸载标记参与页面有效性判断
     this.unloaded = false;
@@ -511,7 +529,6 @@ Page(guardPage({
       return;
     }
     if (this.unloaded) return;
-    this.categories = state.categories;
     let form = defaults();
     if (options.id) {
       if (!existing || !existing.sample.canEdit) { this.setData({ loading: false, offline: false, unavailable: true }); return; }
@@ -521,8 +538,12 @@ Page(guardPage({
       form = { ...form, ...draft };
     }
     if (this.unloaded) return;
-    const parent = Math.max(0, state.categories.findIndex((c) => c.name === form.category[0]));
-    const child = Math.max(0, state.categories[parent].children.indexOf(form.category[1]));
+    const nodes = catalogOptions(state);
+    const selected = form.categoryId ? nodes.find(node => node.id === form.categoryId)
+      : nodes.find(node => JSON.stringify(node.path) === JSON.stringify(form.category));
+    const lostSelection = !selected && Boolean(form.categoryId || form.category?.length);
+    form.category = selected ? selected.path : [];
+    form.categoryId = selected?.id || '';
     // 已归档或无权的档案不出现在可选列表；正在编辑的寄样仍显示它的原档案
     const usable = (state.types || []).filter((type) => type.selectable !== false || type.id === form.typeId);
     const label = (type) => `${type.name} · ${type.spec || '规格未登记'} · ${type.code}${type.archived ? '（已归档）' : ''}`;
@@ -542,7 +563,7 @@ Page(guardPage({
       photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
       pending: slot, pendingHint, createPaused: Boolean(state.createPaused), stale: false,
-      categoryRanges: [state.categories.map((c) => c.name), state.categories[parent].children], categoryIndexes: [parent, child],
+      categoryLabel: selected?.label || '', error: lostSelection ? '原分类已不可用，请重新选择' : '',
     });
     if (slot) await runAction(this, () => resolvePending(this));
   },
@@ -565,10 +586,24 @@ Page(guardPage({
   },
   markDirty() { this.dirty = true; wx.enableAlertBeforeUnload({ message: '样品资料尚未保存，确定离开吗？' }); },
   input(e) { const key = e.currentTarget.dataset.field; this.setData({ [`form.${key}`]: e.detail.value, error: '' }); this.markDirty(); },
-  categoryColumn(e) {
-    if (e.detail.column === 0) this.setData({ 'categoryRanges[1]': this.categories[e.detail.value].children, categoryIndexes: [e.detail.value, 0] });
+  onHide() { this.refreshCatalogOnReturn = true; },
+  async onShow() {
+    if (!this.refreshCatalogOnReturn || this.data.loading || this.data.offline || this.data.pending) return;
+    this.refreshCatalogOnReturn = false;
+    const state = await api.getSnapshot();
+    if (!this.unloaded && sameScope(state.workspace, this.data.workspace)) updateDraftCategory(this, state);
   },
-  categoryChange(e) { const [p, c] = e.detail.value; this.setData({ categoryIndexes: [p, c], 'form.category': [this.categories[p].name, this.categories[p].children[c]], error: '' }); this.markDirty(); },
+  openCategoryPicker() {
+    if (this.data.loading || this.data.offline) return;
+    wx.navigateTo({
+      url: '/pages/categories/index?mode=pick&id=' + encodeURIComponent(this.data.form.categoryId || ''),
+      events: { categoryPicked: node => {
+        if (this.unloaded) return;
+        this.setData({ 'form.category': node.path, 'form.categoryId': node.id, categoryLabel: node.label, error: '' });
+        this.markDirty();
+      } },
+    });
+  },
   carrierChange(e) { this.setData({ 'form.carrier': this.data.carriers[Number(e.detail.value)] }); this.markDirty(); },
   stepQuantity(event) {
     if (this.data.locked) return;
@@ -629,7 +664,7 @@ Page(guardPage({
   validate() {
     const form = this.data.form;
     if (!form.name.trim()) return '请填写样品名称';
-    if (form.category.length !== 2) return '请选择样品分类';
+    if (!Array.isArray(form.category) || !form.category.length) return '请选择样品分类';
     if (!Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1) return '寄样数量应为正整数';
     // 新建规格档案必须有可辨认规格：否则同名档案无法由人核对
     if (!this.data.id && this.data.intent === 'createNew' && !form.spec.trim()) return '请填写可辨认规格（如容量、尺寸或型号）';

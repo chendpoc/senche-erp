@@ -67,7 +67,7 @@
       <text class="name">{{sample.name}}</text>
       <text class="status {{sample.status}}">{{sample.statusLabel}}</text>
     </view>
-    <view class="brand">{{sample.brand || sample.supplier}} · {{sample.category[1]}}</view>
+    <view class="brand">{{sample.brand || sample.supplier}} · {{sample.category[sample.category.length - 1]}}</view>
     <view class="code">{{sample.code}}</view>
     <view class="bottom">
       <text>{{sample.ownerName}} · {{sample.quantity}} 件</text>
