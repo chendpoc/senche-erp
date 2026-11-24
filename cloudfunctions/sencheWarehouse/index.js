@@ -97,7 +97,27 @@ function sendJson({ url, method, body, contentType }) {
 let tracking = null;
 try { tracking = require('./tracking'); }
 catch (error) { console.error('senche.tracking.unavailable', error.code || error.name); }
+let exportService;
+try { exportService = require('./export'); }
+catch (error) { console.error('senche.export.unavailable', error.code || error.name); }
+const exportJournal = {
+  async read(key) {
+    const { data } = await collection().where({ _id: key }).limit(1).get();
+    return data[0] || null;
+  },
+  async insert(key, record) {
+    try {
+      await collection().add({ data: { _id: key, kind: 'sample-export', ...record } });
+      return record;
+    } catch (error) {
+      const found = await this.read(key);
+      if (!found) throw error;
+      return found;
+    }
+  },
+};
 const handler = createHandler({
+  exportService, exportJournal,
   demoRelease,
   tracking,
   http: sendJson,

@@ -99,7 +99,7 @@ const api = { isCloud: true };
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote', 'addSampleNote',
   'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'maintainCategory', 'getOrCreateSampleQr', 'queryTracking',
   'getSampleSheet',
-  'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate',
+  'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate', 'previewSampleExport', 'exportSamplesXlsx',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
 

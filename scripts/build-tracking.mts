@@ -142,9 +142,27 @@ if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE'
   fail(`冒烟失败：全部无效轨迹应归为 UPSTREAM_ERROR/NO_VALID_TRACE，实际 ${invalidCode || '未抛错'}/${invalidProviderCode}。`);
 }
 
-// 部署接线：index.js 用受控 require('./tracking') 装入编译产物，这里核对包内确实能解析到它；
-// 同时确认汇总出口在编译后仍带接线批次新增的额度函数（缺了就等于没接上限流）。
+// XLSX 的写入库与有界匹配器只部署在 FaaS，由工具锁文件固定版本。
+const exportDir = join(packageDir, 'export');
+execFileSync(process.execPath, [
+  tsc, '-p', join(root, 'tools', 'tsconfig.export-package.json'), '--outDir', exportDir,
+], { stdio: 'inherit' });
+const toolsRequire = createRequire(join(root, 'tools', 'package.json'));
+cpSync(toolsRequire.resolve('exceljs/dist/exceljs.min.js'), join(exportDir, 'exceljs.cjs'));
+cpSync(toolsRequire.resolve('re2js'), join(exportDir, 're2.cjs'));
+for (const library of ['exceljs', 're2js']) {
+  cpSync(join(root, 'tools', 'node_modules', library, 'LICENSE'), join(exportDir, library + '-LICENSE'));
+}
 const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
+const exportPackage = resolveFromIndex('./export');
+const exportDependencies = createRequire(join(exportDir, 'index.js'));
+if (typeof exportPackage.run !== 'function' ||
+    typeof exportDependencies('./exceljs.cjs').Workbook !== 'function' ||
+    !exportDependencies('./re2.cjs').RE2JS.compile('^杯$').matcher('杯').find()) {
+  fail('部署包中缺少 XLSX 生成或模式匹配组件。');
+}
+
+// 核对物流适配层和独立额度模块也能由函数入口加载。
 if (!resolveFromIndex.resolve('./tracking').endsWith(join('tracking', 'index.js'))) {
   fail('冒烟失败：部署包里的 index.js 解析不到编译后的 tracking 模块。');
 }
