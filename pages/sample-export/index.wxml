@@ -105,6 +105,7 @@
       />
     </view>
     <button
+      class="preview-action {{preview ? '' : 'primary'}}"
       bindtap="previewRows"
       loading="{{busy}}"
       disabled="{{busy}}"
