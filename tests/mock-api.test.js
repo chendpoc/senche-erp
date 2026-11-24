@@ -112,3 +112,57 @@ test('legacy short operation id replays with the old fingerprint algorithm', asy
   await assert.rejects(reloaded.receiveSamples([{ ...entries[0], quantity: 4, note: '改' }], 'legacy'));
   assert.equal((await reloaded.getSample(a.id)).units.length, 5);
 });
+
+test('edit audit keeps immutable before/after and historical role; confidential values follow current reader rights', async () => {
+  const h = harness();
+  await h.api.switchUser('buyer-lin');
+  const created = await h.api.saveSample(fields('AUDIT-1'));
+  let state = h.store.get(KEY);
+  state.userId = 'admin';
+  state.users.find((row) => row.id === 'admin').sensitiveView = true;
+  const { createWarehouseApi } = require('../cloudfunctions/sencheWarehouse/warehouse');
+  const api = createWarehouseApi(() => state, (candidate) => { state = candidate; });
+  await api.saveSample({name: '更新后的商品', cost: '100.25', contact:'专人联系方式'}, created.id);
+  const edit = (await api.getSample(created.id)).logs[0];
+  assert.equal(edit.actorRole, 'admin');
+  assert.equal(edit.sampleCode, created.code);
+  assert.deepEqual(edit.changes.find((v) => v.field === '样品名称'), { field:'样品名称', before:created.name, after:'更新后的商品' });
+  assert.equal(edit.changes.find((v) => v.field === '成本').after, '100.25');
+  await api.saveSample({name:'再次改名'}, created.id);
+  state.userId = 'buyer-lin';
+  for (const logs of [(await api.getSnapshot()).logs, (await api.getSample(created.id)).logs]) {
+    const original = logs.find((row) => row.id === edit.id);
+    assert.equal(original.sampleName, '更新后的商品');
+    assert.equal(original.changes.length, 1);
+    assert.ok(!JSON.stringify(original).includes('100.25'));
+    assert.ok(!JSON.stringify(original).includes('专人联系方式'));
+  }
+  state.userId = 'admin';
+  await api.deleteSample(created.id);
+  assert.ok((await api.getSnapshot()).logs.find((row) => row.id === edit.id).archived);
+  const sensitivity = state.users.find((row) => row.id === 'admin');
+  sensitivity.sensitiveView = false;
+  assert.equal((await api.getSample(created.id)).logs.find((row) => row.id === edit.id).changes.length,1);
+});
+
+test('physical scan audit checks reader and target in the transaction and deduplicates one scan attempt', async () => {
+  const h = harness(); await h.api.switchUser('buyer-lin');
+  const id = (await h.api.getSnapshot()).samples[0].id;
+  const scan = 'scan-preview-0000001';
+  await h.api.recordCameraScan('sample',id,'buyer-lin',scan);
+  await h.api.recordCameraScan('sample',id,'buyer-lin',scan);
+  await assert.rejects(h.api.recordCameraScan('shelf','shelf-a','buyer-lin',scan));
+  await assert.rejects(h.api.recordCameraScan('sample',id,'admin','scan-preview-0000002'));
+  await assert.rejects(h.api.recordCameraScan('shelf','missing','buyer-lin','scan-preview-0000003'));
+  await h.api.recordCameraScan('shelf','shelf-a','buyer-lin','scan-preview-0000004');
+  await h.api.switchUser('admin');
+  const logs = (await h.api.getSnapshot()).logs.filter((row) => row.detail === '相机识别');
+  assert.equal(logs.length,2);
+  assert.equal(logs[1].objectId,id);
+  assert.equal(logs[1].actorId,'buyer-lin');
+  assert.equal(logs[0].objectKind,'shelf');
+  assert.ok(!JSON.stringify(logs).includes('scan-preview'));
+  await h.api.deleteSample(id);
+  await h.api.switchUser('buyer-lin');
+  await assert.rejects(h.api.recordCameraScan('sample',id,'buyer-lin','scan-preview-0000005'));
+});

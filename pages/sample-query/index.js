@@ -1,5 +1,5 @@
 const warehouse = require('../../services/warehouse-api');
-const { sampleThumbnail } = require('../../services/page-utils');
+const { sampleThumbnail, cameraAttempt, recordResolvedScan } = require('../../services/page-utils');
 
 const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
 const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
@@ -230,6 +230,7 @@ Page({
   scanCode() {
     if (!this._scope || this.data.scanPending) return;
     const revision = ++this._scanRevision;
+    const attempt = cameraAttempt(this._scope.user.id);
     this.setData({ scanPending: true });
     wx.scanCode({
       onlyFromCamera: true,
@@ -237,7 +238,7 @@ Page({
       success: ({ result }) => {
         if (revision !== this._scanRevision) return;
         this.setData({ scanPending: false });
-        return this.resolveAndOpen(result);
+        return this.resolveAndOpen(result, attempt);
       },
       fail: (error) => {
         if (revision !== this._scanRevision) return;
@@ -249,7 +250,7 @@ Page({
     });
   },
 
-  async resolveAndOpen(raw) {
+  async resolveAndOpen(raw, attempt = null) {
     if (!this._scope || this.data.scanPending) return;
     const code = String(raw || '').trim();
     if (!code) {
@@ -262,7 +263,18 @@ Page({
     try {
       const result = isSampleQr && !SAMPLE_QR_FORMAT.test(code) ? null : await warehouse.resolveCode(code);
       if (revision !== this._scanRevision) return;
-      if (!this.applyResolved(result, isSampleQr)) wx.showToast({ title: '未找到可查看的记录', icon: 'none' });
+      const open = this.destinationFor(result, isSampleQr);
+      if (!open) { wx.showToast({ title: '未找到可查看的记录', icon: 'none' }); return; }
+      if (attempt) {
+        try { await recordResolvedScan(warehouse, attempt, result); }
+        catch (error) {
+          if (revision === this._scanRevision) wx.showToast({title: '扫码记录未确认，请重新扫码', icon: 'none'});
+          return;
+        }
+        if (revision !== this._scanRevision) return;
+      }
+      this.closeManual();
+      open();
     } catch (error) {
       if (revision !== this._scanRevision) return;
       if (['MEMBERSHIP', 'IDENTITY'].includes(error?.code)) {
@@ -275,33 +287,29 @@ Page({
     }
   },
 
-  applyResolved(result, isSampleQr) {
+  destinationFor(result, isSampleQr) {
     const scope = this._scope;
     if (!scope || !result) return false;
     if (isSampleQr) {
       const { kind, sampleId } = result;
       if (kind !== 'sample' || typeof sampleId !== 'string' || !sampleId.trim()) return false;
       // A newly registered sample may be missing from the current snapshot.
-      this.closeManual();
-      this.openDetail(sampleId);
-      return true;
+      return () => this.openDetail(sampleId);
     }
     if (result.kind === 'unit' || result.kind === 'sample') {
       const sample = scope.byId.get(result.sampleId);
       if (!sample || (result.kind === 'unit' && !unitsOf(sample).some((unit) => unit.id === result.unitId))) return false;
-      this.closeManual();
-      this.openDetail(sample.id, result.kind === 'unit' ? result.unitId : '');
-      return true;
+      return () => this.openDetail(sample.id, result.kind === 'unit' ? result.unitId : '');
     }
     const filter = result.kind;
     const id = filter === 'type' ? result.typeId : result.shelfId;
     const options = filter === 'type' ? scope.types : filter === 'shelf' ? scope.shelves : null;
     if (!options?.has(id) || !Array.isArray(result.samples)) return false;
-    this._filters = { ...emptyFilters(), [filter]: id };
-    this._scanScope = { filter, sampleIds: new Set(result.samples.map((sample) => sample.id)) };
-    this.closeManual();
-    this.renderResults();
-    return true;
+    return () => {
+      this._filters = { ...emptyFilters(), [filter]: id };
+      this._scanScope = { filter, sampleIds: new Set(result.samples.map((sample) => sample.id)) };
+      this.renderResults();
+    };
   },
 
   onCardTap(event) {

@@ -835,6 +835,22 @@ test('admin numbering settings apply to future records, keep existing labels and
     [{ field: '寄样编号前缀', before: 'SY', after: 'GH' }]);
 });
 
+test('a camera result has an independent idempotent audit command; resolving the sample token stays read only', async () => {
+  const {h,sample,member} = await qrWorld();
+  const {payload} = await h.run(buyer,'getOrCreateSampleQr',sample.id);
+  const before = h.doc().revision;
+  const resolved = await h.run(buyer,'resolveCode',payload);
+  assert.equal(h.doc().revision,before);
+  const args = [resolved.kind,resolved.sampleId,member.id,'scan-20261125-000001'];
+  await Promise.all([h.run(buyer,'recordCameraScan',...args), h.run(buyer,'recordCameraScan',...args)]);
+  const audit = (await h.run(admin,'getSnapshot')).logs.filter((x) => x.detail === '相机识别');
+  assert.equal(audit.length,1);
+  assert.equal(audit[0].actorId,member.id);
+  assert.equal(audit[0].sampleCode,sample.code);
+  assert.ok(!JSON.stringify(audit).includes(payload));
+  assert.equal((await h.raw(unknown,'recordCameraScan',args)).code,'MEMBERSHIP');
+});
+
 test('categories use stable IDs across hierarchy changes, guard in-use nodes and preserve historical names', async () => {
   const { h, sample } = await seed();
   // Old deployed rows used paths only. First mutation must recover their identities before a rename.
