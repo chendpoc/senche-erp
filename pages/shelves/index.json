@@ -1,6 +1,8 @@
 {
   "navigationStyle": "default",
   "navigationBarTitleText": "货架管理",
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black",
   "usingComponents": {
     "sample-qr": "/components/sample-qr/index",
     "t-popup": "tdesign-miniprogram/popup/popup"

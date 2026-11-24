@@ -1,6 +1,8 @@
 {
   "navigationStyle": "default",
   "navigationBarTitleText": "分类管理",
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black",
   "usingComponents": {
     "t-popup": "tdesign-miniprogram/popup/popup"
   }
