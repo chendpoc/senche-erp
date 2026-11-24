@@ -5,26 +5,28 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ESLint } from 'eslint';
-import { bootstrapScope, isQualitySource, sources } from './scope.mjs';
-import { checkTemplate } from './wxml.mjs';
+import config from './eslint.config.mts';
+import { addedJavaScript, bootstrapScope, isQualitySource, sources, type ReadSource, type Scope } from './scope.mts';
+import { checkTemplate } from './wxml.mts';
+
+type Baseline = Record<string, string>;
 
 const baselinePath = 'tools/quality/baseline.json';
 const scopePath = 'tools/quality/wxml-scope.json';
 const initialSource = '9e07c1bfeeef58a3bef5a1ce1b65c1a363654a49';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const gitRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trimEnd();
-const git = (args) => execFileSync('git', args, { cwd: gitRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-const readBlob = (ref, file) => git(['show', `${ref}:${file}`]);
-const hash = (source) => createHash('sha256').update(source).digest('hex');
+const git = (args: string[]) => execFileSync('git', args, { cwd: gitRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+const readBlob = (ref: string, file: string) => git(['show', `${ref}:${file}`]);
+const hash = (source: string) => createHash('sha256').update(source).digest('hex');
 
-const paths = (list) => new Set(list.split('\0').filter(Boolean));
-const treePaths = (ref) => paths(git(['ls-tree', '--name-only', '-r', '-z', ref]));
+const paths = (list: string) => new Set(list.split('\0').filter(Boolean));
+const treePaths = (ref: string) => paths(git(['ls-tree', '--name-only', '-r', '-z', ref]));
 
-function checkScope(files, current, baseFiles, readBase, previousBaseline, changedPaths) {
-  // A pre-adoption target must not inherit exclusions from the change being checked.
-  const previousScope = baseFiles.has(scopePath)
-    ? JSON.parse(readBase(scopePath))
-    : bootstrapScope(treePaths(initialSource), (file) => readBlob(initialSource, file));
+function checkScope(
+  files: Set<string>, current: ReturnType<typeof sources>, baseFiles: Set<string>, readBase: ReadSource,
+  previousScope: Scope, previousBaseline: Baseline | null, changedPaths: () => Set<string>,
+) {
   const previous = sources(baseFiles, readBase, previousScope);
   const checked = new Set([...current.templates, ...current.scripts]);
   const previouslyChecked = new Set([...previous.templates, ...previous.scripts, ...Object.keys(previousBaseline ?? {})]);
@@ -43,7 +45,7 @@ function checkScope(files, current, baseFiles, readBase, previousBaseline, chang
   return problems;
 }
 
-function changedSourcePaths(base, tree, files, baseFiles) {
+function changedSourcePaths(base: string, tree: string | undefined, files: Set<string>, baseFiles: Set<string>) {
   const revisions = tree ? [base, tree] : [base];
   const changed = paths(git(['diff', '--no-renames', '--name-only', '-z', ...revisions, '--']));
   if (!tree) {
@@ -64,18 +66,28 @@ async function check() {
       if (!existsSync(join(root, file))) files.delete(file);
     }
   }
-  const read = tree ? (file) => readBlob(tree, file) : (file) => readFileSync(join(root, file), 'utf8');
-  const current = sources(files, read, JSON.parse(read(scopePath)));
+  const read: ReadSource = tree ? (file) => readBlob(tree, file) : (file) => readFileSync(join(root, file), 'utf8');
+  const current = sources(files, read, JSON.parse(read(scopePath)) as Scope);
   const { templates, scripts } = current;
-  const baseline = report ? {} : JSON.parse(read(baselinePath));
-  const baseFiles = report ? new Set() : treePaths(base);
-  const readBase = (file) => readBlob(base, file);
-  const previous = baseFiles.has(baselinePath) ? JSON.parse(readBase(baselinePath)) : null;
-  const problems = report ? [] : checkScope(files, current, baseFiles, readBase, previous,
-    () => changedSourcePaths(base, tree, files, baseFiles));
-  const debt = {};
+  const baseline: Baseline = report ? {} : JSON.parse(read(baselinePath)) as Baseline;
+  const baseFiles = report ? new Set<string>() : treePaths(base);
+  const readBase: ReadSource = (file) => readBlob(base, file);
+  const previous = baseFiles.has(baselinePath) ? JSON.parse(readBase(baselinePath)) as Baseline : null;
+  const problems: string[] = [];
+  if (!report) {
+    // A pre-adoption target must not inherit exclusions from the change being checked.
+    const previousScope = baseFiles.has(scopePath)
+      ? JSON.parse(readBase(scopePath)) as Scope
+      : bootstrapScope(treePaths(initialSource), (file) => readBlob(initialSource, file));
+    problems.push(...checkScope(files, current, baseFiles, readBase, previousScope, previous,
+      () => changedSourcePaths(base, tree, files, baseFiles)));
+    for (const file of addedJavaScript(files, baseFiles, current, previousScope)) {
+      problems.push(`${file}: 新增自有 JavaScript 路径必须使用 TypeScript。`);
+    }
+  }
+  const debt: Baseline = {};
 
-  function inspect(file, content, messages) {
+  function inspect(file: string, content: string, messages: string[]) {
     if (messages.length === 0) return;
     const digest = hash(content);
     debt[file] = digest;
@@ -89,7 +101,7 @@ async function check() {
     inspect(file, content, await checkTemplate(content, file));
   }
 
-  const eslint = new ESLint({ cwd: root, overrideConfigFile: join(root, 'tools/quality/eslint.config.mjs') });
+  const eslint = new ESLint({ cwd: root, overrideConfigFile: true, overrideConfig: config });
   for (const file of scripts) {
     const content = read(file);
     const [result] = await eslint.lintText(content, { filePath: file });
@@ -114,7 +126,7 @@ async function check() {
   console.log(`Quality OK · ${templates.length} WXML · ${scripts.length} JS/TS · ${Object.keys(baseline).length} 存量条目`);
 }
 
-check().catch((error) => {
-  console.error(error.message);
+check().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
 });

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { sources } from './scope.mjs';
-import { checkTemplate } from './wxml.mjs';
+import { sources, type Scope } from './scope.mts';
+import { checkTemplate } from './wxml.mts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const read = (file) => readFileSync(join(root, file), 'utf8');
+const read = (file: string) => readFileSync(join(root, file), 'utf8');
 
 test('WXML checks real templates and preserves support for WeChat-specific bindings', async () => {
   for (const file of ['pages/samples/index.wxml', 'components/sample-card/index.wxml']) {
@@ -39,7 +39,7 @@ test('WXML checks real templates and preserves support for WeChat-specific bindi
 });
 
 test('WXML ownership follows subpackages, components, imports and includes', () => {
-  const contents = {
+  const contents: Record<string, string> = {
     'app.json': JSON.stringify({ pages: ['pages/library/index'], subPackages: [{ root: 'pkg', pages: ['home'] }] }),
     'pages/library/index.json': '{"usingComponents":{"example":"../../components/example/index"}}',
     'pages/library/index.wxml': '<import src="./rows.wxml" />',
@@ -61,16 +61,16 @@ test('WXML ownership follows subpackages, components, imports and includes', () 
   assert.throws(() => sources([...files, 'pages/unknown/index.wxml'], (file) => contents[file], scope), /WXML 未分类/);
 });
 
-function isolatedRepository(t) {
+function isolatedRepository(t: TestContext) {
   const repo = mkdtempSync(join(tmpdir(), 'senche-quality-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const run = (command, args) => spawnSync(command, args, { cwd: repo, encoding: 'utf8', timeout: 70_000 });
-  function write(file, content) {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const run = (command: string, args: string[]) => spawnSync(command, args, { cwd: repo, encoding: 'utf8', timeout: 70_000 });
+  function write(file: string, content: string | Buffer) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     writeFileSync(join(repo, file), content);
   }
-  function assertExit(result, code, pattern) {
+  function assertExit(result: SpawnSyncReturns<string>, code: number, pattern: RegExp) {
     const output = result.stdout + result.stderr;
     assert.ifError(result.error);
     assert.equal(result.status, code, output);
@@ -89,11 +89,11 @@ function isolatedRepository(t) {
       cpSync(join(root, file), join(repo, file), { recursive: true, verbatimSymlinks: true });
     }
   }
-  function commitWithoutHook(message) {
+  function commitWithoutHook(message: string) {
     git('-c', 'core.hooksPath=/dev/null', 'commit', '-m', message);
     return git('rev-parse', 'HEAD');
   }
-  function checkCommittedTree(base) {
+  function checkCommittedTree(base: string) {
     return run('npm', ['--prefix', 'tools', 'run', 'check', '--', '--tree', 'HEAD', '--base', base]);
   }
   return { repo, git, run, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree };
@@ -105,6 +105,7 @@ test('actual commits use the index, and the CI command rejects violations after 
   write('tools/quality/baseline.json', '{}\n');
   write('app.json', '{"pages":["pages/library/index"]}\n');
   const file = 'pages/library/index.wxml';
+  const scopeFile = 'tools/quality/wxml-scope.json';
   const good = '<view>样品库</view>\n';
   const bad = '<view class="library" bind:tap="open">样品库</view>\n';
   write(file, good);
@@ -114,27 +115,75 @@ test('actual commits use the index, and the CI command rejects violations after 
   write(file, bad);
   git('add', file);
   write(file, good);
+  const unstagedScope = 'unstaged change to the scope config\n';
+  write(scopeFile, unstagedScope);
   const index = git('write-tree');
   assertExit(run('git', ['commit', '-m', 'Reject staged violation']), 1, /逐属性换行/);
   assert.equal(git('write-tree'), index);
   assert.equal(readFileSync(join(repo, file), 'utf8'), good);
+  assert.equal(readFileSync(join(repo, scopeFile), 'utf8'), unstagedScope);
   assert.equal(git('rev-parse', 'HEAD'), base);
 
   commitWithoutHook('Fixture bypass');
   assertExit(checkCommittedTree(base), 1, /逐属性换行/);
 
-  write(file, '<view>样品</view>\n');
+  const mixedText = '<view>样品  <text>{{name}}</text>  入库</view>\n';
+  write(file, mixedText);
   git('add', file);
   write(file, bad);
   assertExit(run('git', ['commit', '-m', 'Accept staged correction']), 0, /Quality OK/);
-  assert.equal(git('show', `HEAD:${file}`), '<view>样品</view>');
+  assert.equal(run('git', ['show', `HEAD:${file}`]).stdout, mixedText);
   assert.equal(readFileSync(join(repo, file), 'utf8'), bad);
+  assert.equal(readFileSync(join(repo, scopeFile), 'utf8'), unstagedScope);
   assertExit(checkCommittedTree(base), 0, /Quality OK/);
 
   write('tools/probe.ts', 'export function probe(value: any) { return value; }\n');
   git('add', 'tools/probe.ts');
   commitWithoutHook('Fixture TypeScript error');
   assertExit(checkCommittedTree(base), 1, /no-explicit-any/);
+});
+
+test('new first-party JS is rejected while legacy JS edits, TypeScript and excluded paths pass', { timeout: 120_000 }, (t) => {
+  const { git, run, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree } = isolatedRepository(t);
+  installQualityFiles();
+  const scopeFile = 'tools/quality/wxml-scope.json';
+  const existingMirrors = { ownUnregisteredTemplates: [], mirrorDirectories: ['pages/mirror'] };
+  write(scopeFile, JSON.stringify(existingMirrors));
+  write('tools/quality/baseline.json', '{}\n');
+  write('app.json', '{}\n');
+  write('config/legacy.js', 'module.exports = {};\n');
+  git('add', '.');
+  const base = commitWithoutHook('Existing JS and mirror configuration');
+
+  write('config/legacy.js', 'module.exports = { ready: true };\n');
+  write('tools/probe.mts', 'export const ready: boolean = true;\n');
+  write('tools/dist/generated.js', 'generatedCode();\n');
+  write('vendor/library.js', 'thirdPartyLibrary();\n');
+  write('pages/mirror/example.cjs', 'thirdPartyExample();\n');
+  git('add', '.');
+  assertExit(run('git', ['commit', '-m', 'Allow existing and excluded scripts']), 0, /Quality OK/);
+  assertExit(checkCommittedTree(base), 0, /Quality OK/);
+
+  // A scope change in the candidate tree cannot classify its own addition as legacy.
+  write(scopeFile, JSON.stringify({ ...existingMirrors, mirrorDirectories: ['pages/mirror', 'tools/new-scope'] }));
+  write('app-new.js', 'module.exports = {};\n');
+  write('app.json', '{"pages":["pages/mirror/owned"]}\n');
+  write('pages/mirror/owned.wxml', '<view />\n');
+  write('pages/mirror/owned.jsx', 'export default {};\n');
+  for (const extension of ['js', 'mjs', 'cjs', 'jsx']) {
+    write(`tools/new-scope/probe.${extension}`, 'module.exports = {};\n');
+  }
+  git('add', '.');
+  const rule = /tools\/new-scope\/probe\.js: 新增自有 JavaScript/;
+  assertExit(run('git', ['commit', '-m', 'Reject new JavaScript']), 1, rule);
+  commitWithoutHook('Fixture with added first-party JavaScript');
+  const result = checkCommittedTree(base);
+  assertExit(result, 1, rule);
+  assert.match(result.stderr, /app-new\.js: 新增自有 JavaScript/);
+  assert.match(result.stderr, /pages\/mirror\/owned\.jsx: 新增自有 JavaScript/);
+  for (const extension of ['mjs', 'cjs', 'jsx']) {
+    assert.ok(result.stderr.includes(`tools/new-scope/probe.${extension}: 新增自有 JavaScript`));
+  }
 });
 
 test('scope cannot shrink against targets with or without quality configuration', { timeout: 120_000 }, async (t) => {
@@ -154,7 +203,7 @@ test('scope cannot shrink against targets with or without quality configuration'
   write(retiredTemplate, '<view />\n');
   write('pages/action-sheet/demo.wxml', '<view />\n');
   write(cleanScript, 'module.exports = {};\n');
-  const oldBaseline = {};
+  const oldBaseline: Record<string, string> = {};
   for (const file of [legacyScript, obsoleteScript]) {
     const content = execFileSync('git', ['show', `${initialSource}:${file}`], { cwd: root });
     write(file, content);
@@ -164,15 +213,15 @@ test('scope cannot shrink against targets with or without quality configuration'
   const beforeAdoption = commitWithoutHook('Target without quality configuration');
 
   installQualityFiles();
-  const writeJson = (file, data) => write(file, JSON.stringify(data, null, 2) + '\n');
-  const scope = JSON.parse(read(scopePath));
+  const writeJson = (file: string, data: object) => write(file, JSON.stringify(data, null, 2) + '\n');
+  const scope = JSON.parse(read(scopePath)) as Scope;
   writeJson(baselinePath, oldBaseline);
   git('add', '.');
   assertExit(run('git', ['commit', '-m', 'Introduce quality configuration']), 0, /Quality OK/);
   const afterAdoption = git('rev-parse', 'HEAD');
   assertExit(checkCommittedTree(beforeAdoption), 0, /Quality OK/);
 
-  function checkRejection(message, expected, checkDiff) {
+  function checkRejection(message: string, expected: RegExp, checkDiff?: (diff: string) => void) {
     git('add', '.');
     checkDiff?.(git('diff', '--cached', '--find-renames', '--name-status'));
     assertExit(run('git', ['commit', '-m', message]), 1, expected);
@@ -224,6 +273,15 @@ test('scope cannot shrink against targets with or without quality configuration'
       assert.match(diff, /^A\tpages\/action-sheet\/mock-api\.js$/m);
       assert.match(diff, /^D\tservices\/mock-api\.js$/m);
     });
+  });
+  git('reset', '--hard', afterAdoption);
+
+  await t.test('editing a baselined file cannot renew its exemption', () => {
+    const old = readFileSync(join(root, legacyScript), 'utf8');
+    const changed = old + '\n';
+    write(legacyScript, changed);
+    writeJson(baselinePath, { ...oldBaseline, [legacyScript]: createHash('sha256').update(changed).digest('hex') });
+    checkRejection('Renew old exemption', /services\/mock-api\.js: 存量基线不得新增或更新豁免/);
   });
   git('reset', '--hard', afterAdoption);
 
