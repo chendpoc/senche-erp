@@ -594,6 +594,9 @@
       <sample-qr
         wx:else
         payload="{{qrPayload}}"
+        label-title="{{sample.name}}"
+        label-code="{{sample.code}}"
+        exportable="{{codeVisible}}"
         size="180"
       />
       <view class="qr-caption">使用小程序扫码，查看该样品档案</view>
