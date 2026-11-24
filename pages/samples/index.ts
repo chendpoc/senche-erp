@@ -3,11 +3,22 @@ const { toast, confirm, detail, prompt, choose, guardPage } = require('../../ser
 
 type PickerEvent = { detail: { value: string | number } };
 type CategoryTap = { currentTarget: { dataset: { index: number } } };
+type CategoryOption = { label: string; path: string[] };
+
+function categoryDraft(options: CategoryOption[], selected: number) {
+  const index = options[selected] ? selected : 0;
+  const path = options[index].path;
+  const parentIndex = Math.max(0, options.findIndex((option) => option.path.length === 1 && option.path[0] === path[0]));
+  const children = options.flatMap((option, childIndex) =>
+    option.path.length === 2 && option.path[0] === path[0] ? [{ label: option.path[1], index: childIndex }] : []);
+  return { draftCategoryIndex: index, parentIndex, categoryChildren: children };
+}
+
 Page(guardPage({
   data: {
     tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
-    categoryVisible: false, draftCategoryIndex: 0, statusIndex: 0,
+    categoryVisible: false, draftCategoryIndex: 0, parentIndex: 0, categoryChildren: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
     scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
@@ -17,7 +28,7 @@ Page(guardPage({
   async refresh() {
     let state;
     try {
-      state = await api.getSnapshot();
+      state = await api.getSnapshot({ thumbnails: true });
     } catch (error) {
       const failure = error as { code?: string; message?: string };
       const accessDenied = ['MEMBERSHIP', 'IDENTITY'].includes(failure.code || '');
@@ -25,12 +36,16 @@ Page(guardPage({
         loading: false, accessDenied, error: failure.message || '无法连接云仓库' });
       return;
     }
-    const categoryOptions = [{ label: '全部分类', path: [] }];
+    const categoryOptions: CategoryOption[] = [{ label: '全部分类', path: [] }];
     state.categories.forEach((c) => {
       categoryOptions.push({ label: c.name, path: [c.name] });
       c.children.forEach((child) => categoryOptions.push({ label: `${c.name} / ${child}`, path: [c.name, child] }));
     });
-    this.setData({ ...state, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
+    const oldCategory = this.data.categoryOptions[this.data.categoryIndex]?.label;
+    const categoryIndex = Math.max(0, categoryOptions.findIndex((option) => option.label === oldCategory));
+    const categoryParents = categoryOptions.flatMap((option, index) => option.path.length < 2 ? [{ label: option.label, index }] : []);
+    this.setData({ ...state, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
+      ...categoryDraft(categoryOptions, categoryIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     this.applyFilters();
   },
   applyFilters() {
@@ -43,7 +58,11 @@ Page(guardPage({
       return (!query || text.includes(query)) && (!status || s.status === status) && (!onlyMine || s.ownerId === user.id) && category.every((c, i) => s.category[i] === c) && (!shelfId || (s.units || []).some((u) => u.status === 'stored' && u.shelfId === shelfId));
     });
     const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
-    this.setData({ filtered, statusIndex, hasFilters: Boolean(query || status || onlyMine || categoryIndex || shelfId) });
+    const filters = [category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
+      onlyMine && '仅看我的', shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
+    const emptySummary = [filters.join('、'), query ? '未找到匹配「' + keyword.trim() + '」的样品记录（共 0 条）' : '共 0 条样品记录'].filter(Boolean).join('，');
+    const categoryLabel = category.length ? '分类：' + category[category.length - 1] : '全部分类';
+    this.setData({ filtered, statusIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
   },
   changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
   setTab(tab: 'library' | 'workbench' | 'profile') {
@@ -60,10 +79,10 @@ Page(guardPage({
   },
   changeCategory(e: PickerEvent) { this.setData({ categoryIndex: Number(e.detail.value) }); this.applyFilters(); },
   openCategories() {
-    this.setData({ draftCategoryIndex: this.data.categoryIndex, categoryVisible: true });
+    this.setData({ ...categoryDraft(this.data.categoryOptions, this.data.categoryIndex), categoryVisible: true });
   },
   stageCategory(e: CategoryTap) {
-    this.setData({ draftCategoryIndex: e.currentTarget.dataset.index });
+    this.setData(categoryDraft(this.data.categoryOptions, Number(e.currentTarget.dataset.index)));
   },
   closeCategories() { this.setData({ categoryVisible: false }); },
   applyCategory() {

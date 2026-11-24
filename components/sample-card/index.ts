@@ -1,4 +1,6 @@
 type CardSample = {
+  thumbnailUrl?: string;
+  images?: string[];
   status?: string;
   statusLabel?: string;
   receipt?: object;
@@ -11,9 +13,12 @@ Component({
     sample: { type: Object, value: {} },
     compact: { type: Boolean, value: false },
   },
-  data: { imageFailed: false, compactStatus: '', shelfText: '' },
+  data: { imageSrc: '', imageFailed: false, compactStatus: '', shelfText: '' },
   observers: {
     'sample, compact'(sample: CardSample, compact: boolean) {
+      const first = sample.images?.[0] || '';
+      const imageSrc = sample.thumbnailUrl ?? (first.startsWith('cloud://') ? '' : first);
+      this.setData({ imageSrc, imageFailed: false });
       if (!compact) return;
       const inStock = (sample.units || []).filter((unit) => unit.status === 'stored');
       const shelves = [...new Set(inStock.map((unit) => unit.shelfName).filter(Boolean))];
@@ -22,7 +27,6 @@ Component({
         arrival?.closedShortageQty === null && arrival.actualArrivalQty === arrival.declaredQty;
       const shelfText = shelves.length > 1 ? '多货位 · 查看详情' : shelves.length === 1 ? '货位：' + shelves[0] : '';
       this.setData({
-        imageFailed: false,
         compactStatus: fullyReceived ? '已签收入库' : sample.statusLabel || '',
         shelfText,
       });
@@ -30,6 +34,8 @@ Component({
   },
   methods: {
     open() { this.triggerEvent('open', { id: this.data.sample.id }); },
-    imageError() { this.setData({ imageFailed: true }); },
+    imageError(event: { currentTarget: { dataset: { src: string } } }) {
+      if (event.currentTarget.dataset.src === this.data.imageSrc) this.setData({ imageFailed: true });
+    },
   },
 });

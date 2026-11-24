@@ -110,7 +110,7 @@
             class="buyer-button buyer-filter {{categoryIndex ? 'buyer-filter-active' : ''}}"
             bindtap="openCategories"
           >
-            <text class="buyer-filter-label">{{categoryOptions[categoryIndex].label}}</text>
+            <text class="buyer-filter-label">{{categoryLabel}}</text>
             <t-icon
               name="chevron-down"
               size="12"
@@ -124,7 +124,7 @@
             aria-label="筛选样品状态"
           >
             <view class="buyer-filter {{status ? 'buyer-filter-active' : ''}}">
-              <text>{{status ? statuses[statusIndex].label : '全部状态'}}</text>
+              <text>{{status ? '状态：' + statuses[statusIndex].label : '全部状态'}}</text>
               <t-icon
                 name="chevron-down"
                 size="12"
@@ -174,10 +174,15 @@
             />
           </view>
           <view class="empty-title">{{hasFilters ? '暂无符合条件的样品' : '暂无样品'}}</view>
+          <view
+            wx:if="{{hasFilters}}"
+            class="buyer-empty-summary"
+          >{{emptySummary}}</view>
           <t-button
             wx:if="{{hasFilters}}"
             theme="primary"
             variant="outline"
+            icon="refresh"
             bind:tap="resetFilters"
           >清除筛选</t-button>
         </view>
@@ -617,26 +622,75 @@
         bindtap="applyCategory"
       >确定</button>
     </view>
-    <scroll-view
-      scroll-y
-      class="buyer-category-list"
-    >
+    <view class="buyer-category-path">
       <button
-        wx:for="{{categoryOptions}}"
-        wx:key="label"
-        class="buyer-button buyer-category-option {{item.path.length > 1 ? 'buyer-category-child' : ''}} {{draftCategoryIndex === index ? 'buyer-category-selected' : ''}}"
-        data-index="{{index}}"
-        bindtap="stageCategory"
-        aria-label="{{item.label}}{{draftCategoryIndex === index ? '，已选中' : ''}}"
-      >
-        <text>{{item.path.length > 1 ? item.path[1] : item.label}}</text>
+        class="buyer-button buyer-crumb {{!draftCategoryIndex ? 'current' : ''}}"
+        data-index="0"
+        bind:tap="stageCategory"
+      >全部分类</button>
+      <block wx:if="{{parentIndex}}">
         <t-icon
-          wx:if="{{draftCategoryIndex === index}}"
-          name="check"
-          size="18"
+          name="chevron-right"
+          size="13"
         />
-      </button>
-    </scroll-view>
+        <button
+          class="buyer-button buyer-crumb {{draftCategoryIndex === parentIndex ? 'current' : ''}}"
+          data-index="{{parentIndex}}"
+          bind:tap="stageCategory"
+        >{{categoryOptions[parentIndex].label}}</button>
+      </block>
+      <block wx:if="{{draftCategoryIndex !== parentIndex}}">
+        <t-icon
+          name="chevron-right"
+          size="13"
+        />
+        <text class="buyer-crumb current">{{categoryOptions[draftCategoryIndex].path[1]}}</text>
+      </block>
+    </view>
+    <view class="buyer-category-columns">
+      <scroll-view
+        scroll-y
+        class="buyer-category-parents"
+      >
+        <button
+          wx:for="{{categoryParents}}"
+          wx:key="index"
+          class="buyer-button buyer-category-option {{parentIndex === item.index ? 'buyer-category-selected' : ''}}"
+          data-index="{{item.index}}"
+          bind:tap="stageCategory"
+        >{{item.label}}</button>
+      </scroll-view>
+      <scroll-view
+        scroll-y
+        class="buyer-category-children"
+      >
+        <button
+          wx:if="{{parentIndex}}"
+          class="buyer-button buyer-category-option {{draftCategoryIndex === parentIndex ? 'buyer-category-selected' : ''}}"
+          data-index="{{parentIndex}}"
+          bind:tap="stageCategory"
+        >全部{{categoryOptions[parentIndex].label}}<t-icon
+            wx:if="{{draftCategoryIndex === parentIndex}}"
+            name="check"
+            size="16"
+          /></button>
+        <button
+          wx:for="{{categoryChildren}}"
+          wx:key="index"
+          class="buyer-button buyer-category-option {{draftCategoryIndex === item.index ? 'buyer-category-selected' : ''}}"
+          data-index="{{item.index}}"
+          bind:tap="stageCategory"
+        >{{item.label}}<t-icon
+            wx:if="{{draftCategoryIndex === item.index}}"
+            name="check"
+            size="16"
+          /></button>
+        <view
+          wx:if="{{!parentIndex && categoryParents.length > 1}}"
+          class="buyer-category-prompt"
+        >选择左侧分类查看子分类</view>
+      </scroll-view>
+    </view>
   </view>
 </t-popup>
 <t-popup

@@ -1,6 +1,17 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const defaults = () => ({ typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
+const PHOTO_KINDS = ['样品实拍', '包装', '标签', '资质', '检测报告'];
+function photoSections(images, imageKinds, previews) {
+  const groups = PHOTO_KINDS.map((name) => ({ name, rows: [] }));
+  const older = { name: '未分类图片', rows: [] };
+  images.forEach((path, index) => {
+    const group = groups.find((item) => item.name === imageKinds?.[index]) || older;
+    group.rows.push({ index, src: previews[index] || path });
+  });
+  if (older.rows.length) groups.push(older);
+  return groups;
+}
 const { choose, guardPage } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const NEW_TYPE = '__new__';
@@ -196,7 +207,7 @@ async function openSaved(page, id, wasNew) {
   }
   page.setData({ id });
   page.dirty = false; wx.disableAlertBeforeUnload();
-  wx.redirectTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}&saved=1` });
+  wx.redirectTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}&saved=${wasNew ? 'created' : '1'}` });
 }
 
 // 建档已登记：先清本机槽再打开原寄样；当前不可见时保留原号事实并要求人工核对
@@ -516,6 +527,7 @@ Page(guardPage({
     this.setData({
       user: state.user, types, typeIndex, typeLabel: types[typeIndex].name, intent: form.typeId ? 'useExisting' : '',
       locked: Boolean(options.id && form.status !== 'pending'), form, photoPreviews: form.imageUrls || form.images,
+      photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
       pending: slot, pendingHint, createPaused: Boolean(state.createPaused), stale: false,
       categoryRanges: [state.categories.map((c) => c.name), state.categories[parent].children], categoryIndexes: [parent, child],
@@ -546,7 +558,15 @@ Page(guardPage({
   },
   categoryChange(e) { const [p, c] = e.detail.value; this.setData({ categoryIndexes: [p, c], 'form.category': [this.categories[p].name, this.categories[p].children[c]], error: '' }); this.markDirty(); },
   carrierChange(e) { this.setData({ 'form.carrier': this.data.carriers[Number(e.detail.value)] }); this.markDirty(); },
-  chooseImages() {
+  stepQuantity(event) {
+    if (this.data.locked) return;
+    const value = Math.min(10000, Math.max(1, (Number(this.data.form.quantity) || 0) + Number(event.currentTarget.dataset.delta)));
+    this.setData({ 'form.quantity': String(value), error: '' });
+    this.markDirty();
+  },
+  chooseImages(event) {
+    const kind = event?.currentTarget?.dataset?.kind || PHOTO_KINDS[0];
+    if (!PHOTO_KINDS.includes(kind)) return;
     if (this.data.selectingImages || this.data.saving || this.data.form.images.length >= 9) return;
     this.setData({ selectingImages: true });
     wx.chooseMedia({ count: 9 - this.data.form.images.length, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['original'],
@@ -555,7 +575,9 @@ Page(guardPage({
           const images = await Promise.all(tempFiles.map((file) => new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({ tempFilePath: file.tempFilePath, success: (result) => resolve(result.savedFilePath), fail: reject }))));
           // 图片落盘期间页面可能已退出：不再写已卸载的页面，也不改下一个页面的离开提示
           if (this.unloaded) return;
-          this.setData({ 'form.images': this.data.form.images.concat(images), photoPreviews: (this.data.photoPreviews || []).concat(images) }); this.markDirty();
+          const kinds = this.data.form.images.map((_, index) => this.data.form.imageKinds?.[index] || '');
+          kinds.push(...images.map(() => kind));
+          this.updatePhotos(this.data.form.images.concat(images), kinds, this.data.photoPreviews.concat(images));
         } catch (error) {
           pageToast(this, error.message || '图片保存未完成');
         } finally {
@@ -570,7 +592,17 @@ Page(guardPage({
     });
   },
   previewImage(e) { wx.previewImage({ current: (this.data.photoPreviews || [])[e.currentTarget.dataset.index], urls: this.data.photoPreviews || [] }); },
-  removeImage(e) { this.setData({ 'form.images': this.data.form.images.filter((_, i) => i !== e.currentTarget.dataset.index), photoPreviews: (this.data.photoPreviews || []).filter((_, i) => i !== e.currentTarget.dataset.index) }); this.markDirty(); },
+  updatePhotos(images, kinds, previews) {
+    this.setData({ 'form.images': images, 'form.imageKinds': kinds, photoPreviews: previews,
+      photoSections: photoSections(images, kinds, previews) });
+    this.markDirty();
+  },
+  removeImage(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const images = this.data.form.images.filter((_, i) => i !== index);
+    const kinds = this.data.form.images.map((_, i) => this.data.form.imageKinds?.[i] || '').filter((_, i) => i !== index);
+    this.updatePhotos(images, kinds, this.data.photoPreviews.filter((_, i) => i !== index));
+  },
   async saveDraft() {
     await api.saveDraft(this.data.form);
     // 写草稿本身要等一次快照：期间退出就不再改离开提示、也不在别的页面上弹提示
@@ -613,6 +645,11 @@ Page(guardPage({
         if (this.unloaded) return;
         if (!this.data.requestId) this.setData({ requestId: newRequestId() });
         const base = { ...this.data.form, supplier: this.data.form.supplier.trim(), trackingNo: this.data.form.trackingNo.trim(), spec: this.data.form.spec.trim(), quantity: Number(this.data.form.quantity) };
+        if (Array.isArray(base.imageKinds)) {
+          // 上传按选择顺序返回；相同内容归档为同一 fileID 时，两次选择仍可分别分组。
+          base.photoKinds = base.imageKinds;
+          delete base.imageKinds;
+        }
         if (api.uploadImages) {
           this.uploaded = this.uploaded || new Map();
           try {

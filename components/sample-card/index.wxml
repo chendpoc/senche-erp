@@ -6,9 +6,10 @@
   aria-label="查看{{sample.name}}"
 >
   <image
-    wx:if="{{sample.images.length && (!compact || !imageFailed)}}"
+    wx:if="{{imageSrc && !imageFailed}}"
     class="thumb"
-    src="{{sample.images[0]}}"
+    src="{{imageSrc}}"
+    data-src="{{imageSrc}}"
     mode="aspectFill"
     binderror="imageError"
   />
