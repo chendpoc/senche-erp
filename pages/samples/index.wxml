@@ -59,7 +59,10 @@
     >暂无待办</text>
   </view>
 </template>
-<t-navbar title="{{user.role === 'buyer' && tab === 'library' ? '样品库' : '样品仓储'}}">
+<t-navbar
+  class="samples-navbar {{user.role === 'buyer' && tab === 'library' ? 'buyer-navbar' : ''}}"
+  title="{{user.role === 'buyer' && tab === 'library' ? '样品库' : '样品仓储'}}"
+>
   <button
     wx:if="{{user.role === 'buyer' && tab === 'library'}}"
     slot="left"

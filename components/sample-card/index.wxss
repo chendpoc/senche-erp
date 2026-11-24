@@ -47,11 +47,14 @@
   justify-content: space-between;
 }
 .compact .status {
-  border: 1rpx solid currentColor;
+  border: 1rpx solid transparent;
   border-radius: 4rpx;
   font-size: 20rpx;
   padding: 2rpx 10rpx;
 }
+.compact .status.pending { border-color: #f2c091; }
+.compact .status.transit { border-color: #b6c9ff; }
+.compact .status.stored { border-color: #a7dec7; }
 .compact-shelf {
   background: #f3f3f3;
   border-radius: 5rpx;

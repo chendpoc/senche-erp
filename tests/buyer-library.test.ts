@@ -5,6 +5,38 @@ const runtime = globalThis as unknown as Record<string, unknown>;
 const categoryEvent = (index: number) => ({ currentTarget: { dataset: { index } } });
 const statusEvent = (value: number) => ({ detail: { value } });
 
+type PageData = {
+  user: { role: string };
+  filtered: { id: string }[];
+  categoryOptions: { label: string }[];
+  draftCategoryIndex: number;
+  statusIndex: number;
+  hasFilters: boolean;
+  tab: string;
+};
+type BuyerPage = {
+  data: PageData;
+  setData(values: Partial<PageData>): void;
+  refresh(): Promise<void>;
+  openCategories(): void;
+  stageCategory(event: ReturnType<typeof categoryEvent>): void;
+  closeCategories(): void;
+  applyCategory(): void;
+  pickStatus(event: ReturnType<typeof statusEvent>): void;
+  toggleMine(): void;
+  search(event: { detail: { value: string } }): void;
+  resetFilters(): void;
+  changeTab(event: { currentTarget: { dataset: { tab: string } } }): void;
+  showStatus(event: { currentTarget: { dataset: { status: string } } }): void;
+};
+
+type Card = {
+  data: { compactStatus: string; shelfText: string; imageFailed: boolean };
+  setData(values: Partial<Card['data']>): void;
+  observers: { 'sample, compact': (sample: unknown, compact: boolean) => void };
+  methods: { imageError: () => void };
+};
+
 test('buyer category draft, status, search and ownership combine and can be cleared', async () => {
   const store = new Map<string, unknown>();
   runtime.wx = {
@@ -15,17 +47,17 @@ test('buyer category draft, status, search and ownership combine and can be clea
   const cloudApi = require.resolve('../services/warehouse-api');
   const mock = require('../services/mock-api');
   require.cache[cloudApi] = { id: cloudApi, filename: cloudApi, loaded: true, exports: mock } as NodeModule;
-  let page: any;
-  runtime.Page = (definition: unknown) => { page = definition; };
+  let page!: BuyerPage;
+  runtime.Page = (definition: BuyerPage) => { page = definition; };
   require('../pages/samples/index.ts');
   page.setData = (values: Record<string, unknown>) => Object.assign(page.data, values);
-  const ids = () => page.data.filtered.map((sample: { id: string }) => sample.id);
+  const ids = () => page.data.filtered.map((sample) => sample.id);
 
   await page.refresh();
   assert.equal(page.data.user.role, 'buyer');
   assert.equal(ids().length, 8);
   page.openCategories();
-  const category = page.data.categoryOptions.findIndex((option: { label: string }) => option.label === '家居生活 / 杯壶器皿');
+  const category = page.data.categoryOptions.findIndex((option) => option.label === '家居生活 / 杯壶器皿');
   assert.ok(category > 0);
   page.stageCategory(categoryEvent(category));
   assert.equal(ids().length, 8);
@@ -56,8 +88,8 @@ test('buyer category draft, status, search and ownership combine and can be clea
 });
 
 test('compact card labels actual receipt and handles short settlement and multiple shelves', () => {
-  let card: any;
-  runtime.Component = (definition: unknown) => { card = definition; };
+  let card!: Card;
+  runtime.Component = (definition: Card) => { card = definition; };
   require('../components/sample-card/index.ts');
   card.setData = (values: Record<string, unknown>) => Object.assign(card.data, values);
 
