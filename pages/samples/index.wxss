@@ -21,6 +21,8 @@
   --td-navbar-title-font-weight: 600;
 }
 .buyer-library {
+  display: flex;
+  flex-direction: column;
   background: #f3f3f3;
   min-height: calc(100vh - 96px);
   padding: 0 0 calc(128rpx + env(safe-area-inset-bottom));
@@ -138,16 +140,22 @@
   padding-bottom: 16rpx;
 }
 .buyer-applied .buyer-button { min-height: 60rpx; }
+.buyer-results-empty { display: flex; flex: 1; flex-direction: column; }
 .buyer-empty {
   align-items: center;
   color: #777;
   display: flex;
   flex-direction: column;
-  min-height: 52vh;
+  flex: 1;
+  min-height: 330rpx;
   justify-content: center;
   text-align: center;
 }
-.buyer-empty .empty-title { color: #181818; font-size: 28rpx; margin: 24rpx 0 10rpx; }
+.buyer-empty .empty-title { color: #181818; font-size: 30rpx; font-weight: 600; margin: 40rpx 0 12rpx; }
+.buyer-empty .buyer-empty-reset {
+  align-items: center; background: #fff; border: 1px solid #0052d9; border-radius: 8rpx; color: #0052d9;
+  display: flex; font-size: 26rpx; gap: 10rpx; justify-content: center; min-height: 72rpx; padding: 0 36rpx;
+}
 .buyer-empty-summary { color: #737373; font-size: 24rpx; line-height: 1.6; max-width: 560rpx; overflow-wrap: anywhere; margin: 0 0 30rpx; }
 .buyer-empty-icon {
   align-items: center;
