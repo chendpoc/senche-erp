@@ -14,6 +14,7 @@ Component({
   properties: {
     sample: { type: Object, value: {} },
     compact: { type: Boolean, value: false },
+    adminView: { type: Boolean, value: false },
   },
   data: { imageSrc: '', imageFailed: false, compactStatus: '', shelfText: '' },
   observers: {

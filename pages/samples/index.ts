@@ -78,14 +78,12 @@ Page(guardPage({
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
   search(e) { this.setData({ keyword: e.detail.value }); this.applyFilters(); },
-  changeStatus(e) { this.setData({ status: e.currentTarget.dataset.status }); this.applyFilters(); },
   pickStatus(e: PickerEvent) {
     const selected = this.data.statuses[Number(e.detail.value)];
     if (!selected) return;
     this.setData({ status: selected.value });
     this.applyFilters();
   },
-  changeCategory(e: PickerEvent) { this.setData({ categoryIndex: Number(e.detail.value) }); this.applyFilters(); },
   openCategories() {
     this.setData({ ...categoryDraft(this.data.categoryOptions, this.data.categoryIndex), categoryVisible: true });
   },
