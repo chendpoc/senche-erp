@@ -144,7 +144,7 @@
           <text>{{form.sheetChange.name || form.sheet.name}}</text>
         </button>
         <label
-          wx:if="{{user.role === 'admin'}}"
+          wx:if="{{user.role === 'admin' && user.sensitiveView}}"
           class="sheet-public"
         >
           <switch

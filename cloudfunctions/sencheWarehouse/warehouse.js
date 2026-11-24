@@ -191,12 +191,13 @@ function changeSheet(sample, change, user) {
   if (change === undefined) return;
   assert(change && typeof change === 'object', '信息表操作无效');
   const previous = sample.sheet;
-  assert(!previous || previous.visibility === 'public' || user.role === 'admin', '已有保密信息表，请由管理员维护');
+  const reviewer = user.role === 'admin' && user.sensitiveView === true;
+  assert(!previous || previous.visibility === 'public' || reviewer, '已有保密信息表，请由管理员维护');
   if (change.op === 'remove') { delete sample.sheet; return; }
   assert(['admin', 'public'].includes(change.visibility), '请选择信息表可见范围');
-  assert(user.role === 'admin' || change.visibility === 'admin', '公开信息表须经管理员核对');
+  assert(reviewer || change.visibility === 'admin', '公开信息表须经管理员核对');
   if (change.op === 'visibility') {
-    assert(user.role === 'admin' && previous, '仅管理员可修改现有信息表可见范围');
+    assert(reviewer && previous, '仅管理员可修改现有信息表可见范围');
     previous.visibility = change.visibility;
     return;
   }
@@ -208,7 +209,7 @@ function view(s, v) {
   const copy = clone(v); const t = s.types.find((a) => a.id === v.typeId);
   // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露档案关联 ID 与编号
   if (copy.sheet) {
-    if (u.role === 'admin' || copy.sheet.visibility === 'public') delete copy.sheet.fileId;
+    if ((u.role === 'admin' && sensitive) || copy.sheet.visibility === 'public') delete copy.sheet.fileId;
     else delete copy.sheet;
   }
   const typeReadable = typeVisible(s, t, u);
@@ -282,7 +283,7 @@ const api = {
     const s = db(); const user = current(s);
     const sample = s.samples.find((item) => item.id === id && (!item.deleted || user.role === 'admin'));
     const sheet = sample && sample.sheet;
-    assert(sheet && (user.role === 'admin' || sheet.visibility === 'public'), '没有可查看的信息表');
+    assert(sheet && ((user.role === 'admin' && user.sensitiveView === true) || sheet.visibility === 'public'), '没有可查看的信息表');
     return { name: sheet.name, fileId: sheet.fileId };
   },
   getSample: async (id) => {

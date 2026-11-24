@@ -590,7 +590,7 @@ Page(guardPage({
     }
   },
   setSheetVisibility(e) {
-    if (this.data.user.role !== 'admin') return;
+    if (this.data.user.role !== 'admin' || !this.data.user.sensitiveView) return;
     const current = this.data.form.sheetChange;
     const visibility = e.detail.value ? 'public' : 'admin';
     this.setData({ 'form.sheetChange': current?.op === 'replace' ? { ...current, visibility } : { op: 'visibility', visibility } });

@@ -821,6 +821,8 @@ test('an information sheet is bound to its creator and target, opens only after 
   const created = await create(h, buyer, payload, request);
   assert.equal((await h.run(buyer, 'getSample', created.id)).sample.sheet, undefined);
   assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
+  assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
+  h.patch(data => { data.state.users.find(u => u.id === 'admin').sensitiveView = true; });
   const stored = (await h.run(admin, 'getSample', created.id)).sample.sheet;
   assert.deepEqual(stored, { name: '商品规格.pdf', visibility: 'admin' });
   assert.equal((await h.run(admin, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
