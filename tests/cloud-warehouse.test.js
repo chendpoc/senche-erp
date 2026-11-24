@@ -818,6 +818,7 @@ test('an information sheet is bound to its creator and target, opens only after 
   const payload = { ...fields, sheetChange: change };
   const other = await h.raw(buyer, 'saveSample', [payload, '', request + 'x', { intent: 'createNew' }]);
   assert.equal(other.ok, false);
+  assert.equal((await h.raw(buyer, 'reviewCreate', [payload, request + 'x', { intent: 'createNew' }])).ok, false);
   const created = await create(h, buyer, payload, request);
   assert.equal((await h.run(buyer, 'getSample', created.id)).sample.sheet, undefined);
   assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
@@ -829,6 +830,8 @@ test('an information sheet is bound to its creator and target, opens only after 
   assert.equal((await h.raw(buyer, 'saveSample', [{sheetChange:{op:'visibility',visibility:'public'}},created.id])).ok,false);
   await h.run(admin, 'saveSample', { sheetChange: { op: 'visibility', visibility: 'public' } }, created.id);
   assert.equal((await h.run(buyer, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
+  h.patch(data => { data.state.users.find(u => u.id === snap.user.id).active = false; });
+  assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
   await h.run(admin, 'saveSample', { sheetChange: { op: 'remove' } }, created.id);
   assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
 });

@@ -734,6 +734,14 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const reviewing = action === CREATE_REVIEW;
         const requestId = reviewing ? args[1] : args[2];
         const sampleId = reviewing ? '' : (args[1] || '');
+        const checkSheetUpload = () => {
+          const change = args[0]?.sheetChange;
+          if (change?.op !== 'replace') return;
+          if (!sheetKey || !sheetName(change.name) || typeof change.fileId !== 'string' ||
+            change.ticket !== sheetTicket(identity, sampleId || requestId, change.fileId, change.name)) {
+            throw new Error('信息表未通过本次样品上传核对，请重新选择');
+          }
+        };
         const legacyRoot = filePrefix + imageDirectory + identity + '/';
         const acceptsNewImage = (file) =>
           (typeof requestId === 'string' && REQUEST_ID.test(requestId) && photoUpload &&
@@ -761,6 +769,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (pre.terminal) return { ok: true, data: { ...pre.terminal, scope, createProtocol: CREATE_PROTOCOL } };
           // 停写闸门只挡写入与预核：回滚窗口内旧客户端与已打开的新页面都不得再建档，终态与查询照常
           if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员后再提交' };
+          try { checkSheetUpload(); } catch (error) { return errorResult(error); }
           if (demoRelease) {
             try { checkImages(args[0], '', data.state, inImageScope, acceptsNewImage); }
             catch (error) { return errorResult(error); }
@@ -774,14 +783,6 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
           if (pre.review) return { ok: true, data: { ...pre.review, scope, createProtocol: CREATE_PROTOCOL } };
           digest = pre.digest;
-        }
-        if ((action === 'saveSample' || reviewing) && args[0]?.sheetChange?.op === 'replace') {
-          const { name, fileId, ticket } = args[0].sheetChange;
-          const ownerScope = (action === 'saveSample' && args[1]) || requestId;
-          if (!sheetKey || !sheetName(name) || typeof fileId !== 'string' ||
-            ticket !== sheetTicket(identity, ownerScope, fileId, name)) {
-            return { ok: false, code: 'REJECTED', message: '信息表未通过本次样品上传核对，请重新选择' };
-          }
         }
         const writeScope = () => memberKey(JSON.stringify([target(context), APPID, identity, userId]));
         const arity = DETAIL_WRITE_ARITY.get(action);
@@ -827,6 +828,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             result = await api.addUser(fields);
             data.members[memberKey(fields.openId)] = result.id;
           } else {
+            if (action === 'saveSample' && !creating) checkSheetUpload();
             if (action === 'saveSample' && !(creating && demoRelease)) {
               checkImages(args[0], args[1], data.state, inImageScope, acceptsNewImage);
             }
