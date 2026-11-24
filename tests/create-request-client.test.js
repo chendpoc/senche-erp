@@ -1865,3 +1865,50 @@ test('the edit page only asks the index whether a pending creation exists', asyn
   assert.equal(p.data.id, own.id);
   assert.equal(p.data.pending, null);
 });
+
+test('a form cannot read, overwrite or clear a different account’s local draft after a switch', async () => {
+  const h = await setup();
+  const page = h.page('sample-form');
+  await page.onLoad({});
+  fill(page, { name: '买手的标签照片', imageKinds: ['标签'], images: [photo] });
+  h.setOpenId(admin);
+  const adminDraft = { name: '管理员自己的草稿', images: [] };
+  await h.api.saveDraft(adminDraft, await h.api.getSnapshot());
+
+  await page.saveDraft();
+  assert.match(page.data.error, /账号或工作区已变化/);
+  assert.equal(page.data.stale, true);
+  await assert.rejects(h.api.getDraft(page.data), { code: 'SCOPE' });
+  await assert.rejects(h.api.clearDraft(page.data), { code: 'SCOPE' });
+  assert.deepEqual(await h.api.getDraft(), adminDraft);
+
+  h.setOpenId(buyer);
+  await page.saveDraft();
+  assert.equal(await h.api.getDraft(), null);
+  const fresh = h.page('sample-form');
+  await fresh.onLoad({});
+  fill(fresh, { name: '重新进入后保存', imageKinds: ['标签'], images: [photo] });
+  await fresh.saveDraft();
+  assert.deepEqual((await h.api.getDraft()).imageKinds, ['标签']);
+  const otherWorkspace = { ...page.data, workspace: { ...page.data.workspace, id: 'different-workspace' } };
+  await assert.rejects(h.api.getDraft(otherWorkspace), { code: 'SCOPE' });
+});
+
+test('switching account after a confirmed creation keeps the new account’s draft and skips the QR redirect', async () => {
+  const h = await setup();
+  h.setOpenId(admin);
+  await h.api.saveDraft({ name: '保留管理员草稿' }, await h.api.getSnapshot());
+  h.setOpenId(buyer);
+  const page = h.page('sample-form');
+  await page.onLoad({});
+  fill(page, { name: '已登记后换账号', trackingNo: 'DRAFT-CLEANUP-SWITCH' });
+  chooseNewArchive(page);
+  const clear = h.api.clearDraft;
+  h.api.clearDraft = (expected) => { h.setOpenId(admin); return clear(expected); };
+  await page.submit();
+  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'DRAFT-CLEANUP-SWITCH').length, 1);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(page.data.stale, true);
+  assert.match(page.data.error, /样品已保存/);
+  assert.deepEqual(await h.api.getDraft(), { name: '保留管理员草稿' });
+});

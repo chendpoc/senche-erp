@@ -201,7 +201,16 @@ async function openSaved(page, id, wasNew) {
   // 跳转只认可用编号：回包缺编号时留在原页，不带 id=undefined 进详情
   if (!hasSampleId(id)) { pageToast(page, '服务端回包缺少样品编号，请按原编号核实'); return; }
   if (wasNew) {
-    try { await api.clearDraft(); } catch { pageToast(page, '样品已保存，旧草稿未能清理'); }
+    try { await api.clearDraft(page.data); }
+    catch (error) {
+      if (!pageAlive(page)) return;
+      if (['SCOPE', 'MEMBERSHIP', 'IDENTITY'].includes(error?.code)) {
+        page.setData({ stale: true });
+        pageError(page, '样品已保存，当前身份或工作区已变化，请重新进入样品库');
+        return;
+      }
+      pageToast(page, '样品已保存，旧草稿未能清理');
+    }
     // 草稿清理自身又是一次异步等待：这段等待里用户可能已返回，导航前必须重新判定页面
     if (!pageAlive(page)) return;
   }
@@ -486,7 +495,7 @@ Page(guardPage({
       state = await api.getSnapshot();
       if (this.unloaded) return;
       if (options.id) existing = await api.getSample(options.id);
-      else draft = await api.getDraft();
+      else draft = await api.getDraft(state);
     } catch (error) {
       if (this.unloaded) return;
       rememberFailure(this, 'load', error);
@@ -494,7 +503,7 @@ Page(guardPage({
       this.setData({
         loading: false, offline: true, pending: null,
         pendingHint: marker.exists ? '存在待核实的寄样提交。联网并确认为同一账号后才能核对原编号。' : '',
-        error: origin === 'business' || kind === 'target-mismatch' || kind === 'function-not-found' ? error.message : '',
+        error: error?.code === 'SCOPE' || origin === 'business' || kind === 'target-mismatch' || kind === 'function-not-found' ? error.message : '',
       });
       return;
     }
@@ -604,7 +613,12 @@ Page(guardPage({
     this.updatePhotos(images, kinds, this.data.photoPreviews.filter((_, i) => i !== index));
   },
   async saveDraft() {
-    await api.saveDraft(this.data.form);
+    if (this.data.stale) { pageError(this, SCOPE_CHANGED); return; }
+    try { await api.saveDraft(this.data.form, this.data); }
+    catch (error) {
+      if (!this.unloaded && error?.code === 'SCOPE') this.setData({ stale: true });
+      throw error;
+    }
     // 写草稿本身要等一次快照：期间退出就不再改离开提示、也不在别的页面上弹提示
     if (this.unloaded) return;
     this.dirty = false; wx.disableAlertBeforeUnload(); toast('草稿已保存在本机');
