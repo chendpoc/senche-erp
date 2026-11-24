@@ -389,7 +389,7 @@
           wx:for="{{receipts}}"
           wx:key="id"
           class="field"
-        >实收 {{item.quantity}} 件 · {{item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view>
+        >实收 {{item.quantity}} 件 · {{item.shelfName || item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view>
         <text
           wx:if="{{!receipts.length}}"
           class="muted"

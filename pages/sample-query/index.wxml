@@ -118,6 +118,11 @@
           </view>
         </picker>
       </view>
+      <navigator
+        wx:if="{{filters.shelf}}"
+        class="hint link"
+        url="/pages/shelves/index?id={{filters.shelf}}"
+      >查看货架与标签</navigator>
       <view
         wx:if="{{typeLabel}}"
         class="hint row between"

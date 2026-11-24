@@ -204,6 +204,7 @@ async function receive(entries, round) {
     if (entry.note) change(`#receipt-comment-${index}`, { value: entry.note });
     await tap(`#receipt-shelf-${index}`);
     change('#receipt-shelf-options', { value: receiptShelfId });
+    await tap('#receipt-confirm-shelf');
   }
   const selected = data('entries').filter((row) => row.checked);
   if (selected.length !== entries.length || !entries.every((entry) => selected.some((row) =>

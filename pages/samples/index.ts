@@ -57,6 +57,11 @@ Page(guardPage({
     const categoryParents = categoryOptions.flatMap((option, index) => option.path.length < 2 ? [{ label: option.label, index }] : []);
     this.setData({ ...state, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
+    if (this.data.shelfId) {
+      const shelf = state.shelves.find(item => item.id === this.data.shelfId);
+      this.setData({ shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
+      if (!shelf) toast('货架已删除');
+    }
     this.applyFilters();
   },
   applyFilters() {
@@ -109,7 +114,7 @@ Page(guardPage({
   openShelf(e) {
     const shelf = this.data.shelves.find((s) => s.id === e.currentTarget.dataset.id);
     if (!shelf) return;
-    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: `${shelf.area} · ${shelf.name}`, scanVisible: false }); this.applyFilters(); this.setTab('library');
+    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false }); this.applyFilters(); this.setTab('library');
   },
   openScan() { this.activeLookup = null; this.setData({ scanVisible: true }); },
   closeScan() { this.activeLookup = null; this.setData({ scanVisible: false }); },
@@ -197,6 +202,7 @@ Page(guardPage({
     catch (error) { if (this.activeLookup === lookup) throw error; return; }
     if (this.activeLookup !== lookup) return;
     if (!result) { toast('未找到对应编号'); return; }
+    if (result.kind === 'deletedShelf') { toast('货架已删除'); return; }
     if (attempt) {
       try { await recordResolvedScan(api, attempt, result); }
       catch (error) { if (this.activeLookup === lookup) toast('扫码记录未确认，请重新扫码'); return; }
@@ -204,7 +210,14 @@ Page(guardPage({
     }
     this.setData({ scanVisible: false });
     if (result.sampleId) { wx.navigateTo({url:'/pages/sample-detail/index?id=' + encodeURIComponent(result.sampleId) + (result.unitId ? '&unitId=' + encodeURIComponent(result.unitId) : '')}); return; }
-    if (result.shelfId) { this.openShelf({currentTarget:{dataset:{id:result.shelfId}}}); return; }
+    if (result.shelfId) {
+      if (this.data.shelves.some(shelf => shelf.id === result.shelfId)) {
+        this.openShelf({currentTarget:{dataset:{id:result.shelfId}}});
+      } else {
+        wx.navigateTo({url: '/pages/shelves/index?id=' + encodeURIComponent(result.shelfId)});
+      }
+      return;
+    }
     const rows = result.samples || [];
     const selected = await choose('合集在库 ' + ((result.type || {}).stockQuantity || 0) + ' 件',rows.map((x) => ({label:x.name + ' · ' + x.code,id:x.id})));
     if (selected && this.activeLookup === lookup) detail(selected.id);
