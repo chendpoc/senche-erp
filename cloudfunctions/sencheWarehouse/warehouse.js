@@ -535,6 +535,13 @@ const api = {
     log(s, v, id ? '修改样品' : '新增样品', id ? '保存样品资料' : '建立寄样档案', null, changes ? { changes } : {});
     return view(s, v);
   }),
+  addSampleNote: async (id, note) => transaction(state => {
+    const sample = row(state, id);
+    editable(state, sample);
+    assert(!sample.deleted, '已归档样品不可追加进展');
+    assert(typeof note === 'string' && note.trim() && note.trim().length <= 500, '请输入 1–500 字的进展说明');
+    log(state, sample, '样品进展', note.trim());
+  }),
   deleteSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(!v.deleted, '已归档'); v.deleted = true; v.deletedAt = now(); v.deletedBy = current(s).id; log(s, v, '软删除样品', '归档；库存、异常和历史保留'); }),
   // 规格档案的归档与可见范围：归档关闭新寄样选用，既有寄样、编号与库存归属不受影响
   updateType: async (id, fields) => transaction((s) => {
