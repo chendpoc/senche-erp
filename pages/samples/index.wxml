@@ -231,12 +231,12 @@
           wx:if="{{!filtered.length}}"
           class="buyer-empty"
         >
-          <view class="buyer-empty-icon">
-            <t-icon
-              name="outbox"
-              size="36"
-            />
-          </view>
+          <image
+            class="buyer-empty-icon"
+            src="/assets/sample-library-empty.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
           <view class="empty-title">{{hasFilters ? '暂无符合条件的样品' : '暂无样品'}}</view>
           <view
             wx:if="{{hasFilters}}"

@@ -157,16 +157,7 @@
   display: flex; font-size: 26rpx; gap: 10rpx; justify-content: center; min-height: 72rpx; padding: 0 36rpx;
 }
 .buyer-empty-summary { color: #737373; font-size: 24rpx; line-height: 1.6; max-width: 560rpx; overflow-wrap: anywhere; margin: 0 0 30rpx; }
-.buyer-empty-icon {
-  align-items: center;
-  background: #fafafa;
-  border: 1rpx solid #e0e0e0;
-  border-radius: 50%;
-  display: flex;
-  height: 144rpx;
-  justify-content: center;
-  width: 144rpx;
-}
+.buyer-empty-icon { height: 150rpx; width: 150rpx; }
 .buyer-footer {
   align-items: center;
   background: #fff;
