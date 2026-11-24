@@ -185,89 +185,91 @@
           </view>
         </view>
       </block>
-      <view class="panel material-card">
-        <view class="facts-heading">
-          <text>{{sample.canEdit ? '商品卖点' : '关于卖点建议'}}</text>
-          <text
-            wx:if="{{sellingPoints.length}}"
-            class="material-action"
-            bindtap="openCard"
-          >预览卖点卡</text>
-        </view>
-        <view class="material-content">
-          <view
-            wx:for="{{sellingPoints}}"
-            wx:key="*this"
-            class="selling-point"
-          >
-            <text class="point-index">{{index + 1}}</text>
-            <text>{{item}}</text>
+      <view class="archive-materials {{sample.canEdit ? '' : 'public-materials'}}">
+        <view class="panel material-card">
+          <view class="facts-heading">
+            <text>{{sample.canEdit ? '商品卖点' : '买手卖点建议'}}</text>
+            <text
+              wx:if="{{sellingPoints.length}}"
+              class="material-action"
+              bindtap="openCard"
+            >预览卖点卡</text>
           </view>
-          <text
-            wx:if="{{!sellingPoints.length}}"
-            class="muted"
-          >暂未填写卖点</text>
+          <view class="material-content">
+            <view
+              wx:for="{{sellingPoints}}"
+              wx:key="*this"
+              class="selling-point"
+            >
+              <text class="point-index">{{index + 1}}</text>
+              <text>{{item}}</text>
+            </view>
+            <text
+              wx:if="{{!sellingPoints.length}}"
+              class="muted"
+            >暂未填写卖点</text>
+          </view>
         </view>
-      </view>
-      <view class="panel material-card">
-        <view class="facts-heading">
-          <text>样品图片与凭证</text>
-          <text class="material-caption">{{sample.images.length}} 张</text>
+        <view class="panel material-card">
+          <view class="facts-heading">
+            <text>样品图片与凭证</text>
+            <text class="material-caption">{{sample.images.length}} 张</text>
+          </view>
+          <view
+            wx:if="{{photoSections.length}}"
+            class="material-groups"
+          >
+            <view
+              wx:for="{{photoSections}}"
+              wx:for-item="group"
+              wx:key="name"
+              class="material-group"
+              data-index="{{group.rows[0].index}}"
+              bindtap="previewImage"
+              role="button"
+              aria-label="{{group.name}}，{{group.rows.length}} 张"
+            >
+              <image
+                class="group-photo"
+                src="{{group.rows[0].src}}"
+                mode="aspectFill"
+              />
+              <text>{{group.name}}</text>
+              <text class="group-count">{{group.rows.length}}</text>
+            </view>
+          </view>
+          <view
+            wx:else
+            class="material-content muted"
+          >暂未添加图片</view>
         </view>
         <view
-          wx:if="{{photoSections.length}}"
-          class="material-groups"
+          wx:if="{{sample.sheet}}"
+          class="panel material-card material-sheet"
         >
-          <view
-            wx:for="{{photoSections}}"
-            wx:for-item="group"
-            wx:key="name"
-            class="material-group"
-            data-index="{{group.rows[0].index}}"
-            bindtap="previewImage"
-            role="button"
-            aria-label="{{group.name}}，{{group.rows.length}} 张"
+          <view class="facts-heading">商品信息表附件</view>
+          <button
+            class="file-preview"
+            bindtap="previewSheet"
           >
-            <image
-              class="group-photo"
-              src="{{group.rows[0].src}}"
-              mode="aspectFill"
+            <t-icon
+              name="file"
+              size="20"
             />
-            <text>{{group.name}}</text>
-            <text class="group-count">{{group.rows.length}}</text>
-          </view>
+            <view class="grow file-info">
+              <text>{{sample.sheet.name}}</text>
+              <text class="material-caption">{{sample.sheet.visibility === 'public' ? '公开规格表' : '仅获准管理员'}}</text>
+            </view>
+            <text class="file-open">查看</text>
+          </button>
         </view>
         <view
-          wx:else
-          class="material-content muted"
-        >暂未添加图片</view>
-      </view>
-      <view
-        wx:if="{{sample.sheet}}"
-        class="panel material-card"
-      >
-        <view class="facts-heading">商品信息表附件</view>
-        <button
-          class="file-preview"
-          bindtap="previewSheet"
+          wx:if="{{sample.description}}"
+          class="panel material-card"
         >
-          <t-icon
-            name="file"
-            size="20"
-          />
-          <view class="grow file-info">
-            <text>{{sample.sheet.name}}</text>
-            <text class="material-caption">{{sample.sheet.visibility === 'public' ? '公开规格表' : '仅获准管理员'}}</text>
-          </view>
-          <text class="file-open">查看</text>
-        </button>
-      </view>
-      <view
-        wx:if="{{sample.description}}"
-        class="panel material-card"
-      >
-        <view class="facts-heading">样品说明</view>
-        <view class="material-content body-text">{{sample.description}}</view>
+          <view class="facts-heading">样品说明</view>
+          <view class="material-content body-text">{{sample.description}}</view>
+        </view>
       </view>
       <view class="panel">
         <view>类型合集：{{sample.typeCode}}</view>

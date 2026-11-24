@@ -92,3 +92,6 @@ page { background: #f4f4f5; color: #171a21; }
 .file-info { display: flex; flex-direction: column; align-items: flex-start; color: #252525; }
 .file-info .material-caption { margin-left: 0; }
 .file-open { font-size: 24rpx; flex: none; }
+
+.archive-materials { display: flex; flex-direction: column; }
+.public-materials .material-sheet { order: -1; }
