@@ -593,47 +593,31 @@
     </view>
     <view class="buyer-category-columns">
       <scroll-view
+        wx:for="{{categoryColumns}}"
+        wx:for-item="column"
+        wx:key="parent"
         scroll-y
-        class="buyer-category-parents"
+        class="buyer-category-column"
       >
         <button
-          wx:for="{{categoryParents}}"
+          wx:for="{{column.choices}}"
           wx:key="index"
-          class="buyer-button buyer-category-option {{rootIndex === item.index ? 'buyer-category-selected' : ''}}"
+          class="buyer-button buyer-category-option {{column.active === item.index ? 'buyer-category-selected' : ''}}"
           data-index="{{item.index}}"
           bind:tap="stageCategory"
-        >{{item.label}}</button>
-      </scroll-view>
-      <scroll-view
-        scroll-y
-        class="buyer-category-children"
-      >
-        <button
-          wx:if="{{parentIndex}}"
-          class="buyer-button buyer-category-option {{draftCategoryIndex === parentIndex ? 'buyer-category-selected' : ''}}"
-          data-index="{{parentIndex}}"
-          bind:tap="stageCategory"
-        >全部{{categoryOptions[parentIndex].name}}<t-icon
-            wx:if="{{draftCategoryIndex === parentIndex}}"
-            name="check"
-            size="16"
-          /></button>
-        <button
-          wx:for="{{categoryChildren}}"
-          wx:key="index"
-          class="buyer-button buyer-category-option {{draftCategoryIndex === item.index ? 'buyer-category-selected' : ''}}"
-          data-index="{{item.index}}"
-          bind:tap="stageCategory"
-        >{{item.label}}<t-icon
+        >
+          <text>{{item.label}}</text>
+          <t-icon
             wx:if="{{draftCategoryIndex === item.index}}"
             name="check"
             size="16"
-          /></button>
-        <view
-          wx:if="{{!parentIndex && categoryParents.length > 1}}"
-          class="buyer-category-prompt"
-        >选择左侧分类查看子分类</view>
+          />
+        </button>
       </scroll-view>
+      <view
+        wx:if="{{!categoryColumns.length}}"
+        class="buyer-category-prompt"
+      >暂无分类</view>
     </view>
   </view>
 </t-popup>
