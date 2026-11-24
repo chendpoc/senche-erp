@@ -4,6 +4,25 @@ const { catalogOptions } = require('../../services/page-utils');
 const defaults = () => ({ typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
 const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
+const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
+function canReplay(slot, user) {
+  if (maySeePrivate(user)) return true;
+  const { cost, contact, sheetChange } = slot.fields;
+  if ([cost, contact].some(value => value != null && value !== '')) return false;
+  if (!sheetChange) return true;
+  return user?.role === 'buyer' && slot.submittedAsBuyer === true && sheetChange.op === 'replace' &&
+    sheetChange.visibility === 'admin' && Boolean(sheetChange.fileId && sheetChange.ticket);
+}
+function renderPending(slot) {
+  if (!slot) return null;
+  return { requestId: slot.requestId, scope: slot.scope, verifiable: slot.verifiable };
+}
+function blankPrivate(form) {
+  const safe = { ...form };
+  delete safe.cost; delete safe.contact; delete safe.sheet; delete safe.sheetChange;
+  safe.sensitiveVisible = false;
+  return safe;
+}
 const NEW_TYPE = '__new__';
 const PLACEHOLDER = '请选择已有规格档案或新建';
 const OTHER_SCOPE_HINT = '本机存在其他账号或工作区的待核实寄样提交。切换回原账号并联网后才能核对；本次不会代其提交、重试或结束。';
@@ -132,6 +151,7 @@ async function confirmScope(page, options = {}) {
     return SCOPE_CHANGED;
   }
   // 停写只挡写入：核实与结束原号必须在停写期间照常可用，否则窗口内无法收敛
+  options.onConfirmed?.(state.user);
   const paused = Boolean(state.createPaused);
   if (paused !== page.data.createPaused) page.setData({ createPaused: paused });
   if (paused && options.writing) return PAUSE_HINT;
@@ -290,12 +310,15 @@ async function resolvePending(page) {
 async function replayPending(page) {
   const pending = page.data.pending;
   if (!pending || typeof api.saveSample !== 'function') return true;
-  const frozen = { fields: pending.fields, intent: pending.intent, review: pending.review || '' };
-  // 重放也是一次发送：发出前重新确认同一归属与兼容协议，停写期间保持原号不动
-  const blocked = await confirmScope(page, { writing: true });
+  const round = captureRound(page);
+  let user;
+  const blocked = await confirmScope(page, { writing: true, onConfirmed: current => { user = current; } });
   if (blocked === UNLOADED_STOP) return true;
   if (blocked) { pageError(page, blocked); return true; }
-  const round = captureRound(page);
+  if (page.formHidden || !page.data.pending || !sameRound(page, round)) return true;
+  const frozen = api.readPendingCreate(round.scope);
+  if (!frozen?.verifiable || frozen.requestId !== round.requestId) { pageToast(page, '本机原编号已变化，请重新进入后核对'); return true; }
+  if (!canReplay(frozen, user)) { pageToast(page, '原提交含当前不可查看的字段，请核实结果或结束原号'); return true; }
   let saved;
   try {
     saved = await api.saveSample(frozen.fields, '', pending.requestId, { intent: frozen.intent, review: frozen.review, scope: page.data.workspace });
@@ -402,14 +425,15 @@ async function send(page, fields) {
   let round = null;
   if (creating) {
     // 每次发送前重新确认同一归属与兼容协议：换账号、换仓、云函数回滚或停写都在写槽之前停下
-    const blocked = await confirmScope(page, { writing: true });
+    let currentUser;
+    const blocked = await confirmScope(page, { writing: true, onConfirmed: current => { currentUser = current; } });
     // 快照落地的同时页面可能已退出：此后既不写本机槽，也不发出这次保存
     if (blocked === UNLOADED_STOP) return { unloaded: true };
     if (blocked) { pageError(page, blocked); return; }
     if (typeof api.savePendingCreate === 'function') {
       // 同步落盘再发：槽里写的已经是「已发出、结果未知」；写盘失败直接抛出，没有本机原号就不发送
-      const stored = api.savePendingCreate({ workspace: page.data.workspace, requestId, intent, review, fields });
-      page.setData({ pending: stored });
+      const stored = api.savePendingCreate({ workspace: page.data.workspace, requestId, intent, review, fields, submittedAsBuyer: currentUser?.role === 'buyer' });
+      page.setData({ pending: renderPending(stored) });
     }
     // 落盘之后再捕获本轮：回包消费与清槽都绑到这条原号
     round = captureRound(page);
@@ -489,11 +513,13 @@ Page(guardPage({
   data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryLabel: '', carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', failureDiagnostic: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
   onLoad(options = {}) {
     // 退出后回包即失效：卸载标记参与页面有效性判断
-    this.unloaded = false;
+    this.unloaded = false; this.formDenied = false;
     this.loadOptions = options;
     return this.loadForm();
   },
   async loadForm() {
+    const revision = this.formRevision = (this.formRevision || 0) + 1;
+    const current = () => !this.unloaded && !this.formHidden && this.formRevision === revision;
     const options = this.loadOptions;
     this.setData({ loading: true, error: '', failureDiagnostic: '' });
     // 先按本机索引判断是否存在未核实提交：离线只报告存在，不读槽内容、不展示原号
@@ -503,30 +529,39 @@ Page(guardPage({
     let existing;
     try {
       state = await api.getSnapshot();
-      if (this.unloaded) return;
+      if (!current()) return;
       if (options.id) existing = await api.getSample(options.id);
       else draft = await api.getDraft(state);
     } catch (error) {
-      if (this.unloaded) return;
+      if (!current()) return;
       rememberFailure(this, 'load', error);
       const { origin, kind } = error?.diagnostic || {};
       this.setData({
-        loading: false, offline: true, pending: null,
+        loading: false, checkingAccess: false, offline: true, pending: null,
         pendingHint: marker.exists ? '存在待核实的寄样提交。联网并确认为同一账号后才能核对原编号。' : '',
         error: error?.code === 'SCOPE' || origin === 'business' || kind === 'target-mismatch' || kind === 'function-not-found' ? error.message : '',
       });
       return;
     }
-    if (this.unloaded) return;
+    if (!current()) return;
     let form = defaults();
     if (options.id) {
-      if (!existing || !existing.sample.canEdit) { this.setData({ loading: false, offline: false, unavailable: true }); return; }
+      if (!existing || !existing.sample.canEdit) { this.denyFormAccess(); return; }
+      if (existing.user?.id && existing.user.id !== state.user.id) { this.denyFormAccess(); return; }
       form = { ...form, ...existing.sample, quantity: String(existing.sample.quantity) };
       wx.setNavigationBarTitle({ title: '编辑样品' });
     } else if (draft && await confirm('发现未提交的草稿', '是否继续上次填写的样品资料？', '继续填写')) {
       form = { ...form, ...draft };
     }
-    if (this.unloaded) return;
+    if (!current()) return;
+    const user = existing && !maySeePrivate(existing.user) ? existing.user : state.user;
+    if (!maySeePrivate(user)) {
+      const ownUpload = !options.id && form.sheetChange?.op === 'replace' && form.sheetChange.visibility === 'admin' ? form.sheetChange : null;
+      const publicSheet = existing?.sample.sheet;
+      form = blankPrivate(form);
+      if (publicSheet?.visibility === 'public') form.sheet = publicSheet;
+      if (ownUpload) form.sheetChange = ownUpload;
+    }
     const nodes = catalogOptions(state);
     const selected = form.categoryId ? nodes.find(node => node.id === form.categoryId)
       : nodes.find(node => JSON.stringify(node.path) === JSON.stringify(form.category));
@@ -547,24 +582,29 @@ Page(guardPage({
     if (otherScope) pendingHint = OTHER_SCOPE_HINT;
     else if (options.id && marker.exists) pendingHint = EDIT_PENDING_HINT;
     this.setData({
-      user: state.user, types, typeIndex, typeLabel: types[typeIndex].name, intent: form.typeId ? 'useExisting' : '',
+      user, unavailable: false, checkingAccess: false, types, typeIndex, typeLabel: types[typeIndex].name, intent: form.typeId ? 'useExisting' : '',
       locked: Boolean(options.id && form.status !== 'pending'), form, photoPreviews: form.imageUrls || form.images,
       photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
-      pending: slot, pendingHint, createPaused: Boolean(state.createPaused), stale: false,
+      pending: renderPending(slot), pendingHint, createPaused: Boolean(state.createPaused), stale: false,
       categoryLabel: selected?.label || '', error: lostSelection ? '原分类已不可用，请重新选择' : '',
     });
+    this.formLoaded = true;
     if (slot) await runAction(this, () => resolvePending(this));
   },
   async retryConnection() {
-    if (!this.unloaded && this.data.offline && !this.data.loading) await this.loadForm();
+    if (!this.unloaded && this.data.offline && !this.data.loading) {
+      if (this.formLoaded) await this.refreshFormAccess();
+      else await this.loadForm();
+    }
   },
   copyFailureDiagnostic() {
     if (this.data.failureDiagnostic) wx.setClipboardData({ data: this.data.failureDiagnostic });
   },
   // 卸载纳入页面有效性：在途回包返回时不再清槽、不再跳转，也不替页面重建操作入口
   onUnload() {
-    this.unloaded = true;
+    this.unloaded = true; this.suspendedDraft = null;
+    this.fileWaitingForShow?.(); this.fileWaitingForShow = null;
   },
   typeChange(e) {
     const typeIndex = Number(e.detail.value);
@@ -574,13 +614,83 @@ Page(guardPage({
     this.markDirty();
   },
   markDirty() { this.dirty = true; wx.enableAlertBeforeUnload({ message: '样品资料尚未保存，确定离开吗？' }); },
-  input(e) { const key = e.currentTarget.dataset.field; this.setData({ [`form.${key}`]: e.detail.value, error: '' }); this.markDirty(); },
-  onHide() { this.refreshCatalogOnReturn = true; },
+  input(e) { const key = e.currentTarget.dataset.field;
+    if (key === 'cost' || key === 'contact') {
+      if (!maySeePrivate(this.data.user) || this.data.checkingAccess) return;
+      if (key === 'cost') this.changedCost = true;
+      if (key === 'contact') this.changedContact = true;
+    }
+    this.setData({ [`form.${key}`]: e.detail.value, error: '' }); this.markDirty(); },
+  onHide() {
+    if (this.formDenied) return;
+    this.formHidden = true;
+    this.formRevision = (this.formRevision || 0) + 1;
+    if (this.formLoaded && !this.data.checkingAccess) {
+      const form = this.data.form;
+      // Only keep the user's own pending input. Saved confidential metadata is re-read from the warehouse.
+      this.suspendedDraft = { wasSensitive: maySeePrivate(this.data.user), change: form.sheetChange,
+        cost: this.changedCost || !this.data.id ? form.cost : undefined,
+        contact: this.changedContact || !this.data.id ? form.contact : undefined };
+      this.setData({ form: blankPrivate(form), pending: null });
+    }
+    this.setData({ checkingAccess: true });
+  },
   async onShow() {
-    if (!this.refreshCatalogOnReturn || this.data.loading || this.data.offline || this.data.pending) return;
-    this.refreshCatalogOnReturn = false;
-    const state = await api.getSnapshot();
-    if (!this.unloaded && sameScope(state.workspace, this.data.workspace)) updateDraftCategory(this, state);
+    if (!this.formHidden) return;
+    this.formHidden = false;
+    const waiting = this.fileWaitingForShow;
+    this.fileWaitingForShow = null;
+    try {
+      if (this.formDenied) return;
+      this.accessCheck = this.formLoaded ? this.refreshFormAccess() : this.loadForm();
+      await this.accessCheck;
+    } finally { waiting?.(); }
+  },
+  denyFormAccess() {
+    this.formDenied = true; this.dirty = false; wx.disableAlertBeforeUnload();
+    this.suspendedDraft = null;
+    this.formLoaded = false;
+    this.changedCost = false; this.changedContact = false;
+    this.setData({ user: {}, form: defaults(), pending: null, pendingHint: '', types: [], workspace: null,
+      categoryLabel: '', photoSections: [], photoPreviews: [], requestId: '', reviewToken: '', typeLabel: PLACEHOLDER,
+      stale: true, unavailable: true, offline: false, loading: false, checkingAccess: false });
+  },
+  async refreshFormAccess() {
+    const revision = this.formRevision = (this.formRevision || 0) + 1;
+    const current = () => !this.unloaded && !this.formHidden && revision === this.formRevision;
+    this.setData({ checkingAccess: true });
+    try {
+      const state = await api.getSnapshot();
+      if (!current()) return;
+      if (state.user.id !== this.data.user.id || !sameScope(state.workspace, this.data.workspace)) { this.denyFormAccess(); return; }
+      const existing = this.data.id ? await api.getSample(this.data.id) : null;
+      if (!current()) return;
+      if (this.data.id && (!existing?.sample.canEdit || existing.user?.id !== state.user.id)) { this.denyFormAccess(); return; }
+      const user = existing && !maySeePrivate(existing.user) ? existing.user : state.user;
+      const authorized = maySeePrivate(user);
+      const form = blankPrivate(this.data.form);
+      if (existing?.sample.sheet && (authorized || existing.sample.sheet.visibility === 'public')) form.sheet = existing.sample.sheet;
+      const kept = this.suspendedDraft;
+      if (authorized) {
+        form.cost = kept?.cost ?? existing?.sample.cost ?? '';
+        form.contact = kept?.contact ?? existing?.sample.contact ?? '';
+        form.sensitiveVisible = true;
+      } else { this.changedCost = false; this.changedContact = false; }
+      if (kept?.change && (authorized || (!kept.wasSensitive && kept.change.op === 'replace' && kept.change.visibility === 'admin'))) {
+        form.sheetChange = kept.change;
+      }
+      const slot = !this.data.id && api.readPendingCreate ? api.readPendingCreate(state.workspace) : null;
+      this.suspendedDraft = null;
+      this.setData({ user, form, pending: renderPending(slot), checkingAccess: false,
+        loading: false, offline: false, error: '', createPaused: Boolean(state.createPaused) });
+      if (!slot) updateDraftCategory(this, state);
+    } catch (error) {
+      if (!current()) return;
+      if (['SCOPE', 'IDENTITY', 'MEMBERSHIP'].includes(error.code)) { this.denyFormAccess(); return; }
+      this.suspendedDraft = null;
+      this.setData({ form: blankPrivate(this.data.form), user: { ...this.data.user, sensitiveView: false }, pending: null, checkingAccess: false, offline: true,
+        loading: false, error: error.message || '当前权限无法核对，请重试' });
+    }
   },
   openCategoryPicker() {
     if (this.data.loading || this.data.offline) return;
@@ -602,20 +712,30 @@ Page(guardPage({
   },
   async chooseSheet() {
     if (this.data.selectingSheet || this.data.saving) return;
+    const awaitReturn = async () => {
+      if (this.formHidden && !this.unloaded) await new Promise(done => { this.fileWaitingForShow = done; });
+      if (this.accessCheck) await this.accessCheck;
+    };
+    const owner = this.data.user.id;
+    const hadGrant = maySeePrivate(this.data.user);
+    const active = () => !this.unloaded && !this.formHidden && !this.data.checkingAccess && !this.data.offline &&
+      !this.data.unavailable && this.data.user.id === owner && (!hadGrant || maySeePrivate(this.data.user));
     this.setData({ selectingSheet: true });
     try {
       const file = await new Promise((resolve, reject) => wx.chooseMessageFile({
         count: 1, type: 'file', extension: ['pdf', 'xls', 'xlsx'],
         success: (r) => resolve(r.tempFiles[0]), fail: reject,
       }));
-      if (!file || this.unloaded) return;
+      await awaitReturn();
+      if (!file || !active()) return;
       if (file.size > 524288 || !/\.(pdf|xlsx?)$/i.test(file.name) || file.name.length > 100) {
         throw new Error('请选择 512 KiB 以内的 PDF、XLS 或 XLSX 文件');
       }
       const path = await new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({
         tempFilePath: file.path, success: (r) => resolve(r.savedFilePath), fail: reject,
       }));
-      if (this.unloaded) return;
+      await awaitReturn();
+      if (!active()) return;
       this.setData({ 'form.sheetChange': { op: 'replace', name: file.name, path, visibility: 'admin' } });
       this.markDirty();
     } catch (e) {
@@ -636,9 +756,11 @@ Page(guardPage({
     this.markDirty();
   },
   async previewSheet() {
+    const revision = this.formRevision;
+    const active = () => !this.unloaded && !this.formHidden && !this.data.checkingAccess && revision === this.formRevision;
     const change = this.data.form.sheetChange;
     const file = change?.op === 'replace' ? { name: change.name, fileId: change.path } : await api.getSampleSheet(this.data.id);
-    if (!this.unloaded) await openSheetDocument(file, () => !this.unloaded);
+    if (active()) await openSheetDocument(file, active);
   },
   chooseImages(event) {
     const kind = event?.currentTarget?.dataset?.kind || PHOTO_KINDS[0];

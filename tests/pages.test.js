@@ -936,6 +936,62 @@ test('choosing, canceling and removing a sheet changes only the pending form', a
   assert.equal((await h.api.getSnapshot()).samples.some(s => s.sheet), false);
 });
 
+test('editing revalidates on return, preserves permitted edits, and drops revoked originals and late chooser results', async () => {
+  const h = harness(); await h.api.switchUser('admin');
+  const base = await h.api.getSnapshot();
+  const original = await h.api.getSample('sample-1');
+  let permit = true;
+  const state = () => ({...base,user:{...base.user,sensitiveView:permit}});
+  h.api.getSnapshot = async () => state();
+  h.api.getSample = async () => ({...original,user:state().user, sample:{...original.sample,
+    ...(permit ? {cost:'10.00',contact:'私有联系方式',sheet:{name:'保密原件.pdf',visibility:'admin'}} : {}),
+    sensitiveVisible:permit}});
+  const page = h.page('sample-form'); await page.onLoad({id:'sample-1'});
+  page.input(event(0,'brand','未保存的品牌')); page.input(event(0,'cost','12.50'));
+  page.onHide(); assert.equal(page.data.form.sheet,undefined);
+  await page.onShow();
+  assert.equal(page.data.form.brand,'未保存的品牌'); assert.equal(page.data.form.cost,'12.50');
+  assert.equal(page.data.form.sheet.name,'保密原件.pdf');
+  page.setData({'form.sheetChange':{op:'replace',path:'/private.pdf',name:'旧选择.pdf',visibility:'public'}});
+  const selection = deferred();
+  global.wx.chooseMessageFile = options => selection.promise.then(options.success);
+  const choosing = page.chooseSheet();
+  const previous = deferred(); h.api.getSnapshot = () => previous.promise;
+  const staleState = state(); page.onHide(); const earlier = page.onShow();
+  page.onHide(); permit = false; h.api.getSnapshot = async () => state();
+  await page.onShow();
+  previous.resolve(staleState); selection.resolve({tempFiles:[{name:'迟到原件.pdf',path:'/temp',size:20}]});
+  await Promise.all([earlier,choosing]);
+  assert.equal(page.data.form.brand,'未保存的品牌');
+  for (const key of ['cost','contact','sheet','sheetChange']) assert.equal(page.data.form[key],undefined);
+  assert.equal(page.suspendedDraft,null); assert.equal(page.data.user.sensitiveView,false);
+  const disconnected = Object.assign(new Error('成员已停用'),{code:'MEMBERSHIP'});
+  h.api.getSnapshot = async () => { throw disconnected; };
+  page.onHide(); await page.onShow();
+  assert.equal(page.data.unavailable,true); assert.equal(page.data.form.brand,''); assert.equal(page.data.pending,null);
+  page.onHide(); await page.onShow();
+  assert.equal(page.data.unavailable,true); assert.equal(page.data.checkingAccess,false);
+});
+
+test('details and the workbench conceal old results before network revalidation completes or fails', async () => {
+  const h = harness(); await h.api.switchUser('admin');
+  const detailPage = h.page('sample-detail'); detailPage.onLoad({id:'sample-1'}); await detailPage.onShow();
+  const library = h.page('samples'); await library.onShow();
+  detailPage.setData({'sample.cost':'191.13','sample.sensitiveVisible':true,logs:[{detail:'敏感日志'}]});
+  library.setData({samples:[{cost:'191.13'}], filtered:[{contact:'联系人'}], logs:[{detail:'敏感日志'}]});
+  const previous = deferred(); h.api.getSample = () => previous.promise;
+  const stale = detailPage.refresh();
+  detailPage.onHide(); library.onHide();
+  assert.equal(detailPage.data.sample,null);
+  assert.deepEqual(library.data.samples,[]); assert.deepEqual(library.data.filtered,[]); assert.deepEqual(library.data.logs,[]);
+  const offline = async () => { throw Object.assign(new Error('网络不可用'),{code:'NETWORK'}); };
+  h.api.getSample = offline; h.api.getSnapshot = offline;
+  await Promise.all([detailPage.onShow(),library.onShow()]);
+  previous.resolve({sample:{cost:'迟到的保密数据'}}); await stale;
+  assert.equal(detailPage.data.sample,null); assert.deepEqual(detailPage.data.logs,[]);
+  assert.equal(library.data.sensitivePolicy,null); assert.deepEqual(library.data.filtered,[]);
+});
+
 test('shelf picker stages by row, keeps drafts after managing, and rejects a removed option on return', async () => {
   const h = harness();
   await h.api.switchUser('admin');

@@ -860,6 +860,13 @@ test('an information sheet is bound to its creator and target, opens only after 
   assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
   assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
   h.patch(data => { data.state.users.find(u => u.id === 'admin').sensitiveView = true; });
+  await h.run(admin, 'setSensitiveLock', true, false);
+  const masked = await h.run(admin, 'getSample', created.id);
+  assert.equal(masked.sample.sheet, undefined);
+  assert.ok(masked.logs.every(row => !row.changes?.some(change => change.field === '商品信息表')));
+  assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
+  assert.equal((await h.raw(admin, 'saveSample', [{sheetChange:{op:'visibility',visibility:'public'}},created.id])).ok,false);
+  await h.run(admin, 'setSensitiveLock', false, true);
   const stored = (await h.run(admin, 'getSample', created.id)).sample.sheet;
   assert.deepEqual(stored, { name: '商品规格.pdf', visibility: 'admin' });
   assert.equal((await h.run(admin, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
@@ -980,6 +987,46 @@ test('categories use stable IDs across hierarchy changes, guard in-use nodes and
   const audit = (await h.run(admin, 'getSnapshot')).logs.find(log => log.objectId === child.id && log.action === '重命名分类');
   assert.equal(audit.actorId, initial.user.id);
   assert.deepEqual(audit.changes, [{ field: '分类路径', before: '家居 / 杯壶器皿 / 陶瓷', after: '家居 / 杯壶器皿 / 瓷器' }]);
+});
+
+test('pausing sensitive viewing masks existing grants, never grants buyers, and restored members need a fresh entitlement', async () => {
+  const { h, sample } = await seed();
+  await h.run(admin, 'addUser', { name:'管理员二', role:'admin', openId:admin2 });
+  const owner = (await h.run(buyer, 'getSnapshot')).user.id;
+  const secondaryId = (await h.run(admin2, 'getSnapshot')).user.id;
+  h.patch(data => {
+    data.state.samples.find(item => item.id === sample.id).cost = '175.11';
+    data.state.users.find(user => user.id === 'admin').sensitiveView = true;
+    // Historical flags on a buyer must never satisfy the administrator requirement.
+    data.state.users.find(user => user.id === owner).sensitiveView = true;
+  });
+  const get = who => h.run(who, 'getSample', sample.id);
+  assert.equal((await get(admin)).sample.cost, '175.11');
+  assert.equal((await get(buyer)).sample.cost, undefined);
+  assert.equal((await get(buyer)).user.sensitiveView, false);
+  assert.equal((await h.raw(buyer, 'setSensitiveLock', [true,false])).ok, false);
+  const privatePayload = { ...fields, name:'保密入库', cost:'86.45', contact:'保密联系人' };
+  const id = 'private-original-202611';
+  const created = await create(h, admin, privatePayload, id);
+  await h.run(admin2, 'setSensitiveLock', true, false);
+  assert.equal((await get(admin)).sample.cost, undefined);
+  assert.equal((await get(admin)).user.sensitiveView, false);
+  assert.equal(JSON.stringify(await h.run(admin, 'getSnapshot')).includes('175.11'), false);
+  assert.equal((await create(h, admin, privatePayload, id)).id, created.id);
+  await h.run(admin, 'saveSample', { cost: 'OVERRIDE' }, sample.id);
+  assert.equal((await h.raw(admin2, 'setSensitiveLock', [false,true])).ok, false);
+  await h.run(admin, 'setSensitiveLock', false, true);
+  assert.equal((await get(admin)).sample.cost, '175.11');
+  assert.equal((await get(admin2)).sample.cost, undefined);
+  assert.equal((await get(buyer)).sample.cost, undefined);
+  h.patch(data => { data.state.users.find(user => user.id === secondaryId).sensitiveView = true; });
+  assert.equal((await get(admin2)).sample.cost, '175.11');
+  await h.run(admin, 'setMemberActive', secondaryId, false);
+  assert.equal((await h.raw(admin2, 'getSample', [sample.id])).ok, false);
+  await h.run(admin, 'setMemberActive', secondaryId, true, 'admin');
+  assert.equal((await get(admin2)).sample.cost, undefined);
+  const audit = (await h.run(admin, 'getSnapshot')).logs.filter(log => log.objectId === 'sensitive-lock');
+  assert.equal(audit.length, 2);
 });
 
 test('sample progress notes are scoped, retry-safe, retained on archive and only visible in authorized history', async () => {

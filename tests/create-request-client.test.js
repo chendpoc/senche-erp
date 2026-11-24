@@ -14,7 +14,7 @@ const photo = 'wxfile://private-photo.jpg';
 const jpeg = Buffer.from([255, 216, 255]).toString('base64');
 
 // 页面级 harness：wx 存储与云调用都是真实的，云函数是本机内存文档上的真实 handler
-function harness(release) {
+function harness(release, env) {
   let doc = { revision: 0, bootstrapOpenId: admin };
   let online = true;
   let failWrites = false;
@@ -30,7 +30,7 @@ function harness(release) {
     demoRelease: release,
     imageDirectory: release?.imageDirectory,
     target: release ? () => release : undefined,
-    env: release ? { SENCHE_DEMO_DIRECT_UPLOAD: '1', SENCHE_WAREHOUSE_SIGNING_KEY: 'direct-upload-fixture' } : undefined,
+    env: release ? { SENCHE_DEMO_DIRECT_UPLOAD: '1', SENCHE_WAREHOUSE_SIGNING_KEY: 'direct-upload-fixture' } : env,
     filePrefix: prefix,
     upload: async (path, bytes) => { photos.set(prefix + path, bytes); return prefix + path; },
     download: async (id) => photos.get(id),
@@ -115,8 +115,8 @@ function harness(release) {
   };
 }
 
-async function setup() {
-  const h = harness();
+async function setup(env) {
+  const h = harness(undefined, env);
   await h.run(admin, 'getSnapshot');
   await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
   await h.run(admin, 'saveSample', fields, '', 'create-seed-00000001', { intent: 'createNew' });
@@ -1938,4 +1938,72 @@ test('a local draft deletion failure still opens the QR after ownership has been
   assert.ok(saved);
   assert.deepEqual(h.navigations, [`/pages/sample-detail/index?id=${saved.id}&saved=created`]);
   assert.equal(page.data.stale, false);
+});
+
+test('a cached private draft is projected and scrubbed on disk when its original member loses sensitive viewing', async () => {
+  const h = await setup(); h.setOpenId(admin);
+  const state = await h.api.getSnapshot();
+  let allowed = true;
+  h.api.getSnapshot = async () => ({ ...state, user:{...state.user,sensitiveView:allowed} });
+  const draft = { name:'普通标题', brand:'未保存品牌', cost:'旧成本', contact:'旧联系人', sensitiveVisible:true,
+    sheet:{name:'旧保密文件.pdf',visibility:'admin'}, sheetChange:{op:'replace',name:'旧选择.pdf',visibility:'admin'} };
+  await h.api.saveDraft(draft,state);
+  assert.deepEqual(await h.api.getDraft(state),draft);
+  allowed = false;
+  const current = await h.api.getDraft(state);
+  assert.deepEqual(current,{name:'普通标题',brand:'未保存品牌',sensitiveVisible:false});
+  const key = [...h.store.keys()].find(k => k.startsWith('senche.cloud.draft.'));
+  assert.deepEqual(h.store.get(key), current);
+  await h.api.saveDraft({...draft,brand:'普通品牌更新'},state);
+  assert.equal(h.store.get(key).cost,undefined);
+  assert.equal(h.store.get(key).brand,'普通品牌更新');
+});
+
+test('a buyer can retry the same signed private upload without rendering the frozen attachment', async () => {
+  const h = await setup({ SENCHE_WAREHOUSE_SIGNING_KEY: 'frozen-sheet-fixture' });
+  global.wx.getFileSystemManager = () => ({readFile: options => options.success({data: Buffer.from('%PDF-1.4').toString('base64')})});
+  const p = h.page('sample-form'); await p.onLoad({});
+  fill(p, { name:'附件重试', trackingNo:'FROZEN-SHEET', sheetChange:{op:'replace',visibility:'admin',name:'仅管理员.pdf',path:'/sample.pdf'} });
+  chooseNewArchive(p);
+  const originalSave = h.api.saveSample;
+  let first;
+  h.api.saveSample = async (...args) => { first = structuredClone(args); throw new Error('网络超时'); };
+  await p.submit();
+  assert.ok(first?.[0].sheetChange.ticket);
+  assert.equal(p.data.pending.fields,undefined);
+  assert.equal(h.api.readPendingCreate(p.data.workspace).submittedAsBuyer,true);
+  const sent = [];
+  h.api.saveSample = (...args) => { sent.push(structuredClone(args)); return originalSave(...args); };
+  h.setOpenId(admin); const other = h.page('sample-form'); await other.onLoad({});
+  assert.equal(other.data.pending,null); assert.equal(sent.length,0);
+  h.setOpenId(buyer); h.sheets.push(0);
+  const resumed = h.page('sample-form'); await resumed.onLoad({});
+  assert.deepEqual(sent,[first]);
+  assert.equal(h.state().samples.filter(row => row.trackingNo === 'FROZEN-SHEET').length,1);
+  assert.equal(h.api.readPendingMarker().exists,false);
+  assert.equal(JSON.stringify(resumed.data).includes('仅管理员.pdf'),false);
+});
+
+test('buyer replay refuses confidential values, publishing and unproven attachment provenance', async () => {
+  const h = await setup();
+  const workspace = (await h.api.getSnapshot()).workspace;
+  const change = {op:'replace',visibility:'admin',name:'保密原件.pdf',fileId:'cloud://test',ticket:'example'};
+  const samples = [
+    {submittedAsBuyer:true, fields:{cost:'19',sheetChange:change}},
+    {submittedAsBuyer:true, fields:{cost:0,sheetChange:change}},
+    {submittedAsBuyer:true, fields:{contact:'保密联系人',sheetChange:change}},
+    {submittedAsBuyer:true, fields:{sheetChange:{...change,visibility:'public'}}},
+    {submittedAsBuyer:true, fields:{sheetChange:{op:'visibility',visibility:'public'}}},
+    {submittedAsBuyer:false, fields:{sheetChange:change}},
+    {fields:{sheetChange:change}},
+  ];
+  for (const item of samples) {
+    const slot = h.api.savePendingCreate({workspace,requestId:'create-guard-sheet-01',intent:'createNew',...item});
+    h.sheets.push(0);
+    let sent = false; h.api.saveSample = () => {sent = true;};
+    const p = h.page('sample-form'); await p.onLoad({});
+    assert.equal(p.data.pending.fields,undefined);
+    assert.equal(sent,false); assert.ok(h.notifications.some(message => /原提交含当前不可查看/.test(message)));
+    h.api.clearPendingCreate(slot.scope,slot.requestId);
+  }
 });
