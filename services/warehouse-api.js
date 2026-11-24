@@ -94,7 +94,7 @@ async function call(action, args = [], beforeSend) {
 
 const api = { isCloud: true };
 [
-  'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'applyMembership', 'createInvite', 'revokeInvite',
+  'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'setSensitiveLock', 'applyMembership', 'createInvite', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote', 'addSampleNote',
   'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'maintainCategory', 'maintainShelf', 'getOrCreateSampleQr', 'queryTracking',
@@ -168,7 +168,7 @@ api.uploadImages = async (paths, uploaded, beforeSend, getCanvas, submission) =>
   return files;
 };
 
-async function draftKey(expected) {
+async function draftOwner(expected) {
   const { user, workspace } = await api.getSnapshot();
   if (expected) {
     const workspaceChanged = (expected.workspace || workspace) &&
@@ -178,12 +178,31 @@ async function draftKey(expected) {
     }
   }
   const scope = config.sourceSha ? [config.envId, config.functionName, config.document].join('.') : config.envId;
-  return 'senche.cloud.draft.' + scope + '.' + user.id;
+  return { key: 'senche.cloud.draft.' + scope + '.' + user.id, user };
 }
-api.getDraft = async (expected) => wx.getStorageSync(await draftKey(expected)) || null;
-api.saveDraft = async (form, expected) => wx.setStorageSync(await draftKey(expected), form);
+function allowedDraft(form, user) {
+  if (!form || (user.role === 'admin' && user.sensitiveView === true)) return form;
+  const copy = { ...form };
+  const formerlySensitive = Boolean(copy.sensitiveVisible || copy.cost || copy.contact || copy.sheet?.visibility === 'admin');
+  delete copy.cost; delete copy.contact;
+  if (copy.sensitiveVisible) copy.sensitiveVisible = false;
+  if (copy.sheet?.visibility !== 'public') delete copy.sheet;
+  if (formerlySensitive || copy.sheetChange?.visibility === 'public') delete copy.sheetChange;
+  return copy;
+}
+api.getDraft = async (expected) => {
+  const { key, user } = await draftOwner(expected);
+  const original = wx.getStorageSync(key) || null;
+  const projected = allowedDraft(original, user);
+  if (original && JSON.stringify(original) !== JSON.stringify(projected)) wx.setStorageSync(key, projected);
+  return projected;
+};
+api.saveDraft = async (form, expected) => {
+  const { key, user } = await draftOwner(expected);
+  wx.setStorageSync(key, allowedDraft(form, user));
+};
 api.clearDraft = async (expected) => {
-  const key = await draftKey(expected);
+  const { key } = await draftOwner(expected);
   try { wx.removeStorageSync(key); }
   catch { throw Object.assign(new Error('无法清理本机草稿'), { code: 'DRAFT_STORAGE' }); }
 };
@@ -236,6 +255,7 @@ function pendingEntry(entry, expected) {
   return {
     v: entry.v, requestId: entry.requestId, fields: entry.fields || {}, scope: entry.scope || null,
     intent: entry.intent || '', review: entry.review || '',
+    submittedAsBuyer: entry.submittedAsBuyer === true,
     attempts: Number.isSafeInteger(entry.attempts) ? entry.attempts : 0,
     verifiable: Boolean(verifiable),
   };
@@ -256,7 +276,7 @@ api.readPendingCreate = (workspace) => {
   return pendingEntry(entry, scope);
 };
 // 写槽只记录「即将发出」：内容与意图一旦带未知结果发出就不能在此处改写
-api.savePendingCreate = ({ workspace, requestId, intent, review, fields }) => {
+api.savePendingCreate = ({ workspace, requestId, intent, review, fields, submittedAsBuyer }) => {
   const scope = pendingScope(workspace);
   if (!scope) throw new Error('无法确认当前工作区，请重新进入页面后再提交');
   const key = pendingKey(scope);
@@ -272,6 +292,7 @@ api.savePendingCreate = ({ workspace, requestId, intent, review, fields }) => {
   const entry = {
     v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
     // 同一内容的重发累加次数：内容、意图与令牌都不变才算同一次重发，便于看出该号被发送过几次
+    submittedAsBuyer: existing ? existing.submittedAsBuyer : submittedAsBuyer === true,
     attempts: sameContent ? existing.attempts + 1 : 1,
   };
   wx.setStorageSync(key, entry);
