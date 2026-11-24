@@ -4,6 +4,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { disabledClient, invalidate, withClientLock } from './root-release-hooks.mts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const build = join(root, 'build');
@@ -46,15 +47,19 @@ function manifest(mode: 'demo' | 'production', sourceSha: string) {
 
 function run() {
   const [command, mode, pin, ...extra] = process.argv.slice(2);
-  if ((command !== 'prepare' && command !== 'verify') || (mode !== 'demo' && mode !== 'production') ||
+  if ((!['prepare', 'verify', 'verify-simulator'].includes(command) || (command === 'verify-simulator' && mode !== 'demo')) || (mode !== 'demo' && mode !== 'production') ||
     extra.length || (command === 'prepare' ? !completeSha.test(pin ?? '') : pin !== undefined)) {
-    throw new Error('用法: node --experimental-strip-types scripts/root-release.mts prepare <demo|production> <完整 HEAD SHA>，或 verify <demo|production>');
+    throw new Error('用法: node --experimental-strip-types scripts/root-release.mts prepare <demo|production> <完整 HEAD SHA>，或 verify <demo|production>、verify-simulator demo');
   }
   const sourceSha = checkTree();
   const release = manifest(mode, sourceSha);
   const clientSource = 'module.exports = ' + JSON.stringify({ ...release, mode }, null, 2) + ';\n';
   const functionSource = JSON.stringify(release, null, 2) + '\n';
-  if (command === 'verify') {
+  if (command === 'verify-simulator' && !existsSync(lock) && existsSync(client) && readFileSync(client, 'utf8') === disabledClient) {
+    console.log('verified disabled simulator ' + sourceSha);
+    return;
+  }
+  if (command !== 'prepare') {
     if (existsSync(lock) || !existsSync(client) || readFileSync(client, 'utf8') !== clientSource ||
       (mode === 'demo' && (!existsSync(join(demoFunction, 'demo-release.json')) ||
         readFileSync(join(demoFunction, 'demo-release.json'), 'utf8') !== functionSource))) {
@@ -93,7 +98,15 @@ function run() {
       renameSync(stagedFunction, demoFunction);
       installed = true;
     }
-    renameSync(stagedClient, client);
+    withClientLock(root, () => {
+      if (git('rev-parse', 'HEAD').trim() !== sourceSha) throw new Error('发布期间 HEAD 已变化，请重试。');
+      renameSync(stagedClient, client);
+    });
+    // A concurrent checkout can finish after the pre-publication check and before this rename.
+    if (git('rev-parse', 'HEAD').trim() !== sourceSha) {
+      invalidate(root);
+      throw new Error('发布清单写入期间 HEAD 已变化，请按新提交重新准备。');
+    }
   } catch (error) {
     if (installed) rmSync(demoFunction, { recursive: true });
     if (previousFunction) renameSync(previousFunction, demoFunction);

@@ -8,7 +8,7 @@
   "scripts": {
     "build:tracking": "node --experimental-strip-types ../scripts/build-tracking.mts",
     "check": "node --experimental-strip-types quality/check.mts",
-    "hooks:install": "git config --local core.hooksPath .githooks",
+    "hooks:install": "node --experimental-strip-types ../scripts/root-release-hooks.mts install",
     "test:quality": "node --experimental-strip-types --test quality/*.test.mts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tracking.json && tsc -p tsconfig.export-package.json --noEmit"
   },

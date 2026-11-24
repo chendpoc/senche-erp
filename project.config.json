@@ -2,7 +2,7 @@
   "description": "样品仓储交互原型",
   "cloudfunctionRoot": "build/demo-functions/",
   "scripts": {
-    "beforeCompile": "node --experimental-strip-types scripts/root-release.mts verify demo",
+    "beforeCompile": "node --experimental-strip-types scripts/root-release.mts verify-simulator demo",
     "beforePreview": "node --experimental-strip-types scripts/root-release.mts verify demo",
     "beforeUpload": "node --experimental-strip-types scripts/root-release.mts verify production"
   },

@@ -60,6 +60,7 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   const command = (...args: string[]) => spawnSync(process.execPath,
     ['--experimental-strip-types', 'scripts/root-release.mts', ...args], { cwd: root, encoding: 'utf8' });
   write('scripts/root-release.mts', source('scripts/root-release.mts'));
+  write('scripts/root-release-hooks.mts', source('scripts/root-release-hooks.mts'));
   write('config/demo-target.json', JSON.stringify(demo));
   write('project.config.json', JSON.stringify({ appid: demo.appId }));
   write('.gitignore', 'build/\n/config/generated/\n');
@@ -76,6 +77,14 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   const client = join(root, 'config/generated/cloud-release.js');
   const fn = join(root, 'build/demo-functions/sencheWarehouseDemo/demo-release.json');
   assert.notEqual(command('verify', 'demo').status, 0);
+  assert.notEqual(command('verify-simulator', 'demo').status, 0);
+  write('config/generated/cloud-release.js', 'module.exports = null;\n');
+  assert.equal(command('verify-simulator', 'demo').status, 0);
+  assert.notEqual(command('verify-simulator', 'production').status, 0);
+  assert.notEqual(command('verify', 'demo').status, 0);
+  assert.notEqual(command('verify', 'production').status, 0);
+  write('config/generated/cloud-release.js', 'module.exports = false;\n');
+  assert.notEqual(command('verify-simulator', 'demo').status, 0);
   assert.notEqual(command('prepare', 'demo', releaseSha).status, 0);
   const design = '样品仓储_小程序UI演示_V1.pdf';
   const pack = JSON.parse(source('project.config.json')).packOptions;
@@ -87,6 +96,7 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   const prepared = command('prepare', 'demo', head);
   assert.equal(prepared.status, 0, prepared.stderr);
   assert.equal(command('verify', 'demo').status, 0);
+  assert.equal(command('verify-simulator', 'demo').status, 0);
   assert.notEqual(command('verify', 'production').status, 0);
   assert.equal(JSON.parse(readFileSync(fn, 'utf8')).sourceSha, head);
   assert.equal(git('ls-files', '--others', '--exclude-standard', '-z'), design + '\0');
