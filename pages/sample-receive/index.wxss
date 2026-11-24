@@ -207,3 +207,5 @@ page { background: #f3f3f3; }
 .receipt-sheet-batch .receipt-item-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
 .receipt-sheet-batch .receipt-code { grid-column: 1; grid-row: 2; }
 .receipt-submitter { grid-column: 2; grid-row: 1; font-size: 22rpx; color: #65676b; text-align: right; overflow-wrap: anywhere; }
+
+.receipt-exception { display: inline-block; padding: 14rpx 0 4rpx; color: #ad5815; font-size: 25rpx; }

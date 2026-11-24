@@ -92,11 +92,32 @@
     </button>
   </view>
 </t-navbar>
-<view class="sample-page {{user.id && tab === 'library' ? 'buyer-library' : ''}}">
+<view class="sample-page {{user.id && tab === 'library' ? 'buyer-library' : ''}} {{!user.id && accessDenied && !loading ? 'membership-entry' : ''}}">
   <view
     wx:if="{{loading}}"
     class="loading"
   >正在整理样品库…</view>
+  <view
+    wx:elif="{{!user.id && accessDenied}}"
+    class="membership-entry-content"
+  >
+    <view class="membership-entry-title">样品仓储</view>
+    <view class="membership-entry-hint">{{error || '仅限已获准加入仓库的成员使用'}}</view>
+    <button
+      class="membership-entry-primary"
+      bindtap="openMembership"
+    >
+      <t-icon
+        name="logo-wechat-stroke-filled"
+        size="22"
+      />
+      <text>使用微信身份继续</text>
+    </button>
+    <button
+      class="membership-entry-retry"
+      bindtap="refresh"
+    >重新检查成员资格</button>
+  </view>
   <view
     wx:elif="{{!user.id}}"
     class="panel"
@@ -106,11 +127,6 @@
       variant="outline"
       bind:tap="refresh"
     >重新连接</t-button>
-    <t-button
-      wx:if="{{accessDenied}}"
-      variant="outline"
-      bind:tap="openMembership"
-    >申请加入 / 查看状态</t-button>
   </view>
   <block wx:else>
     <block wx:if="{{tab === 'library'}}">
@@ -175,7 +191,7 @@
           </button>
         </view>
       </view>
-      <view class="buyer-results">
+      <view class="buyer-results {{!filtered.length ? 'buyer-results-empty' : ''}}">
         <view
           wx:if="{{user.role === 'admin'}}"
           class="admin-library-actions"
@@ -231,24 +247,28 @@
           wx:if="{{!filtered.length}}"
           class="buyer-empty"
         >
-          <view class="buyer-empty-icon">
-            <t-icon
-              name="folder"
-              size="32"
-            />
-          </view>
+          <image
+            class="buyer-empty-icon"
+            src="/assets/sample-library-empty.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
           <view class="empty-title">{{hasFilters ? '暂无符合条件的样品' : '暂无样品'}}</view>
           <view
             wx:if="{{hasFilters}}"
             class="buyer-empty-summary"
           >{{emptySummary}}</view>
-          <t-button
+          <button
             wx:if="{{hasFilters}}"
-            theme="primary"
-            variant="outline"
-            icon="refresh"
-            bind:tap="resetFilters"
-          >清除筛选</t-button>
+            class="buyer-button buyer-empty-reset"
+            bindtap="resetFilters"
+          >
+            <t-icon
+              name="refresh"
+              size="16"
+            />
+            <text>清除筛选</text>
+          </button>
         </view>
       </view>
       <view
@@ -593,47 +613,31 @@
     </view>
     <view class="buyer-category-columns">
       <scroll-view
+        wx:for="{{categoryColumns}}"
+        wx:for-item="column"
+        wx:key="parent"
         scroll-y
-        class="buyer-category-parents"
+        class="buyer-category-column"
       >
         <button
-          wx:for="{{categoryParents}}"
+          wx:for="{{column.choices}}"
           wx:key="index"
-          class="buyer-button buyer-category-option {{rootIndex === item.index ? 'buyer-category-selected' : ''}}"
+          class="buyer-button buyer-category-option {{column.active === item.index ? 'buyer-category-selected' : ''}}"
           data-index="{{item.index}}"
           bind:tap="stageCategory"
-        >{{item.label}}</button>
-      </scroll-view>
-      <scroll-view
-        scroll-y
-        class="buyer-category-children"
-      >
-        <button
-          wx:if="{{parentIndex}}"
-          class="buyer-button buyer-category-option {{draftCategoryIndex === parentIndex ? 'buyer-category-selected' : ''}}"
-          data-index="{{parentIndex}}"
-          bind:tap="stageCategory"
-        >全部{{categoryOptions[parentIndex].name}}<t-icon
-            wx:if="{{draftCategoryIndex === parentIndex}}"
-            name="check"
-            size="16"
-          /></button>
-        <button
-          wx:for="{{categoryChildren}}"
-          wx:key="index"
-          class="buyer-button buyer-category-option {{draftCategoryIndex === item.index ? 'buyer-category-selected' : ''}}"
-          data-index="{{item.index}}"
-          bind:tap="stageCategory"
-        >{{item.label}}<t-icon
+        >
+          <text>{{item.label}}</text>
+          <t-icon
             wx:if="{{draftCategoryIndex === item.index}}"
             name="check"
             size="16"
-          /></button>
-        <view
-          wx:if="{{!parentIndex && categoryParents.length > 1}}"
-          class="buyer-category-prompt"
-        >选择左侧分类查看子分类</view>
+          />
+        </button>
       </scroll-view>
+      <view
+        wx:if="{{!categoryColumns.length}}"
+        class="buyer-category-prompt"
+      >暂无分类</view>
     </view>
   </view>
 </t-popup>
