@@ -8,7 +8,7 @@ const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === t
 function canReplay(slot, user) {
   if (maySeePrivate(user)) return true;
   const { cost, contact, sheetChange } = slot.fields;
-  if (cost || contact) return false;
+  if ([cost, contact].some(value => value != null && value !== '')) return false;
   if (!sheetChange) return true;
   return user?.role === 'buyer' && slot.submittedAsBuyer === true && sheetChange.op === 'replace' &&
     sheetChange.visibility === 'admin' && Boolean(sheetChange.fileId && sheetChange.ticket);

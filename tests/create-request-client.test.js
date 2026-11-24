@@ -1990,6 +1990,7 @@ test('buyer replay refuses confidential values, publishing and unproven attachme
   const change = {op:'replace',visibility:'admin',name:'保密原件.pdf',fileId:'cloud://test',ticket:'example'};
   const samples = [
     {submittedAsBuyer:true, fields:{cost:'19',sheetChange:change}},
+    {submittedAsBuyer:true, fields:{cost:0,sheetChange:change}},
     {submittedAsBuyer:true, fields:{contact:'保密联系人',sheetChange:change}},
     {submittedAsBuyer:true, fields:{sheetChange:{...change,visibility:'public'}}},
     {submittedAsBuyer:true, fields:{sheetChange:{op:'visibility',visibility:'public'}}},
