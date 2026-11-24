@@ -166,7 +166,8 @@ function normalizeSize(value: unknown): number {
 }
 
 interface SampleQrData {
-  status: 'empty' | 'ready' | 'failed';
+  status: 'empty' | 'rendering' | 'ready' | 'failed';
+  previewPath: string;
   message: string;
   viewSize: number;
   exporting?: boolean;
@@ -304,7 +305,7 @@ const componentOptions = {
     size: { type: Number, value: DEFAULT_SIZE },
     errorCorrection: { type: String, value: 'M' },
   },
-  data: { status: 'empty', message: '', viewSize: DEFAULT_SIZE } as SampleQrData,
+  data: { status: 'empty', message: '', previewPath: '', viewSize: DEFAULT_SIZE } as SampleQrData,
   observers: {
     'payload, errorCorrection'(this: SampleQrInstance) {
       this.scheduleRender();
@@ -317,7 +318,7 @@ const componentOptions = {
   lifetimes: {
     detached(this: SampleQrInstance) { this.renderToken += 1; },
     attached(this: SampleQrInstance) {
-      this.renderToken = 0;
+      this.renderToken = this.renderToken || 0;
       this.paintedCanvas = null;
       this.setData({ viewSize: normalizeSize(this.properties.size) });
       this.scheduleRender();
@@ -360,6 +361,7 @@ const componentOptions = {
     /** 每次请求拿一个令牌，迟到的回包和重试前的绘制结果都丢弃。 */
     scheduleRender(this: SampleQrInstance) {
       this.renderToken = (this.renderToken || 0) + 1;
+      this.setData({ status: 'rendering', previewPath: '', message: '' });
       this.draw(this.renderToken);
     },
     /**
@@ -424,7 +426,24 @@ const componentOptions = {
           return;
         }
         this.paintedCanvas = context ? { context, width: node.width, height: node.height } : null;
-        this.setData({ status: 'ready', message: '' });
+        // A native canvas can remain blank behind an animated popup after the draw completes.
+        // Publish a raster in the same image layer as the dialog and discard superseded exports.
+        const failed = () => {
+          if (token !== this.renderToken) return;
+          this.setData({ status: 'failed', previewPath: '', message: '码图生成失败，请重试' });
+          this.clearCanvas(token);
+        };
+        try {
+          wx.canvasToTempFilePath({
+            canvas: node, fileType: 'png', quality: 1,
+            success: ({ tempFilePath }) => {
+              if (token !== this.renderToken) return;
+              if (!tempFilePath) { failed(); return; }
+              this.setData({ status: 'ready', previewPath: tempFilePath, message: '' });
+            },
+            fail: failed,
+          }, this);
+        } catch { failed(); }
       });
     },
   },
