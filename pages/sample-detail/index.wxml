@@ -88,6 +88,11 @@
         />
       </view>
     </view>
+    <navigator
+      wx:if="{{user.role === 'admin' && user.sampleExport && !sample.deleted}}"
+      class="panel menu-row link"
+      url="/pages/sample-export/index?id={{sample.id}}"
+    >导出本条样品</navigator>
     <view class="tab-row">
       <view
         wx:for="{{tabs}}"
@@ -384,7 +389,7 @@
           wx:for="{{receipts}}"
           wx:key="id"
           class="field"
-        >实收 {{item.quantity}} 件 · {{item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view>
+        >实收 {{item.quantity}} 件 · {{item.shelfName || item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view>
         <text
           wx:if="{{!receipts.length}}"
           class="muted"

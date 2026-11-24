@@ -10,15 +10,17 @@
     "check": "node --experimental-strip-types quality/check.mts",
     "hooks:install": "git config --local core.hooksPath .githooks",
     "test:quality": "node --experimental-strip-types --test quality/*.test.mts",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.tracking.json"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.tracking.json && tsc -p tsconfig.export-package.json --noEmit"
   },
   "devDependencies": {
     "@tofrankie/prettier-plugin-wxml": "0.1.0",
     "@types/node": "22.20.5",
     "angular-html-parser": "10.4.0",
     "eslint": "10.15.0",
+    "exceljs": "4.4.0",
     "jsqr": "1.4.0",
     "prettier": "3.10.1",
+    "re2js": "1.2.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.73.0"
   },

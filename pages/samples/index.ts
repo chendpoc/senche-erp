@@ -26,7 +26,7 @@ Page(guardPage({
     tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, parentIndex: 0, categoryChildren: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
-    sensitivePolicy: null, scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
+    sensitivePolicy: null, numberPrefixes: null, scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
@@ -51,7 +51,7 @@ Page(guardPage({
       const failure = error as { code?: string; message?: string };
       const accessDenied = ['MEMBERSHIP', 'IDENTITY'].includes(failure.code || '');
       this.activeLookup = null;
-      this.setData({ user: {}, sensitivePolicy: null, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
+      this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
         counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
         scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false,
         loading: false, accessDenied, error: failure.message || '无法连接云仓库' });
@@ -63,8 +63,13 @@ Page(guardPage({
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
     const categoryParents = categoryOptions.flatMap((option, index) => option.path.length < 2 ? [{ label: option.label, index }] : []);
-    this.setData({ ...state, sensitivePolicy: state.sensitivePolicy || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
+    this.setData({ ...state, sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
+    if (this.data.shelfId) {
+      const shelf = state.shelves.find(item => item.id === this.data.shelfId);
+      this.setData({ shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
+      if (!shelf) toast('货架已删除');
+    }
     this.applyFilters();
   },
   applyFilters() {
@@ -117,7 +122,7 @@ Page(guardPage({
   openShelf(e) {
     const shelf = this.data.shelves.find((s) => s.id === e.currentTarget.dataset.id);
     if (!shelf) return;
-    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: `${shelf.area} · ${shelf.name}`, scanVisible: false }); this.applyFilters(); this.setTab('library');
+    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false }); this.applyFilters(); this.setTab('library');
   },
   openScan() { this.activeLookup = null; this.setData({ scanVisible: true }); },
   closeScan() { this.activeLookup = null; this.setData({ scanVisible: false }); },
@@ -166,6 +171,24 @@ Page(guardPage({
       finally { await this.refresh(); }
       toast('保密设置已更新');
     } finally { this.changingPrivacy = false; }
+  },
+  async editNumberPrefix() {
+    const rules = this.data.numberPrefixes;
+    if (this.data.user.role !== 'admin' || !rules || this.changingPrefix) return;
+    this.changingPrefix = true;
+    try {
+      const field = await choose('编号规则', [
+        { kind: 'sample', label: '寄样编号 · ' + rules.sample },
+        { kind: 'type', label: '规格合集编号 · ' + rules.type },
+      ]);
+      if (!field) return;
+      const current = rules[field.kind];
+      const value = await prompt('修改新建编号前缀', '1–12 位字母或数字，以字母开头', current);
+      if (!value || value.toUpperCase() === current) return;
+      try { await api.setNumberPrefix(field.kind, current, value.toUpperCase()); }
+      finally { await this.refresh(); }
+      toast('编号前缀已更新');
+    } finally { this.changingPrefix = false; }
   },
   async manageUsers() {
     if (api.isCloud) {
@@ -220,6 +243,7 @@ Page(guardPage({
     catch (error) { if (this.activeLookup === lookup) throw error; return; }
     if (this.activeLookup !== lookup) return;
     if (!result) { toast('未找到对应编号'); return; }
+    if (result.kind === 'deletedShelf') { toast('货架已删除'); return; }
     if (attempt) {
       try { await recordResolvedScan(api, attempt, result); }
       catch (error) { if (this.activeLookup === lookup) toast('扫码记录未确认，请重新扫码'); return; }
@@ -227,7 +251,14 @@ Page(guardPage({
     }
     this.setData({ scanVisible: false });
     if (result.sampleId) { wx.navigateTo({url:'/pages/sample-detail/index?id=' + encodeURIComponent(result.sampleId) + (result.unitId ? '&unitId=' + encodeURIComponent(result.unitId) : '')}); return; }
-    if (result.shelfId) { this.openShelf({currentTarget:{dataset:{id:result.shelfId}}}); return; }
+    if (result.shelfId) {
+      if (this.data.shelves.some(shelf => shelf.id === result.shelfId)) {
+        this.openShelf({currentTarget:{dataset:{id:result.shelfId}}});
+      } else {
+        wx.navigateTo({url: '/pages/shelves/index?id=' + encodeURIComponent(result.shelfId)});
+      }
+      return;
+    }
     const rows = result.samples || [];
     const selected = await choose('合集在库 ' + ((result.type || {}).stockQuantity || 0) + ' 件',rows.map((x) => ({label:x.name + ' · ' + x.code,id:x.id})));
     if (selected && this.activeLookup === lookup) detail(selected.id);

@@ -38,7 +38,7 @@ Page(guardPage({
     result.exceptions = result.exceptions || sample.exceptions || [];
     result.receipts = result.receipts || sample.receipts || [];
     const timeline = [];
-    if (sample.receipt) timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐', text: `${sample.receipt.receiver} · 实收 ${sample.receipt.quantity} 件 · ${sample.shelfName}`, time: sample.receipt.receivedAt });
+    if (sample.receipt) timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐', text: `${sample.receipt.receiver} · 实收 ${sample.receipt.quantity} 件 · ${sample.receipt.shelfName || sample.shelfName}`, time: sample.receipt.receivedAt });
     if (sample.status !== 'pending') {
       timeline.push({ title: sample.settled ? '核收已结清' : (sample.receipt ? '已部分入库' : '运输中'), text: sample.settled ? ('累计实收 ' + sample.receivedQuantity + ' 件，历史差额 ' + sample.historicalGap + ' 件') : ('仍待管理员核收 ' + sample.remainingQuantity + ' 件'), time: sample.receipt ? sample.receipt.receivedAt : '' });
       timeline.push({ title: '已寄出', text: '已在仓库确认寄出', time: sample.shippedAt });
@@ -263,7 +263,7 @@ Page(guardPage({
   shelveLateUnit(e) {
     const { id } = e.currentTarget.dataset;
     return this.withWrite(async () => {
-      const shelf = await choose('选择上架库位', this.data.shelves.map(item => ({ label: item.area + ' · ' + item.name, id: item.id })));
+      const shelf = await choose('选择上架库位', this.data.shelves.map(item => ({ label: item.name, id: item.id })));
       if (shelf) await this.sendDetailOperation('shelveLateUnit', [this.id, id, shelf.id], '单件已上架');
     });
   },

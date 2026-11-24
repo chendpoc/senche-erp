@@ -18,7 +18,7 @@ function harness() {
   require.cache[cloudPath] = { id: cloudPath, filename: cloudPath, loaded: true, exports: api };
   function page(name) {
     let definition; global.Page = (v) => { definition = v; };
-    const file = require.resolve(name === 'samples' ? '../pages/samples/index.ts' : `../pages/${name}/index`); delete require.cache[file]; require(file);
+    const file = require.resolve(['samples', 'shelves'].includes(name) ? `../pages/${name}/index.ts` : `../pages/${name}/index`); delete require.cache[file]; require(file);
     return Object.assign({},definition,{data:structuredClone(definition.data),setData(values) {
       for (const [key,value] of Object.entries(values)) {
         const parts = key.replace(/\[(\d+)\]/g,'.$1').split('.'); let target = this.data;
@@ -988,4 +988,70 @@ test('details and the workbench conceal old results before network revalidation 
   previous.resolve({sample:{cost:'迟到的保密数据'}}); await stale;
   assert.equal(detailPage.data.sample,null); assert.deepEqual(detailPage.data.logs,[]);
   assert.equal(library.data.sensitivePolicy,null); assert.deepEqual(library.data.filtered,[]);
+});
+
+test('shelf picker stages by row, keeps drafts after managing, and rejects a removed option on return', async () => {
+  const h = harness();
+  await h.api.switchUser('admin');
+  const p = h.page('sample-receive');
+  p.onLoad({});
+  await p.onShow();
+  const entry = p.data.entries[0];
+  assert.ok(entry);
+  p.input(event(0,'quantity','1')); p.input(event(0,'note','仍在核对'));
+  p.openShelf(tap(0));
+  const shelf = await h.api.maintainShelf({operation:'add',name:'临时货架'});
+  await p.onShow();
+  p.stageShelf(pick(shelf.id));
+  assert.equal(p.data.entries[0].shelfId,'');
+  p.cancelShelf();
+  assert.equal(p.data.entries[0].shelfId,'');
+  p.openShelf(tap(0)); p.stageShelf(pick(shelf.id)); p.confirmShelf();
+  assert.equal(p.data.entries[0].shelfId,shelf.id);
+  await h.api.maintainShelf({operation:'remove',id:shelf.id,previousName:'临时货架'});
+  await p.onShow();
+  const retained = p.data.entries.find(item => item.id === entry.id);
+  assert.equal(retained.shelfId,'');
+  assert.equal(retained.quantity,'1');
+  assert.equal(retained.note,'仍在核对');
+  assert.match(h.notifications.at(-1),/不可用/);
+});
+
+test('shelf management refreshes stable tags, restricts buyers and clears retired tags', async () => {
+  const h = harness();
+  const page = h.page('shelves');
+  page.onLoad({});
+  await page.onShow();
+  assert.match(page.data.error, /仅管理员/);
+  page.openAdd();
+  assert.equal(page.data.edit, '');
+  await h.api.switchUser('admin');
+  await page.refresh();
+  page.openAdd();
+  page.changeName({detail:{value:'标签测试架'}});
+  await page.save();
+  const shelf = page.data.shelves.find(row => row.name === '标签测试架');
+  assert.ok(shelf);
+  const target = {currentTarget:{dataset:{id:shelf.id}}};
+  page.showCode(target);
+  assert.equal(page.data.payload, 'senche://shelf/' + shelf.id);
+  await h.api.maintainShelf({operation:'rename', id:shelf.id, previousName:shelf.name, name:'新架名'});
+  await page.refresh();
+  assert.equal(page.data.tag.name, '新架名');
+  assert.equal(page.data.payload, 'senche://shelf/' + shelf.id);
+  await h.api.switchUser('buyer-lin');
+  const view = h.page('shelves');
+  view.onLoad({id:shelf.id});
+  await view.onShow();
+  assert.equal(view.data.shelf.name, '新架名');
+  assert.deepEqual(view.data.shelves, []);
+  assert.deepEqual(view.data.rows, []);
+  view.openAdd();
+  assert.equal(view.data.edit, '');
+  await h.api.switchUser('admin');
+  await h.api.maintainShelf({operation:'remove', id:shelf.id, previousName:'新架名'});
+  await page.refresh();
+  assert.equal(page.data.codeVisible, false);
+  await view.refresh();
+  assert.match(view.data.error, /已删除/);
 });

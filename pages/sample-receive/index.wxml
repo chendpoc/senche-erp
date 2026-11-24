@@ -88,7 +88,13 @@
     <view
       wx:if="{{!shelves.length}}"
       class="hint danger"
-    >没有可选货架，不能确认入库</view>
+    >
+      <text>没有可选货架，不能确认入库</text>
+      <navigator
+        class="link"
+        url="/pages/shelves/index"
+      >新增货架</navigator>
+    </view>
     <view
       wx:if="{{!entries.length}}"
       class="panel empty"
@@ -346,9 +352,25 @@
             value="{{shelfChoice}}"
             options="{{shelves}}"
             keys="{{shelfKeys}}"
-            bind:change="pickShelf"
+            bind:change="stageShelf"
           />
         </scroll-view>
+        <navigator
+          class="link shelf-manage"
+          url="/pages/shelves/index"
+        >管理货架</navigator>
+        <view class="shelf-buttons">
+          <t-button
+            variant="outline"
+            bind:tap="cancelShelf"
+          >取消</t-button>
+          <t-button
+            id="receipt-confirm-shelf"
+            theme="primary"
+            disabled="{{!shelfChoice}}"
+            bind:tap="confirmShelf"
+          >确定</t-button>
+        </view>
       </view>
     </t-popup>
   </block>
