@@ -20,7 +20,10 @@
     <view
       wx:if="{{!sample.canEdit}}"
       class="readonly-note"
-    >正在查看 {{sample.ownerName}} 的样品档案</view>
+    >
+      <text>正在查看 {{sample.ownerName}} 的样品档案</text>
+      <text class="readonly-badge">只读</text>
+    </view>
     <view class="detail-summary">
       <view class="cover-box">
         <image
@@ -185,77 +188,91 @@
           </view>
         </view>
       </block>
-      <block wx:if="{{sample.sheet}}">
-        <view class="section-title">商品信息表附件</view>
-        <button
-          class="panel file-preview"
-          bindtap="previewSheet"
-        >
-          <t-icon
-            name="file"
-            size="20"
-          />
-          <text class="grow">{{sample.sheet.name}}</text>
-          <text class="small">{{sample.sheet.visibility === 'public' ? '公开规格表' : '仅获准管理员'}}</text>
-        </button>
-      </block>
-      <view class="section-title">样品图片</view>
-      <view
-        wx:for="{{photoSections}}"
-        wx:for-item="group"
-        wx:key="name"
-        class="panel"
-      >
-        <view class="group-heading">{{group.name}} · {{group.rows.length}} 张</view>
-        <view class="photo-grid">
-          <image
-            wx:for="{{group.rows}}"
-            wx:for-item="row"
-            wx:key="index"
-            class="photo"
-            src="{{row.src}}"
-            mode="aspectFill"
-            data-index="{{row.index}}"
-            bindtap="previewImage"
-          />
+      <view class="archive-materials {{sample.canEdit ? '' : 'public-materials'}}">
+        <view class="panel material-card">
+          <view class="facts-heading">
+            <text>{{sample.canEdit ? '商品卖点' : '买手卖点建议'}}</text>
+            <text
+              wx:if="{{sellingPoints.length}}"
+              class="material-action"
+              bindtap="openCard"
+            >预览卖点卡</text>
+          </view>
+          <view class="material-content">
+            <view
+              wx:for="{{sellingPoints}}"
+              wx:key="*this"
+              class="selling-point"
+            >
+              <text class="point-index">{{index + 1}}</text>
+              <text>{{item}}</text>
+            </view>
+            <text
+              wx:if="{{!sellingPoints.length}}"
+              class="muted"
+            >暂未填写卖点</text>
+          </view>
         </view>
-      </view>
-      <view
-        wx:if="{{!photoSections.length}}"
-        class="panel muted row"
-      >
-        <t-icon
-          name="image"
-          size="24"
-        />
-        <text>暂未添加图片</text>
-      </view>
-      <view class="section-title">样品说明</view>
-      <view class="panel body-text">{{sample.description || '暂无补充说明'}}</view>
-      <view class="row between section-title">
-        <text>选品卖点</text>
-        <text
-          wx:if="{{sellingPoints.length}}"
-          class="link small"
-          bindtap="openCard"
-        >预览卖点卡 <t-icon
-            name="chevron-right"
-            size="14"
-          /></text>
-      </view>
-      <view class="panel">
-        <view
-          wx:for="{{sellingPoints}}"
-          wx:key="*this"
-          class="selling-point"
-        >
-          <text class="point-index">0{{index + 1}}</text>
-          <text>{{item}}</text>
+        <view class="panel material-card">
+          <view class="facts-heading">
+            <text>样品图片与凭证</text>
+            <text class="material-caption">{{sample.images.length}} 张</text>
+          </view>
+          <view
+            wx:if="{{photoSections.length}}"
+            class="material-groups"
+          >
+            <view
+              wx:for="{{photoSections}}"
+              wx:for-item="group"
+              wx:key="name"
+              class="material-group"
+              data-index="{{group.rows[0].index}}"
+              bindtap="previewImage"
+              role="button"
+              aria-label="{{group.name}}，{{group.rows.length}} 张"
+            >
+              <image
+                class="group-photo"
+                src="{{group.rows[0].src}}"
+                mode="aspectFill"
+              />
+              <text>{{group.name}}</text>
+              <text class="group-count">{{group.rows.length}}</text>
+            </view>
+          </view>
+          <view
+            wx:else
+            class="material-content muted"
+          >暂未添加图片</view>
         </view>
         <view
-          wx:if="{{!sellingPoints.length}}"
-          class="muted"
-        >暂未填写卖点</view>
+          wx:if="{{sample.sheet}}"
+          class="panel material-card material-sheet"
+        >
+          <view class="facts-heading">商品信息表附件</view>
+          <button
+            class="file-preview"
+            bindtap="previewSheet"
+          >
+            <t-icon
+              name="file"
+              size="20"
+            />
+            <view class="grow file-info">
+              <text>{{sample.sheet.name}}</text>
+              <text class="material-caption">{{sample.sheet.visibility === 'public' ? '公开规格表' : '仅获准管理员'}}</text>
+            </view>
+            <text class="file-open">查看</text>
+          </button>
+        </view>
+        <view
+          wx:if="{{sample.description}}"
+          class="panel material-card"
+        >
+          <view class="facts-heading">样品说明</view>
+          <view class="material-content body-text">{{sample.description}}</view>
+        </view>
       </view>
       <view class="panel">
         <view>类型合集：{{sample.typeCode}}</view>
@@ -525,11 +542,11 @@
       >返回档案</t-button>
     </view>
     <view
-      wx:else
+      wx:elif="{{sample.canEdit || sample.canReceive}}"
       class="footer-actions"
     >
       <t-button
-        wx:if="{{sample.canEdit}}"
+        wx:if="{{sample.canEdit && (sample.status === 'pending' || sample.canReceive)}}"
         variant="outline"
         bind:tap="edit"
         disabled="{{busy}}"
@@ -554,8 +571,9 @@
           wx:else
           theme="primary"
           block
-          bind:tap="openCode"
-        >查看样品码</t-button>
+          bind:tap="edit"
+          disabled="{{busy}}"
+        >修改信息</t-button>
       </view>
     </view>
   </block>
