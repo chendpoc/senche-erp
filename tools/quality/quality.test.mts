@@ -66,6 +66,13 @@ function isolatedRepository(t: TestContext) {
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const run = (command: string, args: string[]) => spawnSync(command, args, { cwd: repo, encoding: 'utf8', timeout: 70_000 });
+  // Windows resolves npm through the npm.cmd shim, which a shell is needed to launch.
+  const npm = (args: string[]) => {
+    const windows = process.platform === 'win32';
+    return spawnSync(windows ? 'npm.cmd' : 'npm', args, {
+      cwd: repo, encoding: 'utf8', timeout: 70_000, shell: windows, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  };
   function write(file: string, content: string | Buffer) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     writeFileSync(join(repo, file), content);
@@ -88,15 +95,17 @@ function isolatedRepository(t: TestContext) {
     for (const file of ['tools', '.githooks']) {
       cpSync(join(root, file), join(repo, file), { recursive: true, verbatimSymlinks: true });
     }
+    // The fixture owns its pre-rule snapshot, like its baseline and scope configuration.
+    write('tools/quality/legacy-javascript.json', '{"anchor":"","files":{}}\n');
   }
   function commitWithoutHook(message: string) {
     git('-c', 'core.hooksPath=/dev/null', 'commit', '-m', message);
     return git('rev-parse', 'HEAD');
   }
   function checkCommittedTree(base: string) {
-    return run('npm', ['--prefix', 'tools', 'run', 'check', '--', '--tree', 'HEAD', '--base', base]);
+    return npm(['--prefix', 'tools', 'run', 'check', '--', '--tree', 'HEAD', '--base', base]);
   }
-  return { repo, git, run, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree };
+  return { repo, git, run, npm, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree };
 }
 
 test('actual commits use the index, and the CI command rejects violations after skipping the hook', { timeout: 120_000 }, (t) => {
@@ -296,4 +305,80 @@ test('scope cannot shrink against targets with or without quality configuration'
       assertExit(checkCommittedTree(base), 0, /Quality OK/);
     }
   });
+});
+
+test('pre-rule JavaScript is grandfathered by path and content only', { timeout: 180_000 }, (t) => {
+  const { repo, git, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree } = isolatedRepository(t);
+  const legacyPath = 'tools/quality/legacy-javascript.json';
+  const digest = (file: string) => createHash('sha256').update(readFileSync(join(repo, file))).digest('hex');
+  const preRule = 'module.exports = { ready: true };\n';
+
+  write('app.json', '{}\n');
+  write('config/legacy.js', preRule);
+  write('cloudfunctions/warehouse/index.js', 'exports.main = async (event) => event;\n');
+  git('add', '--all');
+  // The fixed pre-rule commit: everything here was written before the TypeScript rule existed.
+  const anchor = commitWithoutHook('Sources written before the TypeScript rule');
+
+  installQualityFiles();
+  // The target branch does not carry those files, so each one reads as new against it.
+  rmSync(join(repo, 'config/legacy.js'));
+  rmSync(join(repo, legacyPath));
+  write('tools/quality/baseline.json', '{}\n');
+  git('add', '--all');
+  const base = commitWithoutHook('Adopt the TypeScript rule without a pre-rule snapshot');
+
+  const snapshot = (files: Record<string, string>, anchorCommit = anchor) =>
+    write(legacyPath, JSON.stringify({ anchor: anchorCommit, files }, null, 2) + '\n');
+  write('config/legacy.js', preRule);
+  snapshot({ 'config/legacy.js': digest('config/legacy.js') });
+  git('add', '--all');
+  commitWithoutHook('Record the pre-rule snapshot');
+  const adopted = git('rev-parse', 'HEAD');
+  assertExit(checkCommittedTree(base), 0, /Quality OK/);
+
+  function reject(message: string, expected: RegExp, target = base) {
+    git('add', '--all');
+    commitWithoutHook(message);
+    const result = checkCommittedTree(target);
+    assertExit(result, 1, expected);
+    git('reset', '--hard', adopted);
+    return result;
+  }
+  function accept(message: string) {
+    git('add', '--all');
+    commitWithoutHook(message);
+    assertExit(checkCommittedTree(base), 0, /Quality OK/);
+    git('reset', '--hard', adopted);
+  }
+
+  write('config/legacy.js', 'module.exports = { ready: false };\nreviewUndefinedFunction();\n');
+  const rewritten = reject('Rewrite grandfathered JavaScript', /config\/legacy\.js: 新增自有 JavaScript/);
+  assert.match(rewritten.stderr, /config\/legacy\.js: 存量 JavaScript 豁免已过期/);
+  // The exemption only covers the new-path rule; the original lint still runs.
+  assert.match(rewritten.stderr, /reviewUndefinedFunction' is not defined\. \(no-undef\)/);
+
+  git('mv', 'config/legacy.js', 'config/moved.js');
+  const moved = reject('Move grandfathered JavaScript', /config\/moved\.js: 新增自有 JavaScript/);
+  assert.doesNotMatch(moved.stderr, /config\/legacy\.js: 存量 JavaScript 豁免/);
+
+  write('config/brand-new.js', 'module.exports = {};\n');
+  reject('Add new first-party JavaScript', /config\/brand-new\.js: 新增自有 JavaScript/);
+
+  write('cloudfunctions/shipping/index.js', 'exports.main = async (event) => event;\n');
+  accept('Add a cloud function, which deploys without a build step');
+  write('cloudfunctions/shipping/broken.js', 'exports.main = () => reviewUndefinedFunction();\n');
+  reject('Keep linting cloud functions', /cloudfunctions\/shipping\/broken\.js: 1:\d+ 'reviewUndefinedFunction' is not defined/);
+
+  // An entry cannot be new: it must already exist at the recorded pre-rule commit.
+  snapshot({ 'config/legacy.js': digest('config/legacy.js'), 'config/extra.js': digest('config/legacy.js') });
+  reject('Record a path the pre-rule commit never held', /config\/extra\.js: 存量 JavaScript 豁免不得新增或更新/);
+
+  snapshot({ 'config/legacy.js': digest('config/legacy.js'), 'config/other.js': digest('config/legacy.js') });
+  reject('Grow the snapshot after adoption', /config\/other\.js: 存量 JavaScript 豁免不得新增或更新/, adopted);
+
+  snapshot({ 'config/legacy.js': digest('config/legacy.js') }, base);
+  reject('Swap the anchor commit', /锚定提交不得更换/, adopted);
+
+  assertExit(checkCommittedTree(base), 0, /Quality OK/);
 });
