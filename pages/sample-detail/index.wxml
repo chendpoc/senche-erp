@@ -418,28 +418,23 @@
       >归档样品档案</view>
     </block>
     <block wx:elif="{{tab === 'logistics' && sample.logisticsVisible}}">
-      <view class="panel">
+      <view class="panel shipping-summary">
         <view class="row between">
-          <view>
-            <view class="muted small">{{sample.carrier}}</view>
-            <view class="tracking">{{sample.trackingNo || '未填写运单号'}}</view>
+          <view class="shipping-order">
+            <text class="muted small">{{sample.carrier}}</text>
+            <text class="tracking">{{sample.trackingNo || '未填写运单号'}}</text>
           </view>
-          <text
-            class="link"
+          <button
+            wx:if="{{sample.trackingNo}}"
+            class="shipping-copy"
             bindtap="copyTracking"
-          >复制</text>
+          >复制单号</button>
         </view>
-      </view>
-      <view
-        wx:if="{{sample.trackingNo}}"
-        class="panel"
-      >
-        <view class="row between">
-          <view>
-            <view class="muted small">快递状态（承运商）</view>
-            <view class="tracking">{{tracking ? tracking.statusLabel : '未查询'}}</view>
-          </view>
+        <view class="row shipping-status">
+          <text class="shipping-tag {{tracking.status === 'delivered' ? 'delivered' : ''}}">{{tracking ? tracking.statusLabel : '快递状态未查询'}}</text>
+          <text>寄样数量 · {{sample.quantity}} 件</text>
           <text
+            wx:if="{{sample.trackingNo}}"
             class="link"
             bindtap="queryTracking"
           >{{trackingPending ? '查询中…' : (tracking ? '重新查询' : '查询物流')}}</text>
@@ -447,7 +442,7 @@
         <view
           wx:if="{{tracking}}"
           class="muted small"
-        >数据来源：供应商实时查询 · 查询时间 {{tracking.queriedAt}} · 最近更新 {{tracking.lastEventAt || '暂无'}}</view>
+        >承运商轨迹 · 查询于 {{tracking.queriedAt}} · 最近更新 {{tracking.lastEventAt || '暂无'}}</view>
         <view
           wx:if="{{trackingError}}"
           class="muted small"
@@ -456,6 +451,16 @@
           wx:if="{{trackingRetryAfter}}"
           class="muted small"
         >请 {{trackingRetryAfter}} 秒后再查。</view>
+      </view>
+      <view
+        wx:if="{{tracking.status === 'delivered' && sample.remainingQuantity > 0 && !sample.settled}}"
+        class="shipping-notice"
+      >
+        <t-icon
+          name="info-circle"
+          size="18"
+        />
+        <view>承运商已签收，等待管理员核收入库<view class="small">请核对实收数量并确认入库货位。</view></view>
       </view>
       <view
         wx:if="{{tracking && tracking.events.length}}"
@@ -472,7 +477,7 @@
           </view>
         </view>
       </view>
-      <view class="hint">签收前请核对实际数量和货位。</view>
+
       <view class="panel">
         <view class="muted small">仓储核收（本仓入库，与快递签收是两条口径）</view>
         <view class="timeline">

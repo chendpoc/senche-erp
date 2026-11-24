@@ -38,9 +38,16 @@ Page(guardPage({
     result.exceptions = result.exceptions || sample.exceptions || [];
     result.receipts = result.receipts || sample.receipts || [];
     const timeline = [];
-    if (sample.receipt) timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐', text: `${sample.receipt.receiver} · 实收 ${sample.receipt.quantity} 件 · ${sample.receipt.shelfName || sample.shelfName}`, time: sample.receipt.receivedAt });
+    if (sample.receipt) {
+      const receipt = sample.receipt;
+      const total = sample.settled ? `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件` : `仍待核收 ${sample.remainingQuantity} 件`;
+      timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐',
+        text: `${receipt.receiver} · 实收 ${receipt.quantity} 件 · ${receipt.shelfName || sample.shelfName} · ${total}`, time: receipt.receivedAt });
+    }
     if (sample.status !== 'pending') {
-      timeline.push({ title: sample.settled ? '核收已结清' : (sample.receipt ? '已部分入库' : '运输中'), text: sample.settled ? ('累计实收 ' + sample.receivedQuantity + ' 件，历史差额 ' + sample.historicalGap + ' 件') : ('仍待管理员核收 ' + sample.remainingQuantity + ' 件'), time: sample.receipt ? sample.receipt.receivedAt : '' });
+      if (!sample.receipt) timeline.push(sample.settled
+        ? { title: '核收已结清', text: `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件`, time: '' }
+        : { title: '运输中', text: `仍待管理员核收 ${sample.remainingQuantity} 件`, time: '' });
       timeline.push({ title: '已寄出', text: '已在仓库确认寄出', time: sample.shippedAt });
     }
     timeline.push({ title: '待寄出', text: sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息', time: sample.createdAt });
