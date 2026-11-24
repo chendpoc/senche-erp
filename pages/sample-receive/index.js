@@ -1,10 +1,57 @@
 const api = require('../../services/warehouse-api');
 const { toast, backToList, guardPage } = require('../../services/page-utils');
-const { receiptSheet } = require('./receipt-sheet');
 
 // 这些错误码都发生在 commit 之前，可以确定未落账；其余一律按「结果未知」核实
 const NOT_LANDED = new Set(['REJECTED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
 const blank = (value) => value === '' || value === null || value === undefined || String(value).trim() === '';
+
+// 入库核验窗的弹层行为：打开、关闭、取消/确认、键盘高度与数量步进。
+// 小程序页面脚本保持单文件——仓库没有跨文件 `.ts` require 的解析约定（Node 与
+// 开发者工具规则不同），所以这段页面逻辑留在同文件，由 tests/receipt-sheet.test.ts 覆盖。
+const receiptSheet = {
+  openReceiptSheet() {
+    const { allowed, dialogVisible, phase, saving, selectedCount, shelves } = this.data;
+    if (!allowed || dialogVisible || phase !== 'edit' || saving || !selectedCount || !shelves.length) return;
+    this.setData({ dialogVisible: true, error: '' });
+  },
+
+  dialogClose() {
+    const { dialogVisible, phase, saving } = this.data;
+    if (!dialogVisible || saving || (phase !== 'edit' && phase !== 'pending')) return;
+    this.setData({
+      dialogVisible: false, phase: 'edit', error: '',
+      shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
+      keyboardHeight: 0, focusedField: '',
+    });
+  },
+
+  dialogAction(event) {
+    const index = event.currentTarget?.dataset.index ?? event.detail.index;
+    if (index === 0) return this.dialogClose();
+    const { allowed, dialogVisible, phase, saving, shelfVisible } = this.data;
+    if (index !== 1 || !allowed || !dialogVisible || saving || shelfVisible) return;
+
+    // 确认时按最新输入校验并冻结草稿
+    if (phase === 'edit') this.submit();
+    if (this.data.phase !== 'pending') return;
+    this.setData({ dialogVisible: false, keyboardHeight: 0, focusedField: '' });
+    return this.write();
+  },
+
+  receiptVisibilityChange(event) {
+    if (!event.detail.visible) this.dialogClose();
+  },
+
+  receiptKeyboardChange(event) {
+    if (!this.data.dialogVisible) return;
+    const keyboardHeight = event.detail.height;
+    this.setData({ keyboardHeight, focusedField: keyboardHeight ? event.currentTarget.dataset.focusId : '' });
+  },
+
+  stepQuantity(event) {
+    if (Number.isFinite(event.detail.value)) this.input(event);
+  },
+};
 
 Page(guardPage({
   ...receiptSheet,
