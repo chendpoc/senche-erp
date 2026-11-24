@@ -1,0 +1,39 @@
+<view class="card-export">
+  <canvas
+    id="selling-canvas"
+    type="2d"
+    class="scratch"
+  />
+  <image
+    wx:if="{{filePath}}"
+    class="preview"
+    src="{{filePath}}"
+    mode="widthFix"
+    aria-label="卖点卡图片"
+  />
+  <view
+    wx:else
+    class="state"
+  >
+    <text>{{error || '正在生成卖点卡…'}}</text>
+    <t-button
+      wx:if="{{error}}"
+      size="small"
+      variant="text"
+      bind:tap="render"
+    >重新生成</t-button>
+  </view>
+  <t-button
+    theme="primary"
+    block
+    icon="download"
+    disabled="{{!filePath || saving}}"
+    loading="{{saving}}"
+    bind:tap="save"
+  >导出图片</t-button>
+  <button
+    wx:if="{{permissionDenied}}"
+    open-type="openSetting"
+    class="settings"
+  >前往设置允许保存到相册</button>
+</view>

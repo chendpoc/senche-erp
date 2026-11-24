@@ -66,3 +66,5 @@ page { background: #f4f4f5; color: #171a21; }
 .qr-caption { margin-top: 14rpx; text-align: center; color: #667085; font-size: 23rpx; }
 .qr-actions { padding: 16rpx 28rpx 0; border-top: 1rpx solid #e8e9eb; }
 .qr-close { text-align: center; padding: 16rpx 0; font-size: 26rpx; color: #5d6473; }
+
+.selling-secondary { display: flex; justify-content: flex-end; gap: 16rpx; margin-top: 18rpx; }
