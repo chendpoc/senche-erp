@@ -78,8 +78,8 @@ function pageError(page, message) {
 }
 function rememberFailure(page, stage, error) {
   if (page.unloaded) return;
-  const { at = new Date().toISOString(), action, sourceSha, origin, kind, errCode, requestId } = error?.diagnostic || {};
-  page.setData({ failureDiagnostic: JSON.stringify({ stage, at, action, sourceSha, origin, kind, errCode, requestId }) });
+  const { at = new Date().toISOString(), action, sourceSha, origin, kind, errCode, requestId, payloadSizeBand } = error?.diagnostic || {};
+  page.setData({ failureDiagnostic: JSON.stringify({ stage, at, action, sourceSha, origin, kind, errCode, requestId, payloadSizeBand }) });
 }
 
 // 每次发出前捕获这一轮的原号与页面归属：回包的消费与清槽都只对这一轮成立
