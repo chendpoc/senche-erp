@@ -106,6 +106,8 @@ function isolatedRepository(t: TestContext) {
       cpSync(join(root, file), join(repo, file), { recursive: true, verbatimSymlinks: true });
     }
     write(scopePath, JSON.stringify(fixtureScope(), null, 2) + '\n');
+    // The fixture owns its pre-rule snapshot, like its baseline and scope configuration.
+    write('tools/quality/legacy-javascript.json', '{"anchor":"","files":{}}\n');
   }
   function commitWithoutHook(message: string) {
     git('-c', 'core.hooksPath=/dev/null', 'commit', '-m', message);
@@ -313,4 +315,95 @@ test('scope cannot shrink against targets with or without quality configuration'
       assertExit(checkCommittedTree(base), 0, /Quality OK/);
     }
   });
+});
+
+test('pre-rule JavaScript is grandfathered by path and content only', { timeout: 180_000 }, (t) => {
+  const { repo, git, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree } = isolatedRepository(t);
+  const legacyPath = 'tools/quality/legacy-javascript.json';
+  const digest = (file: string) => createHash('sha256').update(readFileSync(join(repo, file))).digest('hex');
+  const preRule = 'module.exports = { ready: true };\n';
+  const cloudFunction = 'cloudfunctions/warehouse/index.js';
+  const cloudFunctionSource = 'exports.main = async (event) => event;\n';
+
+  write('app.json', '{}\n');
+  write('config/legacy.js', preRule);
+  write(cloudFunction, cloudFunctionSource);
+  git('add', '--all');
+  // The fixed pre-rule commit: everything here was written before the TypeScript rule existed.
+  const anchor = commitWithoutHook('Sources written before the TypeScript rule');
+
+  installQualityFiles();
+  // The target branch does not carry those files, so each one reads as new against it.
+  rmSync(join(repo, 'config/legacy.js'));
+  rmSync(join(repo, cloudFunction));
+  rmSync(join(repo, legacyPath));
+  write('tools/quality/baseline.json', '{}\n');
+  git('add', '--all');
+  const base = commitWithoutHook('Adopt the TypeScript rule without a pre-rule snapshot');
+
+  const snapshot = (files: Record<string, string>, anchorCommit = anchor) =>
+    write(legacyPath, JSON.stringify({ anchor: anchorCommit, files }, null, 2) + '\n');
+  // A cloud function is grandfathered like any other pre-rule script: by path and content against
+  // the anchor commit. No directory is exempt, so nothing is granted by living under cloudfunctions/.
+  const recorded = () => ({ 'config/legacy.js': digest('config/legacy.js'), [cloudFunction]: digest(cloudFunction) });
+  write('config/legacy.js', preRule);
+  write(cloudFunction, cloudFunctionSource);
+  snapshot(recorded());
+  git('add', '--all');
+  commitWithoutHook('Record the pre-rule snapshot');
+  const adopted = git('rev-parse', 'HEAD');
+  assertExit(checkCommittedTree(base), 0, /Quality OK/);
+
+  function reject(message: string, expected: RegExp, target = base) {
+    git('add', '--all');
+    commitWithoutHook(message);
+    const result = checkCommittedTree(target);
+    assertExit(result, 1, expected);
+    git('reset', '--hard', adopted);
+    return result;
+  }
+  write('config/legacy.js', 'module.exports = { ready: false };\nreviewUndefinedFunction();\n');
+  const rewritten = reject('Rewrite grandfathered JavaScript', /config\/legacy\.js: 新增自有 JavaScript/);
+  assert.match(rewritten.stderr, /config\/legacy\.js: 存量 JavaScript 豁免已过期/);
+  // The exemption only covers the new-path rule; the original lint still runs.
+  assert.match(rewritten.stderr, /reviewUndefinedFunction' is not defined\. \(no-undef\)/);
+
+  git('mv', 'config/legacy.js', 'config/moved.js');
+  const moved = reject('Move grandfathered JavaScript', /config\/moved\.js: 新增自有 JavaScript/);
+  assert.doesNotMatch(moved.stderr, /config\/legacy\.js: 存量 JavaScript 豁免/);
+
+  write('config/brand-new.js', 'module.exports = {};\n');
+  reject('Add new first-party JavaScript', /config\/brand-new\.js: 新增自有 JavaScript/);
+
+  // The unchanged recorded cloud function in `adopted` is the positive case; a new, moved or
+  // rewritten one is still reported, and the existing lint still runs on it.
+  write('cloudfunctions/shipping/index.js', 'exports.main = async (event) => event;\n');
+  reject('Add a new cloud function', /cloudfunctions\/shipping\/index\.js: 新增自有 JavaScript/);
+
+  write('cloudfunctions/shipping/broken.js', 'exports.main = () => reviewUndefinedFunction();\n');
+  const newCloudFunction = reject('Keep linting a new cloud function', /cloudfunctions\/shipping\/broken\.js: 新增自有 JavaScript/);
+  assert.match(newCloudFunction.stderr,
+    /cloudfunctions\/shipping\/broken\.js: 1:\d+ 'reviewUndefinedFunction' is not defined\. \(no-undef\)/);
+
+  git('mv', cloudFunction, 'cloudfunctions/warehouse/moved.js');
+  reject('Move a grandfathered cloud function', /cloudfunctions\/warehouse\/moved\.js: 新增自有 JavaScript/);
+
+  write(cloudFunction, 'exports.main = async (event) => reviewUndefinedFunction(event);\n');
+  const rewrittenCloudFunction = reject('Rewrite a grandfathered cloud function',
+    /cloudfunctions\/warehouse\/index\.js: 新增自有 JavaScript/);
+  assert.match(rewrittenCloudFunction.stderr, /cloudfunctions\/warehouse\/index\.js: 存量 JavaScript 豁免已过期/);
+  assert.match(rewrittenCloudFunction.stderr,
+    /cloudfunctions\/warehouse\/index\.js: 1:\d+ 'reviewUndefinedFunction' is not defined\. \(no-undef\)/);
+
+  // An entry cannot be new: it must already exist at the recorded pre-rule commit.
+  snapshot({ ...recorded(), 'config/extra.js': digest('config/legacy.js') });
+  reject('Record a path the pre-rule commit never held', /config\/extra\.js: 存量 JavaScript 豁免不得新增或更新/);
+
+  snapshot({ ...recorded(), 'config/other.js': digest('config/legacy.js') });
+  reject('Grow the snapshot after adoption', /config\/other\.js: 存量 JavaScript 豁免不得新增或更新/, adopted);
+
+  snapshot(recorded(), base);
+  reject('Swap the anchor commit', /锚定提交不得更换/, adopted);
+
+  assertExit(checkCommittedTree(base), 0, /Quality OK/);
 });
