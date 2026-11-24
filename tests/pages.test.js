@@ -851,6 +851,59 @@ test('only the current camera scan opens a detail after the buyer dismisses and 
   assert.deepEqual(opened,['/pages/sample-detail/index?id=sample-2']);
 });
 
+test('shipment timeline uses original submitter after handover and reports warehouse dispatch without carrier evidence', async () => {
+  const h = harness();
+  await h.api.switchUser('admin');
+  const state = await h.api.getSnapshot();
+  const transit = state.samples.find((row) => row.ownerId === 'buyer-lin' && row.status === 'transit');
+  await h.api.handoverUser('buyer-lin','buyer-chen');
+  const p = h.page('sample-detail');
+  p.onLoad({id:transit.id});
+  await p.refresh();
+  assert.notEqual(p.data.sample.ownerName,p.data.sample.submitterName);
+  assert.equal(p.data.tracking,null);
+  assert.ok(p.data.timeline.some((row) => row.text.includes(p.data.sample.submitterName)));
+  assert.ok(!p.data.timeline.some((row) => row.text.includes(p.data.sample.ownerName) || row.text.includes('已揽收')));
+  assert.equal(p.data.timeline.find((row) => row.title === '已寄出').time,transit.shippedAt);
+});
+
+test('shipping and archiving confirmations identify the sample and preserve the source list', async () => {
+  const h = harness();
+  await h.api.switchUser('admin');
+  const p = h.page('sample-detail');
+  const sample = (await h.api.getSnapshot()).samples.find((row) => row.status === 'pending');
+  p.onLoad({id: sample.id});
+  await p.refresh();
+  let content = '';
+  let confirm = false;
+  global.wx.showModal = (options) => { content = options.content; options.success({confirm}); };
+  await p.ship();
+  for (const part of [sample.code, sample.quantity + ' 件', sample.carrier, sample.trackingNo]) assert.ok(content.includes(part));
+  assert.equal((await h.api.getSample(sample.id)).sample.status,'pending');
+  let navigatedBack = 0;
+  global.wx.navigateBack = () => { navigatedBack++; };
+  const originalStack = global.getCurrentPages;
+  const source = h.page('samples');
+  await source.refresh();
+  source.search({detail:{value:sample.name}});
+  global.getCurrentPages = () => [source,p];
+  try {
+    await p.remove();
+    assert.ok(content.includes(sample.name) && content.includes(sample.code));
+    assert.equal(navigatedBack,0);
+    assert.equal((await h.api.getSample(sample.id)).sample.deleted,false);
+    confirm = true;
+    await p.remove();
+    assert.equal(navigatedBack,1);
+    await source.onShow();
+    assert.equal(source.data.keyword,sample.name);
+    assert.ok(!source.data.filtered.some((row) => row.id === sample.id));
+  } finally {
+    if (originalStack) global.getCurrentPages = originalStack;
+    else delete global.getCurrentPages;
+  }
+});
+
 test('shelf picker stages by row, keeps drafts after managing, and rejects a removed option on return', async () => {
   const h = harness();
   await h.api.switchUser('admin');
