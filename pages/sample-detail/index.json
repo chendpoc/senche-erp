@@ -6,6 +6,7 @@
   "usingComponents": {
     "audit-log": "/components/audit-log/index",
     "t-popup": "tdesign-miniprogram/popup/popup",
-    "sample-qr": "/components/sample-qr/index"
+    "sample-qr": "/components/sample-qr/index",
+    "selling-card": "/components/selling-card/index"
   }
 }
