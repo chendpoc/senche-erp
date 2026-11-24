@@ -31,6 +31,19 @@ const now = () => {
   const pad = (v) => String(v).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
+const numberPrefixes = state => ({ sample: 'SY', type: 'YP', ...state.numberPrefixes });
+function issueNumber(state, kind) {
+  const prefix = numberPrefixes(state)[kind];
+  const month = kind === 'type' ? '-' + now().slice(0, 7).replace('-', '') : '';
+  // Imported labels can have sequence values outside the current allocator.
+  const taken = new Set([...state.samples, ...state.types, ...state.units, ...state.shelves].flatMap(row => [row.id, row.code]));
+  let id, code;
+  do {
+    id = key(state, kind);
+    code = prefix + month + '-' + state.sequence;
+  } while (taken.has(id) || taken.has(code));
+  return { id, code };
+}
 function key(s, prefix) { s.sequence += 1; return `${prefix}-${s.sequence}`; }
 function parcel(s, carrier, trackingNo) {
   carrier = text(carrier); trackingNo = text(trackingNo).replace(/\s/g, '').toUpperCase();
@@ -297,13 +310,13 @@ const api = {
       } else {
         // 新建档案必须有可辨认规格，否则同名档案无法人工区分
         assert(text(merged.spec), '请填写可辨认规格');
-        const tid = key(s, 'type');
+        const number = issueNumber(s, 'type');
         // 新建档案默认在仓库内共享：买手已显式选择「新建规格档案」且界面说明可见范围，
         // 否则同事无法在候选里核对同名档案；可见范围仍由管理员 updateType 收窄
-        t = { id: tid, code: `YP-${now().slice(0, 7).replace('-', '')}-${s.sequence}`, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), ownerId: current(s).id, visibility: NEW_TYPE_VISIBILITY, archived: false, nextUnit: 0 };
+        t = { ...number, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), ownerId: current(s).id, visibility: NEW_TYPE_VISIBILITY, archived: false, nextUnit: 0 };
         s.types.push(t);
       }
-      const sid = key(s, 'sample'); v = { id: sid, code: `SY-${s.sequence}`, typeId: t.id, submitterId: current(s).id, ownerId: current(s).id, status: 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false }; s.samples.unshift(v);
+      v = { ...issueNumber(s, 'sample'), typeId: t.id, submitterId: current(s).id, ownerId: current(s).id, status: 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false }; s.samples.unshift(v);
     } else if (fields.typeId) assert(fields.typeId === v.typeId, '现有寄样记录不能更换类型');
     Object.assign(v, data, { quantity: Number(merged.quantity), parcelId: p.id, carrier: p.carrier, trackingNo: p.trackingNo, updatedAt: now() });
     log(s, v, id ? '修改样品' : '新增样品', '保存公共样品资料'); return view(s, v);
@@ -486,4 +499,4 @@ const api = {
   return api;
 }
 
-module.exports = { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };
+module.exports = { numberPrefixes, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };

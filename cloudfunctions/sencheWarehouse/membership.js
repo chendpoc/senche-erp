@@ -1,11 +1,11 @@
 const { createHash, createHmac, randomBytes } = require('node:crypto');
-const { assert, log } = require('./warehouse');
+const { assert, log, numberPrefixes } = require('./warehouse');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const readActions = new Set(['joinStatus', 'getMembershipAdmin']);
 const writeActions = new Set([
   'createInvite', 'revokeInvite', 'applyMembership', 'reviewMembership',
-  'setMemberActive', 'assignMemberDuty', 'loginPhone',
+  'setMemberActive', 'assignMemberDuty', 'loginPhone', 'setNumberPrefix',
 ]);
 const publicActions = new Set(['joinStatus', 'applyMembership']);
 
@@ -67,8 +67,23 @@ function membershipAction(data, action, args, identity, member, phoneKey) {
       applications: applications.filter(item => item.status === 'pending').map(viewApplication),
       invites: invites.map(({ id, expires, revoked }) => ({ id, expires, revoked })),
       duties,
-      currentId: member.id,
+      currentId: member.id, numberPrefixes: numberPrefixes(state),
     };
+  }
+  if (action === 'setNumberPrefix') {
+    const [kind, previous, value] = args;
+    assert(['type', 'sample'].includes(kind), '请选择编号类型');
+    assert(typeof value === 'string' && /^[A-Z][A-Z0-9]{0,11}$/.test(value), '请输入 1–12 位大写字母或数字，以字母开头');
+    const prefixes = numberPrefixes(state);
+    assert(previous === prefixes[kind] || value === prefixes[kind], '编号前缀已变更，请刷新后重试');
+    if (value !== prefixes[kind]) {
+      const field = kind === 'sample' ? '寄样编号前缀' : '规格合集编号前缀';
+      state.numberPrefixes = { ...prefixes, [kind]: value };
+      audit('修改编号规则', field + ' ' + previous + ' → ' + value);
+      Object.assign(state.logs[0], {objectKind: 'settings', objectId: 'number-' + kind, objectName: field,
+        changes: [{ field, before: previous, after: value }]});
+    }
+    return { success: true };
   }
   if (action === 'createInvite') {
     const token = randomBytes(16).toString('hex');
