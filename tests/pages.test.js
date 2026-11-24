@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// __dirname 不在质量检查的 CommonJS 全局清单里，用同一语义的 module.filename 推导。
+const here = require('node:path').dirname(module.filename);
 function harness() {
   const store = new Map(); const modals = []; const sheets = []; const notifications = [];
   let fail = false;

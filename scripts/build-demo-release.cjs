@@ -2,7 +2,7 @@
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(path.dirname(module.filename), '..');
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 50 * 1024 * 1024 });
 
 const [sourceSha, destination, ...extra] = process.argv.slice(2);

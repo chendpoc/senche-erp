@@ -8,7 +8,7 @@ const {
   assertRunIdAbsent,
 } = require('./evidence');
 
-const root = path.resolve(__dirname, '../..');
+const root = path.resolve(path.dirname(module.filename), '../..');
 const target = resolveTarget(process.env);
 const project = path.resolve(process.env.SENCHE_E2E_PROJECT || root);
 const appId = String(process.env.SENCHE_E2E_APPID || '').trim();

@@ -1,0 +1,6 @@
+{
+  "pages/sample-receive/index.wxml": "3ab8ef30e73a27e5981a998975b26e028a5f8cd70c997c1997d14febcfc98ea6",
+  "services/mock-api.js": "015b4489a18a6a5a41d36c22ffee9a594426b0c8204dfdb6dfa59e09be53a685",
+  "tests/e2e/cloud-ui.test.js": "d94fecd7b260cbcd897b7ecbe9c99c96af49db6056f121663a27e76571099a5c",
+  "utils/gulpError.js": "f9979076d4617e3f2cb4a6696662126ad9a9246b900b3407af6faa2afeb1a554"
+}

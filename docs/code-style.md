@@ -1,0 +1,43 @@
+# 小程序代码规范与提交检查
+
+需要 Git、npm 和 Node.js 24（与 CI 一致，也支持 Node.js 22.13 以上的 22.x）。在仓库根目录执行：
+
+```sh
+npm --prefix tools ci --ignore-scripts
+npm --prefix tools run hooks:install
+npm --prefix tools run check
+```
+
+`hooks:install` 将此仓库的 `core.hooksPath` 设为 `.githooks`。如果本地已有自定义 hooks，请先记录原值并在本地串接。pre-commit 用暂存树的工具、锁文件、配置和源码执行检查，依赖安装在临时目录，复用 npm 缓存。部分暂存时，用 `git diff --cached` 核对本次提交的内容。普通 `check` 读取本地工作树。Actions 独立检查 PR 的合并树（或 main 的提交树），用 PR 目标提交（或 push 前的提交）校验检查范围和存量基线。
+
+```sh
+npm --prefix tools run test:quality
+node --test tests/*.test.js tests/e2e/*.test.js
+```
+
+`test:quality` 在临时仓库里实际提交并验证正反例。修改检查器、规则、依赖或工作流时也跑它，并用 actionlint 1.7.11 检查工作流。CI 运行这两项质量工具检查及锁文件干净安装。
+
+## WXML
+
+- 标签在独立行时，按嵌套层级使用两空格。多属性起始标签逐属性换行，每个属性比所属标签多缩进两空格。行内混合内容保留产生显示文字的空白。需要查具体写法时参照 `pages/samples/index.wxml` 和 `components/sample-card/index.wxml`。
+- 新增事件优先使用 `bind:tap`、`catch:tap` 等显式写法。处理函数用动词开头的 lowerCamelCase，如 `openSample`。绑定数据用 lowerCamelCase，布尔值优先用 `is`、`has`、`can` 等表明含义。已有事件命名随功能变更评估。
+- 属性读取、取反、简单比较可留在模板。嵌套三元、复用判断、跨字段计算和权限决策在页面或组件中计算，再绑定派生状态。两处以上反复出现且共同演进的大块界面提取组件，纯展示片段可用 `template`。
+- 门禁用 WXML 解析器验证模板及插值，检查标签缩进和属性换行。名称、动态事件、表达式复杂度、重复结构、WXS 和混合文本空白由评审确认。布局修改后用微信开发者工具编译和走查，保留原绑定及文案。
+
+## 所有权与存量
+
+PR #5 合并提交 `9e07c1bfeeef58a3bef5a1ce1b65c1a363654a49` 有 490 个跟踪的 WXML。`app.json` 注册了样品库、样品档案、样品登记和签收入库，样品库引用样品卡，共 5 个自有模板。`tools/quality/wxml-scope.json` 记录剩余 TDesign 镜像和示例目录，包括 `pages/home/`、`pages/action-sheet/`、`components/demo-block/`、`demos/`。其中 394 个是示例或镜像模板，91 个在跟踪的 `miniprogram_npm/`。工具也排除 `vendor/`、第三方依赖和构建产物目录。
+
+检查从 `app.json` 主包及分包入口开始，跟随本地 `usingComponents`、组件默认实现及 WXML 的 `import` / `include`。新增独立自有模板需登记到 `ownUnregisteredTemplates`。入口可达的自有模板和同名脚本优先纳入，即使引用位于示例目录。
+
+hook 和 CI 都按对照提交的入口及范围配置计算原检查清单。仍存在的受检文件必须继续受检，移出入口的自有模板若保留，需登记到 `ownUnregisteredTemplates`。目标提交尚无质量配置时，从上述固定主分支提交推导旧镜像目录，再按目标提交自己的入口算出原检查清单。实际删除的文件可退出范围，同时清理其存量基线条目。
+
+改名后的自有源码须继续受检。Git 可能把改名并重写识别成删除加新增，或把覆盖已有文件识别成修改。删除受检路径时，先将目的地纳入检查范围，或将无关的镜像、第三方源码更新放到独立 PR。这样能区分仅删除受检文件的变更，并保留独立更新镜像和依赖的入口。
+
+JS/TS 使用 ESLint 检查未定义 JS 变量、不可达代码、重复键、未使用变量等语义规则。TS 使用专用解析器及规则，类型检查和编译随云函数迁移接入。WXML 布局和 JS/TS 语义分别检查。
+
+`tools/quality/baseline.json` 为已有违规文件记录路径及内容 SHA-256。仅对应内容原样存在时可沿用。修改或改名的文件须通过检查，修复或删除后移除旧条目。初次基线锚定上述主分支提交，之后只能删除条目。可用 `npm --prefix tools run --silent check -- --report` 盘点当前违规，更新基线时只删除已解决的条目。
+
+## 维护入口
+
+样品库事件和筛选在 `pages/samples/index.js`，样品卡 `open` 事件在 `components/sample-card/index.js`。云操作名由 `services/warehouse-api.js` 发给云函数，动作分发和提交在 `cloudfunctions/sencheWarehouse/handler.js`，权限及业务状态规则在 `warehouse.js`，数据库接入在 `index.js`。页面回归在 `tests/pages.test.js`，云路由和写入语义在 `tests/cloud-warehouse.test.js` 与 `tests/cloud-create-request.test.js`。

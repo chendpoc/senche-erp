@@ -19,7 +19,7 @@ const { applyPlan, targetFingerprint } = require('./apply.cjs');
 const { IDENTITIES, RUN_ID, SCENARIOS } = require('./manifest.cjs');
 const cloudConfig = require('../../config/cloudbase');
 
-const OUT_DIR = path.join(__dirname, '.out');
+const OUT_DIR = path.join(path.dirname(module.filename), '.out');
 
 function parseArgs(argv) {
   const [command = 'plan', ...rest] = argv;

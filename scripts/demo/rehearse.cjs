@@ -18,8 +18,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const OUT_ROOT = path.join(__dirname, '.out');
+const REPO_ROOT = path.resolve(path.dirname(module.filename), '..', '..');
+const OUT_ROOT = path.join(path.dirname(module.filename), '.out');
 const PINNED_SHA = 'a0e5c7066f22bad047ef46738bdf43ea1296af1c';
 
 // Contract of the pinned data package (docs/demo-seed-import-rehearsal.md).

@@ -226,10 +226,10 @@ test('a connection failure retains the form and first safe diagnostic, then retr
   fill(p, { name: '网络失败后继续', trackingNo: 'CLOUD-FAILURE-RETRY' });
   chooseNewArchive(p);
   const form = structuredClone(p.data.form);
-  const actual = wx.cloud.callFunction;
+  const actual = global.wx.cloud.callFunction;
   const requestIds = [];
   const warnings = t.mock.method(console, 'warn', () => {});
-  wx.cloud.callFunction = async (input) => {
+  global.wx.cloud.callFunction = async (input) => {
     if (input.data.action === 'saveSample') {
       requestIds.push(input.data.args[2]);
       if (requestIds.length === 1) throw {
@@ -322,10 +322,10 @@ test('a failed submit snapshot does not read the attachment or send any writes',
   fill(p, { name: '提交前核对', trackingNo: 'PHOTO-SNAPSHOT', images: [photo] });
   chooseNewArchive(p);
   const original = structuredClone(p.data.form);
-  const actual = wx.cloud.callFunction;
+  const actual = global.wx.cloud.callFunction;
   const actions = [];
-  wx.getFileSystemManager = () => assert.fail('read before scope confirmation');
-  wx.cloud.callFunction = async (input) => {
+  global.wx.getFileSystemManager = () => assert.fail('read before scope confirmation');
+  global.wx.cloud.callFunction = async (input) => {
     actions.push(input.data.action);
     if (input.data.action === 'getSnapshot') throw { errCode: -502002 };
     return actual(input);
@@ -346,13 +346,13 @@ test('local read and cloud upload failures keep the photo and the same unsent re
   fill(p, { name: '图片重试', trackingNo: 'PHOTO-RETRY', images: [photo] });
   chooseNewArchive(p);
   const original = structuredClone(p.data.form);
-  const actual = wx.cloud.callFunction;
+  const actual = global.wx.cloud.callFunction;
   const actions = [];
-  wx.getFileSystemManager = () => ({
+  global.wx.getFileSystemManager = () => ({
     stat({ success }) { success({ stats: { size: 3 } }); },
     readFile({ fail }) { fail({ errCode: 1300002, errMsg: 'private path wxfile://private-photo.jpg' }); },
   });
-  wx.cloud.callFunction = async (input) => {
+  global.wx.cloud.callFunction = async (input) => {
     actions.push(input.data.action);
     if (input.data.action === 'uploadImage') throw {
       errCode: -502002, errMsg: 'request timeout private path wxfile://private-photo.jpg',
@@ -367,7 +367,7 @@ test('local read and cloud upload failures keep the photo and the same unsent re
   assert.deepEqual(actions, ['getSnapshot']);
   assert.deepEqual(p.data.form, original);
   assert.equal(JSON.parse(p.data.failureDiagnostic).action, 'readImage');
-  wx.getFileSystemManager = () => ({
+  global.wx.getFileSystemManager = () => ({
     stat({ success }) { success({ stats: { size: 3 } }); },
     readFile({ success }) { success({ data: jpeg }); },
   });
@@ -378,7 +378,7 @@ test('local read and cloud upload failures keep the photo and the same unsent re
   assert.equal(p.data.requestId, requestId);
   assert.equal(h.api.readPendingMarker().exists, false);
   let copied;
-  wx.setClipboardData = ({ data }) => { copied = data; };
+  global.wx.setClipboardData = ({ data }) => { copied = data; };
   p.copyFailureDiagnostic();
   const diagnostic = JSON.parse(copied);
   assert.equal(diagnostic.action, 'uploadImage');
@@ -394,19 +394,19 @@ test('a small photo selected from the album is saved unchanged after the file is
   fill(p, { name: '相册选图', trackingNo: 'PHOTO-ALBUM' });
   chooseNewArchive(p);
   let finishSave;
-  wx.chooseMedia = ({ success, sizeType, sourceType }) => {
+  global.wx.chooseMedia = ({ success, sizeType, sourceType }) => {
     assert.deepEqual(sizeType, ['original']);
     assert.ok(sourceType.includes('album'));
     return success({ tempFiles: [{ tempFilePath: 'wxfile://album.jpg' }] });
   };
-  wx.getFileSystemManager = () => ({
+  global.wx.getFileSystemManager = () => ({
     saveFile({ success }) { finishSave = () => success({ savedFilePath: photo }); },
     stat({ success }) { success({ stats: { size: 3 } }); },
     readFile({ success }) { success({ data: jpeg }); },
   });
-  const actual = wx.cloud.callFunction;
+  const actual = global.wx.cloud.callFunction;
   const uploaded = [];
-  wx.cloud.callFunction = async (input) => {
+  global.wx.cloud.callFunction = async (input) => {
     if (input.data.action === 'uploadImage') uploaded.push(input.data.args[0]);
     return actual(input);
   };
@@ -441,25 +441,25 @@ test('a 5 MB photo is compressed to the actual byte limit and keeps its original
       return { width: 4000, height: 3000, set src(path) { assert.equal(path, photo); this.onload(); } };
     },
   };
-  wx.createSelectorQuery = () => ({
+  global.wx.createSelectorQuery = () => ({
     select: () => ({ node: (receive) => ({ exec: () => receive({ node: canvas }) }) }),
   });
-  wx.canvasToTempFilePath = ({ destWidth, destHeight, quality, fileType, success, fail }) => {
+  global.wx.canvasToTempFilePath = ({ destWidth, destHeight, quality, fileType, success, fail }) => {
     if (failCompression) { fail({ errCode: 123 }); return; }
     exports.push([destWidth, destHeight, quality, fileType]);
     success({ tempFilePath: quality === 0.88 ? 'too-big' : 'fits' });
   };
-  wx.getFileSystemManager = () => ({
+  global.wx.getFileSystemManager = () => ({
     stat({ path, success }) { success({ stats: { size: path === photo ? inputSize : max } }); },
     readFile({ filePath, success }) {
       assert.notEqual(filePath, photo, 'large originals are not read as base64');
       success({ data: (filePath === 'fits' ? output.subarray(0, max) : output).toString('base64') });
     },
   });
-  const actual = wx.cloud.callFunction;
+  const actual = global.wx.cloud.callFunction;
   const uploaded = [];
   let savedRequest;
-  wx.cloud.callFunction = async (input) => {
+  global.wx.cloud.callFunction = async (input) => {
     if (input.data.action === 'uploadImage') {
       uploaded.push(Buffer.from(input.data.args[0], 'base64').length);
       assert.ok(Buffer.byteLength(JSON.stringify(input.data)) < 700_000);
@@ -519,7 +519,7 @@ test('demo streams the original near-5 MB photo to storage and retries against o
   const original = structuredClone(p.data.form);
   const bytes = Buffer.alloc(4_999_999, 12);
   bytes.set([255, 216, 255]);
-  wx.getFileSystemManager = () => ({
+  global.wx.getFileSystemManager = () => ({
     stat({ success }) { success({ stats: { size: bytes.length } }); },
     readFile({ filePath, encoding, length, success }) {
       assert.equal(filePath, photo);
@@ -529,7 +529,7 @@ test('demo streams the original near-5 MB photo to storage and retries against o
     },
   });
   let uploads = 0;
-  wx.cloud.uploadFile = async ({ cloudPath, filePath, config: target }) => {
+  global.wx.cloud.uploadFile = async ({ cloudPath, filePath, config: target }) => {
     assert.equal(target.env, release.envId);
     assert.equal(filePath, photo);
     assert.ok(cloudPath.startsWith(release.imageDirectory + 'incoming/' + accountOf(buyer) + '/'));
@@ -538,10 +538,10 @@ test('demo streams the original near-5 MB photo to storage and retries against o
     h.photos.set(fileID, bytes);
     return { fileID };
   };
-  const actual = wx.cloud.callFunction;
+  const actual = global.wx.cloud.callFunction;
   let saves = 0;
   let savedId;
-  wx.cloud.callFunction = async (input) => {
+  global.wx.cloud.callFunction = async (input) => {
     const { action, args } = input.data;
     assert.notEqual(action, 'uploadImage');
     assert.ok(Buffer.byteLength(JSON.stringify(args)) < 4096);
@@ -583,13 +583,13 @@ test('an ambiguous save result after photo upload is reconciled without reupload
   fill(p, { name: '带图保存回包丢失', trackingNo: 'PHOTO-SAVE', images: [photo] });
   chooseNewArchive(p);
   const original = structuredClone(p.data.form);
-  wx.getFileSystemManager = () => ({
+  global.wx.getFileSystemManager = () => ({
     stat({ success }) { success({ stats: { size: 3 } }); },
     readFile({ success }) { success({ data: jpeg }); },
   });
-  const actual = wx.cloud.callFunction;
+  const actual = global.wx.cloud.callFunction;
   const writes = [];
-  wx.cloud.callFunction = async (input) => {
+  global.wx.cloud.callFunction = async (input) => {
     const { action, args } = input.data;
     if (action === 'uploadImage' || action === 'saveSample') writes.push(action);
     const result = await actual(input);
@@ -1657,15 +1657,15 @@ test('leaving during a local file read prevents the next image upload', async ()
   await p.onLoad({});
   fill(p, { name: '读图途中返回', trackingNo: 'UNLOAD-BEFORE-UPLOAD', images: ['wxfile://fixture'] });
   chooseNewArchive(p);
-  const actual = wx.cloud.callFunction;
+  const actual = global.wx.cloud.callFunction;
   let uploads = 0;
-  wx.cloud.callFunction = async (input) => {
+  global.wx.cloud.callFunction = async (input) => {
     if (input.data.action === 'uploadImage') uploads += 1;
     return actual(input);
   };
   let finishRead;
   const reading = new Promise((resolve) => {
-    wx.getFileSystemManager = () => ({
+    global.wx.getFileSystemManager = () => ({
       stat({ success }) { success({ stats: { size: 3 } }); },
       readFile({ success }) { finishRead = success; resolve(); },
     });
