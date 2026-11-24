@@ -24,7 +24,7 @@ node --experimental-strip-types scripts/root-release.mts verify demo
 
 使用仓库工具链的 Node.js 22.13+ 或 24+。准备只接受干净的当前提交和其完整 SHA。客户端使用根目录的应用源码，编译器将 `config/generated/cloud-release.js` 带入客户端包。专用函数在 `build/demo-functions/sencheWarehouseDemo/`，同一命令写入配套清单、编译物流模块并跑离线冒烟。两个目录均由 Git 忽略。重复准备保留上一份生成函数包。准备和核对命令均在本机执行。
 
-微信开发者工具只导入仓库根。普通「编译」和「预览」使用 `project.config.json` 中启用的预处理命令，检查提交、工作树和两份清单。工具须启用「自定义处理命令」，其 PATH 须可执行上述 Node.js。使用自动化入口或首次打开项目时，先在终端执行 `verify demo`。缺失清单时客户端保持离线，SHA 或目标不同的云端在业务调用前拒绝。旧 `scripts/build-demo-release.cjs` 仅供历史固定提交重建及恢复，现有回退包可继续保留。
+微信开发者工具只导入仓库根。普通「编译」和「预览」使用 `project.config.json` 中启用的预处理命令，检查提交、工作树和两份清单。仅本地模拟器的编译还可载入下面的显式失效标记，显示未准备状态。工具须启用「自定义处理命令」，其 PATH 须可执行上述 Node.js。使用自动化入口或首次打开项目时，先在终端执行 `verify demo`。缺失清单时客户端保持离线，SHA 或目标不同的云端在业务调用前拒绝。旧 `scripts/build-demo-release.cjs` 仅供历史固定提交重建及恢复，现有回退包可继续保留。
 
 在已经授权的环境，从根项目的 `cloudfunctionRoot` 选择唯一的 **`sencheWarehouseDemo`**，确认 Node.js 事件运行时、依赖与手机号 OpenAPI 配置。只为该函数设置 `SENCHE_STORAGE_PREFIX`（同一授权环境经控制面核对的实际默认桶 fileID 前缀，形如 `cloud://<envId>.<bucket>/`，不含对象路径）和 `SENCHE_PHONE_BINDING_SECRET`（专用随机密钥，在云端安全保存；更换会影响已有手机号绑定）。演示构建从已审文件读取数据库位置和图片目录，旧版 `SENCHE_WAREHOUSE_*` 不覆盖它。不要将密钥、OpenID、手机号、登录凭据或临时签名链接写入证据或提交。
 
@@ -53,3 +53,13 @@ node --experimental-strip-types scripts/root-release.mts verify demo
 2. 数据验证在原始固定源码树运行 `node scripts/demo/cli.cjs plan`、`selftest` 和带实时专用文档、真实身份的 `apply` 干跑（见 `scripts/demo/README.md`）。脚本只出预检，没有云端写入适配器。使用受限写入方式前复核文档 ID、版本、授权及差异；状态不符就停止，不替换正在验收的仓库。采购 A/B 不用离线占位；停用场景可以在隔离验收中停用获准账号并复验。非成员账号始终不入种子。
 3. 真机上传实拍，确认 fileID 在专用目录，保存并退出重进，确认记录和图片仍可预览；角色有权时走函数获取临时链接，非成员不得读取仓库，未获授权的客户端不得借目录规则直接访问。记录路径与结果，不保存签名。复核共享文档守恒和 384 KiB 容量余量。E2E 门禁以已准备的仓库根为 `SENCHE_E2E_PROJECT`，显式提供同一个 `SENCHE_E2E_SOURCE_SHA` 及已有各项目标白名单配置。
 4. 仅当版本、目标、数据及身份齐备时启动 CDPF-20。部署、目录或账号任一步失败时停在专用资源，保留脱敏记录和原始版本；不能用本地结果补写成通过。
+
+## Git 移动 HEAD 时使本机发布清单失效
+
+已观察到根目录已快进、开发者工具加载了新版页面，仍携带旧 SHA 并能通过旧 FaaS 的目标核验。本项以本机当前工作树 HEAD 为依据：切换、快进、提交及改写提交后，只要已准备客户端清单仍指向别的提交，就原子地将其标记为未准备。微信随后重新编译或重启加载该模块时沿用现有禁止业务调用的逻辑。下一次同提交 prepare/verify 成功后再进入业务。云函数产物和仓库业务数据不参与此操作。
+
+在仓库根执行 `npm --prefix tools run hooks:install`。安装会核对当前工作树已有清单并报告旧 SHA。Git 后续通过 post-checkout、post-merge、post-commit、post-rewrite 核对触发动作的工作树。清单缺失、已经失效或 SHA 相同时不写文件也不刷新。清单变化时，hook 请求 `wechatide -c Codex simulator_refresh --project <工作树>`。默认安装的脚本保存在 Git 公共目录，切回尚无脚本的旧提交时也可使清单失效。自定义 hook 接入见 [小程序代码规范与提交检查](code-style.md)。
+
+预览、上传和独立 `verify` 均要求对应的完整有效清单。模拟器的 `verify-simulator demo` 也接受明确写出的失效标记，便于重新编译出禁止业务访问的页面。准备与失效操作共享本地短时写锁，以保证并发发布后仍保留新 HEAD 的准备结果。若进程意外退出并留下 `build/.root-client-publish-lock` 或 `build/.root-release-lock`，先确认本工作树的构建和 Git 保护进程已退出，再移除残留空锁目录并重新准备核验。
+
+未安装 hooks、禁用 hooks 或直接重写引用（如 `git reset`）不会触发相应事件。已经载入旧包的模拟器、真机或预览也无法被 Git 远程撤销。独立 CLI 可能未安装、未连接，或正在运行不支持失效编译的早期提交。此时先退出旧会话，按当前 HEAD 重新 prepare / verify 并重开根项目，回读云端目标及 SHA 后再操作。刷新命令收到回执仅表示已收到请求，需在重启后的实际客户端核验版本。
