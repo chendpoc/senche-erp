@@ -1,0 +1,16 @@
+.bar,.dates,.actions { align-items:center; display:flex; gap:16rpx; justify-content:space-between; }
+.bar,.meta,.empty { color:#666; font-size:24rpx; }
+.bar { padding:12rpx 0; }
+button { background:transparent; border:0; color:#0052d9; font-size:26rpx; line-height:1.5; margin:0; padding:8rpx 0; }
+button::after { border:0; }
+.sheet,.changes { background:#f3f5f8; border-radius:12rpx; padding:16rpx; }
+input { background:white; border-radius:8rpx; font-size:28rpx; margin-bottom:12rpx; padding:12rpx; }
+.dates { align-items:flex-start; flex-wrap:wrap; font-size:24rpx; padding:8rpx 0; }
+.actions { justify-content:flex-end; }
+.actions .primary { background:#0052d9; border-radius:8rpx; color:white; padding:8rpx 16rpx; }
+.event { border-bottom:1rpx solid #e8e8e8; color:#252525; font-size:26rpx; line-height:1.6; overflow-wrap:anywhere; padding:16rpx 0; }
+.title { font-weight:600; }
+.event button { text-align:left; }
+.changes > view + view { margin-top:8rpx; }
+.error { color:#ba1a1a; font-size:24rpx; }
+.empty { padding:32rpx 0; text-align:center; }

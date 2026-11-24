@@ -5,6 +5,7 @@
   "navigationBarTextStyle": "black",
   "enablePullDownRefresh": true,
   "usingComponents": {
+    "audit-log": "/components/audit-log/index",
     "sample-card": "/components/sample-card/index",
     "t-search": "tdesign-miniprogram/search/search",
     "t-popup": "tdesign-miniprogram/popup/popup"
