@@ -1,0 +1,92 @@
+<view class="bar">
+  <text>共 {{visibleRows.length}} 条记录</text>
+  <view
+    wx:if="{{filterable}}"
+    class="actions"
+  >
+    <button
+      wx:if="{{active}}"
+      bindtap="clear"
+    >清除筛选</button>
+    <button bindtap="edit">{{active ? '修改筛选' : '筛选日志'}}</button>
+  </view>
+</view>
+<view
+  wx:if="{{filterable && editing}}"
+  class="sheet"
+>
+  <input
+    data-key="object"
+    value="{{draft.object}}"
+    placeholder="对象名称、编号或 ID"
+    bindinput="input"
+  />
+  <input
+    data-key="actor"
+    value="{{draft.actor}}"
+    placeholder="操作人姓名"
+    bindinput="input"
+  />
+  <input
+    data-key="action"
+    value="{{draft.action}}"
+    placeholder="事件，例如修改样品"
+    bindinput="input"
+  />
+  <view class="dates">
+    <picker
+      mode="date"
+      data-key="since"
+      value="{{draft.since}}"
+      bindchange="input"
+    ><view>起始：{{draft.since || '选择日期'}}</view></picker>
+    <picker
+      mode="date"
+      data-key="until"
+      value="{{draft.until}}"
+      bindchange="input"
+    ><view>结束：{{draft.until || '选择日期'}}</view></picker>
+  </view>
+  <text
+    wx:if="{{error}}"
+    class="error"
+  >{{error}}</text>
+  <view class="actions"><button bindtap="cancel">取消</button><button
+      class="primary"
+      bindtap="apply"
+    >应用筛选</button></view>
+</view>
+<view
+  wx:for="{{visibleRows}}"
+  wx:key="id"
+  class="event"
+>
+  <view class="title">{{item.action}} · {{item.objectName || item.sampleName || item.parcelId || '仓库'}}</view>
+  <view
+    wx:if="{{item.sampleCode || item.objectId || item.archived}}"
+    class="meta"
+  >{{item.sampleCode || item.objectId}} {{item.archived ? '· 已归档' : ''}}</view>
+  <view>{{item.detail}}</view>
+  <view class="meta">{{item.actor}} {{item.actorRole === 'admin' ? '· 管理员' : (item.actorRole === 'buyer' ? '· 买手' : '')}} · {{item.time}}</view>
+  <button
+    wx:if="{{item.changes.length}}"
+    data-id="{{item.id}}"
+    bindtap="inspect"
+  >{{selected === item.id ? '收起变更' : '查看字段变更'}}</button>
+  <view
+    wx:if="{{selected === item.id}}"
+    class="changes"
+  >
+    <view
+      wx:for="{{item.changes}}"
+      wx:for-item="change"
+      wx:key="field"
+    >
+      <text>{{change.field}}</text><view class="meta">{{change.before || '（空）'}} → {{change.after || '（空）'}}</view>
+    </view>
+  </view>
+</view>
+<view
+  wx:if="{{!visibleRows.length}}"
+  class="empty"
+>{{active ? '没有符合条件的记录' : '暂无操作记录'}}</view>
