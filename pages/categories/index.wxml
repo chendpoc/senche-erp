@@ -1,0 +1,105 @@
+<view class="catalog">
+  <view wx:if="{{loading}}">正在读取分类…</view>
+  <view
+    wx:if="{{error}}"
+    class="warning"
+  >{{error}}</view>
+  <block wx:if="{{allowed}}">
+    <view class="path">
+      <button
+        class="crumb"
+        bind:tap="backToRoot"
+      >全部分类</button>
+      <block
+        wx:for="{{trail}}"
+        wx:key="id"
+      >
+        <text>／</text>
+        <button
+          class="crumb"
+          data-id="{{item.id}}"
+          bind:tap="navigate"
+        >{{item.name}}</button>
+      </block>
+    </view>
+    <view class="rows">
+      <view
+        wx:for="{{children}}"
+        wx:key="id"
+        class="category-row"
+      >
+        <button
+          class="node"
+          data-id="{{item.id}}"
+          bind:tap="navigate"
+        >
+          <text>{{item.name}}</text>
+          <t-icon
+            name="chevron-right"
+            size="18"
+          />
+        </button>
+        <button
+          wx:if="{{!picking}}"
+          class="more"
+          data-id="{{item.id}}"
+          bind:tap="actions"
+          aria-label="{{item.name}}的操作"
+        >···</button>
+      </view>
+      <view
+        wx:if="{{!children.length}}"
+        class="empty"
+      >{{activeId ? '此分类暂无子分类' : '暂无分类'}}</view>
+    </view>
+    <view class="footer">
+      <t-button
+        wx:if="{{picking}}"
+        theme="primary"
+        disabled="{{!activeId}}"
+        bind:tap="pick"
+        block
+      >选用当前分类</t-button>
+      <t-button
+        wx:else
+        theme="primary"
+        icon="add"
+        bind:tap="startAdd"
+        block
+      >{{activeId ? '新增子分类' : '新增一级分类'}}</t-button>
+    </view>
+  </block>
+  <t-popup
+    visible="{{!!edit}}"
+    placement="bottom"
+    bind:visible-change="closeEdit"
+  >
+    <view class="editor">
+      <view class="heading">{{edit === 'rename' ? '重命名分类' : '新增分类'}}</view>
+      <view class="muted">上级分类 · {{editParent}}</view>
+      <input
+        class="name-input"
+        placeholder="分类名称"
+        value="{{editName}}"
+        bindinput="inputName"
+        disabled="{{busy}}"
+      />
+      <view
+        wx:if="{{editError}}"
+        class="warning"
+      >{{editError}}</view>
+      <view class="buttons">
+        <t-button
+          variant="outline"
+          disabled="{{busy}}"
+          bind:tap="closeEdit"
+        >取消</t-button>
+        <t-button
+          theme="primary"
+          loading="{{busy}}"
+          bind:tap="save"
+        >保存</t-button>
+      </view>
+    </view>
+  </t-popup>
+</view>

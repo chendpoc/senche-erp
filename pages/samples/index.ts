@@ -1,23 +1,30 @@
 const api = require('../../services/warehouse-api');
-const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage } = require('../../services/page-utils');
+const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions } = require('../../services/page-utils');
 
 type PickerEvent = { detail: { value: string | number } };
 type CategoryTap = { currentTarget: { dataset: { index: number } } };
-type CategoryOption = { label: string; path: string[] };
+type CategoryOption = { id: string; parentId: string; name: string; label: string; path: string[] };
 
 function categoryDraft(options: CategoryOption[], selected: number) {
   const index = options[selected] ? selected : 0;
-  const path = options[index].path;
-  const parentIndex = Math.max(0, options.findIndex((option) => option.path.length === 1 && option.path[0] === path[0]));
-  const children = options.flatMap((option, childIndex) =>
-    option.path.length === 2 && option.path[0] === path[0] ? [{ label: option.path[1], index: childIndex }] : []);
-  return { draftCategoryIndex: index, parentIndex, categoryChildren: children };
+  const ancestors = [];
+  let cursor = index;
+  while (cursor > 0) {
+    ancestors.unshift({ label: options[cursor].name, index: cursor });
+    cursor = options.findIndex(node => node.id === options[cursor].parentId);
+  }
+  const hasChildren = index > 0 && options.some(node => node.parentId === options[index].id);
+  const parentIndex = hasChildren || ancestors.length === 1 ? index : (ancestors[ancestors.length - 2]?.index || 0);
+  const children = parentIndex ? options.flatMap((node, childIndex) =>
+    node.parentId === options[parentIndex].id ? [{ label: node.name, index: childIndex }] : []) : [];
+  return { draftCategoryIndex: index, parentIndex, rootIndex: ancestors[0]?.index || 0,
+    categoryTrail: ancestors, categoryChildren: children };
 }
 
 Page(guardPage({
   data: {
     tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
-    keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
+    keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, parentIndex: 0, categoryChildren: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
     scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
@@ -43,12 +50,8 @@ Page(guardPage({
       return;
     }
     if (this.unloaded || revision !== this.refreshRevision) return;
-    const categoryOptions: CategoryOption[] = [{ label: '全部分类', path: [] }];
-    state.categories.forEach((c) => {
-      categoryOptions.push({ label: c.name, path: [c.name] });
-      c.children.forEach((child) => categoryOptions.push({ label: `${c.name} / ${child}`, path: [c.name, child] }));
-    });
-    const matchCategory = (index: number) => categoryOptions.findIndex(option => option.label === this.data.categoryOptions[index]?.label);
+    const categoryOptions: CategoryOption[] = [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }, ...catalogOptions(state)];
+    const matchCategory = (index: number) => categoryOptions.findIndex(option => option.id === this.data.categoryOptions[index]?.id);
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
     const categoryParents = categoryOptions.flatMap((option, index) => option.path.length < 2 ? [{ label: option.label, index }] : []);
