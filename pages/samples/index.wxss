@@ -101,6 +101,16 @@
   text-align: center;
 }
 .buyer-empty .empty-title { margin-bottom: 28rpx; }
+.buyer-empty-icon {
+  align-items: center;
+  background: #fafafa;
+  border: 1rpx solid #e0e0e0;
+  border-radius: 50%;
+  display: flex;
+  height: 144rpx;
+  justify-content: center;
+  width: 144rpx;
+}
 .buyer-footer {
   align-items: center;
   background: #fff;

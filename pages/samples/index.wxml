@@ -167,10 +167,12 @@
           wx:if="{{!filtered.length}}"
           class="buyer-empty"
         >
-          <t-icon
-            name="inbox"
-            size="40"
-          />
+          <view class="buyer-empty-icon">
+            <t-icon
+              name="folder"
+              size="32"
+            />
+          </view>
           <view class="empty-title">{{hasFilters ? '暂无符合条件的样品' : '暂无样品'}}</view>
           <t-button
             wx:if="{{hasFilters}}"
