@@ -1,0 +1,162 @@
+<t-popup
+  visible="{{!!quickId}}"
+  placement="bottom"
+  bind:visible-change="closeQuickSample"
+>
+  <view
+    wx:if="{{quickId}}"
+    class="archive-sheet"
+  >
+    <view class="archive-sheet-header">
+      <view class="archive-grip"></view>
+      <button
+        class="archive-close"
+        aria-label="关闭样品档案"
+        bindtap="closeQuickSample"
+      >
+        <t-icon
+          name="close"
+          size="22"
+        />
+      </button>
+    </view>
+    <scroll-view
+      scroll-y
+      class="archive-sheet-scroll"
+    >
+      <view
+        wx:if="{{quickSample}}"
+        class="archive-content"
+      >
+        <view class="archive-profile">
+          <image
+            wx:if="{{quickSample.image}}"
+            class="archive-thumb"
+            mode="aspectFill"
+            src="{{quickSample.image}}"
+          />
+          <view
+            wx:else
+            class="archive-thumb archive-placeholder"
+          >
+            <t-icon
+              name="image"
+              size="28"
+            />
+          </view>
+          <view class="archive-id">
+            <text class="archive-name">{{quickSample.name}}</text>
+            <text>编号 · {{quickSample.code}}</text>
+            <text wx:if="{{quickSample.tracking}}">{{quickSample.tracking}}</text>
+          </view>
+          <text class="status {{quickSample.status}}">{{quickSample.statusLabel}}</text>
+        </view>
+        <view class="archive-section">
+          <view class="archive-heading">
+            <t-icon
+              name="file"
+              size="18"
+            />
+            样品基础档案
+          </view>
+          <view class="archive-fact">
+            <text>所属品类</text>
+            <text>{{quickSample.category || '未记录'}}</text>
+          </view>
+          <view class="archive-fact">
+            <text>寄样数量</text>
+            <text>{{quickSample.quantity}} 件</text>
+          </view>
+          <view class="archive-fact">
+            <text>原提交人</text>
+            <text>{{quickSample.submitter || '未记录'}}</text>
+          </view>
+          <view class="archive-fact">
+            <text>提交时间</text>
+            <text>{{quickSample.at || '未记录'}}</text>
+          </view>
+        </view>
+        <view
+          wx:if="{{quickSample.privateVisible}}"
+          class="archive-section archive-private"
+        >
+          <view class="archive-heading">
+            <t-icon
+              name="lock-on"
+              size="18"
+            />
+            保密信息
+          </view>
+          <view class="archive-private-row">
+            <text>成本</text>
+            <text>{{quickSample.cost === '' || quickSample.cost == null ? '未填写' : '¥' + quickSample.cost}}</text>
+          </view>
+          <view class="archive-private-row">
+            <text>供货联系人及联系方式</text>
+            <text>{{quickSample.contact || '未填写'}}</text>
+          </view>
+        </view>
+        <view
+          wx:if="{{quickSample.points}}"
+          class="archive-section"
+        >
+          <view class="archive-heading">买手选品描述及卖点</view>
+          <view class="archive-points">{{quickSample.points}}</view>
+        </view>
+      </view>
+      <view
+        wx:else
+        class="archive-message"
+      >
+        <text>{{quickError || '正在读取档案…'}}</text>
+        <button
+          wx:if="{{quickError}}"
+          bindtap="retryQuickSample"
+        >重试</button>
+      </view>
+    </scroll-view>
+    <view
+      wx:if="{{quickSample}}"
+      class="archive-tools"
+    >
+      <navigator
+        wx:if="{{quickSample.canReceive}}"
+        url="/pages/sample-detail/index?id={{quickId}}"
+        aria-label="查看完整档案"
+        class="archive-more"
+      >
+        <t-icon
+          name="ellipsis"
+          size="23"
+        />
+      </navigator>
+      <navigator
+        wx:if="{{quickSample.canEdit}}"
+        url="/pages/sample-form/index?id={{quickId}}"
+        class="archive-edit"
+      >
+        <t-icon
+          name="edit"
+          size="17"
+        />
+        编辑
+      </navigator>
+      <navigator
+        wx:if="{{quickSample.canReceive}}"
+        url="/pages/sample-receive/index?id={{quickId}}"
+        class="archive-main"
+      >
+        <t-icon
+          name="check"
+          size="18"
+        />
+        确认签收入库
+      </navigator>
+      <navigator
+        wx:else
+        url="/pages/sample-detail/index?id={{quickId}}"
+        class="archive-main"
+      >查看完整档案</navigator>
+    </view>
+  </view>
+</t-popup>

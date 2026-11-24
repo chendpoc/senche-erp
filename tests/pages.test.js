@@ -32,6 +32,48 @@ function harness() {
 const event = (index,field,value) => ({currentTarget:{dataset:{index,field}},detail:{value}});
 const tap = (index) => ({currentTarget:{dataset:{index}}});
 const pick = (value) => ({detail:{value}});
+
+test('administrator library card opens the scoped sheet and buyer card keeps the full detail route', async () => {
+  const h = harness(); const p = h.page('samples'); const visited = [];
+  global.wx.navigateTo = ({url}) => visited.push(url);
+  await p.onShow();
+  const open = () => p.openLibrarySample({detail:{id:'sample-2'}});
+  await open();
+  assert.deepEqual(visited, ['/pages/sample-detail/index?id=sample-2']);
+  await h.api.switchUser('admin'); await p.onShow();
+  const source = await h.api.getSample('sample-2');
+  await open();
+  assert.equal(p.data.quickId, 'sample-2');
+  assert.equal(p.data.quickSample.code, source.sample.code);
+  assert.equal(p.data.quickSample.submitter, source.sample.submitterName);
+  assert.equal(p.data.quickSample.canReceive, source.sample.canReceive);
+  h.api.getSample = async () => ({...source, sample:{...source.sample, sensitiveVisible:false, cost:'frozen',contact:'frozen'}});
+  await open();
+  assert.equal(p.data.quickSample.privateVisible, false);
+  assert.equal(p.data.quickSample.cost, '');
+  assert.equal(p.data.quickSample.contact, '');
+  const pending = deferred(); h.api.getSample = () => pending.promise;
+  const first = open(); p.onHide(); pending.resolve(source); await first;
+  assert.equal(p.data.quickId, '');
+  assert.equal(p.data.quickSample, null);
+  h.api.getSample = async () => ({...source,user:{...source.user,id:'other'}});
+  await p.onShow(); await open();
+  assert.equal(p.data.quickSample, null);
+  assert.match(p.data.quickError, /身份/);
+
+  const prior = await h.api.getSnapshot();
+  const refreshing = deferred(); const opening = deferred();
+  h.api.getSnapshot = () => refreshing.promise;
+  h.api.getSample = () => opening.promise;
+  const refresh = p.refresh(); const oldOpen = open();
+  refreshing.resolve({...prior, user:{id:'lin',role:'buyer',active:true}});
+  await refresh;
+  opening.resolve(source); await oldOpen;
+  assert.equal(p.data.user.role, 'buyer');
+  assert.equal(p.data.quickId, '');
+  assert.equal(p.data.quickSample, null);
+});
+
 const confirmTap = {detail:{index:1}};
 const cancelTap = {detail:{index:0}};
 

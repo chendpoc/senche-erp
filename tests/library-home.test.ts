@@ -73,7 +73,7 @@ for (const role of ['admin', 'buyer']) {
     assert.equal(cards.length, 1);
     assert.ok('compact' in cards[0].attrs, 'library results must use the compact sample card');
     assert.equal(expression(cards[0].attrs.sample, cards[0].scope).id, sample.id);
-    assert.equal(cards[0].attrs['bind:open'], 'openSample');
+    assert.equal(cards[0].attrs['bind:open'], 'openLibrarySample');
     const adminView = cards[0].attrs['admin-view'];
     assert.equal(Boolean(adminView && expression(adminView, cards[0].scope)), role === 'admin');
     for (const action of ['openScan', 'search', 'openCategories', 'pickStatus', 'toggleMine', 'addSample']) {

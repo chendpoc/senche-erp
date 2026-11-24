@@ -241,7 +241,7 @@
           compact
           admin-view="{{user.role === 'admin'}}"
           sample="{{item}}"
-          bind:open="openSample"
+          bind:open="openLibrarySample"
         />
         <view
           wx:if="{{!filtered.length}}"
@@ -711,3 +711,5 @@
     />
   </view>
 </t-popup>
+
+<include src="./admin-preview.wxml" />
