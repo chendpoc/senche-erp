@@ -138,7 +138,10 @@ const handler = createHandler({
   },
   phoneSecret: process.env.SENCHE_PHONE_BINDING_SECRET,
   filePrefix: process.env.SENCHE_STORAGE_PREFIX,
-  report(stage, error) { console.error(stage, error.code || error.errCode || error.name); },
+  report(stage, error) {
+    if (stage === 'photo_upload') console.info(stage, error.code);
+    else console.error(stage, error.code || error.errCode || error.name);
+  },
 });
 exports.main = (event) => {
   if (!demoRelease && (runningFunction === 'sencheWarehouseDemo' || deployment.functionName === 'sencheWarehouseDemo')) {

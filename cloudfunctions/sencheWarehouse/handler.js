@@ -426,6 +426,12 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       return { ok: false, code: 'IDENTITY', message: '微信身份校验失败' };
     }
     const { action, args = [] } = event || {};
+    const diagnosePhoto = demoRelease && action === 'uploadImage';
+    const reportPhoto = (code) => {
+      if (!diagnosePhoto) return;
+      try { report('photo_upload', { code }); } catch { /* 诊断失败不影响上传结果 */ }
+    };
+    reportPhoto('received');
     if (demoRelease) {
       const actual = target(context);
       if (!validStorage || event?.sourceSha !== demoRelease.sourceSha ||
@@ -449,6 +455,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     }
     // 封存与发码的 CAS 重试耗尽必须回结构化待核实，不能落成通用错误通道
     let sealConflict = false;
+    let photoStorageStarted = false;
     try {
       let phoneKey;
       const identity = memberKey(OPENID);
@@ -646,10 +653,14 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const png = buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
           if ((!jpg && !png) || buffer.length > 524288) return { ok: false, code: 'IMAGE', message: '仅支持 512 KiB 以内的 JPG 或 PNG' };
           const path = imagePath(OPENID, imageDirectory) + randomUUID() + (jpg ? '.jpg' : '.png');
+          photoStorageStarted = true;
+          reportPhoto('storage_started');
           const fileId = await upload(path, buffer);
           if (demoRelease && fileId !== filePrefix + path) {
+            reportPhoto('storage_target_mismatch');
             return { ok: false, code: 'IMAGE', message: '图片存储目标未通过校验，请联系管理员' };
           }
+          reportPhoto('stored');
           return { ok: true, data: { fileId } };
         }
 
@@ -804,7 +815,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       if (sealConflict) return { ok: true, data: { status: 'pending', reason: 'conflict', code: 'CONFLICT' } };
       return { ok: false, code: 'CONFLICT', message: '仓库数据正在更新，请重试' };
     } catch (error) {
-      report('warehouse', error);
+      if (diagnosePhoto) reportPhoto(photoStorageStarted ? 'storage_failed' : 'handler_failed');
+      else report('warehouse', error);
       return { ok: false, code: 'UNAVAILABLE', message: '云仓库暂时不可用，请稍后重试' };
     }
   };

@@ -184,6 +184,40 @@ test('demo keeps uploaded and previously stored image references inside the auth
   assert.equal((await invoke('saveSample', { ...fields, images: [outside, good] }, created.data.id)).code, 'REJECTED');
 });
 
+test('legacy photo calls record safe demo stages before and after the storage boundary', async () => {
+  const reports = [];
+  let uploadResult = 'stored';
+  const h = harness({
+    demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
+    target: () => release, env: {},
+    report: (...args) => reports.push(args),
+    async upload(path) {
+      if (uploadResult === 'failed') throw Object.assign(new Error('private-message'), { code: 'private-token' });
+      if (uploadResult === 'mismatch') return 'cloud://unexpected/file.jpg';
+      return storage + path;
+    },
+  });
+  const invoke = (action, args) => h.invoke(demoEvent(action, args), demoContext);
+  const expectStages = (...stages) => {
+    assert.deepEqual(reports.splice(0), stages.map((code) => ['photo_upload', { code }]));
+  };
+  const jpeg = Buffer.from([255, 216, 255]).toString('base64');
+  assert.equal((await invoke('getSnapshot', [])).ok, true);
+  expectStages();
+  const revision = h.doc().revision;
+  assert.equal((await invoke('uploadImage', ['bad photo'])).code, 'IMAGE');
+  expectStages('received');
+  assert.equal((await invoke('uploadImage', [jpeg])).ok, true);
+  expectStages('received', 'storage_started', 'stored');
+  uploadResult = 'failed';
+  assert.equal((await invoke('uploadImage', [jpeg])).code, 'UNAVAILABLE');
+  expectStages('received', 'storage_started', 'storage_failed');
+  uploadResult = 'mismatch';
+  assert.equal((await invoke('uploadImage', [jpeg])).code, 'IMAGE');
+  expectStages('received', 'storage_started', 'storage_target_mismatch');
+  assert.equal(h.doc().revision, revision);
+});
+
 test('demo direct photos require a live grant and a sealed ID bound to the same member and submission', async (t) => {
   const objects = new Map();
   let downloads = 0;

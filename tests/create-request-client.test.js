@@ -387,6 +387,55 @@ test('local read and cloud upload failures keep the photo and the same unsent re
   assert.doesNotMatch(copied, /private-photo|PHOTO-RETRY|openid|create-/);
 });
 
+test('an SDK -1 photo failure reports the encoded request size band and keeps the unsent submission intact', async (t) => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  fill(p, { name: '图片大小诊断', trackingNo: 'PHOTO-DIAG', images: [photo] });
+  chooseNewArchive(p);
+  const form = structuredClone(p.data.form);
+  const originalCall = global.wx.cloud.callFunction;
+  const actions = [];
+  let encoded = jpeg;
+  global.wx.getFileSystemManager = () => ({
+    stat({ success }) { success({ stats: { size: Buffer.from(encoded, 'base64').length } }); },
+    readFile({ success }) { success({ data: encoded }); },
+  });
+  global.wx.cloud.callFunction = async (options) => {
+    actions.push(options.data.action);
+    if (options.data.action === 'uploadImage') throw {
+      errCode: -1, errMsg: 'fixture SDK detail with private-photo and private-token',
+    };
+    return originalCall(options);
+  };
+  const warnings = t.mock.method(console, 'warn', () => {});
+  await p.submit();
+  const requestId = p.data.requestId;
+  assert.ok(requestId);
+  const first = JSON.parse(p.data.failureDiagnostic);
+  assert.equal(first.payloadSizeBand, 'le-128-kib');
+  assert.equal(warnings.mock.calls[0].arguments[1].payloadSizeBand, first.payloadSizeBand);
+  assert.doesNotMatch(JSON.stringify(warnings.mock.calls[0].arguments), /private-photo|private-token|PHOTO-DIAG|\/9j\//);
+
+  const maximum = Buffer.alloc(512 * 1024);
+  maximum.set([255, 216, 255]);
+  encoded = maximum.toString('base64');
+  await p.submit();
+  let copied;
+  global.wx.setClipboardData = ({ data }) => { copied = data; };
+  p.copyFailureDiagnostic();
+  const diagnostic = JSON.parse(copied);
+  assert.equal(diagnostic.stage, 'upload-photo');
+  assert.equal(diagnostic.errCode, '-1');
+  assert.equal(diagnostic.requestId, '');
+  assert.equal(diagnostic.payloadSizeBand, 'gt-512-kib');
+  assert.doesNotMatch(copied, /private-photo|private-token|PHOTO-DIAG|\/9j\//);
+  assert.deepEqual(actions, ['getSnapshot', 'uploadImage', 'getSnapshot', 'uploadImage']);
+  assert.deepEqual(p.data.form, form);
+  assert.equal(p.data.requestId, requestId);
+  assert.equal(h.api.readPendingMarker().exists, false);
+});
+
 test('a small photo selected from the album is saved unchanged after the file is ready', async () => {
   const h = await setup();
   const p = h.page('sample-form');

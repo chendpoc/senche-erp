@@ -10,7 +10,7 @@ const errorKinds = [
   ['network', /network|连接失败|请求失败/i, 'network failure'],
   ['target-mismatch', /\bTARGET\b/, 'release target mismatch'],
 ];
-function describeFailure(action, error, origin) {
+function describeFailure(action, error, origin, payloadSizeBand) {
   const details = String(error?.errMsg || error?.message || '').slice(0, 2048);
   const rawCode = String(error?.errCode ?? error?.code ?? '').trim();
   const [kind, , errMsg] = errorKinds.find(([, pattern]) => pattern.test(rawCode + ' ' + details)) ||
@@ -23,7 +23,18 @@ function describeFailure(action, error, origin) {
   return {
     at: new Date().toISOString(), action, functionName: config.functionName, envId: config.envId,
     sourceSha: config.sourceSha || '', origin, kind, errCode, errMsg, requestId,
+    ...(payloadSizeBand && { payloadSizeBand }),
   };
+}
+
+function photoPayloadSizeBand(data) {
+  if (data.action !== 'uploadImage') return undefined;
+  // Base64 and the fixed request fields are ASCII. Measure the app JSON without copying the photo.
+  const bytes = JSON.stringify({ ...data, args: [''] }).length + data.args[0].length;
+  if (bytes <= 128 * 1024) return 'le-128-kib';
+  if (bytes <= 256 * 1024) return '128-256-kib';
+  if (bytes <= 512 * 1024) return '256-512-kib';
+  return 'gt-512-kib';
 }
 
 function retainFirstCloudFailure(diagnostic) {
@@ -38,12 +49,13 @@ async function invoke(action, args, beforeSend) {
   if (status.state !== 'initialized') throw new Error(status.message);
   let response;
   beforeSend?.();
+  const data = { action, args };
+  if (config.sourceSha) data.sourceSha = config.sourceSha;
+  const payloadSizeBand = photoPayloadSizeBand(data);
   try {
-    const data = { action, args };
-    if (config.sourceSha) data.sourceSha = config.sourceSha;
     response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data });
   } catch (error) {
-    const diagnostic = describeFailure(action, error, 'sdk');
+    const diagnostic = describeFailure(action, error, 'sdk', payloadSizeBand);
     retainFirstCloudFailure(diagnostic);
     const message = diagnostic.kind === 'function-not-found'
       ? '仓库云函数尚未部署，请联系管理员'
@@ -59,7 +71,7 @@ async function invoke(action, args, beforeSend) {
     if (Number.isFinite(result?.retryAfterSeconds)) error.retryAfterSeconds = result.retryAfterSeconds;
     error.diagnostic = describeFailure(action, {
       code: error.code, requestId: response?.requestID || response?.requestId,
-    }, rejected ? 'business' : 'protocol');
+    }, rejected ? 'business' : 'protocol', payloadSizeBand);
     if (!rejected || ['TARGET', 'SIGNING', 'SETUP', 'UNAVAILABLE'].includes(error.code)) {
       retainFirstCloudFailure(error.diagnostic);
     }
