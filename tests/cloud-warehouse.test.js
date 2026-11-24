@@ -802,6 +802,22 @@ test('an issuing request names a real sample id', async () => {
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', ['sample-missing'])).code, 'REJECTED');
 });
 
+test('a camera result has an independent idempotent audit command; resolving the sample token stays read only', async () => {
+  const {h,sample,member} = await qrWorld();
+  const {payload} = await h.run(buyer,'getOrCreateSampleQr',sample.id);
+  const before = h.doc().revision;
+  const resolved = await h.run(buyer,'resolveCode',payload);
+  assert.equal(h.doc().revision,before);
+  const args = [resolved.kind,resolved.sampleId,member.id,'scan-20261125-000001'];
+  await Promise.all([h.run(buyer,'recordCameraScan',...args), h.run(buyer,'recordCameraScan',...args)]);
+  const audit = (await h.run(admin,'getSnapshot')).logs.filter((x) => x.detail === '相机识别');
+  assert.equal(audit.length,1);
+  assert.equal(audit[0].actorId,member.id);
+  assert.equal(audit[0].sampleCode,sample.code);
+  assert.ok(!JSON.stringify(audit).includes(payload));
+  assert.equal((await h.raw(unknown,'recordCameraScan',args)).code,'MEMBERSHIP');
+});
+
 test('export endpoints honor server identity and warehouse revision and never grant or audit in the main record', async () => {
   const { createRequire } = require('node:module');
   const tool = createRequire(require('node:path').resolve('tools/package.json'));
