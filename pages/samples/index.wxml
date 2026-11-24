@@ -130,6 +130,7 @@
       </view>
       <view class="buyer-filters">
         <t-search
+          t-class-input="library-search-input"
           value="{{keyword}}"
           placeholder="{{user.role === 'admin' ? '搜索名称、编号、厂家或快递单号' : '搜索样品名称或编号'}}"
           bind:change="search"

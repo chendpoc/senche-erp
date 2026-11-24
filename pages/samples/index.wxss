@@ -96,6 +96,10 @@
   color: #181818;
   padding: 22rpx 31rpx 0;
 }
+.library-search-input {
+  min-width: 0;
+  background-color: transparent;
+}
 .buyer-filter-row {
   align-items: center;
   display: flex;
