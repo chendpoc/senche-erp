@@ -207,7 +207,13 @@
               class="receipt-item"
             >
               <view class="receipt-item-header">
-                <text class="entry-name">{{item.name}}</text>
+                <view class="entry-name">
+                  <text
+                    wx:if="{{selectedCount > 1}}"
+                    class="receipt-ordinal"
+                  >{{receiptOrder[item.id]}}</text>
+                  <text>{{item.name}}</text>
+                </view>
                 <text class="receipt-code">{{item.code}}</text>
                 <text
                   wx:if="{{selectedCount > 1 && item.submitterName}}"

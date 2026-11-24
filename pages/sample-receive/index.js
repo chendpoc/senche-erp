@@ -107,7 +107,12 @@ Page(guardPage({
     if (stale.length) toast(stale[0]);
   },
   parcelSearch(e) { const parcelQuery = e.detail.value; this.setData({ parcelQuery, entries: this.data.entries.map((x) => ({ ...x, visible: !parcelQuery || x.parcelText.includes(parcelQuery) })) }); this.updateCount(); },
-  updateCount() { const selectedCount = this.data.entries.filter((e) => e.visible && e.checked).length; this.setData({ selectedCount, allSelected: Boolean(this.data.entries.some((e) => e.visible) && selectedCount === this.data.entries.filter((e) => e.visible).length) }); },
+  updateCount() {
+    const visible = this.data.entries.filter((row) => row.visible);
+    const selected = visible.filter((row) => row.checked);
+    const receiptOrder = Object.fromEntries(selected.map((row, index) => [row.id, index + 1]));
+    this.setData({ selectedCount: selected.length, receiptOrder, allSelected: visible.length > 0 && selected.length === visible.length });
+  },
   // t-checkbox 是受控组件，只改勾选状态，不碰件数与货架
   toggle(e) { const index = e.currentTarget.dataset.index; this.setData({ [`entries[${index}].checked`]: e.detail.checked }); this.updateCount(); },
   toggleAll() { const checked = !this.data.allSelected; this.setData({ entries: this.data.entries.map((entry) => ({ ...entry, checked: entry.visible ? checked : entry.checked })) }); this.updateCount(); },
