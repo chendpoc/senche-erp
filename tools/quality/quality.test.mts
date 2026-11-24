@@ -11,6 +11,10 @@ import { checkTemplate } from './wxml.mts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
+const scopePath = 'tools/quality/wxml-scope.json';
+// An isolated fixture owns its own inventory, so it must not inherit registrations that
+// name this repository's templates: they would name a template the fixture does not have.
+const fixtureScope = (): Scope => ({ ...(JSON.parse(read(scopePath)) as Scope), ownUnregisteredTemplates: [] });
 
 test('WXML checks real templates and preserves support for WeChat-specific bindings', async () => {
   for (const file of ['pages/samples/index.wxml', 'components/sample-card/index.wxml']) {
@@ -61,6 +65,12 @@ test('WXML ownership follows subpackages, components, imports and includes', () 
   assert.throws(() => sources([...files, 'pages/unknown/index.wxml'], (file) => contents[file], scope), /WXML 未分类/);
 });
 
+test('a registration that names no present template stays an error', () => {
+  const contents: Record<string, string> = { 'app.json': JSON.stringify({ pages: ['pages/library/index'] }), 'pages/library/index.wxml': '<view />' };
+  const registered = { ownUnregisteredTemplates: ['components/gone/index.wxml'], mirrorDirectories: [] };
+  assert.throws(() => sources(Object.keys(contents), (file) => contents[file], registered), /未纳入检查树/);
+});
+
 function isolatedRepository(t: TestContext) {
   const repo = mkdtempSync(join(tmpdir(), 'senche-quality-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -95,6 +105,7 @@ function isolatedRepository(t: TestContext) {
     for (const file of ['tools', '.githooks']) {
       cpSync(join(root, file), join(repo, file), { recursive: true, verbatimSymlinks: true });
     }
+    write(scopePath, JSON.stringify(fixtureScope(), null, 2) + '\n');
     // The fixture owns its pre-rule snapshot, like its baseline and scope configuration.
     write('tools/quality/legacy-javascript.json', '{"anchor":"","files":{}}\n');
   }
@@ -200,7 +211,6 @@ test('scope cannot shrink against targets with or without quality configuration'
   const initialSource = '9e07c1bfeeef58a3bef5a1ce1b65c1a363654a49';
   git('fetch', '--quiet', '--no-tags', '--depth=1', root, initialSource);
 
-  const scopePath = 'tools/quality/wxml-scope.json';
   const baselinePath = 'tools/quality/baseline.json';
   const cleanScript = 'config/cloudbase.js';
   const legacyScript = 'services/mock-api.js';
@@ -223,7 +233,7 @@ test('scope cannot shrink against targets with or without quality configuration'
 
   installQualityFiles();
   const writeJson = (file: string, data: object) => write(file, JSON.stringify(data, null, 2) + '\n');
-  const scope = JSON.parse(read(scopePath)) as Scope;
+  const scope = fixtureScope();
   writeJson(baselinePath, oldBaseline);
   git('add', '.');
   assertExit(run('git', ['commit', '-m', 'Introduce quality configuration']), 0, /Quality OK/);

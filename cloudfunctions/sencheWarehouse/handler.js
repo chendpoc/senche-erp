@@ -1,10 +1,13 @@
-const { createHash, createHmac, randomUUID } = require('node:crypto');
-const { createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory } = require('./warehouse');
+const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
+const { createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
+const { membershipAction, readActions, writeActions, publicActions, verifiedPhoneKey } = require('./membership');
+const { createPhotoUpload } = require('./photo-upload');
 
 const APP_ID = 'wxdbd4937796c689f8';
 const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
 const DEFAULT_COLLECTION = 'senche_warehouse';
 const DEFAULT_DOCUMENT = 'main';
+const DEFAULT_IMAGE_DIRECTORY = 'senche-warehouse/';
 function configuredTarget(env = process.env) {
   return {
     functionName: env.SENCHE_WAREHOUSE_FUNCTION || DEFAULT_FUNCTION_NAME,
@@ -16,12 +19,20 @@ const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT 
 const CREATE_READ = 'getCreateRequestResult';
 const CREATE_SEAL = 'sealCreateRequest';
 const CREATE_REVIEW = 'reviewCreate';
+const PHOTO_RESERVE = 'reserveSamplePhoto';
+const PHOTO_FINALIZE = 'finalizeSamplePhoto';
+// 发码按需补齐：有码即返回且不写库，缺码才在自己那一段 CAS 里提交
+const SAMPLE_QR = 'getOrCreateSampleQr';
 const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult', CREATE_READ, CREATE_REVIEW]);
-// 封存列在 WRITES 只为通过动作白名单：它自带 CAS 分支，不进入通用提交块
+// 封存与发码列在 WRITES 只为通过动作白名单：两者自带 CAS 分支，不进入通用提交块
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
-  'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'updateType', CREATE_SEAL,
+  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', CREATE_SEAL, SAMPLE_QR,
+]);
+const DETAIL_WRITE_ARITY = new Map([
+  ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
+  ['receiveLateArrival', 2], ['shelveLateUnit', 3], ['correctLateUnit', 4],
 ]);
 const memberKey = (openId) => createHash('sha256').update(openId).digest('hex');
 const WORKSPACE_ID = createHash('sha256').update([FUNCTION_NAME, COLLECTION, DOCUMENT].join('/')).digest('hex').slice(0, 16);
@@ -67,6 +78,46 @@ const flatList = (value) => (Array.isArray(value) ? value.map(flatText) : []);
 const flatName = (value) => flatText(value).replace(/\s+/g, ' ').toLowerCase();
 const isDigest = (value) => typeof value === 'string' && DIGEST.test(value);
 const isSampleId = (value) => typeof value === 'string' && SAMPLE_ID.test(value);
+
+// 样品二维码：码面只有不透明令牌，映射留在服务端，与 state 并列放在仓库文档顶层
+// 与人员邀请码分开命名空间；版本号进前缀，后续换算法不必回收已发出的纸签
+const SAMPLE_QR_PREFIX = 'SENCHE:SQ1:';
+const SAMPLE_QR_TOKEN = /^[0-9a-f]{32}$/;
+const SAMPLE_QR_PAYLOAD = /^SENCHE:SQ1:[0-9a-f]{32}$/;
+const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
+const sampleQrMap = (data) => (data.sampleQrTokens && typeof data.sampleQrTokens === 'object' &&
+  !Array.isArray(data.sampleQrTokens) ? data.sampleQrTokens : null);
+// 缺键才是「还没发码」：存在但形状不对的条目按未发码处理，重新签发而不是把坏值当令牌返回
+function readSampleQr(data, sampleId) {
+  const tokens = sampleQrMap(data);
+  if (!tokens || !Object.hasOwn(tokens, sampleId)) return '';
+  const token = tokens[sampleId];
+  return typeof token === 'string' && SAMPLE_QR_TOKEN.test(token) ? token : '';
+}
+// 128 位随机数，提交前核对同仓唯一；样品编号被新记录复用时旧令牌在这里被覆盖，旧纸签不再指向新样品
+function mintSampleQr(data, sampleId) {
+  const tokens = sampleQrMap(data) || (data.sampleQrTokens = {});
+  const used = new Set(Object.values(tokens));
+  let token = '';
+  do { token = randomBytes(16).toString('hex'); } while (used.has(token));
+  tokens[sampleId] = token;
+  return token;
+}
+const sampleQrPayload = (token) => (token ? SAMPLE_QR_PREFIX + token : '');
+function sampleQrSampleId(data, payload) {
+  const tokens = sampleQrMap(data);
+  if (!tokens) return '';
+  const token = payload.slice(SAMPLE_QR_PREFIX.length);
+  for (const [sampleId, value] of Object.entries(tokens)) {
+    if (value === token) return sampleId;
+  }
+  return '';
+}
+// 详情、发码与扫码共用同一条档案可见规则：归档只有管理员还能打开
+const sampleOpen = (data, sampleId, member) => {
+  const sample = data.state.samples.find((entry) => entry.id === sampleId);
+  return sample && (!sample.deleted || member.role === 'admin') ? sample : null;
+};
 
 // 本轮确认的范围：工作区、成员与已验证账号三项都要匹配，缺项或坏形状都按不匹配处理
 function readScope(value) {
@@ -210,7 +261,7 @@ function preflightCreate({ data, userId, fields, intent, requestId, env, envId }
   const legacyDigest = createHash('sha256').update(JSON.stringify(fields || {})).digest('hex');
   const creator = data.state.users.find((entry) => entry.id === userId);
   const contentDigest = (value) => createHash('sha256')
-    .update(JSON.stringify(canonicalCreate(fields, value, creator.role === 'admin'))).digest('hex');
+    .update(JSON.stringify(canonicalCreate(fields, value, creator.sensitiveView === true))).digest('hex');
   if (shape === 'sealed') return { sealed: true };
   if (shape === 'corrupt') return { error: { code: 'CONFLICT', message: '该建档请求的原记录无法核实，请联系管理员' } };
   if (shape === 'committed' || shape === 'legacy') {
@@ -280,18 +331,16 @@ function emptyWarehouse(openId, adminName) {
   };
 }
 
-function imagePath(openId) {
-  return `senche-warehouse/${memberKey(openId)}/`;
+function imagePath(openId, directory) {
+  return directory + memberKey(openId) + '/';
 }
 
-function checkImages(fields, id, state, openId, prefix) {
+function checkImages(fields, id, state, inImageScope, acceptsNew) {
   if (!fields || fields.images === undefined) return;
   const previous = state.samples.find((sample) => sample.id === id);
   const existing = (previous && previous.images) || [];
   if (!Array.isArray(fields.images) || fields.images.length > 9 || fields.images.some((file) =>
-    typeof file !== 'string' || (!existing.includes(file) &&
-      (!prefix || !file.startsWith(prefix + imagePath(openId)) ||
-        !/^[a-f0-9-]{36}\.(jpg|png)$/.test(file.split('/').pop()))))) {
+    typeof file !== 'string' || !inImageScope(file) || (!existing.includes(file) && !acceptsNew(file)))) {
     throw new Error('请重新上传有效的样品图片');
   }
 }
@@ -300,21 +349,67 @@ function actualTarget(context) {
   return { functionName: FUNCTION_NAME, envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
 }
 
-// env 可显式注入：测试不再改全局环境变量与模块缓存
-function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report = () => {}, target = actualTarget, env = process.env }) {
+function createHandler({ read, commit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
+  imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
+  report = () => {}, target = actualTarget, env = process.env }) {
+  if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
+  const workspaceId = demoRelease
+    ? memberKey(JSON.stringify([APP_ID, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).slice(0, 16)
+    : WORKSPACE_ID;
+  // Reuse the dedicated demo secret with a separate key namespace; never fall back to a public key in the demo.
+  const createEnv = demoRelease && !env.SENCHE_WAREHOUSE_SIGNING_KEY && phoneSecret
+    ? { ...env, SENCHE_WAREHOUSE_SIGNING_KEY: createHmac('sha256', phoneSecret).update('senche-demo-create-review:' + workspaceId).digest('hex') }
+    : env;
+  const demoPrefix = demoRelease && `cloud://${demoRelease.envId}.`;
+  const validStorage = !demoRelease || (
+    typeof filePrefix === 'string' && filePrefix.startsWith(demoPrefix) &&
+    /^[a-z0-9-]+\/$/.test(filePrefix.slice(demoPrefix.length))
+  );
+  const photoKey = demoRelease && createEnv.SENCHE_WAREHOUSE_SIGNING_KEY;
+  const photoUpload = validStorage && photoKey && createPhotoUpload({
+    filePrefix, directory: imageDirectory, key: photoKey, download, upload,
+  });
+  const directPhotoUpload = Boolean(photoUpload && typeof download === 'function' && typeof upload === 'function' &&
+    env.SENCHE_DEMO_DIRECT_UPLOAD === '1');
+  const inImageScope = (file) => {
+    if (!demoRelease) return true;
+    const root = filePrefix + imageDirectory;
+    return typeof file === 'string' && file.startsWith(root) &&
+      !file.startsWith(root + 'incoming/') &&
+      /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-zA-Z0-9]+$/.test(file.slice(root.length));
+  };
   return async function handle(event, context) {
     const { OPENID, APPID } = context;
     if (APPID !== APP_ID || !validOpenId(OPENID)) {
       return { ok: false, code: 'IDENTITY', message: '微信身份校验失败' };
     }
     const { action, args = [] } = event || {};
-    if (action === 'identity') return { ok: true, data: OPENID };
-    if ((!READS.has(action) && !WRITES.has(action) && action !== 'uploadImage') || !Array.isArray(args)) {
+    if (demoRelease) {
+      const actual = target(context);
+      if (!validStorage || event?.sourceSha !== demoRelease.sourceSha ||
+        ['appId', 'envId', 'functionName', 'collection', 'document', 'imageDirectory', 'sourceSha']
+          .some((key) => actual[key] !== demoRelease[key])) {
+        return { ok: false, code: 'TARGET', message: '演示仓库版本或云端目标不一致，请联系管理员' };
+      }
+      // Native identity is sufficient for a release check; no membership or warehouse data is returned.
+      if (action === 'checkRelease') {
+        return { ok: true, data: directPhotoUpload ? { ...actual, directPhotoUpload: true } : actual };
+      }
+    }
+    if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
+    const stagingPhoto = action === PHOTO_RESERVE || action === PHOTO_FINALIZE;
+    if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action)
+      && action !== 'uploadImage' && !stagingPhoto) || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
     }
-    // 封存的 CAS 重试耗尽必须回结构化待核实，不能落成通用错误通道
+    if (['addUser', 'handoverUser'].includes(action) && !allowLegacyEnrollment) {
+      return { ok: false, code: 'ACTION', message: '请通过人员管理办理' };
+    }
+    // 封存与发码的 CAS 重试耗尽必须回结构化待核实，不能落成通用错误通道
     let sealConflict = false;
     try {
+      let phoneKey;
+      const identity = memberKey(OPENID);
       for (let attempt = 0; attempt < 4; attempt += 1) {
         const doc = await read();
         if (!doc || !Number.isSafeInteger(doc.revision) || doc.revision < 0) {
@@ -329,15 +424,48 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           return { ok: false, code: 'SETUP', message: '仓库尚未配置，请联系管理员' };
         }
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
-        const userId = data.members[memberKey(OPENID)];
-        if (!data.state.users.some((user) => user.id === userId && user.active)) {
+        const userId = data.members[identity];
+        const member = data.state.users.find(user => user.id === userId);
+        if (!member?.active && !publicActions.has(action)) {
           return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库或已停用，请联系管理员' };
         }
-        data.state.userId = userId;
+        if (member?.active) data.state.userId = userId;
         validateState(data.state);
+        if (action === 'loginPhone' && !phoneKey) {
+          try {
+            phoneKey = await verifiedPhoneKey({ code: args[0], secret: phoneSecret, getPhoneNumber });
+          } catch {
+            return { ok: false, code: 'PHONE_AUTH', message: '手机号验证未完成，请重新授权或联系管理员' };
+          }
+        }
         // 本轮的确认范围：建档动作在写库前逐项比对工作区、成员与已验证账号
-        const scope = { id: WORKSPACE_ID, memberId: userId, accountId: memberKey(OPENID) };
+        const scope = { id: workspaceId, memberId: userId, accountId: identity };
         const scopeMismatch = (expected) => (sameScope(expected, scope) ? null : SCOPE_ERROR);
+        if (stagingPhoto) {
+          if (!directPhotoUpload || initial) return { ok: false, code: 'SETUP', message: '演示仓库直传尚未启用' };
+          const [requestId, sampleId, expected, stagedId] = args;
+          if (typeof requestId !== 'string' || !REQUEST_ID.test(requestId) ||
+              typeof sampleId !== 'string' || (sampleId && !SAMPLE_ID.test(sampleId))) {
+            return { ok: false, code: 'ACTION', message: '缺少有效的图片提交编号' };
+          }
+          const mismatch = scopeMismatch(readScope(expected));
+          if (mismatch) return mismatch;
+          if (sampleId) {
+            const api = createWarehouseApi(() => data.state, () => {});
+            const sample = await api.getSample(sampleId);
+            if (!sample?.sample.canEdit) return { ok: false, code: 'REJECTED', message: '当前样品不可编辑' };
+          } else {
+            if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员' };
+            const previous = createRequestState(data, userId, requestId);
+            if (previous.status !== 'pending' || previous.reason === 'unverifiable') {
+              return { ok: false, code: 'CONFLICT', message: '请先核对原提交编号' };
+            }
+          }
+          if (action === PHOTO_RESERVE) return { ok: true, data: photoUpload.reserve(scope, sampleId, requestId) };
+          const fileId = await photoUpload.finalize(scope, sampleId, requestId, stagedId);
+          return fileId ? { ok: true, data: { fileId } }
+            : { ok: false, code: 'IMAGE', message: '图片归档未完成，请重新提交 JPG 或 PNG 照片' };
+        }
         const requestIdAt = () => (action === CREATE_REVIEW ? args[1] : args[0]);
         if ((action === CREATE_READ || action === CREATE_SEAL || action === CREATE_REVIEW) &&
           (typeof requestIdAt() !== 'string' || !REQUEST_ID.test(requestIdAt()))) {
@@ -381,7 +509,27 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           }
           return { ok: true, data: { ...SEALED_STATE, scope, createProtocol: CREATE_PROTOCOL } };
         }
+        if (action === SAMPLE_QR) {
+          const sampleId = flatText(args[0]);
+          if (!isSampleId(sampleId)) return { ok: false, code: 'ACTION', message: '样品编号无效' };
+          // 与 getSample 同一可见规则；不存在与无权同一文案，不借错误区别暴露他人档案
+          const sample = sampleOpen(data, sampleId, member);
+          if (!sample) return { ok: false, code: 'REJECTED', message: '样品已归档或不存在' };
+          const existing = readSampleQr(data, sampleId);
+          // 有码直接返回：不写库、不涨 revision，历史样品因此只会补一次
+          if (existing) return { ok: true, data: { payload: sampleQrPayload(existing), created: false } };
+          const token = mintSampleQr(data, sampleId);
+          const minted = JSON.stringify(data);
+          if (Buffer.byteLength(minted, 'utf8') > SEAL_LIMITS.payloadBytes) {
+            report('sample_qr_quota', { code: 'CAPACITY' });
+            return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };
+          }
+          // 并发首开只有一个提交能赢，输的一方重读后走「有码直接返回」分支
+          if (!await commit(doc.revision, minted)) continue;
+          return { ok: true, data: { payload: sampleQrPayload(token), created: true } };
+        }
         if (action === 'uploadImage') {
+          if (directPhotoUpload) return { ok: false, code: 'IMAGE', message: '请重新进入页面后使用图片直传' };
           const [encoded] = args;
           if (initial || !filePrefix) return { ok: false, code: 'SETUP', message: '云图片存储尚未配置，请联系管理员' };
           if (typeof encoded !== 'string' || encoded.length > 699052 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
@@ -391,13 +539,34 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           const jpg = buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
           const png = buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
           if ((!jpg && !png) || buffer.length > 524288) return { ok: false, code: 'IMAGE', message: '仅支持 512 KiB 以内的 JPG 或 PNG' };
-          const fileId = await upload(imagePath(OPENID) + randomUUID() + (jpg ? '.jpg' : '.png'), buffer);
+          const path = imagePath(OPENID, imageDirectory) + randomUUID() + (jpg ? '.jpg' : '.png');
+          const fileId = await upload(path, buffer);
+          if (demoRelease && fileId !== filePrefix + path) {
+            return { ok: false, code: 'IMAGE', message: '图片存储目标未通过校验，请联系管理员' };
+          }
           return { ok: true, data: { fileId } };
         }
 
+        // 样品新码：只按新码的专用前缀和完整格式处理，坏码与不支持的版本一律查无可见记录，
+        // 不落回旧编号、单件、类型或货架流程，也不进人员邀请；解析只读，不写库、不涨 revision
+        if (action === 'resolveCode') {
+          const scanned = flatText(args[0]);
+          if (SAMPLE_QR_NAMESPACE.test(scanned)) {
+            if (!SAMPLE_QR_PAYLOAD.test(scanned)) return { ok: true, data: null };
+            const sample = sampleOpen(data, sampleQrSampleId(data, scanned), member);
+            return { ok: true, data: sample ? { kind: 'sample', sampleId: sample.id } : null };
+          }
+        }
         const creating = action === 'saveSample' && !args[1];
         const reviewing = action === CREATE_REVIEW;
         const requestId = reviewing ? args[1] : args[2];
+        const sampleId = reviewing ? '' : (args[1] || '');
+        const legacyRoot = filePrefix + imageDirectory + identity + '/';
+        const acceptsNewImage = (file) =>
+          (typeof requestId === 'string' && REQUEST_ID.test(requestId) && photoUpload &&
+            photoUpload.accepts(file, scope, sampleId, requestId)) ||
+          (!directPhotoUpload && filePrefix && file.startsWith(legacyRoot) &&
+            /^[a-f0-9-]{36}\.(jpg|png)$/.test(file.slice(legacyRoot.length)));
         // 新协议把意图放在 args[0] 之外：旧摘要只对 args[0] 取摘要，旧成功记录仍可按原字段回放
         const intent = (creating || reviewing) ? readCreateIntent(reviewing ? args[2] : args[3]) : null;
         let digest = '';
@@ -409,7 +578,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           }
           if (reviewing && !intent) return { ok: false, code: 'ACTION', message: '建档意图无效' };
           // 顺序固定：先按原号定终态 → 再识别合法成功记录 → 最后才是新提交的意图、授权、字段与候选校验
-          const pre = preflightCreate({ data, userId, fields: args[0], intent, requestId, env, envId: context.ENV });
+          const pre = preflightCreate({ data, userId, fields: args[0] || {}, intent, requestId, env: createEnv, envId: context.ENV });
           if (pre.error) return { ok: false, ...pre.error };
           if (pre.sealed) {
             // 旧在途函数和旧客户端只认 CONFLICT；新协议才拿结构化终态
@@ -419,6 +588,10 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           if (pre.terminal) return { ok: true, data: { ...pre.terminal, scope, createProtocol: CREATE_PROTOCOL } };
           // 停写闸门只挡写入与预核：回滚窗口内旧客户端与已打开的新页面都不得再建档，终态与查询照常
           if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员后再提交' };
+          if (demoRelease) {
+            try { checkImages(args[0], '', data.state, inImageScope, acceptsNewImage); }
+            catch (error) { return errorResult(error); }
+          }
           if (reviewing) {
             // 预核用真实保存逻辑在克隆状态上校验字段与档案资格：坏字段在写槽与正式提交之前就挡住
             const invalid = await dryRunCreate(data, args[0]);
@@ -429,10 +602,33 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
           if (pre.review) return { ok: true, data: { ...pre.review, scope, createProtocol: CREATE_PROTOCOL } };
           digest = pre.digest;
         }
+        const writeScope = () => memberKey(JSON.stringify([target(context), APPID, identity, userId]));
+        const arity = DETAIL_WRITE_ARITY.get(action);
+        const detailOperationId = arity === undefined ? undefined : args[arity];
+        let detailReceiptKey;
+        let detailDigest;
+        if (detailOperationId !== undefined) {
+          if (typeof detailOperationId !== 'string' || !/^[A-Za-z0-9-]{16,96}$/.test(detailOperationId)) {
+            return { ok: false, code: 'ACTION', message: '操作编号无效' };
+          }
+          if (args[arity + 1] !== undefined && args[arity + 1] !== writeScope()) {
+            return { ok: false, code: 'SCOPE', message: '当前成员身份或仓库已变化' };
+          }
+          detailReceiptKey = identity + ':' + detailOperationId;
+          detailDigest = memberKey(JSON.stringify([action, ...args.slice(0, arity)]));
+          const receipt = data.detailReceipts?.[detailReceiptKey];
+          if (receipt) {
+            if (receipt !== detailDigest) return { ok: false, code: 'CONFLICT', message: '操作编号已用于其他内容' };
+            return { ok: true, data: { operationId: detailOperationId } };
+          }
+        }
         let result;
         try {
           const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
-          if (action === 'getTarget') {
+          if (readActions.has(action) || writeActions.has(action)) {
+            result = membershipAction(data, action, args, identity, member, phoneKey);
+            validateState(data.state);
+          } else if (action === 'getTarget') {
             const user = data.state.users.find((entry) => entry.id === userId && entry.active);
             if (user.role !== 'admin') throw new Error('仅管理员可操作');
             result = target(context);
@@ -444,25 +640,35 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
             result = await api.addUser(fields);
             data.members[memberKey(fields.openId)] = result.id;
           } else {
-            if (action === 'saveSample') checkImages(args[0], args[1], data.state, OPENID, filePrefix);
+            if (action === 'saveSample' && !(creating && demoRelease)) {
+              checkImages(args[0], args[1], data.state, inImageScope, acceptsNewImage);
+            }
             result = await api[action](...args);
           }
         } catch (error) {
           return errorResult(error);
+        }
+        if (detailReceiptKey) {
+          data.detailReceipts ||= {};
+          data.detailReceipts[detailReceiptKey] = detailDigest;
+          result = { operationId: detailOperationId };
         }
         if (creating) {
           data.createRequests = data.createRequests || {};
           data.createRequests[`${userId}:${requestId}`] = intent
             ? { status: 'committed', digestVersion: 2, digest, id: result.id }
             : { digest, id: result.id };
+          // 与建档记录同一次提交发码：码和登记记录同生，重放已在终态返回，不会重复发码
+          mintSampleQr(data, result.id);
         }
-        if ((initial && action !== 'getTarget') || WRITES.has(action)) {
+        if ((initial && action !== 'getTarget' && !readActions.has(action)) || WRITES.has(action) || writeActions.has(action)) {
           const payload = JSON.stringify(data);
           if (Buffer.byteLength(payload, 'utf8') > 384 * 1024) {
             return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };
           }
           if (!await commit(doc.revision, payload)) continue;
         }
+        if (action === 'getSample' && result) result.detailScope = writeScope();
         // 建档动作的成功回包也带本轮范围：客户端先核对范围再落地、清槽或换号
         if ((creating || reviewing) && result && typeof result === 'object') {
           result.scope = scope;
@@ -470,7 +676,7 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
         }
         if (action === 'getSnapshot' && result && typeof result === 'object') {
           // 稳定工作区与成员标识：客户端据此按 AppID／环境／工作区／已验证账号保存未决槽
-          result.workspace = { id: WORKSPACE_ID, memberId: userId, accountId: memberKey(OPENID) };
+          result.workspace = scope;
           // 服务端能力标识：旧版云函数没有 workspace／createProtocol，新版客户端据此暂停建档而不是退回隐式新建
           result.createProtocol = CREATE_PROTOCOL;
           // 停写闸门也随快照下发：已打开的页面在每次动作前重取快照即可发现
@@ -478,13 +684,16 @@ function createHandler({ read, commit, upload, temporaryUrls, filePrefix, report
         }
         if (action === 'getSample' && result && result.sample.images.length) {
           try {
-            result.sample.imageUrls = await temporaryUrls(result.sample.images);
+            const allowed = result.sample.images.filter(inImageScope);
+            const urls = allowed.length ? await temporaryUrls(allowed) : [];
+            const byFile = new Map(allowed.map((id, index) => [id, urls[index]]));
+            result.sample.imageUrls = result.sample.images.map((id) => byFile.get(id) || '');
           } catch (error) {
             report('image_urls', error);
             result.sample.imageUrls = result.sample.images.map(() => '');
           }
         }
-        return { ok: true, data: result };
+        return { ok: true, data: member?.sensitiveView === true ? result : stripSensitiveResult(result) };
       }
       if (sealConflict) return { ok: true, data: { status: 'pending', reason: 'conflict', code: 'CONFLICT' } };
       return { ok: false, code: 'CONFLICT', message: '仓库数据正在更新，请重试' };

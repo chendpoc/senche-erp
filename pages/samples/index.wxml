@@ -13,9 +13,10 @@
       bind:tap="refresh"
     >重新连接</t-button>
     <t-button
+      wx:if="{{accessDenied}}"
       variant="outline"
-      bind:tap="copyIdentity"
-    >复制微信登记标识</t-button>
+      bind:tap="openMembership"
+    >申请加入 / 查看状态</t-button>
   </view>
   <block wx:else>
     <block wx:if="{{tab === 'library'}}">
@@ -135,13 +136,19 @@
           </view>
         </view>
       </view>
-      <view class="search-wrap">
-        <t-search
-          value="{{keyword}}"
-          placeholder="搜索名称、编号、厂家或快递单号"
-          bind:change="search"
-          clearable
-        />
+      <view class="search-wrap row">
+        <view class="grow">
+          <t-search
+            value="{{keyword}}"
+            placeholder="搜索名称、编号、厂家或快递单号"
+            bind:change="search"
+            clearable
+          />
+        </view>
+        <navigator
+          url="/pages/sample-query/index"
+          class="link"
+        >样品快查</navigator>
       </view>
       <view class="row between filters">
         <picker
@@ -395,8 +402,8 @@
         <view
           wx:if="{{isCloud}}"
           class="menu-row"
-          bindtap="copyIdentity"
-        >复制微信登记标识</view>
+          bindtap="openMembership"
+        >成员身份与手机号</view>
         <view
           wx:else
           class="menu-row"

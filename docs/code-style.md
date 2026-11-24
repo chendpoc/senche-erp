@@ -1,6 +1,7 @@
 # 小程序代码规范与提交检查
 
-需要 Git、npm 和 Node.js 24（与 CI 一致，也支持 Node.js 22.13 以上的 22.x）。在仓库根目录执行：
+需要 Git、npm 和 Node.js 24（与 CI 一致）。质量工具本身支持 Node.js 22.13 以上的 22.x；
+业务回归里的 `.ts` 用例需要类型剥离能力，要 Node 24 或 22.18 以上。在仓库根目录执行：
 
 ```sh
 npm --prefix tools ci --ignore-scripts
@@ -17,6 +18,7 @@ node --test "tests/**/*.test.{js,ts}"
 ```
 
 业务回归用 `node --test "tests/**/*.test.{js,ts}"`（`sh scripts/test-business.sh` 与 `business-regression` 同一条命令），同时收 `.js` 和 `.ts`。部分 TS 用例（二维码解码）通过 `tools/` 的依赖加载源码，所以同一 job 先 `npm --prefix tools ci --ignore-scripts` 再跑用例；缺依赖时那几条会带原因跳过，不计入执行。
+自有新增用例写 `.test.ts`；换测试入口时保留 `.ts`，否则新增用例会被静默漏跑。
 
 `test:quality` 在临时仓库里实际提交并验证正反例。修改检查器、规则、依赖或工作流时也跑它，并用 actionlint 1.7.11 检查工作流。CI 用锁文件干净安装，再运行 `typecheck`、提交树检查和质量回归。
 

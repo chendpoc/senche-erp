@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const DEMO_TARGET = require('../../config/demo-target.json');
 
 const SHARED_TARGET = Object.freeze({
   functionName: 'sencheWarehouse',
@@ -69,6 +70,13 @@ function resolveTarget(env) {
   if (!/^[a-f0-9]{64}$/.test(expectedFingerprint)) throw new Error('目标指纹须为 64 位小写 SHA-256');
   if (allowedFingerprints.some((entry) => !/^[a-f0-9]{64}$/.test(entry))) throw new Error('目标白名单含无效指纹');
   if (isSharedTarget(target)) throw new Error('拒绝共享业务主目标 senche_warehouse/main');
+  if (target.functionName === DEMO_TARGET.functionName) {
+    if (Object.keys(ENV_KEYS).some((key) => DEMO_TARGET[key] !== target[key])) throw new Error('演示隔离目标不一致');
+    target.sourceSha = env.SENCHE_E2E_SOURCE_SHA;
+    if (!/^[a-f0-9]{40}$/.test(target.sourceSha || '')) throw new Error('缺少完整 SENCHE_E2E_SOURCE_SHA');
+    target.imageDirectory = DEMO_TARGET.imageDirectory;
+    target.appId = DEMO_TARGET.appId;
+  }
   const fingerprint = fingerprintTarget(target);
   if (fingerprint !== expectedFingerprint) throw new Error('声明目标与 expectedFingerprint 不一致');
   if (!allowedFingerprints.includes(fingerprint)) throw new Error('拒绝白名单外的测试目标');
@@ -86,7 +94,14 @@ function verifyRuntimeTarget(declared, runtimeTarget, expectedAppId) {
     if (typeof runtimeTarget[key] !== 'string' || !runtimeTarget[key]) throw new Error(`运行中小程序缺少实际 ${key}`);
     if (runtimeTarget[key] !== declared[key]) throw new Error(`运行中小程序实际 ${key} 与声明不一致`);
   }
-  return { appId: runtimeTarget.appId, functionName: runtimeTarget.functionName, envId: runtimeTarget.envId };
+  const verified = { appId: runtimeTarget.appId, functionName: runtimeTarget.functionName, envId: runtimeTarget.envId };
+  if (declared.sourceSha) {
+    if (runtimeTarget.appId !== declared.appId || runtimeTarget.sourceSha !== declared.sourceSha) {
+      throw new Error('运行中小程序不是声明的演示构建');
+    }
+    verified.sourceSha = runtimeTarget.sourceSha;
+  }
+  return verified;
 }
 
 function verifyServerTarget(declared, serverTarget) {
@@ -96,7 +111,12 @@ function verifyServerTarget(declared, serverTarget) {
   if (fingerprint !== declared.fingerprint) {
     throw new Error(`实际云函数目标与声明不一致：expected=${declared.fingerprint}, actual=${fingerprint}`);
   }
-  return { ...server, fingerprint };
+  if (!declared.sourceSha) return { ...server, fingerprint };
+  const { appId, imageDirectory, sourceSha } = serverTarget;
+  if (appId !== declared.appId || imageDirectory !== declared.imageDirectory || sourceSha !== declared.sourceSha) {
+    throw new Error('实际云函数的 AppID、图片目录或提交版本与声明不一致');
+  }
+  return { ...server, appId, imageDirectory, sourceSha, fingerprint };
 }
 
 async function verifyActualTarget({ declared, expectedAppId, readRuntimeTarget, callGetTarget }) {

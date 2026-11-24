@@ -8,7 +8,7 @@ const {
   assertRunIdAbsent,
 } = require('./evidence');
 
-const root = path.resolve(__dirname, '../..');
+const root = path.resolve(path.dirname(module.filename), '../..');
 const target = resolveTarget(process.env);
 const project = path.resolve(process.env.SENCHE_E2E_PROJECT || root);
 const appId = String(process.env.SENCHE_E2E_APPID || '').trim();
@@ -140,7 +140,8 @@ function readRuntimeTarget() {
 
 async function cloudCommand(action, args, actualTarget = runtimeTarget) {
   if (!actualTarget) throw new Error('尚未核对运行中小程序的实际调用目标');
-  const fn = `async function(){const r=await wx.cloud.callFunction({name:${JSON.stringify(actualTarget.functionName)},config:{env:${JSON.stringify(actualTarget.envId)}},data:{action:${JSON.stringify(action)},args:${JSON.stringify(args)}}});return r.result}`;
+  const data = { action, args, sourceSha: actualTarget.sourceSha };
+  const fn = `async function(){const r=await wx.cloud.callFunction({name:${JSON.stringify(actualTarget.functionName)},config:{env:${JSON.stringify(actualTarget.envId)}},data:${JSON.stringify(data)}});return r.result}`;
   return evaluate(fn);
 }
 
