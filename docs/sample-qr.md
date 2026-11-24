@@ -32,6 +32,11 @@
 复用时，`mintSampleQr` 覆盖该编号的旧令牌，旧纸签不再指向新样品。状态变更（寄出、签收、
 出库、物流更新）只改 `state`，不碰映射，所以纸签全程不换码。
 
+离线演示种子（`scripts/demo/`）就按「上线前的历史文档」生成：样品都在，没有
+`sampleQrTokens`。这样种子仍可重复生成（服务端发码是随机的，留在种子里的令牌会让两次
+生成不同），演示/彩排也走真实的按需补码；种子不含任何固定令牌，需要预打印纸签时先在
+详情弹层逐个取码。生产发码未因此改动，仍由 `randomBytes(16)` 现场生成。
+
 落地形态：`cloudfunctions/sencheWarehouse/handler.js` 新增 `getOrCreateSampleQr` 与
 `resolveCode` 的新码分支，并在建档提交处发码。回滚到旧版云函数时整份 `payload` 会被旧版
 重写，但顶层 `sampleQrTokens` 原样保留（`tests/legacy-interop.test.js` 钉住这一点）；
@@ -119,6 +124,7 @@ renderQr(context2d, result, { size: 220, dark: '#000000', light: '#FFFFFF' });
 ```sh
 npm --prefix tools ci                              # jsQR 只用于测试期解码验证
 node --test tests/sample-qr.test.ts                # 组件本身：19 项
+node --test tests/demo-seed.test.ts                # 演示种子与发码：3 项
 node --test "tests/**/*.test.{js,ts}"               # 业务回归入口，见 docs/code-style.md
 ```
 
@@ -131,6 +137,7 @@ node --test "tests/**/*.test.{js,ts}"               # 业务回归入口，见 d
 | `tests/sample-query.test.js` | 新码直达详情、旧码兼容、无权与坏码留在快查页、网络重试、离页丢弃迟到回包 |
 | `tests/pages.test.js` | 弹层按需取码、失败可重试、迟到回包不覆盖重试结果 |
 | `tests/sample-qr.test.ts` | 组件编码与绘制（含 jsQR 反解）、三态清屏、文件级 require |
+| `tests/demo-seed.test.ts` | 演示种子两次生成逐字节一致、种子不带码映射、种子里的历史样品首次取码由服务端补发一次并可解析、同一编号在两个世界里补出的码不同（发码仍是服务端随机，不从编号派生） |
 
 `tests/sample-qr.test.ts` 覆盖：空码与非法输入、容量溢出、编码稳定性、定位图案与版本
 尺寸、整模块绘制与边界、画布不可用/尺寸不足、失败后重试、迟到回包丢弃，先出码再转空态
