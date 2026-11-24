@@ -8,6 +8,35 @@ const runningFunction = process.env.SCF_FUNCTIONNAME;
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const database = cloud.database();
 const collection = () => database.collection(deployment.collection);
+// 物流额度存在独立集合的独立文档里，用该文档自己的 revision CAS 提交（方案评审稿：
+// 限流记录放在仅服务端可读写的集合，供应商调用在原仓库文档的提交及冲突重试循环之外）。
+// 集合尚未开通时不注入额度存储，handler 按「未开通」拒绝出站，不会静默跳过限流。
+const quotaCollectionName = String(process.env.SENCHE_TRACKING_QUOTA_COLLECTION || '').trim();
+const quotaDocumentId = String(process.env.SENCHE_TRACKING_QUOTA_DOCUMENT || 'trackingQuota').trim();
+function createQuotaStore(quotaCollection, documentId) {
+  return {
+    // 文档不存在等价于还没有任何额度占用：revision 0，交给第一次放行用 add 建文档
+    async read() {
+      const { data } = await quotaCollection.where({ _id: documentId }).limit(1).get();
+      const row = data[0];
+      if (!row) return { revision: 0, quota: null };
+      if (row.revision === 0) throw new Error('invalid persisted quota revision');
+      return { revision: row.revision, quota: row.quota };
+    },
+    async commit(revision, quota) {
+      if (revision === 0) {
+        // 并发首建只有一个能赢，输的一方重读后基于 revision 1 重新判定
+        try { await quotaCollection.add({ data: { _id: documentId, revision: 1, quota } }); return true; }
+        catch { return false; }
+      }
+      const { stats } = await quotaCollection.where({ _id: documentId, revision }).update({
+        data: { quota: database.command.set(quota), revision: revision + 1 },
+      });
+      return stats.updated === 1;
+    },
+  };
+}
+const quotaStore = quotaCollectionName ? createQuotaStore(database.collection(quotaCollectionName), quotaDocumentId) : null;
 function readPhotoUrl(url) {
   return new Promise((resolve, reject) => {
     const request = https.get(url, { timeout: 5000 }, async (response) => {
@@ -31,8 +60,48 @@ function readPhotoUrl(url) {
     request.on('error', reject);
   });
 }
+// 物流出站传输：只走 https、不跟随重定向、回包限制体积。超时、状态码与 JSON 解码归适配层的请求层，
+// 这里只负责把回包原样带回去；与 readPhotoUrl 一样，本文件是部署接线点，适配层自身不发网络请求。
+const TRACKING_TIMEOUT_MS = 8000;
+const MAX_TRACKING_BYTES = 256 * 1024;
+function sendJson({ url, method, body, contentType }) {
+  return new Promise((resolve, reject) => {
+    let endpoint;
+    // 端点来自适配层常量，仍在这里显式拒掉坏 URL：出错交给请求层归类成上游失败
+    try { endpoint = new URL(url); }
+    catch { reject(Object.assign(new Error('invalid tracking endpoint'), { code: 'EINVALIDURL' })); return; }
+    const request = https.request(endpoint, {
+      method,
+      headers: { 'Content-Type': contentType, 'Content-Length': Buffer.byteLength(body) },
+      timeout: TRACKING_TIMEOUT_MS,
+    }, async (response) => {
+      const chunks = [];
+      let size = 0;
+      try {
+        for await (const chunk of response) {
+          size += chunk.length;
+          // 超限不把半个报文当解析输入：用状态 0 报给请求层，由它归类成上游失败
+          if (size > MAX_TRACKING_BYTES) { response.destroy(); resolve({ status: 0, body: '' }); return; }
+          chunks.push(chunk);
+        }
+        resolve({ status: Number(response.statusCode) || 0, body: Buffer.concat(chunks, size).toString('utf8') });
+      } catch (error) { reject(error); }
+    });
+    request.on('timeout', () => request.destroy(Object.assign(new Error('tracking request timed out'), { code: 'ETIMEDOUT' })));
+    request.on('error', reject);
+    request.end(body);
+  });
+}
+// 编译后的适配层由 scripts/build-tracking.mts 装进部署包。未装入时物流查询按「服务未开通」处理，
+// 不让一个可选能力把整个仓库云函数带崩。
+let tracking = null;
+try { tracking = require('./tracking'); }
+catch (error) { console.error('senche.tracking.unavailable', error.code || error.name); }
 const handler = createHandler({
   demoRelease,
+  tracking,
+  http: sendJson,
+  quotaStore,
   imageDirectory: demoRelease ? demoRelease.imageDirectory : undefined,
   target(context) {
     if (!demoRelease) return { ...deployment, envId: context.ENV || '' };

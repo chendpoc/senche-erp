@@ -94,7 +94,7 @@ OpenID、token、Cookie、授权头、姓名、联系方式、部门、本机用
 ## 本地验证
 
 ```bash
-node --test tests/*.test.js tests/e2e/*.test.js
+node --test "tests/**/*.test.{js,ts}"
 node --check tests/e2e/target.js
 node --check tests/e2e/evidence.js
 node --check tests/e2e/cloud-ui.e2e.js

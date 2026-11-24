@@ -79,6 +79,11 @@ CDPF-12 落地后必须改为读 `arrivals`，并在反例场景验证冲销，�
 2. 引导管理员后**只注入库存位配置**（`shelf-a/b/c`），其余全部走命令。
 3. `clock.cjs` 用虚拟时钟替换无参 `Date`，每条记录时间从 `2026-11-20 09:00` 起按 7 分钟推进，
    因此同版本两次生成 payload **逐字节一致**（selftest 第 1 项）。
+   例外是服务端随机值：CDPF-25 的 `saveSample` 在建档那一次提交里用 `randomBytes` 发现场码，
+   重放产物里的 `sampleQrTokens` 每次不同。种子因此按「样品码功能上线前」的历史形状落盘——
+   重放后删掉该顶层映射，码留给真实云函数在首次取码时按需补发（仍为服务端随机）。
+   不注入固定令牌、不改云函数发码逻辑；selftest 第 10 项与 `tests/demo-seed.test.ts` 钉住两侧，
+   演示需要预打印纸签时先在详情弹层逐个取码。
 4. 生成后写入 payload 顶层 `demo = { runId, version, digest, generatedBy }`：
    handler 只读写 `members / state / createRequests`，额外顶层键随 `JSON.stringify(data)` 原样保留，
    因此**不需要改云函数**就能带演示标识（重置守卫的依据）。
@@ -148,7 +153,7 @@ CDPF-12 落地后必须改为读 `arrivals`，并在反例场景验证冲销，�
 node scripts/demo/cli.cjs plan          # 生成 + 97 项校验 + 容量，失败退出码 1
 node scripts/demo/cli.cjs build --out scripts/demo/.out/seed.json
 node scripts/demo/cli.cjs verify --payload scripts/demo/.out/seed.json --ledger scripts/demo/.out/seed.json.ledger.json
-node scripts/demo/cli.cjs selftest      # 确定性 / 幂等 / 重置守卫 8 项自证
+node scripts/demo/cli.cjs selftest      # 确定性 / 幂等 / 重置守卫 / 历史样品不发码 10 项自证
 node scripts/demo/cli.cjs reset-preview --current live.json --seed scripts/demo/.out/seed.json
 node scripts/demo/cli.cjs apply --seed seed.json --current live.json --identities ids.json \
   --target envId=<环境ID> [--approvals approval.json] [--confirm-write]

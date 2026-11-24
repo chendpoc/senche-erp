@@ -7,7 +7,7 @@ const path = require('node:path');
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
 
 // 原样 main@4d48cf0 的两份源码：哈希不符就说明快照被改写，回归失去意义
-const FIXTURE = path.join(__dirname, 'fixtures', 'legacy-4d48cf0');
+const FIXTURE = path.join(path.dirname(module.filename), 'fixtures', 'legacy-4d48cf0');
 const SNAPSHOT = {
   'handler.js.txt': '0f575cfe4739bf902cb7be9bcfc5b5d519b46718dca26e0ccc153d92e195c147',
   'warehouse.js.txt': 'abe1a7751ab18fbb2ddbb39fca54b2f45bdabd1136fc6b10bdfe29031491f439',
@@ -148,4 +148,22 @@ test('the original handler writes nothing when its document is gone — the data
   assert.equal(commits, 0);
   assert.equal(w.revision(), revision);
   assert.equal(w.state().samples.length, 1);
+});
+
+test('a write through the original handler keeps the sample code mapping intact', async () => {
+  const w = await seeded();
+  const created = await w.run(buyer, 'saveSample', fields, '', 'create-interop-000010', { intent: 'createNew', scope: w.scopeOf(buyer) });
+  const code = await w.run(buyer, 'getOrCreateSampleQr', created.id);
+  assert.match(code.payload, /^SENCHE:SQ1:[0-9a-f]{32}$/);
+  const token = code.payload.slice('SENCHE:SQ1:'.length);
+  assert.equal(w.payload().sampleQrTokens[created.id], token);
+  // 旧版 handler 每次写入都把整份 payload 重写：顶层扩展字段必须原样保留，否则回滚一次就等于作废全部纸签
+  const legacyCreate = await w.callLegacy(buyer, 'saveSample', { ...fields, typeId: created.typeId, trackingNo: 'LEGACY-QR' }, '', 'create-interop-000011');
+  assert.equal(legacyCreate.ok, true, legacyCreate.message);
+  assert.equal(w.payload().sampleQrTokens[created.id], token);
+  // 回滚窗口内旧版解析不认识新码（本轮的已知边界），恢复新版后原纸签照常
+  const legacyScan = await w.callLegacy(buyer, 'resolveCode', code.payload);
+  assert.equal(legacyScan.ok, true, legacyScan.message);
+  assert.equal(legacyScan.data, null);
+  assert.deepEqual(await w.run(buyer, 'resolveCode', code.payload), { kind: 'sample', sampleId: created.id });
 });

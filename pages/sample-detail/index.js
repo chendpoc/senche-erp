@@ -3,7 +3,7 @@ const { toast, confirm, backToList } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage } = require('../../services/page-utils');
 Page(guardPage({
-  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, sellingPoints: [], tabs: [{ value: 'archive', label: '样品档案' }, { value: 'logistics', label: '寄样物流' }, { value: 'history', label: '操作记录' }] },
+  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '样品档案' }, { value: 'logistics', label: '寄样物流' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
   onLoad(options) { this.id = options.id; this.unitId = options.unitId || ''; if (options.saved) toast('样品资料已保存'); },
   async onShow() { await this.refresh(); },
@@ -12,12 +12,17 @@ Page(guardPage({
     try { result = await api.getSample(this.id); }
     catch (error) {
       if (!this.unloaded && ['IDENTITY', 'MEMBERSHIP'].includes(error.code)) {
+        this.invalidateTracking();
         this.setData({ sample: null, units: [], logs: [], receipts: [], exceptions: [], user: {} });
       }
       throw error;
     }
     if (this.unloaded) return;
-    if (!result) { this.setData({ loading: false, sample: null }); return; }
+    if (!result) {
+      this.invalidateTracking();
+      this.setData({ loading: false, sample: null, units: [], logs: [], receipts: [], exceptions: [], user: {} });
+      return;
+    }
     const { sample } = result;
     this.detailScope = result.detailScope;
     if (this.detailScope) {
@@ -34,7 +39,50 @@ Page(guardPage({
       timeline.push({ title: '已寄出', text: `${sample.carrier}已揽收`, time: sample.shippedAt });
     }
     timeline.push({ title: '待寄出', text: `${sample.ownerName}已填报寄样信息`, time: sample.createdAt });
+    // 清掉不属于当次运单的旧回包后再渲染，避免旧轨迹跟新运单同屏
+    this.settleTracking(sample);
     this.setData({ ...result, timeline, tabs: [{value:'archive',label:'样品档案'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'寄样物流'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+  },
+  // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
+  // 并递增代次让在途请求作废，旧回包无论成功还是失败都不得落到新票或已失权的页面上
+  settleTracking(sample) {
+    const key = sample && sample.logisticsVisible ? `${sample.carrier}|${sample.trackingNo || ''}` : '';
+    if (key === this.trackingKey) return;
+    this.invalidateTracking();
+  },
+  invalidateTracking() {
+    this.trackingKey = '';
+    this.trackingGeneration = (this.trackingGeneration || 0) + 1;
+    this.setData({ tracking: null, trackingError: '', trackingRetryAfter: 0, trackingPending: false });
+  },
+  // 主动查询：只在用户点击时出站，回包带查询时间与来源；失败不保留上一次结果。
+  // 每次查询领一个代次，回包（成功或失败）先核对代次与当前票，换票或失权后的旧回包直接丢弃。
+  async queryTracking() {
+    if (this.unloaded || this.data.trackingPending) return;
+    const sample = this.data.sample;
+    if (!sample || !sample.logisticsVisible) return;
+    if (!sample.trackingNo) { this.setData({ tracking: null, trackingError: '未填写运单号，无法查询' }); return; }
+    const key = `${sample.carrier}|${sample.trackingNo}`;
+    // 在途请求也占住这个票标识：同一张票刷新时不清状态，换票时由 settleTracking 作废代次
+    this.trackingKey = key;
+    const generation = this.trackingGeneration = (this.trackingGeneration || 0) + 1;
+    const stillCurrent = () => !this.unloaded && generation === this.trackingGeneration &&
+      Boolean(this.data.sample && this.data.sample.logisticsVisible) &&
+      `${this.data.sample.carrier}|${this.data.sample.trackingNo || ''}` === key;
+    this.setData({ trackingPending: true, trackingError: '', trackingRetryAfter: 0 });
+    try {
+      const result = await api.queryTracking(this.id);
+      if (!stillCurrent()) return;
+      this.setData({ tracking: result, trackingPending: false, trackingError: '' });
+    } catch (error) {
+      if (!stillCurrent()) return;
+      this.trackingKey = '';
+      this.setData({
+        tracking: null, trackingPending: false,
+        trackingError: (error && error.message) || '物流查询未完成，请稍后重试',
+        trackingRetryAfter: Number(error && error.retryAfterSeconds) || 0,
+      });
+    }
   },
   changeTab(e) { this.setData({ tab: e.currentTarget.dataset.tab }); },
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
@@ -206,7 +254,32 @@ Page(guardPage({
   openCard() { this.setData({ cardVisible: true }); },
   closeCard() { this.setData({ cardVisible: false }); },
   copyCard() { const s = this.data.sample; wx.setClipboardData({ data: `${s.name}\n${s.brand}\n${s.code}\n${this.data.sellingPoints.map((p, i) => `${i + 1}. ${p}`).join('\n')}` }); },
-  openCode() { this.setData({ codeVisible: true }); },
+  openCode() {
+    this.setData({ codeVisible: true });
+    // 弹层打开时才取码：历史样品因此按需补一次，没打开过的记录不写库
+    if (this.data.qrPayload || this.data.qrPending) return undefined;
+    return this.loadSampleQr();
+  },
   closeCode() { this.setData({ codeVisible: false }); },
+  retryCode() { return this.loadSampleQr(); },
+  async loadSampleQr() {
+    if (this.unloaded) return;
+    // 每次取码带令牌：迟到的旧回包不会把重试后的结果改回去
+    const revision = (this.qrRevision || 0) + 1;
+    this.qrRevision = revision;
+    this.setData({ qrPending: true, qrError: '' });
+    let payload = '';
+    let failure = '';
+    try {
+      const result = await api.getOrCreateSampleQr(this.id);
+      payload = typeof result?.payload === 'string' ? result.payload : '';
+      if (!payload) failure = '样品码暂时无法生成，请稍后重试';
+    } catch (error) {
+      failure = error?.message || '样品码暂时无法生成，请稍后重试';
+    }
+    if (this.unloaded || revision !== this.qrRevision) return;
+    this.setData(payload ? { qrPayload: payload, qrPending: false, qrError: '' }
+      : { qrPending: false, qrError: failure });
+  },
   goBack: backToList,
 }));

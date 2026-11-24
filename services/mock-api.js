@@ -79,6 +79,24 @@ function db() {
 const { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current } = require('../cloudfunctions/sencheWarehouse/warehouse');
 const persist = (state) => { wx.setStorageSync(STORAGE_KEY, clone(state)); memory = state; };
 const api = createWarehouseApi(db, persist);
+// 本地原型的样品码令牌派生：无随机数来源，按编号确定性生成 32 位小写十六进制（仅本地原型，不是安全随机）
+function localQrToken(sampleId) {
+  const source = 'senche-local-sample-qr:' + sampleId;
+  const parts = [];
+  let hash = 0x811c9dc5;
+  for (let round = 0; round < 4; round += 1) {
+    for (let index = 0; index < source.length; index += 1) {
+      hash = (hash ^ source.charCodeAt(index)) >>> 0;
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    hash = (hash ^ (hash >>> 13)) >>> 0;
+    hash = Math.imul(hash, 0x5bd1e995) >>> 0;
+    hash = (hash ^ (hash >>> 15)) >>> 0;
+    parts.push(hash.toString(16).padStart(8, '0'));
+  }
+  return parts.join('');
+}
+const plainResolveCode = api.resolveCode;
 // 页面按错误码区分「确定未落账」与「结果未知」，本地实现沿用云函数 handler 的同一套映射
 const PASS_THROUGH_CODES = new Set(['RECEIPT_CONFLICT']);
 Object.keys(api).forEach((action) => {
@@ -91,6 +109,36 @@ Object.keys(api).forEach((action) => {
   };
 });
 Object.assign(api, {
+  // 本地原型没有供应商凭据，也不保存示例轨迹：明确报「未开通」，避免示例或本地数据被当成实时查询结果。
+  // 可见范围与云端同一判定，只有管理员与寄样人自己可以查这一票。
+  queryTracking: async (sampleId) => {
+    const state = db(); const user = current(state);
+    const sample = state.samples.find((row) => row.id === sampleId);
+    if (!sample || (sample.deleted && user.role !== 'admin')) {
+      throw Object.assign(new Error('样品已归档或不存在'), { code: 'REJECTED' });
+    }
+    if (user.role !== 'admin' && (sample.handoverPending || sample.ownerId !== user.id)) {
+      throw Object.assign(new Error('仅寄样人或管理员可查询该票物流'), { code: 'REJECTED' });
+    }
+    throw Object.assign(new Error('物流服务尚未开通，请联系管理员'), { code: 'PROVIDER_NOT_CONFIGURED' });
+  },
+  // 本地原型没有服务端的随机数来源：按样品编号派生固定令牌，同一记录反复打开得到同一个码，
+  // 且不落库（令牌映射属云函数文档层，不属 state）。条码格式与云端发码一致：SENCHE:SQ1:<32 位小写十六进制>
+  getOrCreateSampleQr: async (sampleId) => {
+    const state = db(); const user = current(state);
+    const sample = state.samples.find((row) => row.id === sampleId);
+    if (!sample || (sample.deleted && user.role !== 'admin')) throw new Error('样品已归档或不存在');
+    return { payload: 'SENCHE:SQ1:' + localQrToken(sampleId), created: false };
+  },
+  // 本地原型沿用云端规则：形如新码的输入只按令牌解析，坏码与无权一律查无可见记录，不落回旧编号搜索
+  resolveCode: async (code) => {
+    const scanned = String(code === undefined || code === null ? '' : code).trim();
+    if (!/^SENCHE:SQ/i.test(scanned)) return plainResolveCode(scanned);
+    if (!/^SENCHE:SQ1:[0-9a-f]{32}$/.test(scanned)) return null;
+    const state = db(); const user = current(state);
+    const sample = state.samples.find((row) => 'SENCHE:SQ1:' + localQrToken(row.id) === scanned);
+    return sample && (!sample.deleted || user.role === 'admin') ? { kind: 'sample', sampleId: sample.id } : null;
+  },
   // 本地原型也下发范围与协议标识：页面在每个建档动作前会确认，缺失时按旧版云函数处理
   getSnapshot: async () => {
     const state = db(); const user = current(state);
@@ -104,7 +152,8 @@ Object.assign(api, {
   getDraft: async () => { const u = current(db()); return clone(wx.getStorageSync(`${DRAFT_KEY}.${u.id}`) || null); },
   saveDraft: async (fields) => { const u = current(db()); wx.setStorageSync(`${DRAFT_KEY}.${u.id}`, clone(fields)); return { success: true }; },
   clearDraft: async () => { const u = current(db()); wx.removeStorageSync(`${DRAFT_KEY}.${u.id}`); },
-  reset: async () => { const s = db(); admin(s); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
+  // `admin` 不是 warehouse 的导出：这里用同一判定的等价写法，顺手清掉基线条目里记录的 no-undef
+  reset: async () => { const s = db(); assert(current(s).role === 'admin', '仅管理员可操作'); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
 });
 // 建档写入的回包同样带本轮范围：页面在落地前会核对
 const plainSaveSample = api.saveSample;

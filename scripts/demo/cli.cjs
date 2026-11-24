@@ -19,7 +19,7 @@ const { applyPlan, targetFingerprint } = require('./apply.cjs');
 const { IDENTITIES, RUN_ID, SCENARIOS } = require('./manifest.cjs');
 const cloudConfig = require('../../config/cloudbase');
 
-const OUT_DIR = path.join(__dirname, '.out');
+const OUT_DIR = path.join(path.dirname(module.filename), '.out');
 
 function parseArgs(argv) {
   const [command = 'plan', ...rest] = argv;
@@ -230,6 +230,13 @@ async function commandSelftest() {
     assert(keys.length === state.receipts.length, `命令记录 ${keys.length} 与回执 ${state.receipts.length} 不一致`);
     assert(new Set(keys).size === keys.length, '命令号重复');
     return { commands: keys.length };
+  });
+  check('种子按历史样品生成，样品码留给服务端按需补发', () => {
+    // 离线种子不含码映射：两次生成才逐字节一致，演示/彩排也走真实的「历史补码」路径。
+    // 若将来把固定令牌注入种子，这一项会直接失败。
+    const seed = parsePayload(first.payload, '种子 payload');
+    assert(!Object.hasOwn(seed, 'sampleQrTokens'), '种子带有样品码映射，会破坏两次生成的字节一致性');
+    return { samples: seed.state.samples.length, sampleQrTokens: 0 };
   });
 
   const ok = results.every((r) => r.ok);

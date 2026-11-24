@@ -1,1 +1,1 @@
-{ "navigationStyle": "default", "navigationBarTitleText": "样品档案", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black", "usingComponents": { "t-popup": "tdesign-miniprogram/popup/popup" } }
+{ "navigationStyle": "default", "navigationBarTitleText": "样品档案", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black", "usingComponents": { "t-popup": "tdesign-miniprogram/popup/popup", "sample-qr": "/components/sample-qr/index" } }

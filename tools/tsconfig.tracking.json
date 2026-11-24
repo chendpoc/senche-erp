@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "../cloudfunctions/sencheWarehouse/tracking/**/*",
+    "../tests/tracking-adapter.test.ts",
+    "../tests/tracking-quota.test.ts",
+    "../tests/tracking-integration.test.ts",
+    "../tests/tracking-page.test.ts",
+    "../scripts/build-tracking.mts"
+  ]
+}

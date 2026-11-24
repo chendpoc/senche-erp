@@ -3,14 +3,62 @@ const { toast, backToList, guardPage } = require('../../services/page-utils');
 
 // 这些错误码都发生在 commit 之前，可以确定未落账；其余一律按「结果未知」核实
 const NOT_LANDED = new Set(['REJECTED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
-const CONFIRM_ACTIONS = [{ content: '取消', variant: 'text' }, { content: '确认入库', theme: 'primary' }];
 const blank = (value) => value === '' || value === null || value === undefined || String(value).trim() === '';
 
+// 入库核验窗的弹层行为：打开、关闭、取消/确认、键盘高度与数量步进。
+// 小程序页面脚本保持单文件——仓库没有跨文件 `.ts` require 的解析约定（Node 与
+// 开发者工具规则不同），所以这段页面逻辑留在同文件，由 tests/receipt-sheet.test.ts 覆盖。
+const receiptSheet = {
+  openReceiptSheet() {
+    const { allowed, dialogVisible, phase, saving, selectedCount, shelves } = this.data;
+    if (!allowed || dialogVisible || phase !== 'edit' || saving || !selectedCount || !shelves.length) return;
+    this.setData({ dialogVisible: true, error: '' });
+  },
+
+  dialogClose() {
+    const { dialogVisible, phase, saving } = this.data;
+    if (!dialogVisible || saving || (phase !== 'edit' && phase !== 'pending')) return;
+    this.setData({
+      dialogVisible: false, phase: 'edit', error: '',
+      shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
+      keyboardHeight: 0, focusedField: '',
+    });
+  },
+
+  dialogAction(event) {
+    const index = event.currentTarget?.dataset.index ?? event.detail.index;
+    if (index === 0) return this.dialogClose();
+    const { allowed, dialogVisible, phase, saving, shelfVisible } = this.data;
+    if (index !== 1 || !allowed || !dialogVisible || saving || shelfVisible) return;
+
+    // 确认时按最新输入校验并冻结草稿
+    if (phase === 'edit') this.submit();
+    if (this.data.phase !== 'pending') return;
+    this.setData({ dialogVisible: false, keyboardHeight: 0, focusedField: '' });
+    return this.write();
+  },
+
+  receiptVisibilityChange(event) {
+    if (!event.detail.visible) this.dialogClose();
+  },
+
+  receiptKeyboardChange(event) {
+    if (!this.data.dialogVisible) return;
+    const keyboardHeight = event.detail.height;
+    this.setData({ keyboardHeight, focusedField: keyboardHeight ? event.currentTarget.dataset.focusId : '' });
+  },
+
+  stepQuantity(event) {
+    if (Number.isFinite(event.detail.value)) this.input(event);
+  },
+};
+
 Page(guardPage({
+  ...receiptSheet,
   data: {
     loading: true, allowed: false, entries: [], shelves: [], shelfKeys: { label: 'name', value: 'id' }, selectedCount: 0, allSelected: false,
     saving: false, receiver: '', error: '', parcelQuery: '',
-    phase: 'edit', pending: null, dialogVisible: false, actions: CONFIRM_ACTIONS,
+    phase: 'edit', pending: null, dialogVisible: false, keyboardHeight: 0, focusedField: '',
     shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
     notice: '', conflictMessage: '', receivedCount: 0, partial: false,
   },
@@ -105,18 +153,6 @@ Page(guardPage({
   carryId() {
     if (!this.commandId) this.commandId = 'receive-' + Date.now() + '-' + Math.random().toString(36).slice(2);
     return this.commandId;
-  },
-  // 已安装的 t-dialog 只发 action/close/confirm/cancel，取消走的也是 action(index 0)
-  dialogAction(e) {
-    // t-dialog 的 close() 只改组件内部 visible，父页面必须同步置 false，否则同值不触发更新、弹层打不开
-    const confirm = e.detail.index === 1;
-    // 取消必须回到编辑态：主按钮由 phase 控制，停在 pending 会永久禁用提交
-    this.setData(confirm ? { dialogVisible: false } : { dialogVisible: false, phase: 'edit' });
-    if (confirm) return this.write();
-  },
-  // 遮罩、关闭按钮与 cancel 按钮都只发 close，没有 visible-change；同样回到编辑态
-  dialogClose() {
-    if (!this.data.saving && this.data.phase === 'pending') this.setData({ dialogVisible: false, phase: 'edit' });
   },
   async write() {
     const pending = this.data.pending;

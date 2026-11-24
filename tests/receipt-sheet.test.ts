@@ -1,0 +1,181 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+
+const confirm = { currentTarget: { dataset: { index: 1 } }, detail: {} };
+const cancel = { currentTarget: { dataset: { index: 0 } }, detail: {} };
+const tapRow = (index) => ({ currentTarget: { dataset: { index } } });
+const fieldEvent = (index, field, value) => ({
+  currentTarget: { dataset: { index, field } }, detail: { value },
+});
+
+async function receiptPage(role = 'admin') {
+  const warehouse = require.resolve('../services/warehouse-api');
+  const originalWarehouse = require.cache[warehouse];
+  const originalPage = globalThis.Page;
+  const originalWx = globalThis.wx;
+  const received = [];
+  const pagePath = require.resolve('../pages/sample-receive/index');
+  let page;
+  globalThis.wx = { showToast() {} };
+  globalThis.Page = (definition) => {
+    page = {
+      ...definition,
+      data: structuredClone(definition.data),
+      setData(patch) {
+        for (const [key, value] of Object.entries(patch)) {
+          const rowField = /^entries\[(\d+)\]\.(\w+)$/.exec(key);
+          if (rowField) this.data.entries[rowField[1]][rowField[2]] = value;
+          else this.data[key] = value;
+        }
+      },
+    };
+  };
+  require.cache[warehouse] = { exports: {
+    async getSnapshot() {
+      return {
+        user: { role, name: '测试员' },
+        samples: [
+          { id: 'sample-alpha', name: '测试瓶', code: 'TEST-01', status: 'transit', remainingQuantity: 3 },
+          { id: 'sample-beta', name: '测试盒', code: 'TEST-02', status: 'transit', remainingQuantity: 4 },
+        ],
+        shelves: [{ id: 'a', name: 'A-01' }, { id: 'b', name: 'B-02' }],
+      };
+    },
+    async receiveSamples(rows, commandId) {
+      received.push({ rows, commandId });
+      return [{ remainingQuantity: 0 }, { remainingQuantity: 2 }];
+    },
+  } };
+  try {
+    require(pagePath);
+    page.onLoad({});
+    await page.onShow();
+    return { page, received, restore };
+  } catch (error) {
+    restore();
+    throw error;
+  }
+
+  function restore() {
+    delete require.cache[pagePath];
+    if (originalWarehouse) require.cache[warehouse] = originalWarehouse;
+    else delete require.cache[warehouse];
+    globalThis.Page = originalPage;
+    globalThis.wx = originalWx;
+  }
+}
+
+function pickShelf(page, index, value) {
+  page.openShelf(tapRow(index));
+  page.pickShelf({ detail: { value } });
+}
+
+test('receipt popup binds visibility, editors, dismissal and confirmation', () => {
+  const source = readFileSync(require.resolve('../pages/sample-receive/index.wxml'), 'utf8');
+  const [list, sheet] = source.split('<t-popup');
+  assert.ok(sheet, 'the receipt popup is missing');
+  const popup = sheet.slice(0, sheet.indexOf('>'));
+  assert.match(popup, /\bvisible="{{dialogVisible}}"/);
+  assert.match(popup, /\bplacement="bottom"/);
+  assert.match(popup, /\bbind:visible-change="receiptVisibilityChange"/);
+  assert.doesNotMatch(popup, /\bbind:(?:action|close)=/);
+
+  const config = require('../pages/sample-receive/index.json');
+  assert.equal(config.usingComponents['t-popup'], 'tdesign-miniprogram/popup/popup');
+  const component = readFileSync(require.resolve('../miniprogram_npm/tdesign-miniprogram/popup/popup.js'), 'utf8');
+  assert.match(component, /triggerEvent\("visible-change",\s*\{\s*visible:\s*(?:false|!1),\s*trigger:\s*"overlay"/);
+
+  assert.match(list, /bind:tap="openReceiptSheet"/);
+  assert.doesNotMatch(list, /t-stepper|t-textarea|openShelf/);
+  assert.match(sheet, /<view\b[^>]*\bwx:if="{{dialogVisible}}"[^>]*\bclass="receipt-sheet\b/);
+  assert.match(sheet, /<view\b[^>]*\bid="receipt-close"[^>]*\bbind:tap="dialogClose"/);
+  assert.match(sheet, /<t-stepper[\s\S]*bind:change="stepQuantity"/);
+  assert.match(sheet, /<input[\s\S]*bindinput="input"/);
+  assert.match(sheet, /bind:tap="openShelf"/);
+  assert.match(sheet, /<t-textarea[\s\S]*bind:change="input"/);
+  const footer = sheet.match(/<\/scroll-view>\s*<view class="receipt-footer">([\s\S]*)/)?.[1];
+  assert.ok(footer, 'receipt actions belong after the scrolling content');
+  assert.match(footer, /<t-button\b[^>]*\bid="receipt-cancel"[^>]*\bdata-index="\{\{0\}\}"[^>]*\bbind:tap="dialogAction"/);
+  assert.match(footer, /<t-button\b[^>]*\bid="receipt-confirm"[^>]*\bdata-index="\{\{1\}\}"[^>]*\bbind:tap="dialogAction"/);
+});
+
+test('opening starts blank and all dismissal paths retain row drafts without writes', async (t) => {
+  const { page, received, restore } = await receiptPage();
+  t.after(restore);
+  assert.equal(page.data.dialogVisible, false);
+  page.toggleAll();
+  page.openReceiptSheet();
+  assert.equal(page.data.dialogVisible, true);
+  assert.equal(page.data.phase, 'edit');
+  assert.equal(page.data.pending, null);
+  assert.ok(page.data.entries.every((entry) => entry.quantity === '' && entry.shelfId === ''));
+  page.stepQuantity(fieldEvent(0, 'quantity', 1));
+  page.fillExpected(tapRow(1));
+  pickShelf(page, 0, 'a');
+  pickShelf(page, 1, 'b');
+  page.input(fieldEvent(0, 'note', '少两件'));
+
+  for (const dismiss of [
+    () => page.dialogAction(cancel),
+    () => page.dialogClose(),
+    () => page.receiptVisibilityChange({ detail: { visible: false } }),
+  ]) {
+    dismiss();
+    assert.equal(page.data.dialogVisible, false);
+    assert.equal(page.data.phase, 'edit');
+    assert.equal(received.length, 0);
+    page.openReceiptSheet();
+    assert.equal(page.data.dialogVisible, true);
+    assert.equal(page.data.entries[0].quantity, 1);
+    assert.equal(page.data.entries[0].shelfId, 'a');
+    assert.equal(page.data.entries[0].note, '少两件');
+    assert.equal(page.data.entries[1].quantity, '4');
+    assert.equal(page.data.entries[1].shelfId, 'b');
+  }
+});
+
+test('confirm validates in the sheet and sends the latest per-row values once', async (t) => {
+  const { page, received, restore } = await receiptPage();
+  t.after(restore);
+  page.toggleAll();
+  page.openReceiptSheet();
+  page.dialogAction(confirm);
+  assert.match(page.data.error, /请填写/);
+  page.fillExpected(tapRow(0));
+  for (const invalid of ['2.5', '5', '0']) {
+    page.input(fieldEvent(1, 'quantity', invalid));
+    page.dialogAction(confirm);
+    assert.match(page.data.error, /1 至 4 的整数/);
+  }
+  page.input(fieldEvent(1, 'quantity', '2'));
+  page.dialogAction(confirm);
+  assert.match(page.data.error, /请选择入库货架/);
+  pickShelf(page, 0, 'a');
+  pickShelf(page, 1, 'b');
+  page.dialogAction(confirm);
+  assert.match(page.data.error, /填写差异说明/);
+  assert.equal(page.data.dialogVisible, true);
+  assert.equal(received.length, 0);
+  page.input(fieldEvent(1, 'note', '  少两件  '));
+  await Promise.all([page.dialogAction(confirm), page.dialogAction(confirm)]);
+  assert.equal(page.data.dialogVisible, false);
+  assert.equal(received.length, 1);
+  assert.match(received[0].commandId, /^receive-/);
+  assert.deepEqual(received[0].rows, [
+    { id: 'sample-alpha', quantity: 3, shelfId: 'a', note: '' },
+    { id: 'sample-beta', quantity: 2, shelfId: 'b', note: '少两件' },
+  ]);
+  assert.equal(page.data.phase, 'done');
+  assert.equal(page.data.partial, true);
+});
+
+test('a buyer cannot open or submit the receipt sheet', async (t) => {
+  const { page, received, restore } = await receiptPage('buyer');
+  t.after(restore);
+  page.openReceiptSheet();
+  await page.dialogAction(confirm);
+  assert.equal(page.data.allowed, false);
+  assert.equal(page.data.dialogVisible, false);
+  assert.equal(received.length, 0);
+});

@@ -1,5 +1,8 @@
 const warehouse = require('../../services/warehouse-api');
 
+const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
+const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
+
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
   { value: 'pending', label: '待寄出' },
@@ -244,12 +247,13 @@ Page({
       wx.showToast({ title: '请输入完整编码', icon: 'none' });
       return;
     }
+    const isSampleQr = SAMPLE_QR_NAMESPACE.test(code);
     const revision = ++this._scanRevision;
     this.setData({ scanPending: true });
     try {
-      const result = await warehouse.resolveCode(code);
+      const result = isSampleQr && !SAMPLE_QR_FORMAT.test(code) ? null : await warehouse.resolveCode(code);
       if (revision !== this._scanRevision) return;
-      if (!this.applyResolved(result)) wx.showToast({ title: '未找到可查看的记录', icon: 'none' });
+      if (!this.applyResolved(result, isSampleQr)) wx.showToast({ title: '未找到可查看的记录', icon: 'none' });
     } catch (error) {
       if (revision !== this._scanRevision) return;
       if (['MEMBERSHIP', 'IDENTITY'].includes(error?.code)) {
@@ -262,9 +266,17 @@ Page({
     }
   },
 
-  applyResolved(result) {
+  applyResolved(result, isSampleQr) {
     const scope = this._scope;
     if (!scope || !result) return false;
+    if (isSampleQr) {
+      const { kind, sampleId } = result;
+      if (kind !== 'sample' || typeof sampleId !== 'string' || !sampleId.trim()) return false;
+      // A newly registered sample may be missing from the current snapshot.
+      this.closeManual();
+      this.openDetail(sampleId);
+      return true;
+    }
     if (result.kind === 'unit' || result.kind === 'sample') {
       const sample = scope.byId.get(result.sampleId);
       if (!sample || (result.kind === 'unit' && !unitsOf(sample).some((unit) => unit.id === result.unitId))) return false;

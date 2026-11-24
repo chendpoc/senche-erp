@@ -1,0 +1,174 @@
+/**
+ * 物流适配层的打包入口（CDPF-26）。
+ *
+ * 源码是 TypeScript（仓库对新增自有代码的要求），而云函数部署入口仍是 CommonJS 的
+ * `cloudfunctions/sencheWarehouse/index.js`。这里用 `tools/` 里锁定的 tsc 把
+ * `tracking/` 编译成 CommonJS，连同函数目录一起组装成可直接部署的临时包，
+ * 再用编译产物跑一遍合成夹具冒烟。
+ *
+ * 生成物只落在 `build/tracking-function/`（已被 .gitignore 的 `build/` 覆盖），
+ * 不入库；删除该目录即回到基线。
+ *
+ *   npm --prefix tools run build:tracking
+ *
+ * 离线约束：冒烟用注入的替身传输与合成夹具，不发起任何出站请求。
+ */
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { OutboundRequest, OutboundResponse, TrackingFacade } from '../cloudfunctions/sencheWarehouse/tracking/types.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const functionSourceDir = join(root, 'cloudfunctions', 'sencheWarehouse');
+const packageDir = join(root, 'build', 'tracking-function');
+const trackingDir = join(packageDir, 'tracking');
+const tsc = join(root, 'tools', 'node_modules', 'typescript', 'bin', 'tsc');
+const fixtures = join(root, 'tests', 'fixtures', 'tracking');
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+if (!existsSync(tsc)) {
+  fail('未找到 tools 里锁定的 typescript：先执行 `npm --prefix tools ci --ignore-scripts`。');
+}
+
+rmSync(packageDir, { recursive: true, force: true });
+mkdirSync(trackingDir, { recursive: true });
+execFileSync(process.execPath, [tsc, '-p', join(root, 'tools', 'tsconfig.tracking-package.json')], { stdio: 'inherit' });
+
+// 函数目录的现有入口与配置原样复制，保持 `main: index.js` 的部署形状；源码 .ts 不入包。
+const copied: string[] = [];
+for (const entry of readdirSync(functionSourceDir).sort()) {
+  const source = join(functionSourceDir, entry);
+  if (!statSync(source).isFile() || entry.endsWith('.ts')) continue;
+  cpSync(source, join(packageDir, entry));
+  copied.push(entry);
+}
+if (!copied.includes('index.js')) fail('函数包里缺少部署入口 index.js。');
+
+// 源码用 `require('./x.ts')` 引用同级模块（Node 的类型剥离需要显式后缀），
+// 编译产物里的同名文件是 .js，所以这里把相对 require 的后缀改写掉并复核没有残留。
+const relativeRequire = /(require\(\s*['"])(\.{1,2}\/[^'"]+?)\.ts(['"]\s*\))/g;
+const leftover = /require\(\s*['"]\.{1,2}\/[^'"]+\.ts['"]\s*\)/;
+let rewritten = 0;
+const modules: string[] = [];
+
+function rewrite(dir: string) {
+  for (const entry of readdirSync(dir).sort()) {
+    const file = join(dir, entry);
+    if (statSync(file).isDirectory()) {
+      rewrite(file);
+      continue;
+    }
+    if (!entry.endsWith('.js')) continue;
+    modules.push(relative(packageDir, file));
+    const source = readFileSync(file, 'utf8');
+    const updated = source.replace(relativeRequire, '$1$2.js$3');
+    if (updated === source) continue;
+    if (leftover.test(updated)) fail(`${relative(packageDir, file)}: 仍存在指向 .ts 的 require。`);
+    writeFileSync(file, updated);
+    rewritten += 1;
+  }
+}
+
+rewrite(trackingDir);
+if (modules.length === 0) fail('编译产物为空，检查 tools/tsconfig.tracking-package.json 的 include。');
+
+// 冒烟：只加载编译产物，用合成夹具与替身传输验证契约，不触达供应商。
+const requireBuilt = createRequire(import.meta.url);
+const tracking = requireBuilt(join(trackingDir, 'index.js')) as TrackingFacade;
+const delivered = readFileSync(join(fixtures, 'kuaidi100-delivered.json'), 'utf8');
+const calls: OutboundRequest[] = [];
+const query = tracking.createTrackingService({
+  config: { provider: 'kuaidi100', credentials: { customer: 'smoke-customer', key: 'smoke-key' }, timeoutMs: 50 },
+  http: (request: OutboundRequest): OutboundResponse => {
+    calls.push(request);
+    return { status: 200, body: delivered };
+  },
+  clock: () => new Date('2026-11-23T05:00:00.000Z'),
+  nextRequestId: () => 'smoke-request',
+});
+
+const found = await query({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' }, { verification: { phone: '13800001234' } });
+if (found.outcome !== 'FOUND' || found.status !== 'delivered' || found.events.length !== 4) {
+  fail(`冒烟失败：期望 FOUND/delivered/4 条轨迹，实际 ${found.outcome}/${found.status}/${found.events.length}。`);
+}
+if (JSON.stringify(found).includes('SF0000000000000')) fail('冒烟失败：回包泄露了完整运单号。');
+if (calls.length !== 1) fail(`冒烟失败：期望一次出站，实际 ${calls.length} 次。`);
+
+const before = calls.length;
+let rejected = '';
+try {
+  await query({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' });
+} catch (error) {
+  rejected = (error as { code?: string }).code ?? '';
+}
+if (rejected !== 'VERIFICATION_REQUIRED') fail(`冒烟失败：缺核验字段应在前置拒绝，实际 ${rejected || '未抛错'}。`);
+if (calls.length !== before) fail('冒烟失败：前置拒绝仍然发起了出站。');
+
+// 有数据但轨迹全部不可校验属于上游数据问题，不能呈现为供应商确认的无轨迹。
+const invalidQuery = tracking.createTrackingService({
+  config: { provider: 'kuaidi100', credentials: { customer: 'smoke-customer', key: 'smoke-key' }, timeoutMs: 50 },
+  http: (): OutboundResponse => ({
+    status: 200,
+    body: JSON.stringify({ state: '3', data: [{ ftime: '2026-02-30 10:00:00', context: '不存在的日期' }] }),
+  }),
+  nextRequestId: () => 'smoke-invalid',
+});
+let invalidCode = '';
+let invalidProviderCode = '';
+try {
+  await invalidQuery({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' }, { verification: { phone: '13800001234' } });
+} catch (error) {
+  invalidCode = (error as { code?: string }).code ?? '';
+  invalidProviderCode = (error as { providerCode?: string }).providerCode ?? '';
+}
+if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE') {
+  fail(`冒烟失败：全部无效轨迹应归为 UPSTREAM_ERROR/NO_VALID_TRACE，实际 ${invalidCode || '未抛错'}/${invalidProviderCode}。`);
+}
+
+// 部署接线：index.js 用受控 require('./tracking') 装入编译产物，这里核对包内确实能解析到它；
+// 同时确认汇总出口在编译后仍带接线批次新增的额度函数（缺了就等于没接上限流）。
+const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
+if (!resolveFromIndex.resolve('./tracking').endsWith(join('tracking', 'index.js'))) {
+  fail('冒烟失败：部署包里的 index.js 解析不到编译后的 tracking 模块。');
+}
+if (typeof tracking.reserveQuota !== 'function' || typeof tracking.createMemoryQuotaStore !== 'function' ||
+  typeof tracking.readLimits !== 'function') {
+  fail('冒烟失败：编译产物里缺少独立额度存储的入口。');
+}
+// 额度走独立文档的 CAS：同票第二次、供应商日额度到顶、条目容量不足都必须拒绝，且不淘汰有效租约。
+const quotaStore = tracking.createMemoryQuotaStore();
+const limits = { ...tracking.LIMITS, providerDailyLimit: 2, maxLeases: 2 };
+const admitted = await tracking.reserveQuota({ store: quotaStore, ticket: 'smoke-ticket', member: 'smoke-member', now: 1, limits });
+if (!admitted.admitted) fail('冒烟失败：额度判定拒绝了全新成员的首个查询。');
+const repeated = await tracking.reserveQuota({ store: quotaStore, ticket: 'smoke-ticket', member: 'smoke-member', now: 2, limits });
+if (repeated.admitted || repeated.reason !== 'RATE_LIMITED') fail(`冒烟失败：同票重复查询应限流，实际 ${JSON.stringify(repeated)}。`);
+const second = await tracking.reserveQuota({ store: quotaStore, ticket: 'smoke-ticket-2', member: 'smoke-member', now: 3, limits });
+if (!second.admitted) fail('冒烟失败：额度未到顶时第二票应放行。');
+const overQuota = await tracking.reserveQuota({ store: quotaStore, ticket: 'smoke-ticket-3', member: 'smoke-member', now: 4, limits });
+if (overQuota.admitted || overQuota.reason !== 'PROVIDER_QUOTA') fail(`冒烟失败：供应商日额度到顶应拒绝，实际 ${JSON.stringify(overQuota)}。`);
+const tightLimits = { ...tracking.LIMITS, maxLeases: 1 };
+const tight = tracking.createMemoryQuotaStore();
+await tracking.reserveQuota({ store: tight, ticket: 'cap-ticket-1', member: 'cap-member', now: 5, limits: tightLimits });
+const overCapacity = await tracking.reserveQuota({ store: tight, ticket: 'cap-ticket-2', member: 'cap-member', now: 6, limits: tightLimits });
+if (overCapacity.admitted || overCapacity.reason !== 'CAPACITY') fail(`冒烟失败：额度条目满了应拒绝，实际 ${JSON.stringify(overCapacity)}。`);
+if (tight.snapshot().quota.leases['cap-ticket-1'] === undefined) fail('冒烟失败：容量不足时不得淘汰仍有效的租约。');
+
+const damagedQuota = { ...tight.snapshot().quota, leases: { 'cap-ticket-1': { until: 'invalid' } } };
+const damaged = tracking.createMemoryQuotaStore(damagedQuota, { revision: 7 });
+const refused = await tracking.reserveQuota({ store: damaged, ticket: 'cap-ticket-1', member: 'cap-member', now: 6, limits: tightLimits });
+if (refused.admitted || refused.reason !== 'UNAVAILABLE' ||
+    JSON.stringify(await damaged.read()) !== JSON.stringify({ revision: 7, quota: damagedQuota })) {
+  fail('冒烟失败：损坏的额度记录必须拒绝且原样保留。');
+}
+
+console.log(`built ${relative(root, packageDir)}`);
+console.log(`compiled modules ${modules.length}`);
+console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
+console.log(`rewritten require .ts -> .js ${rewritten}`);
+console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量/坏记录均拒绝）`);
+console.log('note 部署前仍需在函数目录安装依赖（wx-server-sdk），并按 docs/logistics-tracking-adapter.md 的未验项核对真实联调。');

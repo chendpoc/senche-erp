@@ -1,0 +1,29 @@
+name: Business regression
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  business-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+      # Some business tests load shipped sources through the tools dependencies (the QR decode
+      # cases resolve jsqr from tools/), so this same job installs them before running.
+      - name: Install tools dependencies
+        run: npm --prefix tools ci --ignore-scripts
+      - name: Run offline business tests
+        run: sh scripts/test-business.sh
