@@ -139,3 +139,8 @@ page { background: #f3f3f3; color: #191919; }
 .edit-form .quantity-unit { align-self: center; }
 .private-card { background: #fffaf5; border-color: #efcdb0; padding-bottom: 4rpx; }
 .private-badge { font-size: 21rpx; color: #965016; font-weight: 500; }
+
+.attachment-heading { border-bottom: 0; }
+.sheet-file { box-sizing: border-box; width: 100%; padding: 16rpx; margin: 0; background: #f5f7fb; border: 1rpx solid #dce3ee; border-radius: 6rpx; }
+.sheet-actions { padding-bottom: 16rpx; }
+.draft-action { text-align: right; }

@@ -134,9 +134,7 @@
         </view>
         <text class="quantity-unit">件</text>
       </view>
-    </view>
-    <view class="form-card">
-      <view class="form-heading">商品信息表附件</view>
+      <view class="form-heading attachment-heading">商品信息表附件</view>
       <block wx:if="{{form.sheetChange.op === 'replace' || (form.sheet && form.sheetChange.op !== 'remove')}}">
         <button
           class="sheet-file"
@@ -390,19 +388,25 @@
       wx:if="{{error}}"
       class="form-error"
     >{{error}}</view>
-    <view class="footer-actions">
+    <view
+      wx:if="{{!id}}"
+      class="draft-action"
+    >
       <t-button
-        wx:if="{{id}}"
-        variant="outline"
-        disabled="{{saving || selectingImages || selectingSheet}}"
-        bind:tap="goBack"
-      >取消</t-button>
-      <t-button
-        wx:if="{{!id}}"
-        variant="outline"
+        variant="text"
+        size="small"
         disabled="{{saving || selectingImages || selectingSheet}}"
         bind:tap="saveDraft"
-      >存为草稿</t-button>
+      >
+        存为草稿
+      </t-button>
+    </view>
+    <view class="footer-actions">
+      <t-button
+        variant="outline"
+        disabled="{{saving || selectingImages || selectingSheet}}"
+        bind:tap="cancelForm"
+      >取消</t-button>
       <view class="primary">
         <t-button
           theme="primary"
