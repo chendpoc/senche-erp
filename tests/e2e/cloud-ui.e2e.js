@@ -180,7 +180,7 @@ async function shipSample(suffix, id) {
   assertPage('/pages/sample-detail/index');
   if (data('sample.id') !== id) throw new Error('待寄出档案与本轮建档记录不一致');
   await tap('#ship-sample');
-  await nativeDialogClick('确认样品已寄出', 0.91, 0.53);
+  await tap('#confirm-detail-action');
   const sample = await waitFor(`${suffix}寄出`, () => data('sample'), (value) => value?.id === id && value.status === 'transit');
   await checkpoint(`寄出${suffix}`, { sampleId: sample.id, status: sample.status, stock: sample.stockQuantity });
 }

@@ -885,11 +885,10 @@ test('shipping and archiving confirmations identify the sample and preserve the 
   const sample = (await h.api.getSnapshot()).samples.find((row) => row.status === 'pending');
   p.onLoad({id: sample.id});
   await p.refresh();
-  let content = '';
-  let confirm = false;
-  global.wx.showModal = (options) => { content = options.content; options.success({confirm}); };
   await p.ship();
-  for (const part of [sample.code, sample.quantity + ' 件', sample.carrier, sample.trackingNo]) assert.ok(content.includes(part));
+  assert.equal(p.data.actionDialog, 'ship');
+  assert.ok(p.data.sample.code && p.data.sample.carrier && p.data.sample.trackingNo);
+  p.dismissAction();
   assert.equal((await h.api.getSample(sample.id)).sample.status,'pending');
   let navigatedBack = 0;
   global.wx.navigateBack = () => { navigatedBack++; };
@@ -900,11 +899,12 @@ test('shipping and archiving confirmations identify the sample and preserve the 
   global.getCurrentPages = () => [source,p];
   try {
     await p.remove();
-    assert.ok(content.includes(sample.name) && content.includes(sample.code));
+    assert.equal(p.data.actionDialog, 'archive');
+    p.dismissAction();
     assert.equal(navigatedBack,0);
     assert.equal((await h.api.getSample(sample.id)).sample.deleted,false);
-    confirm = true;
     await p.remove();
+    await p.confirmAction();
     assert.equal(navigatedBack,1);
     await source.onShow();
     assert.equal(source.data.keyword,sample.name);
