@@ -1,0 +1,55 @@
+<view class="gallery">
+  <view
+    wx:if="{{loading || error}}"
+    class="message"
+  >
+    <text>{{error || '正在读取图片…'}}</text>
+    <button
+      wx:if="{{error}}"
+      bindtap="goBack"
+    >返回档案</button>
+  </view>
+  <block wx:else>
+    <swiper
+      class="stage"
+      current="{{current}}"
+      bindchange="changePhoto"
+    >
+      <swiper-item
+        wx:for="{{photos}}"
+        wx:key="index"
+      >
+        <image
+          class="picture"
+          src="{{item.src}}"
+          mode="aspectFit"
+          bindtap="zoom"
+          aria-label="查看大图"
+        />
+      </swiper-item>
+    </swiper>
+    <view class="thumbnail-bar">
+      <scroll-view
+        scroll-x
+        class="thumbnails"
+        enable-flex
+        scroll-into-view="{{'thumb-' + current}}"
+      >
+        <button
+          wx:for="{{photos}}"
+          wx:key="index"
+          id="thumb-{{index}}"
+          class="thumbnail {{index === current ? 'selected' : ''}}"
+          data-index="{{index}}"
+          bindtap="changePhoto"
+          aria-label="{{name}}第 {{index + 1}} 张"
+        >
+          <image
+            src="{{item.src}}"
+            mode="aspectFill"
+          />
+        </button>
+      </scroll-view>
+    </view>
+  </block>
+</view>
