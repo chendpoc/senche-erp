@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -15,7 +14,6 @@ export function checkTarget(config: Record<string, string>) {
     throw new Error('仅支持已经核准的专用演示仓');
   }
 }
-const args = ['--appid', approved.appId, '--env', approved.envId, '--collection-name', approved.collection];
 type WarehouseDoc = { _id: string; revision: number; payload: string };
 type Permission = 'grant' | 'revoke';
 type Member = { id: string; name: string; active: boolean; role: string; sampleExport?: boolean };
@@ -30,8 +28,9 @@ export function planPermission(doc: WarehouseDoc, memberId: string, action: Perm
   if (matches.length !== 1) throw new Error('未找到唯一的目标成员');
   const member: Member = matches[0];
   const enabled = action === 'grant';
+  const bindings = Object.entries(data.members).filter(([, id]) => id === memberId);
   if (enabled && (member.active !== true || member.role !== 'admin' ||
-      Object.values(data.members).filter(id => id === memberId).length !== 1)) {
+      bindings.length !== 1 || !/^[a-f0-9]{64}$/.test(bindings[0][0]))) {
     throw new Error('目标须为已单独绑定账号的在用管理员');
   }
   if (member.sampleExport !== undefined && typeof member.sampleExport !== 'boolean') throw new Error('原授权记录无效');
@@ -56,21 +55,37 @@ export function planPermission(doc: WarehouseDoc, memberId: string, action: Perm
   return { payload, revision: doc.revision + 1 };
 }
 
-function call(tool: string, flags: string[]) {
-  const raw = execFileSync('wechatide', ['-c', 'Codex', tool, ...args, ...flags], {
-    encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+// tcb's documented --command accepts JSON only as an argument. Feed it via stdin to
+// the npm CLI's Node entry point so the warehouse payload never appears in OS argv.
+function execute(commandType: string, command: Record<string, unknown>) {
+  const modules = execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim();
+  const packageDir = join(modules, '@cloudbase', 'cli');
+  const bin = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).bin.tcb;
+  const cli = join(packageDir, bin);
+  const loadCommand = "const cli=process.argv[1];process.argv.push('--command',require('node:fs').readFileSync(0,'utf8'));require(cli)";
+  const raw = execFileSync(process.execPath, ['-e', loadCommand, cli, '-e', approved.envId,
+    'db', 'nosql', 'execute', '--json'], {
+    input: JSON.stringify([{ TableName: approved.collection, CommandType: commandType, Command: JSON.stringify(command) }]),
+    encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
   });
-  const result = JSON.parse(raw.slice(raw.indexOf('{')));
-  if (!result.ok || !result.result?.success) throw new Error('云数据库命令未确认成功，请回读复核');
-  return result.result;
+  const parsed = JSON.parse(raw.slice(raw.indexOf('{')));
+  if (!Array.isArray(parsed.data?.results) || parsed.data.results.length !== 1) throw new Error('云数据库未返回唯一的命令结果');
+  return parsed.data.results[0];
 }
 function read(): WarehouseDoc {
-  const result = call('cloud_db_read_doc', ['--query', JSON.stringify({ _id: target.document }),
-    '--projection', JSON.stringify({ _id: 1, revision: 1, payload: 1 }), '--limit', '1']);
-  if (result.data?.length !== 1) throw new Error('演示仓文档不存在或无法读取');
-  return result.data[0];
+  const rows = execute('QUERY', { find: approved.collection, filter: { _id: approved.document },
+    projection: { _id: 1, revision: 1, payload: 1 }, limit: 1 });
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error('演示仓文档不存在或无法读取');
+  const row = rows[0];
+  return { _id: row._id, revision: Number(row.revision?.$numberInt ?? row.revision?.$numberLong ?? row.revision), payload: row.payload };
 }
-function main() {
+
+export function verifyPermission(latest: WarehouseDoc, expected: number, memberId: string, action: Permission, reference: string) {
+  const { state } = JSON.parse(latest.payload);
+  return latest.revision >= expected && state.logs.some((log: { approvalRef?: string; objectId?: string }) =>
+    log.approvalRef === reference && log.objectId === memberId) && planPermission(latest, memberId, action, reference) === null;
+}
+async function main() {
   const [action, memberId, reference, apply, expected, ...rest] = process.argv.slice(2);
   if (rest.length || !['grant', 'revoke'].includes(action) || !memberId || !reference ||
       (apply !== undefined && (apply !== '--apply' || !/^[1-9]\d*$/.test(expected || '')))) {
@@ -84,22 +99,20 @@ function main() {
     return;
   }
   if (Number(expected) !== doc.revision) throw new Error('仓库版本已变，请重新预览');
-  const dir = mkdtempSync(join(tmpdir(), 'senche-permission-'));
-  try {
-    const file = join(dir, 'update.json');
-    writeFileSync(file, JSON.stringify({ $set: next }), { mode: 0o600 });
-    call('cloud_db_write_doc', ['--action', 'update', '--query', JSON.stringify({ _id: target.document, revision: doc.revision }), '--update-file', file]);
+  execute('UPDATE', { update: approved.collection, updates: [{ q: { _id: approved.document, revision: doc.revision },
+    u: { $set: next }, multi: false, upsert: false }] });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 250 * attempt));
     const latest = read();
-    const payload = JSON.parse(latest.payload);
-    const audit = payload.state.logs.some((log: { approvalRef?: string; objectId?: string }) => log.approvalRef === reference && log.objectId === memberId);
-    if (latest.revision < next.revision || !audit || planPermission(latest, memberId, action as Permission, reference) !== null) {
-      throw new Error('回读未确认授权已生效，请重新预览');
+    if (verifyPermission(latest, next.revision, memberId, action as Permission, reference)) {
+      console.log(JSON.stringify({ result: 'verified', memberId, action, revision: latest.revision }));
+      return;
     }
-    console.log(JSON.stringify({ result: 'verified', memberId, action, revision: latest.revision }));
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  throw new Error('回读未确认授权已生效，请重新预览');
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  try { main(); } catch (error) {
+  try { await main(); } catch (error) {
     // A child process error can contain a cloud response. Keep the warehouse payload private.
     console.error(error instanceof Error && !(error instanceof SyntaxError) && !('status' in error) ? error.message : '云数据库操作失败，请检查权限并回读');
     process.exitCode = 1;

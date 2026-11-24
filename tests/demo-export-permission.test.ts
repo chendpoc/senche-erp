@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { checkTarget, planPermission } from '../scripts/demo-export-permission.mts';
+import { checkTarget, planPermission, verifyPermission } from '../scripts/demo-export-permission.mts';
 
 const doc = { _id: 'demo-20261123', revision: 3, payload: JSON.stringify({
-  members: { currentAccount: 'a', secondAccount: 'b' }, state: {
+  members: { ['a'.repeat(64)]: 'a', ['b'.repeat(64)]: 'b' }, state: {
     users: [{ id: 'a', role: 'admin', name: '合成甲', active: true }, { id: 'b', role: 'buyer', name: '合成乙', active: true }],
     logSequence: 9, logs: [], samples: [{ id: 'kept' }],
   },
@@ -30,7 +30,7 @@ test('invalid, unbound, disabled, and ambiguous grant targets are refused', () =
   assert.throws(() => planPermission(doc, 'b', 'grant', 'approval-A'));
   assert.throws(() => planPermission({ ...doc, _id: 'main' }, 'a', 'grant', 'approval-A'));
   for (const mutate of [
-    (p) => { delete p.members.currentAccount; }, (p) => { p.members.other = 'a'; },
+    (p) => { delete p.members['a'.repeat(64)]; }, (p) => { p.members.other = 'a'; },
     (p) => { p.state.users[0].active = false; }, (p) => { p.state.users.push(p.state.users[0]); },
   ]) {
     const data = JSON.parse(doc.payload);
@@ -44,4 +44,15 @@ test('a substituted environment or application cannot address an identically nam
   const target = JSON.parse(readFileSync(new URL('../config/demo-target.json', import.meta.url), 'utf8'));
   assert.doesNotThrow(() => checkTarget(target));
   for (const key of Object.keys(target)) assert.throws(() => checkTarget({ ...target, [key]: 'other' }));
+});
+
+test('confirmation requires both the requested state and its audit at the applied revision', () => {
+  const granted = { ...doc, ...planPermission(doc, 'a', 'grant', 'approval-real')! };
+  assert.equal(verifyPermission(doc, 4, 'a', 'grant', 'approval-real'), false);
+  assert.equal(verifyPermission(granted, 5, 'a', 'grant', 'approval-real'), false);
+  assert.equal(verifyPermission(granted, 4, 'a', 'grant', 'different-approval'), false);
+  assert.equal(verifyPermission(granted, 4, 'a', 'grant', 'approval-real'), true);
+  const data = JSON.parse(doc.payload);
+  data.members = { malformed: 'a' };
+  assert.throws(() => planPermission({ ...doc, payload: JSON.stringify(data) }, 'a', 'grant', 'approval-real'));
 });
