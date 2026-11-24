@@ -11,14 +11,16 @@ Page(guardPage({
     this.showCreatedQr = options.saved === 'created';
     if (options.saved) toast('样品资料已保存');
   },
-  async onShow() { await this.refresh(); },
+  onHide() { this.detailHidden = true; this.clearDetail(); this.setData({ loading: true }); },
+  async onShow() { this.detailHidden = false; await this.refresh(); },
   async refresh() {
+    if (this.detailHidden) return;
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let result;
     try { result = await api.getSample(this.id); }
     catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
-      if (['IDENTITY', 'MEMBERSHIP'].includes(error.code)) this.clearDetail();
+      this.clearDetail();
       throw error;
     }
     if (this.unloaded || revision !== this.refreshRevision) return;

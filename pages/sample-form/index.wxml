@@ -1,6 +1,6 @@
 <view class="sample-page sample-form">
   <view
-    wx:if="{{loading}}"
+    wx:if="{{loading || checkingAccess}}"
     class="loading"
   >正在准备表单…</view>
   <view

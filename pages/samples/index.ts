@@ -30,10 +30,18 @@ Page(guardPage({
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
-  async onShow() { await this.refresh(); },
+  onHide() {
+    this.libraryHidden = true;
+    this.refreshRevision = (this.refreshRevision || 0) + 1;
+    // Keep the active camera lookup while the native scanner is in the foreground.
+    this.setData({ loading: true, sensitivePolicy: null, samples: [], filtered: [], archivedSamples: [],
+      pendingReceive: [], myTransit: [], logs: [], logsVisible: false, archiveVisible: false });
+  },
+  async onShow() { this.libraryHidden = false; await this.refresh(); },
   onUnload() { this.unloaded = true; this.activeLookup = null; },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   async refresh() {
+    if (this.libraryHidden) return;
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
     try {

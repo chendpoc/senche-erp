@@ -168,7 +168,7 @@ api.uploadImages = async (paths, uploaded, beforeSend, getCanvas, submission) =>
   return files;
 };
 
-async function draftKey(expected) {
+async function draftOwner(expected) {
   const { user, workspace } = await api.getSnapshot();
   if (expected) {
     const workspaceChanged = (expected.workspace || workspace) &&
@@ -178,12 +178,31 @@ async function draftKey(expected) {
     }
   }
   const scope = config.sourceSha ? [config.envId, config.functionName, config.document].join('.') : config.envId;
-  return 'senche.cloud.draft.' + scope + '.' + user.id;
+  return { key: 'senche.cloud.draft.' + scope + '.' + user.id, user };
 }
-api.getDraft = async (expected) => wx.getStorageSync(await draftKey(expected)) || null;
-api.saveDraft = async (form, expected) => wx.setStorageSync(await draftKey(expected), form);
+function allowedDraft(form, user) {
+  if (!form || (user.role === 'admin' && user.sensitiveView === true)) return form;
+  const copy = { ...form };
+  const formerlySensitive = Boolean(copy.sensitiveVisible || copy.cost || copy.contact || copy.sheet?.visibility === 'admin');
+  delete copy.cost; delete copy.contact;
+  if (copy.sensitiveVisible) copy.sensitiveVisible = false;
+  if (copy.sheet?.visibility !== 'public') delete copy.sheet;
+  if (formerlySensitive || copy.sheetChange?.visibility === 'public') delete copy.sheetChange;
+  return copy;
+}
+api.getDraft = async (expected) => {
+  const { key, user } = await draftOwner(expected);
+  const original = wx.getStorageSync(key) || null;
+  const projected = allowedDraft(original, user);
+  if (original && JSON.stringify(original) !== JSON.stringify(projected)) wx.setStorageSync(key, projected);
+  return projected;
+};
+api.saveDraft = async (form, expected) => {
+  const { key, user } = await draftOwner(expected);
+  wx.setStorageSync(key, allowedDraft(form, user));
+};
 api.clearDraft = async (expected) => {
-  const key = await draftKey(expected);
+  const { key } = await draftOwner(expected);
   try { wx.removeStorageSync(key); }
   catch { throw Object.assign(new Error('无法清理本机草稿'), { code: 'DRAFT_STORAGE' }); }
 };
