@@ -2,18 +2,7 @@ const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const { catalogOptions } = require('../../services/page-utils');
 const defaults = () => ({ typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
-const PHOTO_KINDS = ['样品实拍', '包装', '标签', '资质', '检测报告'];
-function photoSections(images, imageKinds, previews) {
-  const groups = PHOTO_KINDS.map((name) => ({ name, rows: [] }));
-  const older = { name: '未分类图片', rows: [] };
-  images.forEach((path, index) => {
-    const group = groups.find((item) => item.name === imageKinds?.[index]) || older;
-    group.rows.push({ index, src: previews[index] || path });
-  });
-  if (older.rows.length) groups.push(older);
-  return groups;
-}
-const { choose, guardPage } = require('../../services/page-utils');
+const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const NEW_TYPE = '__new__';
 const PLACEHOLDER = '请选择已有规格档案或新建';
@@ -611,6 +600,46 @@ Page(guardPage({
     this.setData({ 'form.quantity': String(value), error: '' });
     this.markDirty();
   },
+  async chooseSheet() {
+    if (this.data.selectingSheet || this.data.saving) return;
+    this.setData({ selectingSheet: true });
+    try {
+      const file = await new Promise((resolve, reject) => wx.chooseMessageFile({
+        count: 1, type: 'file', extension: ['pdf', 'xls', 'xlsx'],
+        success: (r) => resolve(r.tempFiles[0]), fail: reject,
+      }));
+      if (!file || this.unloaded) return;
+      if (file.size > 524288 || !/\.(pdf|xlsx?)$/i.test(file.name) || file.name.length > 100) {
+        throw new Error('请选择 512 KiB 以内的 PDF、XLS 或 XLSX 文件');
+      }
+      const path = await new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({
+        tempFilePath: file.path, success: (r) => resolve(r.savedFilePath), fail: reject,
+      }));
+      if (this.unloaded) return;
+      this.setData({ 'form.sheetChange': { op: 'replace', name: file.name, path, visibility: 'admin' } });
+      this.markDirty();
+    } catch (e) {
+      if (!this.unloaded && !/cancel/i.test(e.errMsg || '')) pageToast(this, e.message || '未能选择商品信息表');
+    } finally {
+      if (!this.unloaded) this.setData({ selectingSheet: false });
+    }
+  },
+  setSheetVisibility(e) {
+    if (this.data.user.role !== 'admin' || !this.data.user.sensitiveView) return;
+    const current = this.data.form.sheetChange;
+    const visibility = e.detail.value ? 'public' : 'admin';
+    this.setData({ 'form.sheetChange': current?.op === 'replace' ? { ...current, visibility } : { op: 'visibility', visibility } });
+    this.markDirty();
+  },
+  removeSheet() {
+    this.setData({ 'form.sheetChange': this.data.form.sheet ? { op: 'remove' } : null });
+    this.markDirty();
+  },
+  async previewSheet() {
+    const change = this.data.form.sheetChange;
+    const file = change?.op === 'replace' ? { name: change.name, fileId: change.path } : await api.getSampleSheet(this.data.id);
+    if (!this.unloaded) await openSheetDocument(file, () => !this.unloaded);
+  },
   chooseImages(event) {
     const kind = event?.currentTarget?.dataset?.kind || PHOTO_KINDS[0];
     if (!PHOTO_KINDS.includes(kind)) return;
@@ -638,7 +667,7 @@ Page(guardPage({
       },
     });
   },
-  previewImage(e) { wx.previewImage({ current: (this.data.photoPreviews || [])[e.currentTarget.dataset.index], urls: this.data.photoPreviews || [] }); },
+  previewImage(e) { previewPhotoGroup(this.data.photoSections, e.currentTarget.dataset.index); },
   updatePhotos(images, kinds, previews) {
     this.setData({ 'form.images': images, 'form.imageKinds': kinds, photoPreviews: previews,
       photoSections: photoSections(images, kinds, previews) });
@@ -674,7 +703,7 @@ Page(guardPage({
     return '';
   },
   async submit() {
-    if (this.data.saving || this.data.selectingImages) return;
+    if (this.data.saving || this.data.selectingImages || this.data.selectingSheet) return;
     // 同页动作串行：核实、封存或另一次提交还在等回包时不接受本次入口
     await runAction(this, async () => {
       if (this.data.loading || this.data.offline) return;
@@ -702,6 +731,13 @@ Page(guardPage({
           base.photoKinds = base.imageKinds;
           delete base.imageKinds;
         }
+        delete base.sheet;
+        if (base.sheetChange?.op === 'replace') {
+          const { visibility } = base.sheetChange;
+          const grant = await api.uploadSheet(base.sheetChange, this.data.requestId, this.data.id, this.data.workspace);
+          if (this.unloaded) return;
+          base.sheetChange = { op: 'replace', visibility, ...grant };
+        } else if (!base.sheetChange) delete base.sheetChange;
         if (api.uploadImages) {
           this.uploaded = this.uploaded || new Map();
           try {

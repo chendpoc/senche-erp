@@ -1,5 +1,5 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
-const { selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
+const { sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
 const { membershipAction, readActions, writeActions, publicActions, verifiedPhoneKey } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
 
@@ -24,7 +24,7 @@ const PHOTO_FINALIZE = 'finalizeSamplePhoto';
 // 发码按需补齐：有码即返回且不写库，缺码才在自己那一段 CAS 里提交
 const SAMPLE_QR = 'getOrCreateSampleQr';
 const TRACKING_QUERY = 'queryTracking';
-const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult', CREATE_READ, CREATE_REVIEW]);
+const READS = new Set(['getSampleSheet', 'getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult', CREATE_READ, CREATE_REVIEW]);
 // 封存、发码与物流查询列在 WRITES 只为通过动作白名单：三者自带 CAS 分支，不进入通用提交块
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
@@ -207,6 +207,10 @@ function canonicalCreate(fields, intent, admin) {
     normalized.photoKinds = source.photoKinds;
   }
   // 核对令牌是易变的签发凭证，不进内容指纹：否则同号重放会因令牌刷新被误判成「已用于其他内容」
+  if (source.sheetChange) {
+    const { op, name, fileId, visibility } = source.sheetChange;
+    normalized.sheetChange = { op, name, fileId, visibility };
+  }
   return { v: 2, intent: intent.intent, fields: normalized };
 }
 
@@ -377,6 +381,9 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
   const photoUpload = validStorage && photoKey && createPhotoUpload({
     filePrefix, directory: imageDirectory, key: photoKey, download, upload,
   });
+  const sheetKey = createEnv.SENCHE_WAREHOUSE_SIGNING_KEY || phoneSecret;
+  const sheetTicket = (owner, ownerScope, fileId, name) => createHmac('sha256', sheetKey)
+    .update(JSON.stringify(['sheet-v1', workspaceId, owner, ownerScope, fileId, name])).digest('hex');
   const directPhotoUpload = Boolean(photoUpload && typeof download === 'function' && typeof upload === 'function' &&
     env.SENCHE_DEMO_DIRECT_UPLOAD === '1');
   const inImageScope = (file) => {
@@ -475,7 +482,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
     const stagingPhoto = action === PHOTO_RESERVE || action === PHOTO_FINALIZE;
     if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action)
-      && action !== 'uploadImage' && !stagingPhoto) || !Array.isArray(args)) {
+      && action !== 'uploadImage' && action !== 'uploadSampleSheet' && !stagingPhoto) || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
     }
     if (['addUser', 'handoverUser'].includes(action) && !allowLegacyEnrollment) {
@@ -668,6 +675,33 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
           return reply;
         }
+        if (action === 'uploadSampleSheet') {
+          if (initial || !validStorage || !filePrefix || !sheetKey || !upload) return { ok: false, code: 'SETUP', message: '商品信息表存储尚未配置' };
+          const [name, encoded, requestId, sampleId, expected] = args;
+          const mismatch = scopeMismatch(expected); if (mismatch) return mismatch;
+          if (!sheetName(name) || !REQUEST_ID.test(requestId || '') || (sampleId && !isSampleId(sampleId))) {
+            return { ok: false, code: 'REJECTED', message: '商品信息表文件或提交编号无效' };
+          }
+          if (sampleId && !data.state.samples.some((v) => v.id === sampleId && !v.deleted &&
+            (member.role === 'admin' || (v.ownerId === userId && !v.handoverPending)))) {
+            return { ok: false, code: 'REJECTED', message: '不能为此样品上传信息表' };
+          }
+          if (typeof encoded !== 'string' || encoded.length > 699052 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+            return { ok: false, code: 'REJECTED', message: '信息表须在 512 KiB 以内' };
+          }
+          const bytes = Buffer.from(encoded, 'base64');
+          const ext = name.split('.').pop().toLowerCase();
+          const signature = { pdf: '255044462d', xls: 'd0cf11e0a1b11ae1', xlsx: '504b0304' }[ext];
+          if (bytes.length > 524288 || !bytes.subarray(0, signature.length / 2).equals(Buffer.from(signature, 'hex'))) {
+            return { ok: false, code: 'REJECTED', message: '信息表格式与文件内容不符或文件过大' };
+          }
+          const ownerScope = sampleId || requestId;
+          const digest = createHash('sha256').update(bytes).digest('hex');
+          const path = imageDirectory + 'sheets/' + identity + '/' + ownerScope + '/' + digest + '.' + ext;
+          const fileId = await upload(path, bytes);
+          if (fileId !== filePrefix + path) return { ok: false, code: 'SETUP', message: '信息表存储目标不匹配' };
+          return { ok: true, data: { name, fileId, ticket: sheetTicket(identity, ownerScope, fileId, name) } };
+        }
         if (action === 'uploadImage') {
           if (directPhotoUpload) return { ok: false, code: 'IMAGE', message: '请重新进入页面后使用图片直传' };
           const [encoded] = args;
@@ -701,6 +735,14 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const reviewing = action === CREATE_REVIEW;
         const requestId = reviewing ? args[1] : args[2];
         const sampleId = reviewing ? '' : (args[1] || '');
+        const checkSheetUpload = () => {
+          const change = args[0]?.sheetChange;
+          if (change?.op !== 'replace') return;
+          if (!sheetKey || !sheetName(change.name) || typeof change.fileId !== 'string' ||
+            change.ticket !== sheetTicket(identity, sampleId || requestId, change.fileId, change.name)) {
+            throw new Error('信息表未通过本次样品上传核对，请重新选择');
+          }
+        };
         const legacyRoot = filePrefix + imageDirectory + identity + '/';
         const acceptsNewImage = (file) =>
           (typeof requestId === 'string' && REQUEST_ID.test(requestId) && photoUpload &&
@@ -728,6 +770,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (pre.terminal) return { ok: true, data: { ...pre.terminal, scope, createProtocol: CREATE_PROTOCOL } };
           // 停写闸门只挡写入与预核：回滚窗口内旧客户端与已打开的新页面都不得再建档，终态与查询照常
           if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员后再提交' };
+          try { checkSheetUpload(); } catch (error) { return errorResult(error); }
           if (demoRelease) {
             try { checkImages(args[0], '', data.state, inImageScope, acceptsNewImage); }
             catch (error) { return errorResult(error); }
@@ -768,6 +811,12 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (readActions.has(action) || writeActions.has(action)) {
             result = membershipAction(data, action, args, identity, member, phoneKey);
             validateState(data.state);
+          } else if (action === 'getSampleSheet') {
+            const { name, fileId } = await api.getSampleSheet(args[0]);
+            if (!filePrefix || !fileId.startsWith(filePrefix + imageDirectory + 'sheets/')) throw new Error('信息表存储目标无效');
+            const [url] = await temporaryUrls([fileId], 60);
+            if (!url) throw new Error('信息表暂时无法预览，请重试');
+            result = { name, url };
           } else if (action === 'getTarget') {
             const user = data.state.users.find((entry) => entry.id === userId && entry.active);
             if (user.role !== 'admin') throw new Error('仅管理员可操作');
@@ -780,6 +829,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             result = await api.addUser(fields);
             data.members[memberKey(fields.openId)] = result.id;
           } else {
+            if (action === 'saveSample' && !creating) checkSheetUpload();
             if (action === 'saveSample' && !(creating && demoRelease)) {
               checkImages(args[0], args[1], data.state, inImageScope, acceptsNewImage);
             }
