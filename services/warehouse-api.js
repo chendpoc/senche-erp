@@ -55,6 +55,8 @@ async function invoke(action, args, beforeSend) {
     const rejected = result?.ok === false;
     const error = new Error((result && result.message) || '云仓库返回异常');
     error.code = result && result.code;
+    // 限流回包带冷却秒数：页面按它提示还要等多久，不自己估算
+    if (Number.isFinite(result?.retryAfterSeconds)) error.retryAfterSeconds = result.retryAfterSeconds;
     error.diagnostic = describeFailure(action, {
       code: error.code, requestId: response?.requestID || response?.requestId,
     }, rejected ? 'business' : 'protocol');
@@ -95,7 +97,7 @@ const api = { isCloud: true };
   'joinStatus', 'getMembershipAdmin', 'applyMembership', 'createInvite', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote',
-  'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'getOrCreateSampleQr',
+  'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'getOrCreateSampleQr', 'queryTracking',
   'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };

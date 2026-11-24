@@ -130,9 +130,45 @@ if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE'
   fail(`冒烟失败：全部无效轨迹应归为 UPSTREAM_ERROR/NO_VALID_TRACE，实际 ${invalidCode || '未抛错'}/${invalidProviderCode}。`);
 }
 
+// 部署接线：index.js 用受控 require('./tracking') 装入编译产物，这里核对包内确实能解析到它；
+// 同时确认汇总出口在编译后仍带接线批次新增的额度函数（缺了就等于没接上限流）。
+const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
+if (!resolveFromIndex.resolve('./tracking').endsWith(join('tracking', 'index.js'))) {
+  fail('冒烟失败：部署包里的 index.js 解析不到编译后的 tracking 模块。');
+}
+if (typeof tracking.reserveQuota !== 'function' || typeof tracking.createMemoryQuotaStore !== 'function' ||
+  typeof tracking.readLimits !== 'function') {
+  fail('冒烟失败：编译产物里缺少独立额度存储的入口。');
+}
+// 额度走独立文档的 CAS：同票第二次、供应商日额度到顶、条目容量不足都必须拒绝，且不淘汰有效租约。
+const quotaStore = tracking.createMemoryQuotaStore();
+const limits = { ...tracking.LIMITS, providerDailyLimit: 2, maxLeases: 2 };
+const admitted = await tracking.reserveQuota({ store: quotaStore, ticket: 'smoke-ticket', member: 'smoke-member', now: 1, limits });
+if (!admitted.admitted) fail('冒烟失败：额度判定拒绝了全新成员的首个查询。');
+const repeated = await tracking.reserveQuota({ store: quotaStore, ticket: 'smoke-ticket', member: 'smoke-member', now: 2, limits });
+if (repeated.admitted || repeated.reason !== 'RATE_LIMITED') fail(`冒烟失败：同票重复查询应限流，实际 ${JSON.stringify(repeated)}。`);
+const second = await tracking.reserveQuota({ store: quotaStore, ticket: 'smoke-ticket-2', member: 'smoke-member', now: 3, limits });
+if (!second.admitted) fail('冒烟失败：额度未到顶时第二票应放行。');
+const overQuota = await tracking.reserveQuota({ store: quotaStore, ticket: 'smoke-ticket-3', member: 'smoke-member', now: 4, limits });
+if (overQuota.admitted || overQuota.reason !== 'PROVIDER_QUOTA') fail(`冒烟失败：供应商日额度到顶应拒绝，实际 ${JSON.stringify(overQuota)}。`);
+const tightLimits = { ...tracking.LIMITS, maxLeases: 1 };
+const tight = tracking.createMemoryQuotaStore();
+await tracking.reserveQuota({ store: tight, ticket: 'cap-ticket-1', member: 'cap-member', now: 5, limits: tightLimits });
+const overCapacity = await tracking.reserveQuota({ store: tight, ticket: 'cap-ticket-2', member: 'cap-member', now: 6, limits: tightLimits });
+if (overCapacity.admitted || overCapacity.reason !== 'CAPACITY') fail(`冒烟失败：额度条目满了应拒绝，实际 ${JSON.stringify(overCapacity)}。`);
+if (tight.snapshot().quota.leases['cap-ticket-1'] === undefined) fail('冒烟失败：容量不足时不得淘汰仍有效的租约。');
+
+const damagedQuota = { ...tight.snapshot().quota, leases: { 'cap-ticket-1': { until: 'invalid' } } };
+const damaged = tracking.createMemoryQuotaStore(damagedQuota, { revision: 7 });
+const refused = await tracking.reserveQuota({ store: damaged, ticket: 'cap-ticket-1', member: 'cap-member', now: 6, limits: tightLimits });
+if (refused.admitted || refused.reason !== 'UNAVAILABLE' ||
+    JSON.stringify(await damaged.read()) !== JSON.stringify({ revision: 7, quota: damagedQuota })) {
+  fail('冒烟失败：损坏的额度记录必须拒绝且原样保留。');
+}
+
 console.log(`built ${relative(root, packageDir)}`);
 console.log(`compiled modules ${modules.length}`);
 console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
 console.log(`rewritten require .ts -> .js ${rewritten}`);
-console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站`);
+console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量/坏记录均拒绝）`);
 console.log('note 部署前仍需在函数目录安装依赖（wx-server-sdk），并按 docs/logistics-tracking-adapter.md 的未验项核对真实联调。');

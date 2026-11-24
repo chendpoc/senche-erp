@@ -23,12 +23,13 @@ const PHOTO_RESERVE = 'reserveSamplePhoto';
 const PHOTO_FINALIZE = 'finalizeSamplePhoto';
 // 发码按需补齐：有码即返回且不写库，缺码才在自己那一段 CAS 里提交
 const SAMPLE_QR = 'getOrCreateSampleQr';
+const TRACKING_QUERY = 'queryTracking';
 const READS = new Set(['getSnapshot', 'getSample', 'resolveCode', 'getTarget', 'receiptResult', CREATE_READ, CREATE_REVIEW]);
-// 封存与发码列在 WRITES 只为通过动作白名单：两者自带 CAS 分支，不进入通用提交块
+// 封存、发码与物流查询列在 WRITES 只为通过动作白名单：三者自带 CAS 分支，不进入通用提交块
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
-  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', CREATE_SEAL, SAMPLE_QR,
+  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'updateType', CREATE_SEAL, SAMPLE_QR, TRACKING_QUERY,
 ]);
 const DETAIL_WRITE_ARITY = new Map([
   ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
@@ -351,6 +352,7 @@ function actualTarget(context) {
 
 function createHandler({ read, commit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
   imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
+  tracking = null, http = null, quotaStore = null,
   report = () => {}, target = actualTarget, env = process.env }) {
   if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
   const workspaceId = demoRelease
@@ -378,6 +380,46 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       !file.startsWith(root + 'incoming/') &&
       /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-zA-Z0-9]+$/.test(file.slice(root.length));
   };
+  // 物流查询的接线点：适配层、出站传输与配置从外部注入。缺任一项按「服务未开通」处理，
+  // 不猜默认值也不出站；凭据只从云函数进程环境变量读，客户端拿不到。
+  const trackingConfig = () => (tracking && typeof tracking.readTrackingConfig === 'function'
+    ? tracking.readTrackingConfig(env) : null);
+  const trackingReport = (stage, fields) => {
+    try { report(stage, fields); } catch { /* 诊断写入失败不影响查询结果 */ }
+  };
+  // 物流查询的判定：鉴权、可见范围、运单与票标识。出站前判定一次，回包前再用最新文档判定一次，
+  // 两处共用同一份规则，避免「前置通过、回包时已失权」这类时序各写一套。
+  function trackingTarget(data, identity, sampleId) {
+    const userId = data.members[identity];
+    const member = data.state.users.find((entry) => entry.id === userId);
+    if (!member?.active) {
+      return { error: { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库或已停用，请联系管理员' } };
+    }
+    // 与详情页同一可见规则：归档件只有管理员还能打开，不存在与无权同一文案
+    const sample = sampleOpen(data, sampleId, member);
+    if (!sample) return { error: { ok: false, code: 'REJECTED', message: '样品已归档或不存在' } };
+    // 寄样物流沿用详情页「寄样物流」标签的判定：只有管理员与寄样人自己看得到运单
+    const visible = member.role === 'admin' || (!sample.handoverPending && sample.ownerId === member.id);
+    if (!visible) return { error: { ok: false, code: 'REJECTED', message: '仅寄样人或管理员可查询该票物流' } };
+    const carrier = flatText(sample.carrier);
+    const trackingNo = flatText(sample.trackingNo).replace(/\s/g, '').toUpperCase();
+    if (!trackingNo) {
+      return { error: { ok: false, code: 'NO_TRACKING', message: tracking ? tracking.MESSAGES.NO_TRACKING : '未填写运单号' } };
+    }
+    // 同一包裹的两个样品共用一张票，所以租约按包裹而不是按样品
+    return { carrier, trackingNo, ticket: flatText(sample.parcelId) || carrier + '|' + trackingNo, userId };
+  }
+  // 客户端只看到白名单业务码与固定文案：供应商原始报文、原始原因不进回包。
+  async function runTrackingQuery(config, carrier, trackingNo) {
+    try {
+      const query = tracking.createTrackingService({ config, http, report: trackingReport });
+      const result = await query({ carrier, trackingNo });
+      return { ok: true, data: { ...result, statusLabel: tracking.LABELS[result.status] || tracking.LABELS.unknown } };
+    } catch (error) {
+      const code = (error && tracking.CODES[error.code]) || 'UPSTREAM_ERROR';
+      return { ok: false, code, message: tracking.MESSAGES[code], requestId: (error && error.requestId) || '' };
+    }
+  }
   return async function handle(event, context) {
     const { OPENID, APPID } = context;
     if (APPID !== APP_ID || !validOpenId(OPENID)) {
@@ -527,6 +569,70 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           // 并发首开只有一个提交能赢，输的一方重读后走「有码直接返回」分支
           if (!await commit(doc.revision, minted)) continue;
           return { ok: true, data: { payload: sampleQrPayload(token), created: true } };
+        }
+        // 物流查询：权限、可见范围、额度与同票租约都在占额度之前判定，拿到租约才出站。
+        // 被拒绝的分支一律零写入、零出站，不消耗供应商调用；额度写在自己的额度文档里。
+        if (action === TRACKING_QUERY) {
+          const sampleId = flatText(args[0]);
+          if (!isSampleId(sampleId)) return { ok: false, code: 'ACTION', message: '样品编号无效' };
+          const resolved = trackingTarget(data, identity, sampleId);
+          if (resolved.error) return resolved.error;
+          const { carrier, trackingNo, ticket } = resolved;
+          const config = trackingConfig();
+          if (!tracking || !http || !config) {
+            return { ok: false, code: 'PROVIDER_NOT_CONFIGURED', message: tracking ? tracking.MESSAGES.PROVIDER_NOT_CONFIGURED : '物流服务尚未开通' };
+          }
+          // 承运商与核验字段也必须在占额度之前判定：适配层同样会拒，但那已经消耗一次租约，
+          // 用户补齐信息后会被自己的租约挡半小时。映射复用适配层的表，不另立一张。
+          const match = tracking.resolveCarrier(config.provider, carrier);
+          if (!match) return { ok: false, code: 'UNSUPPORTED_CARRIER', message: tracking.MESSAGES.UNSUPPORTED_CARRIER };
+          // 页面还没有采集面单核验字段的授权与入口，先明确拒绝，不出站也不白花一次计费调用
+          if (match.verification) {
+            return { ok: false, code: 'VERIFICATION_REQUIRED', message: tracking.MESSAGES.VERIFICATION_REQUIRED };
+          }
+          // 额度落在独立的额度文档里，用该文档自己的 revision CAS 提交：一次放行只写这一份小文档，
+          // 不与仓库写入抢 CAS，也不占仓库文档 384 KiB 的容量。没有注入额度存储即按「未开通」处理。
+          if (!quotaStore) {
+            return { ok: false, code: 'PROVIDER_NOT_CONFIGURED', message: tracking.MESSAGES.PROVIDER_NOT_CONFIGURED };
+          }
+          const reservation = await tracking.reserveQuota({
+            store: quotaStore, ticket, member: resolved.userId, now: Date.now(), limits: tracking.readLimits(env),
+          });
+          if (!reservation.admitted) {
+            trackingReport('tracking_query', tracking.sanitizeDiagnostics({ outcome: reservation.reason, carrier, trackingNo }));
+            if (reservation.reason === 'RATE_LIMITED') {
+              return {
+                ok: false, code: 'RATE_LIMITED', message: tracking.MESSAGES.RATE_LIMITED,
+                retryAfterSeconds: reservation.retryAfterSeconds,
+              };
+            }
+            if (reservation.reason === 'PROVIDER_QUOTA') {
+              return { ok: false, code: 'PROVIDER_QUOTA', message: tracking.MESSAGES.PROVIDER_QUOTA };
+            }
+            if (reservation.reason === 'CAPACITY') {
+              return { ok: false, code: 'CAPACITY', message: '物流查询额度已达容量上限，请联系管理员' };
+            }
+            return { ok: false, code: 'LIMITER_UNAVAILABLE', message: tracking.MESSAGES.LIMITER_UNAVAILABLE };
+          }
+          const reply = await runTrackingQuery(config, carrier, trackingNo);
+          // 出站期间成员可能被停用、包裹被交接或换票：回包前按最新文档复核，失效结果一律丢弃。
+          // 额度已经在放行时用掉（可能已计费），不因丢弃结果而归还，否则重试即可免费打供应商。
+          let fresh;
+          try { fresh = await read(); }
+          catch { return { ok: false, code: 'UNAVAILABLE', message: '云仓库暂时不可用，请稍后重试' }; }
+          if (!fresh || !fresh.payload) {
+            return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库或已停用，请联系管理员' };
+          }
+          let rechecked;
+          try { rechecked = trackingTarget(JSON.parse(fresh.payload), identity, sampleId); }
+          catch { return { ok: false, code: 'UNAVAILABLE', message: '云仓库暂时不可用，请稍后重试' }; }
+          const changed = !rechecked.error &&
+            (rechecked.carrier !== carrier || rechecked.trackingNo !== trackingNo || rechecked.ticket !== ticket);
+          if (rechecked.error || changed) {
+            trackingReport('tracking_query', tracking.sanitizeDiagnostics({ outcome: 'STALE', carrier, trackingNo }));
+            return rechecked.error || { ok: false, code: 'REJECTED', message: '运单或权限已变更，请重新查询' };
+          }
+          return reply;
         }
         if (action === 'uploadImage') {
           if (directPhotoUpload) return { ok: false, code: 'IMAGE', message: '请重新进入页面后使用图片直传' };
