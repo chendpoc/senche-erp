@@ -1,1 +1,13 @@
-{ "navigationStyle": "default", "navigationBarTitleText": "签收入库", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black", "usingComponents": { "t-checkbox": "tdesign-miniprogram/checkbox/checkbox", "t-input": "tdesign-miniprogram/input/input", "t-textarea": "tdesign-miniprogram/textarea/textarea", "t-popup": "tdesign-miniprogram/popup/popup", "t-radio-group": "tdesign-miniprogram/radio-group/radio-group", "t-dialog": "tdesign-miniprogram/dialog/dialog", "t-tag": "tdesign-miniprogram/tag/tag" } }
+{
+  "navigationStyle": "default",
+  "navigationBarTitleText": "签收入库",
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black",
+  "usingComponents": {
+    "t-checkbox": "tdesign-miniprogram/checkbox/checkbox",
+    "t-textarea": "tdesign-miniprogram/textarea/textarea",
+    "t-popup": "tdesign-miniprogram/popup/popup",
+    "t-radio-group": "tdesign-miniprogram/radio-group/radio-group",
+    "t-stepper": "tdesign-miniprogram/stepper/stepper"
+  }
+}
