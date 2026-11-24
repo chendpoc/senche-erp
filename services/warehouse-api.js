@@ -174,7 +174,11 @@ async function draftKey(expected) {
 }
 api.getDraft = async (expected) => wx.getStorageSync(await draftKey(expected)) || null;
 api.saveDraft = async (form, expected) => wx.setStorageSync(await draftKey(expected), form);
-api.clearDraft = async (expected) => wx.removeStorageSync(await draftKey(expected));
+api.clearDraft = async (expected) => {
+  const key = await draftKey(expected);
+  try { wx.removeStorageSync(key); }
+  catch { throw Object.assign(new Error('无法清理本机草稿'), { code: 'DRAFT_STORAGE' }); }
+};
 
 // 未核实的建档请求单独存本机槽，不依赖联网 getSnapshot：按 AppID、环境、工作区、成员与已验证账号区分
 const PENDING_VERSION = 3;

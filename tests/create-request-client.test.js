@@ -1894,21 +1894,46 @@ test('a form cannot read, overwrite or clear a different account’s local draft
   await assert.rejects(h.api.getDraft(otherWorkspace), { code: 'SCOPE' });
 });
 
-test('switching account after a confirmed creation keeps the new account’s draft and skips the QR redirect', async () => {
+for (const offline of [false, true]) {
+  test(`account switch during draft cleanup preserves the other draft and blocks QR navigation (offline=${offline})`, async () => {
+    const h = await setup();
+    h.setOpenId(admin);
+    await h.api.saveDraft({ name: '保留管理员草稿' }, await h.api.getSnapshot());
+    h.setOpenId(buyer);
+    const page = h.page('sample-form');
+    await page.onLoad({});
+    fill(page, { name: '已登记后换账号', trackingNo: 'DRAFT-CLEANUP-SWITCH' });
+    chooseNewArchive(page);
+    const clear = h.api.clearDraft;
+    h.api.clearDraft = (expected) => {
+      h.setOpenId(admin);
+      h.online(!offline);
+      return clear(expected);
+    };
+    await page.submit();
+    assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'DRAFT-CLEANUP-SWITCH').length, 1);
+    assert.deepEqual(h.navigations, []);
+    assert.equal(page.data.stale, true);
+    assert.match(page.data.error, /样品已保存/);
+    h.online(true);
+    assert.deepEqual(await h.api.getDraft(), { name: '保留管理员草稿' });
+  });
+}
+
+test('a local draft deletion failure still opens the QR after ownership has been verified', async () => {
   const h = await setup();
-  h.setOpenId(admin);
-  await h.api.saveDraft({ name: '保留管理员草稿' }, await h.api.getSnapshot());
-  h.setOpenId(buyer);
   const page = h.page('sample-form');
   await page.onLoad({});
-  fill(page, { name: '已登记后换账号', trackingNo: 'DRAFT-CLEANUP-SWITCH' });
+  fill(page, { name: '已验身份的本地清理失败', trackingNo: 'DRAFT-DELETE-LOCAL' });
   chooseNewArchive(page);
-  const clear = h.api.clearDraft;
-  h.api.clearDraft = (expected) => { h.setOpenId(admin); return clear(expected); };
+  const remove = global.wx.removeStorageSync;
+  global.wx.removeStorageSync = (key) => {
+    if (key.startsWith('senche.cloud.draft.')) throw Error('local storage failure');
+    return remove(key);
+  };
   await page.submit();
-  assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'DRAFT-CLEANUP-SWITCH').length, 1);
-  assert.deepEqual(h.navigations, []);
-  assert.equal(page.data.stale, true);
-  assert.match(page.data.error, /样品已保存/);
-  assert.deepEqual(await h.api.getDraft(), { name: '保留管理员草稿' });
+  const saved = h.state().samples.find((row) => row.trackingNo === 'DRAFT-DELETE-LOCAL');
+  assert.ok(saved);
+  assert.deepEqual(h.navigations, [`/pages/sample-detail/index?id=${saved.id}&saved=created`]);
+  assert.equal(page.data.stale, false);
 });

@@ -204,9 +204,12 @@ async function openSaved(page, id, wasNew) {
     try { await api.clearDraft(page.data); }
     catch (error) {
       if (!pageAlive(page)) return;
-      if (['SCOPE', 'MEMBERSHIP', 'IDENTITY'].includes(error?.code)) {
+      // 只有已核对同一归属后的本机删除失败，才可继续打开新样品。
+      if (error?.code !== 'DRAFT_STORAGE') {
         page.setData({ stale: true });
-        pageError(page, '样品已保存，当前身份或工作区已变化，请重新进入样品库');
+        page.dirty = false;
+        wx.disableAlertBeforeUnload();
+        pageError(page, '样品已保存，当前账号或工作区无法核实，请重新进入样品库查看');
         return;
       }
       pageToast(page, '样品已保存，旧草稿未能清理');
