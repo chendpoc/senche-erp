@@ -21,6 +21,8 @@
   --td-navbar-title-font-weight: 600;
 }
 .buyer-library {
+  display: flex;
+  flex-direction: column;
   background: #f3f3f3;
   min-height: calc(100vh - 96px);
   padding: 0 0 calc(128rpx + env(safe-area-inset-bottom));
@@ -138,27 +140,24 @@
   padding-bottom: 16rpx;
 }
 .buyer-applied .buyer-button { min-height: 60rpx; }
+.buyer-results-empty { display: flex; flex: 1; flex-direction: column; }
 .buyer-empty {
   align-items: center;
   color: #777;
   display: flex;
   flex-direction: column;
-  min-height: 52vh;
+  flex: 1;
+  min-height: 330rpx;
   justify-content: center;
   text-align: center;
 }
-.buyer-empty .empty-title { color: #181818; font-size: 28rpx; margin: 24rpx 0 10rpx; }
-.buyer-empty-summary { color: #737373; font-size: 24rpx; line-height: 1.6; max-width: 560rpx; overflow-wrap: anywhere; margin: 0 0 30rpx; }
-.buyer-empty-icon {
-  align-items: center;
-  background: #fafafa;
-  border: 1rpx solid #e0e0e0;
-  border-radius: 50%;
-  display: flex;
-  height: 144rpx;
-  justify-content: center;
-  width: 144rpx;
+.buyer-empty .empty-title { color: #181818; font-size: 30rpx; font-weight: 600; margin: 40rpx 0 12rpx; }
+.buyer-empty .buyer-empty-reset {
+  align-items: center; background: #fff; border: 1px solid #0052d9; border-radius: 8rpx; color: #0052d9;
+  display: flex; font-size: 26rpx; gap: 10rpx; justify-content: center; min-height: 72rpx; padding: 0 36rpx;
 }
+.buyer-empty-summary { color: #737373; font-size: 24rpx; line-height: 1.6; max-width: 560rpx; overflow-wrap: anywhere; margin: 0 0 30rpx; }
+.buyer-empty-icon { height: 150rpx; width: 150rpx; }
 .buyer-footer {
   align-items: center;
   background: #fff;
@@ -220,19 +219,52 @@
   font-size: 23rpx; line-height: 1.55; overflow-wrap: anywhere;
 }
 .buyer-category-path .current { background: #0052d9; color: #fff; }
-.buyer-category-columns { display: flex; height: 47vh; }
-.buyer-category-parents { background: #f4f4f4; width: 38%; }
-.buyer-category-children { flex: 1; min-width: 0; background: #fff; }
+.buyer-category-columns { display: flex; height: 42vh; }
+.buyer-category-column { background: #f4f4f4; flex: 1; min-width: 0; width: 0; }
+.buyer-category-column:nth-child(2) { background: #fafafa; }
+.buyer-category-column:last-child { background: #fff; }
 .buyer-category-columns .buyer-category-option {
   align-items: center; box-sizing: border-box; display: flex; font-size: 27rpx;
   gap: 10rpx; justify-content: space-between; line-height: 1.4; min-height: 82rpx;
   padding: 18rpx 24rpx; text-align: left; width: 100%;
 }
 .buyer-category-columns .buyer-category-selected { color: #0052d9; font-weight: 600; }
-.buyer-category-parents .buyer-category-selected { background: #fff; box-shadow: inset 5rpx 0 #0052d9; }
-.buyer-category-children .buyer-category-selected { background: #edf3ff; }
+.buyer-category-column .buyer-category-selected { background: #fff; box-shadow: inset 5rpx 0 #0052d9; }
+.buyer-category-column:last-child .buyer-category-selected { background: #edf3ff; box-shadow: none; }
 .buyer-category-prompt { padding: 26rpx 24rpx; font-size: 24rpx; color: #737373; }
 
 .global-audit { box-sizing: border-box; height: 85vh; overflow-y: auto; background: white; padding: 0 26rpx calc(20rpx + env(safe-area-inset-bottom)); }
 .global-audit-title { position: sticky; top: 0; z-index: 1; background: white; border-bottom: 1rpx solid #eee; font-size: 34rpx; font-weight: 600; display: flex; align-items: center; justify-content: space-between; padding: 14rpx 0; margin-bottom: 15rpx; }
 .global-audit-close { font-size: 26rpx; color: #0052d9; padding: 8rpx; font-weight: 400; }
+
+.sample-page.membership-entry {
+  align-items: center;
+  background: #fff;
+  display: flex;
+  justify-content: center;
+  min-height: calc(100vh - var(--td-navbar-height, 48px) - var(--td-statusbar-height, 20px));
+  padding: 0 64rpx env(safe-area-inset-bottom);
+}
+.membership-entry-content { color: #161616; text-align: center; width: 100%; }
+.membership-entry-title { font-size: 38rpx; font-weight: 600; }
+.membership-entry-hint { color: #777; font-size: 26rpx; margin: 18rpx 0 68rpx; }
+.membership-entry-primary {
+  align-items: center;
+  background: #07c160;
+  border-radius: 8rpx;
+  color: #fff;
+  display: flex;
+  font-size: 30rpx;
+  font-weight: 600;
+  gap: 14rpx;
+  justify-content: center;
+  min-height: 92rpx;
+}
+.membership-entry-retry {
+  background: transparent;
+  color: #555;
+  font-size: 24rpx;
+  line-height: 72rpx;
+  margin-top: 8rpx;
+}
+.membership-entry-content button::after { border: 0; }
