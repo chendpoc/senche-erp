@@ -2007,3 +2007,71 @@ test('buyer replay refuses confidential values, publishing and unproven attachme
     h.api.clearPendingCreate(slot.scope,slot.requestId);
   }
 });
+
+test('运单扫码只回填当前可编辑表单；取消、错码与相机异常保留手输值', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  const type = (value) => p.input({ currentTarget: { dataset: { field: 'trackingNo' } }, detail: { value } });
+  type('MANUAL-7');
+  p.dirty = false;
+  global.wx.scanCode = ({ fail }) => fail({ errMsg: 'scanCode:fail cancel' });
+  const count = h.notifications.length;
+  await p.scanTrackingNo();
+  assert.equal(h.notifications.length, count);
+  assert.equal(p.data.form.trackingNo, 'MANUAL-7');
+  for (const result of ['', 'senche://sample/1234', '中文内容', '1'.repeat(41)]) {
+    global.wx.scanCode = ({ success }) => success({ result });
+    await p.scanTrackingNo();
+    assert.match(h.notifications.at(-1), /未识别到运单号/);
+    assert.equal(p.data.form.trackingNo, 'MANUAL-7');
+  }
+  global.wx.scanCode = ({ fail }) => fail({ errMsg: 'scanCode:fail camera permission denied' });
+  await p.scanTrackingNo();
+  assert.match(h.notifications.at(-1), /扫码失败/);
+  assert.equal(p.data.form.trackingNo, 'MANUAL-7');
+  assert.equal(p.dirty, false);
+  global.wx.scanCode = ({ success, scanType }) => {
+    assert.deepEqual(scanType, ['barCode', 'qrCode']);
+    success({ result: ' sf 01234000 ' });
+  };
+  await p.scanTrackingNo();
+  assert.equal(p.data.form.trackingNo, 'SF01234000');
+  assert.equal(p.dirty, true);
+  type('MANUAL-8');
+  assert.equal(p.data.form.trackingNo, 'MANUAL-8');
+});
+
+test('运单扫码返回时核验会话，不覆盖更新的手填值或写入锁定字段', async () => {
+  const h = await setup();
+  const p = h.page('sample-form');
+  await p.onLoad({});
+  let finish;
+  let opened = 0;
+  global.wx.scanCode = ({ success }) => { opened++; finish = () => success({ result: 'YT00123' }); };
+  const first = p.scanTrackingNo();
+  await p.scanTrackingNo();
+  assert.equal(opened, 1);
+  p.setData({ 'form.trackingNo': 'MANUAL-2' });
+  finish();
+  await first;
+  assert.equal(p.data.form.trackingNo, 'MANUAL-2');
+  const returning = p.scanTrackingNo();
+  p.onHide();
+  finish();
+  await Promise.resolve();
+  assert.equal(p.data.form.trackingNo, 'MANUAL-2');
+  await p.onShow();
+  await returning;
+  assert.equal(p.data.form.trackingNo, 'YT00123');
+  p.setData({ 'form.trackingNo': 'KEEP-4' });
+  const stale = p.scanTrackingNo();
+  p.setData({ user: { ...p.data.user, id: 'someone-else' } });
+  finish();
+  await stale;
+  assert.equal(p.data.form.trackingNo, 'KEEP-4');
+  p.setData({ 'form.trackingNo': 'KEEP-5', locked: true });
+  await p.scanTrackingNo();
+  assert.equal(opened, 3);
+  assert.equal(p.data.form.trackingNo, 'KEEP-5');
+});

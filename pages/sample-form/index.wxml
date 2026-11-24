@@ -339,14 +339,29 @@
       </view>
       <view class="field">
         <text class="field-label">快递单号<text class="required">*</text></text>
-        <input
-          disabled="{{locked}}"
-          data-field="trackingNo"
-          value="{{form.trackingNo}}"
-          bindinput="input"
-          placeholder="填写寄样快递单号"
-          maxlength="40"
-        />
+        <view class="tracking-input">
+          <input
+            disabled="{{locked}}"
+            data-field="trackingNo"
+            value="{{form.trackingNo}}"
+            bindinput="input"
+            placeholder="填写寄样快递单号"
+            maxlength="40"
+          />
+          <button
+            wx:if="{{!locked}}"
+            class="tracking-scan"
+            aria-label="扫码识别单号"
+            disabled="{{scanningTracking || selectingSheet || saving}}"
+            bindtap="scanTrackingNo"
+          >
+            <t-icon
+              name="scan"
+              size="22"
+              color="#0052d9"
+            />
+          </button>
+        </view>
       </view>
     </view>
     <view
