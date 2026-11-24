@@ -688,11 +688,19 @@
   visible="{{logsVisible}}"
   placement="bottom"
   bind:visible-change="closeLogs"
-  close-btn
 >
-  <view class="popup-body">
-    <view class="popup-title">操作记录</view>
+  <view class="global-audit">
+    <view class="global-audit-title">
+      <text>{{user.role === 'admin' ? '操作日志' : '我的操作记录'}}</text>
+      <text
+        aria-role="button"
+        aria-label="关闭日志"
+        class="global-audit-close"
+        bindtap="closeLogs"
+      >关闭</text>
+    </view>
     <audit-log
+      id="global-audit"
       wx:if="{{logsVisible}}"
       rows="{{logs}}"
       filterable="{{user.role === 'admin'}}"
