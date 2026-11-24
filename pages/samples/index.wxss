@@ -233,6 +233,10 @@
 .buyer-category-column:last-child .buyer-category-selected { background: #edf3ff; box-shadow: none; }
 .buyer-category-prompt { padding: 26rpx 24rpx; font-size: 24rpx; color: #737373; }
 
+.global-audit { box-sizing: border-box; height: 85vh; overflow-y: auto; background: white; padding: 0 26rpx calc(20rpx + env(safe-area-inset-bottom)); }
+.global-audit-title { position: sticky; top: 0; z-index: 1; background: white; border-bottom: 1rpx solid #eee; font-size: 34rpx; font-weight: 600; display: flex; align-items: center; justify-content: space-between; padding: 14rpx 0; margin-bottom: 15rpx; }
+.global-audit-close { font-size: 26rpx; color: #0052d9; padding: 8rpx; font-weight: 400; }
+
 .sample-page.membership-entry {
   align-items: center;
   background: #fff;
