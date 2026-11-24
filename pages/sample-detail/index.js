@@ -119,6 +119,13 @@ Page(guardPage({
       toast('已记录寄出');
     });
   },
+  addSampleNote() {
+    return this.withWrite(async () => {
+      if (!this.data.sample?.canEdit || this.data.sample.deleted) return;
+      const note = await prompt('记录样品进展', '填写本次跟进情况，最多 500 字');
+      if (note && !this.unloaded) await this.sendDetailOperation('addSampleNote', [this.id, note], '进展已记录');
+    });
+  },
   remove() {
     return this.withWrite(async () => {
       const { name, code } = this.data.sample;

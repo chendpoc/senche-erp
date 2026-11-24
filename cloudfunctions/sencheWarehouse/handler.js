@@ -28,11 +28,11 @@ const READS = new Set(['getSampleSheet', 'getSnapshot', 'getSample', 'resolveCod
 // 封存、发码与物流查询列在 WRITES 只为通过动作白名单：三者自带 CAS 分支，不进入通用提交块
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
-  'openException', 'addExceptionNote', 'resolveException', 'openUnclaimedParcel',
+  'openException', 'addExceptionNote', 'addSampleNote', 'resolveException', 'openUnclaimedParcel',
   'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'updateType', 'setSensitiveLock', 'maintainCategory', CREATE_SEAL, SAMPLE_QR, TRACKING_QUERY,
 ]);
 const DETAIL_WRITE_ARITY = new Map([
-  ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
+  ['addSampleNote', 2], ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
   ['receiveLateArrival', 2], ['shelveLateUnit', 3], ['correctLateUnit', 4],
 ]);
 const memberKey = (openId) => createHash('sha256').update(openId).digest('hex');
@@ -790,6 +790,9 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const writeScope = () => memberKey(JSON.stringify([target(context), APPID, identity, userId]));
         const arity = DETAIL_WRITE_ARITY.get(action);
         const detailOperationId = arity === undefined ? undefined : args[arity];
+        if (action === 'addSampleNote' && (detailOperationId === undefined || args[arity + 1] !== writeScope())) {
+          return { ok: false, code: 'SCOPE', message: '请重新打开样品后提交跟进' };
+        }
         let detailReceiptKey;
         let detailDigest;
         if (detailOperationId !== undefined) {

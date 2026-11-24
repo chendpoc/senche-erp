@@ -954,3 +954,29 @@ test('pausing sensitive viewing masks existing grants, never grants buyers, and 
   const audit = (await h.run(admin, 'getSnapshot')).logs.filter(log => log.objectId === 'sensitive-lock');
   assert.equal(audit.length, 2);
 });
+
+test('sample progress notes are scoped, retry-safe, retained on archive and only visible in authorized history', async () => {
+  const { h, sample } = await seed(2);
+  await h.run(admin, 'addUser', { name: '同事', role: 'buyer', openId: buyer2 });
+  const get = who => h.run(who, 'getSample', sample.id);
+  const scope = (await get(buyer)).detailScope;
+  const key = 'detail-progress-20261125';
+  const note = '收到封样实物，包装检查完成';
+  const write = (who, value, op, target) => h.raw(who, 'addSampleNote', [sample.id, value, op, target]);
+  assert.equal((await write(buyer2, note, key, (await get(buyer2)).detailScope)).ok, false);
+  assert.equal((await write(buyer, note, key, 'stale')).code, 'SCOPE');
+  assert.equal((await write(buyer, 'x'.repeat(501), key, scope)).ok, false);
+  assert.equal((await write(buyer, note, key, scope)).ok, true);
+  assert.equal((await write(buyer, note, key, scope)).ok, true);
+  assert.equal((await write(buyer, '其他事件', key, scope)).code, 'CONFLICT');
+  const notes = (await get(admin)).logs.filter(event => event.action === '样品进展');
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].detail, note);
+  assert.ok(notes[0].actorId && notes[0].time);
+  assert.equal(JSON.stringify(await get(buyer2)).includes(note), false);
+  assert.equal(JSON.stringify(await h.run(buyer2, 'getSnapshot')).includes(note), false);
+  await h.run(admin, 'deleteSample', sample.id);
+  const history = await get(admin);
+  assert.ok(history.logs.some(event => event.id === notes[0].id));
+  assert.equal((await write(admin, note, 'detail-after-archive-2026', history.detailScope)).ok, false);
+});
