@@ -32,7 +32,7 @@ input { background:white; border-radius:8rpx; font-size:28rpx; margin-bottom:12r
 .object { flex-wrap: wrap; padding: 18rpx; border-radius: 8rpx; background: #f6f7f9; }
 .pair { padding: 16rpx 4rpx; border-bottom: 1rpx solid #eee; }
 .pair > text:first-child { flex: none; color: #666; }
-.pair > :last-child { text-align: right; }
+.pair > text:last-child, .pair > view:last-child { text-align: right; }
 .old { color: #6b6b6b; }
 .new { background: #edf3ff; border-radius: 4rpx; padding: 2rpx 8rpx; }
 .acknowledge { width: 100%; color: white; background: #0052d9; border-radius: 8rpx; padding: 18rpx; }

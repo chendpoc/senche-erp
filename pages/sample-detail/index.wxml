@@ -51,7 +51,10 @@
         >{{sample.code}}</text>
       </view>
     </view>
-    <view class="detail-links">
+    <view
+      wx:if="{{tab === 'archive'}}"
+      class="detail-links"
+    >
       <view
         class="detail-link"
         bind:tap="openCode"
@@ -89,7 +92,7 @@
       </view>
     </view>
     <navigator
-      wx:if="{{user.role === 'admin' && user.sampleExport && !sample.deleted}}"
+      wx:if="{{tab === 'archive' && user.role === 'admin' && user.sampleExport && !sample.deleted}}"
       class="panel menu-row link"
       url="/pages/sample-export/index?id={{sample.id}}"
     >导出本条样品</navigator>
@@ -507,7 +510,7 @@
     </block>
     <view
       wx:if="{{tab === 'history'}}"
-      class="footer-actions"
+      class="footer-actions history-return"
     >
       <t-button
         block
