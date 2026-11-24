@@ -39,16 +39,16 @@ Page(guardPage({
     if (sample.receipt) timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐', text: `${sample.receipt.receiver} · 实收 ${sample.receipt.quantity} 件 · ${sample.shelfName}`, time: sample.receipt.receivedAt });
     if (sample.status !== 'pending') {
       timeline.push({ title: sample.settled ? '核收已结清' : (sample.receipt ? '已部分入库' : '运输中'), text: sample.settled ? ('累计实收 ' + sample.receivedQuantity + ' 件，历史差额 ' + sample.historicalGap + ' 件') : ('仍待管理员核收 ' + sample.remainingQuantity + ' 件'), time: sample.receipt ? sample.receipt.receivedAt : '' });
-      timeline.push({ title: '已寄出', text: `${sample.carrier}已揽收`, time: sample.shippedAt });
+      timeline.push({ title: '已寄出', text: '已在仓库确认寄出', time: sample.shippedAt });
     }
-    timeline.push({ title: '待寄出', text: `${sample.ownerName}已填报寄样信息`, time: sample.createdAt });
+    timeline.push({ title: '待寄出', text: sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息', time: sample.createdAt });
     // 清掉不属于当次运单的旧回包后再渲染，避免旧轨迹跟新运单同屏
     this.settleTracking(sample);
     const stockShelves = [...new Set(result.units.filter((unit) => unit.status === 'stored').map((unit) => unit.shelfName).filter(Boolean))];
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, error: '', timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    this.setData({ ...result, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
       await this.openCode();
@@ -109,8 +109,9 @@ Page(guardPage({
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
   ship() {
     return this.withWrite(async () => {
-      const { carrier, trackingNo } = this.data.sample;
-      if (!await confirm('确认样品已寄出', carrier + ' ' + trackingNo, '确认寄出') || this.unloaded) return;
+      const { name, code, quantity, carrier, trackingNo } = this.data.sample;
+      const summary = `${name}（${code}） · ${quantity} 件\n${carrier} ${trackingNo}`;
+      if (!await confirm('确认样品已寄出', summary, '确认寄出') || this.unloaded) return;
       await api.shipSample(this.id);
       if (this.unloaded) return;
       await this.refresh();
@@ -120,9 +121,10 @@ Page(guardPage({
   },
   remove() {
     return this.withWrite(async () => {
-      if (!await confirm('归档样品', '归档后保留库存、待办和操作记录。', '归档') || this.unloaded) return;
+      const { name, code } = this.data.sample;
+      if (!await confirm('归档样品', `${name}（${code}）\n归档后保留库存、待办和操作记录。`, '归档') || this.unloaded) return;
       await api.deleteSample(this.id);
-      if (!this.unloaded) wx.reLaunch({ url: '/pages/samples/index' });
+      if (!this.unloaded) backToList();
     });
   },
   toggleUnit(e) { const id = e.currentTarget.dataset.id; this.setData({units:this.data.units.map((u) => ({...u,selected:u.id === id ? !u.selected : u.selected}))}); },

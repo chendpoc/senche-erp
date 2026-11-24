@@ -7,7 +7,8 @@ test('runtime status and warehouse calls use the same AppID, environment and fun
   const warehousePath = require.resolve('../services/warehouse-api');
   const config = require(configPath);
   const original = { ...config };
-  Object.assign(config, { envId: 'isolated-test-env', functionName: 'sencheWarehouseE2E' });
+  delete config.sourceSha;
+  Object.assign(config, { envId: 'isolated-test-env', functionName: 'sencheWarehouseE2E', mode: 'production' });
   delete require.cache[cloudbasePath];
   delete require.cache[warehousePath];
 
@@ -20,9 +21,10 @@ test('runtime status and warehouse calls use the same AppID, environment and fun
         return { result: { ok: true, data: {} } };
       },
     },
-    getAccountInfoSync() { return { miniProgram: { appId: config.appId } }; },
+    getAccountInfoSync() { return { miniProgram: { appId: config.appId, envVersion: 'release' } }; },
   };
   t.after(() => {
+    for (const key of Object.keys(config)) delete config[key];
     Object.assign(config, original);
     delete global.wx;
     delete require.cache[cloudbasePath];

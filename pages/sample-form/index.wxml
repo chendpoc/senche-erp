@@ -84,21 +84,17 @@
       </view>
       <view class="field">
         <text class="field-label">样品分类<text class="required">*</text></text>
-        <picker
-          mode="multiSelector"
-          range="{{categoryRanges}}"
-          value="{{categoryIndexes}}"
-          bindcolumnchange="categoryColumn"
-          bindchange="categoryChange"
+        <view
+          class="picker-value"
+          role="button"
+          bind:tap="openCategoryPicker"
         >
-          <view class="picker-value">
-            <text class="{{form.category.length ? '' : 'placeholder'}}">{{form.category.length ? form.category[0] + ' / ' + form.category[1] : '选择一级 / 二级分类'}}</text>
-            <t-icon
-              name="chevron-right"
-              size="18"
-            />
-          </view>
-        </picker>
+          <text class="{{categoryLabel ? '' : 'placeholder'}}">{{categoryLabel || '选择样品分类'}}</text>
+          <t-icon
+            name="chevron-right"
+            size="18"
+          />
+        </view>
       </view>
       <view class="field">
         <text class="field-label">寄样数量<text class="required">*</text></text>
