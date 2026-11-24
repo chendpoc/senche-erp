@@ -832,11 +832,39 @@ test('an information sheet is bound to its creator and target, opens only after 
   assert.equal((await h.run(admin, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
   assert.equal((await h.raw(buyer, 'saveSample', [{sheetChange:{op:'visibility',visibility:'public'}},created.id])).ok,false);
   await h.run(admin, 'saveSample', { sheetChange: { op: 'visibility', visibility: 'public' } }, created.id);
+  const detail = await h.run(admin, 'getSample', created.id);
+  const changes = detail.logs.flatMap(row => row.changes || []).filter(row => row.field === '商品信息表');
+  assert.deepEqual(changes.map(row => [row.before,row.after]), [['保密原件','公开规格表'],['','保密原件']]);
+  assert.equal(JSON.stringify(changes).includes(grant.fileId), false);
+  assert.equal(JSON.stringify(changes).includes(grant.name), false);
+  const buyerDetails = await h.run(buyer, 'getSample', created.id);
+  assert.equal(buyerDetails.logs.some(row => row.changes?.some(change => change.field === '商品信息表')), false);
+  const replacement = await h.run(admin, 'uploadSampleSheet', '新规格.pdf', contents, request, created.id, (await h.run(admin, 'getSnapshot')).workspace);
+  await h.run(admin, 'saveSample', { sheetChange: { op:'replace', ...replacement, visibility:'public' } }, created.id);
+  const revised = (await h.run(buyer, 'getSample', created.id)).logs.find(row => row.changes?.some(change => change.field === '商品信息表'));
+  assert.deepEqual(revised.changes, [{field:'商品信息表', before:'公开规格表', after:'已替换 · 公开规格表'}]);
+
   assert.equal((await h.run(buyer, 'getSampleSheet', created.id)).url, 'https://test.invalid/preview');
   h.patch(data => { data.state.users.find(u => u.id === snap.user.id).active = false; });
   assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
   await h.run(admin, 'saveSample', { sheetChange: { op: 'remove' } }, created.id);
   assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);
+});
+
+test('a camera result has an independent idempotent audit command; resolving the sample token stays read only', async () => {
+  const {h,sample,member} = await qrWorld();
+  const {payload} = await h.run(buyer,'getOrCreateSampleQr',sample.id);
+  const before = h.doc().revision;
+  const resolved = await h.run(buyer,'resolveCode',payload);
+  assert.equal(h.doc().revision,before);
+  const args = [resolved.kind,resolved.sampleId,member.id,'scan-20261125-000001'];
+  await Promise.all([h.run(buyer,'recordCameraScan',...args), h.run(buyer,'recordCameraScan',...args)]);
+  const audit = (await h.run(admin,'getSnapshot')).logs.filter((x) => x.detail === '相机识别');
+  assert.equal(audit.length,1);
+  assert.equal(audit[0].actorId,member.id);
+  assert.equal(audit[0].sampleCode,sample.code);
+  assert.ok(!JSON.stringify(audit).includes(payload));
+  assert.equal((await h.raw(unknown,'recordCameraScan',args)).code,'MEMBERSHIP');
 });
 
 test('categories use stable IDs across hierarchy changes, guard in-use nodes and preserve historical names', async () => {

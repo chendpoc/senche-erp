@@ -53,6 +53,7 @@ function harness(t, read) {
     stopPullDownRefresh: () => { refreshEnds += 1; },
   };
   t.mock.method(warehouse, 'getSnapshot', read);
+  const audit = t.mock.method(warehouse, 'recordCameraScan', async () => ({}));
   t.after(() => {
     global.Page = oldPage;
     global.wx = oldWx;
@@ -65,7 +66,7 @@ function harness(t, read) {
     setData(values) { Object.assign(this.data, structuredClone(values)); },
   };
   page.onLoad();
-  return { page, navigations, toasts, camera: () => camera, refreshEnds: () => refreshEnds };
+  return { page, navigations, toasts, audit, camera: () => camera, refreshEnds: () => refreshEnds };
 }
 
 test('quick search uses signed thumbnails and ignores stale image errors after refreshing', async (t) => {
@@ -229,7 +230,7 @@ test('scan rejects inaccessible records and ignores the response after leaving t
 });
 
 test('camera and manual sample QR open the authorized sample outside the snapshot and filters', async (t) => {
-  const { page, navigations, toasts, camera } = harness(t, async () => fixture());
+  const { page, navigations, toasts, audit, camera } = harness(t, async () => fixture());
   const resolveCode = t.mock.method(warehouse, 'resolveCode', async () => ({ kind: 'sample', sampleId: 'new/4?x=y' }));
   await page.onShow();
   page.onKeywordChange(select('no results'));
@@ -243,6 +244,8 @@ test('camera and manual sample QR open the authorized sample outside the snapsho
   await page.submitManual();
 
   assert.deepEqual(resolveCode.mock.calls.map(({ arguments: args }) => args), [[SAMPLE_QR], [SAMPLE_QR]]);
+  assert.equal(audit.mock.callCount(), 1);
+  assert.deepEqual(audit.mock.calls[0].arguments.slice(0, 3), ['sample','new/4?x=y',page._scope.user.id]);
   assert.deepEqual(navigations, [
     '/pages/sample-detail/index?id=new%2F4%3Fx%3Dy',
     '/pages/sample-detail/index?id=new%2F4%3Fx%3Dy',
@@ -378,4 +381,16 @@ test('return refresh preserves current filters for the same identity and discard
   await prior;
   assert.deepEqual(ids(page), ['s/1?x=y', '2', '3']);
   assert.equal(page.data.isFiltered, false);
+});
+
+test('camera scan waits for audit confirmation and keeps a failed record out of the detail path', async (t) => {
+  const {page,audit,camera,navigations,toasts} = harness(t,async () => fixture());
+  t.mock.method(warehouse,'resolveCode',async () => ({kind:'sample',sampleId:'s/1?x=y'}));
+  audit.mock.mockImplementation(async () => { throw new Error('未确认'); });
+  await page.onShow();
+  page.scanCode();
+  await camera().success({result:SAMPLE_QR});
+  assert.deepEqual(navigations,[]);
+  assert.deepEqual(toasts,['扫码记录未确认，请重新扫码']);
+  assert.equal(page.data.scanPending,false);
 });

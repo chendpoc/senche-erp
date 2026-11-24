@@ -484,19 +484,8 @@
       </view>
     </block>
     <block wx:else>
-      <view class="muted history-note">共 {{logs.length}} 条记录</view>
       <view class="panel">
-        <view class="timeline">
-          <view
-            wx:for="{{logs}}"
-            wx:key="id"
-            class="timeline-item"
-          >
-            <view class="timeline-title">{{item.action}}</view>
-            <view class="muted">{{item.detail}}</view>
-            <view class="muted small">{{item.actor}} · {{item.time}}</view>
-          </view>
-        </view>
+        <audit-log rows="{{logs}}" />
       </view>
     </block>
     <view class="footer-actions">
