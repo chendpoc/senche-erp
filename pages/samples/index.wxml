@@ -1,4 +1,82 @@
-<view class="sample-page">
+<template name="library-tools">
+  <view class="overview">
+    <view class="overview-main">
+      <text class="overview-number">{{counts.total}}</text>
+      <text class="muted">件样品档案</text>
+    </view>
+    <view class="overview-side">
+      <view
+        bindtap="showStatus"
+        data-status="transit"
+      ><text class="dot blue-dot"></text>运输中 <text class="count">{{counts.transit}}</text><t-icon
+          name="chevron-right"
+          size="16"
+        /></view>
+      <view
+        bindtap="showStatus"
+        data-status="stored"
+      ><text class="dot green-dot"></text>已入库 <text class="count">{{counts.stored}}</text><t-icon
+          name="chevron-right"
+          size="16"
+        /></view>
+    </view>
+  </view>
+  <view class="panel">
+    <view class="row between">
+      <text>类型合集库存</text>
+      <text
+        class="link"
+        bindtap="findCode"
+      >编号查询</text>
+    </view>
+    <view
+      wx:for="{{types}}"
+      wx:key="id"
+      class="menu-row"
+    >
+      <view class="grow">{{item.name}}<view class="muted small">{{item.code}}{{item.spec ? ' · ' + item.spec : ' · 规格未登记'}}{{item.archived ? ' · 已归档' : (item.shared === false ? ' · 仅历史归属，未开放共享' : '')}}</view></view>
+      <text>{{item.stockQuantity}} 件在库</text>
+    </view>
+  </view>
+  <view class="section-title">下一步待办</view>
+  <view class="panel">
+    <view
+      wx:for="{{tasks}}"
+      wx:key="id"
+      class="menu-row"
+      data-id="{{item.id}}"
+      bindtap="taskOpen"
+    >
+      <view class="grow">{{item.title}}<view class="muted small">{{item.reason}} · {{item.assigneeName}}</view></view>
+      <t-icon
+        name="chevron-right"
+        size="18"
+      />
+    </view>
+    <text
+      wx:if="{{!tasks.length}}"
+      class="muted"
+    >暂无待办</text>
+  </view>
+</template>
+<t-navbar
+  class="samples-navbar {{user.role === 'buyer' && tab === 'library' ? 'buyer-navbar' : ''}}"
+  title="{{user.role === 'buyer' && tab === 'library' ? '样品库' : '样品仓储'}}"
+>
+  <button
+    wx:if="{{user.role === 'buyer' && tab === 'library'}}"
+    slot="left"
+    class="buyer-scan buyer-button"
+    bindtap="openScan"
+    aria-label="扫码查询"
+  >
+    <t-icon
+      name="scan"
+      size="22"
+    />
+  </button>
+</t-navbar>
+<view class="sample-page {{user.role === 'buyer' && tab === 'library' ? 'buyer-library' : ''}}">
   <view
     wx:if="{{loading}}"
     class="loading"
@@ -19,7 +97,116 @@
     >申请加入 / 查看状态</t-button>
   </view>
   <block wx:else>
-    <block wx:if="{{tab === 'library'}}">
+    <block wx:if="{{user.role === 'buyer' && tab === 'library'}}">
+      <view class="buyer-filters">
+        <t-search
+          value="{{keyword}}"
+          placeholder="搜索样品名称或编号"
+          bind:change="search"
+          clearable
+        />
+        <view class="buyer-filter-row">
+          <button
+            class="buyer-button buyer-filter {{categoryIndex ? 'buyer-filter-active' : ''}}"
+            bindtap="openCategories"
+          >
+            <text class="buyer-filter-label">{{categoryLabel}}</text>
+            <t-icon
+              name="chevron-down"
+              size="12"
+            />
+          </button>
+          <picker
+            range="{{statuses}}"
+            range-key="label"
+            value="{{statusIndex}}"
+            bindchange="pickStatus"
+            aria-label="筛选样品状态"
+          >
+            <view class="buyer-filter {{status ? 'buyer-filter-active' : ''}}">
+              <text>{{status ? '状态：' + statuses[statusIndex].label : '全部状态'}}</text>
+              <t-icon
+                name="chevron-down"
+                size="12"
+              />
+            </view>
+          </picker>
+          <button
+            class="buyer-button buyer-filter buyer-mine {{onlyMine ? 'link' : ''}}"
+            bindtap="toggleMine"
+            aria-label="{{onlyMine ? '仅看我的，已选中' : '仅看我的，未选中'}}"
+          >
+            <text>仅看我的</text>
+            <t-icon
+              name="{{onlyMine ? 'check-rectangle-filled' : 'rectangle'}}"
+              size="16"
+            />
+          </button>
+        </view>
+      </view>
+      <view class="buyer-results">
+        <view
+          wx:if="{{hasFilters && filtered.length}}"
+          class="row between buyer-applied"
+        >
+          <text wx:if="{{shelfId}}">货架：{{shelfLabel}}</text>
+          <text wx:else>共 {{filtered.length}} 件</text>
+          <button
+            class="buyer-button link"
+            bindtap="resetFilters"
+          >清除筛选</button>
+        </view>
+        <sample-card
+          wx:for="{{filtered}}"
+          wx:key="id"
+          compact
+          sample="{{item}}"
+          bind:open="openSample"
+        />
+        <view
+          wx:if="{{!filtered.length}}"
+          class="buyer-empty"
+        >
+          <view class="buyer-empty-icon">
+            <t-icon
+              name="folder"
+              size="32"
+            />
+          </view>
+          <view class="empty-title">{{hasFilters ? '暂无符合条件的样品' : '暂无样品'}}</view>
+          <view
+            wx:if="{{hasFilters}}"
+            class="buyer-empty-summary"
+          >{{emptySummary}}</view>
+          <t-button
+            wx:if="{{hasFilters}}"
+            theme="primary"
+            variant="outline"
+            icon="refresh"
+            bind:tap="resetFilters"
+          >清除筛选</t-button>
+        </view>
+      </view>
+      <view class="buyer-footer">
+        <button
+          class="buyer-button buyer-identity"
+          data-tab="profile"
+          bindtap="changeTab"
+          aria-label="{{user.name}}，买手，打开我的"
+        >{{user.name}} · 买手</button>
+        <button
+          class="buyer-button buyer-add"
+          bindtap="addSample"
+        >
+          <t-icon
+            name="add"
+            size="20"
+          />
+          <text>新增样品</text>
+        </button>
+      </view>
+    </block>
+    <block wx:elif="{{tab === 'library'}}">
       <view class="row between">
         <view>
           <view class="page-title">样品库</view>
@@ -37,65 +224,10 @@
           />
         </view>
       </view>
-      <view class="overview">
-        <view class="overview-main">
-          <text class="overview-number">{{counts.total}}</text>
-          <text class="muted">件样品档案</text>
-        </view>
-        <view class="overview-side">
-          <view
-            bindtap="showStatus"
-            data-status="transit"
-          ><text class="dot blue-dot"></text>运输中 <text class="count">{{counts.transit}}</text><t-icon
-              name="chevron-right"
-              size="16"
-            /></view>
-          <view
-            bindtap="showStatus"
-            data-status="stored"
-          ><text class="dot green-dot"></text>已入库 <text class="count">{{counts.stored}}</text><t-icon
-              name="chevron-right"
-              size="16"
-            /></view>
-        </view>
-      </view>
-      <view class="panel">
-        <view class="row between">
-          <text>类型合集库存</text>
-          <text
-            class="link"
-            bindtap="findCode"
-          >编号查询</text>
-        </view>
-        <view
-          wx:for="{{types}}"
-          wx:key="id"
-          class="menu-row"
-        >
-          <view class="grow">{{item.name}}<view class="muted small">{{item.code}}{{item.spec ? ' · ' + item.spec : ' · 规格未登记'}}{{item.archived ? ' · 已归档' : (item.shared === false ? ' · 仅历史归属，未开放共享' : '')}}</view></view>
-          <text>{{item.stockQuantity}} 件在库</text>
-        </view>
-      </view>
-      <view class="section-title">下一步待办</view>
-      <view class="panel">
-        <view
-          wx:for="{{tasks}}"
-          wx:key="id"
-          class="menu-row"
-          data-id="{{item.id}}"
-          bindtap="taskOpen"
-        >
-          <view class="grow">{{item.title}}<view class="muted small">{{item.reason}} · {{item.assigneeName}}</view></view>
-          <t-icon
-            name="chevron-right"
-            size="18"
-          />
-        </view>
-        <text
-          wx:if="{{!tasks.length}}"
-          class="muted"
-        >暂无待办</text>
-      </view>
+      <template
+        is="library-tools"
+        data="{{counts, types, tasks}}"
+      />
       <view
         wx:if="{{user.role === 'admin'}}"
         class="panel"
@@ -313,6 +445,19 @@
         <view class="empty-title">当前没有待跟进样品</view>
         <view class="muted">新的寄样进度会在这里显示</view>
       </view>
+      <block wx:if="{{user.role === 'buyer'}}">
+        <template
+          is="library-tools"
+          data="{{counts, types, tasks}}"
+        />
+        <navigator
+          url="/pages/sample-query/index"
+          class="panel menu-row link"
+        >样品快查<t-icon
+            name="chevron-right"
+            size="18"
+          /></navigator>
+      </block>
       <view class="section-title">货架查询</view>
       <view class="panel">
         <view
@@ -438,7 +583,10 @@
       </view>
       <view class="muted small demo-note">{{isCloud ? "业务数据由云仓库同步" : "交互预览 V1.4 · 业务数据保存在本机"}}</view>
     </block>
-    <view class="bottom-nav">
+    <view
+      wx:if="{{user.role !== 'buyer' || tab !== 'library'}}"
+      class="bottom-nav"
+    >
       <view
         wx:for="{{tabs}}"
         wx:key="value"
@@ -457,6 +605,94 @@
     </view>
   </block>
 </view>
+<t-popup
+  visible="{{categoryVisible}}"
+  placement="bottom"
+  bind:visible-change="closeCategories"
+>
+  <view class="buyer-category-sheet">
+    <view class="row between buyer-category-title">
+      <button
+        class="buyer-button"
+        bindtap="closeCategories"
+      >取消</button>
+      <text>选择样品分类</text>
+      <button
+        class="buyer-button buyer-category-confirm"
+        bindtap="applyCategory"
+      >确定</button>
+    </view>
+    <view class="buyer-category-path">
+      <button
+        class="buyer-button buyer-crumb {{!draftCategoryIndex ? 'current' : ''}}"
+        data-index="0"
+        bind:tap="stageCategory"
+      >全部分类</button>
+      <block wx:if="{{parentIndex}}">
+        <t-icon
+          name="chevron-right"
+          size="13"
+        />
+        <button
+          class="buyer-button buyer-crumb {{draftCategoryIndex === parentIndex ? 'current' : ''}}"
+          data-index="{{parentIndex}}"
+          bind:tap="stageCategory"
+        >{{categoryOptions[parentIndex].label}}</button>
+      </block>
+      <block wx:if="{{draftCategoryIndex !== parentIndex}}">
+        <t-icon
+          name="chevron-right"
+          size="13"
+        />
+        <text class="buyer-crumb current">{{categoryOptions[draftCategoryIndex].path[1]}}</text>
+      </block>
+    </view>
+    <view class="buyer-category-columns">
+      <scroll-view
+        scroll-y
+        class="buyer-category-parents"
+      >
+        <button
+          wx:for="{{categoryParents}}"
+          wx:key="index"
+          class="buyer-button buyer-category-option {{parentIndex === item.index ? 'buyer-category-selected' : ''}}"
+          data-index="{{item.index}}"
+          bind:tap="stageCategory"
+        >{{item.label}}</button>
+      </scroll-view>
+      <scroll-view
+        scroll-y
+        class="buyer-category-children"
+      >
+        <button
+          wx:if="{{parentIndex}}"
+          class="buyer-button buyer-category-option {{draftCategoryIndex === parentIndex ? 'buyer-category-selected' : ''}}"
+          data-index="{{parentIndex}}"
+          bind:tap="stageCategory"
+        >全部{{categoryOptions[parentIndex].label}}<t-icon
+            wx:if="{{draftCategoryIndex === parentIndex}}"
+            name="check"
+            size="16"
+          /></button>
+        <button
+          wx:for="{{categoryChildren}}"
+          wx:key="index"
+          class="buyer-button buyer-category-option {{draftCategoryIndex === item.index ? 'buyer-category-selected' : ''}}"
+          data-index="{{item.index}}"
+          bind:tap="stageCategory"
+        >{{item.label}}<t-icon
+            wx:if="{{draftCategoryIndex === item.index}}"
+            name="check"
+            size="16"
+          /></button>
+        <view
+          wx:if="{{!parentIndex && categoryParents.length > 1}}"
+          class="buyer-category-prompt"
+        >选择左侧分类查看子分类</view>
+      </scroll-view>
+    </view>
+  </view>
+</t-popup>
 <t-popup
   visible="{{scanVisible}}"
   placement="bottom"

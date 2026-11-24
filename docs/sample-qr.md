@@ -46,7 +46,8 @@
 
 | 位置 | 改动 |
 | --- | --- |
-| `pages/sample-detail/index.{js,wxml,json}` | 「样品码」弹层打开时才调 `getOrCreateSampleQr(this.id)`，把 `payload` 交给 `<sample-qr size="220" />`。失败只在弹层内提示并可重试，档案本身不受影响；每次取码带令牌，迟到回包不会覆盖重试结果。 |
+| `pages/sample-form/index.js` | 服务端确认建档成功后跳到对应详情页，带上 `saved=created`。核实原提交已成功时复用这个入口。 |
+| `pages/sample-detail/index.{js,wxml,json}` | 新建成功后，详情首次读取成功即打开「样品码」。编辑、扫码或从列表进入时可手动打开。弹层调用 `getOrCreateSampleQr(this.id)`，组件按返回的 `payload` 绘制；取码失败可在弹层内重试。 |
 | `pages/sample-query/index.js` | 新码走 `resolveCode`，命中直达 `/pages/sample-detail/index?id=…`，不受当前筛选与快照限制；坏码与无权留在快查页。 |
 | `services/warehouse-api.js` | 动作表加入 `getOrCreateSampleQr`。 |
 | `services/mock-api.js` | 本地原型没有随机数来源，按样品编号**确定性**派生同一形状的令牌（不是安全随机、不落库），并让原型的 `resolveCode` 按同一规则解析，离线预览里码与扫码才自洽。 |

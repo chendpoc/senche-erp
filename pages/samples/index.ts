@@ -1,32 +1,59 @@
 const api = require('../../services/warehouse-api');
-const { toast, confirm, detail } = require('../../services/page-utils');
-const { prompt, choose, guardPage } = require('../../services/page-utils');
+const { toast, confirm, detail, prompt, choose, guardPage } = require('../../services/page-utils');
+
+type PickerEvent = { detail: { value: string | number } };
+type CategoryTap = { currentTarget: { dataset: { index: number } } };
+type CategoryOption = { label: string; path: string[] };
+
+function categoryDraft(options: CategoryOption[], selected: number) {
+  const index = options[selected] ? selected : 0;
+  const path = options[index].path;
+  const parentIndex = Math.max(0, options.findIndex((option) => option.path.length === 1 && option.path[0] === path[0]));
+  const children = options.flatMap((option, childIndex) =>
+    option.path.length === 2 && option.path[0] === path[0] ? [{ label: option.path[1], index: childIndex }] : []);
+  return { draftCategoryIndex: index, parentIndex, categoryChildren: children };
+}
+
 Page(guardPage({
   data: {
     tab: 'library', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
+    categoryVisible: false, draftCategoryIndex: 0, parentIndex: 0, categoryChildren: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
     scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
   async onShow() { await this.refresh(); },
+  onUnload() { this.unloaded = true; this.activeLookup = null; },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   async refresh() {
+    const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
     try {
-      state = await api.getSnapshot();
+      state = await api.getSnapshot({ thumbnails: true });
     } catch (error) {
-      if (!['MEMBERSHIP', 'IDENTITY'].includes(error.code)) throw error;
+      if (this.unloaded || revision !== this.refreshRevision) return;
+      const failure = error as { code?: string; message?: string };
+      const accessDenied = ['MEMBERSHIP', 'IDENTITY'].includes(failure.code || '');
+      this.activeLookup = null;
       this.setData({ user: {}, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
-        loading: false, accessDenied: true, error: error.message });
+        counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
+        scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false,
+        loading: false, accessDenied, error: failure.message || '无法连接云仓库' });
       return;
     }
-    const categoryOptions = [{ label: '全部分类', path: [] }];
+    if (this.unloaded || revision !== this.refreshRevision) return;
+    const categoryOptions: CategoryOption[] = [{ label: '全部分类', path: [] }];
     state.categories.forEach((c) => {
       categoryOptions.push({ label: c.name, path: [c.name] });
       c.children.forEach((child) => categoryOptions.push({ label: `${c.name} / ${child}`, path: [c.name, child] }));
     });
-    this.setData({ ...state, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
+    const matchCategory = (index: number) => categoryOptions.findIndex(option => option.label === this.data.categoryOptions[index]?.label);
+    const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
+    const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
+    const categoryParents = categoryOptions.flatMap((option, index) => option.path.length < 2 ? [{ label: option.label, index }] : []);
+    this.setData({ ...state, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryParents, categoryIndex,
+      ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     this.applyFilters();
   },
   applyFilters() {
@@ -38,34 +65,72 @@ Page(guardPage({
       const text = [s.name, s.code, s.brand, s.supplier, s.ownerName, s.trackingNo, s.typeCode].join(' ').toLowerCase();
       return (!query || text.includes(query)) && (!status || s.status === status) && (!onlyMine || s.ownerId === user.id) && category.every((c, i) => s.category[i] === c) && (!shelfId || (s.units || []).some((u) => u.status === 'stored' && u.shelfId === shelfId));
     });
-    this.setData({ filtered, hasFilters: Boolean(query || status || onlyMine || categoryIndex || shelfId) });
+    const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
+    const filters = [category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
+      onlyMine && '仅看我的', shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
+    const emptySummary = [filters.join('、'), query ? '未找到匹配「' + keyword.trim() + '」的样品记录（共 0 条）' : '共 0 条样品记录'].filter(Boolean).join('，');
+    const categoryLabel = category.length ? '分类：' + category[category.length - 1] : '全部分类';
+    this.setData({ filtered, statusIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
   },
-  changeTab(e) { this.setData({ tab: e.currentTarget.dataset.tab }); wx.pageScrollTo({ scrollTop: 0, duration: 0 }); },
+  changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
+  setTab(tab: 'library' | 'workbench' | 'profile') {
+    this.setData({ tab });
+    wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+  },
   search(e) { this.setData({ keyword: e.detail.value }); this.applyFilters(); },
   changeStatus(e) { this.setData({ status: e.currentTarget.dataset.status }); this.applyFilters(); },
-  changeCategory(e) { this.setData({ categoryIndex: Number(e.detail.value) }); this.applyFilters(); },
+  pickStatus(e: PickerEvent) {
+    const selected = this.data.statuses[Number(e.detail.value)];
+    if (!selected) return;
+    this.setData({ status: selected.value });
+    this.applyFilters();
+  },
+  changeCategory(e: PickerEvent) { this.setData({ categoryIndex: Number(e.detail.value) }); this.applyFilters(); },
+  openCategories() {
+    this.setData({ ...categoryDraft(this.data.categoryOptions, this.data.categoryIndex), categoryVisible: true });
+  },
+  stageCategory(e: CategoryTap) {
+    this.setData(categoryDraft(this.data.categoryOptions, Number(e.currentTarget.dataset.index)));
+  },
+  closeCategories() { this.setData({ categoryVisible: false }); },
+  applyCategory() {
+    if (!this.data.categoryVisible) return;
+    this.setData({ categoryVisible: false, categoryIndex: this.data.draftCategoryIndex });
+    this.applyFilters();
+  },
   toggleMine() { this.setData({ onlyMine: !this.data.onlyMine }); this.applyFilters(); },
   resetFilters() { this.setData({ keyword: '', status: '', onlyMine: false, categoryIndex: 0, shelfId: '', shelfLabel: '' }); this.applyFilters(); },
-  openSample(e) { detail(e.detail.id || e.currentTarget.dataset.id); },
+  openSample(e) { detail(e.detail?.id || e.currentTarget.dataset.id); },
   addSample() { wx.navigateTo({ url: '/pages/sample-form/index' }); },
   receive() { wx.navigateTo({ url: '/pages/sample-receive/index' }); },
-  showStatus(e) { this.resetFilters(); this.setData({ tab: 'library', status: e.currentTarget.dataset.status }); this.applyFilters(); },
-  showMine() { this.resetFilters(); this.setData({ tab: 'library', onlyMine: true }); this.applyFilters(); },
+  showStatus(e) { this.resetFilters(); this.setData({ status: e.currentTarget.dataset.status }); this.applyFilters(); this.setTab('library'); },
+  showMine() { this.resetFilters(); this.setData({ onlyMine: true }); this.applyFilters(); this.setTab('library'); },
   openShelf(e) {
     const shelf = this.data.shelves.find((s) => s.id === e.currentTarget.dataset.id);
     if (!shelf) return;
-    this.resetFilters(); this.setData({ tab: 'library', shelfId: shelf.id, shelfLabel: `${shelf.area} · ${shelf.name}`, scanVisible: false }); this.applyFilters();
+    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: `${shelf.area} · ${shelf.name}`, scanVisible: false }); this.applyFilters(); this.setTab('library');
   },
-  openScan() { this.setData({ scanVisible: true }); },
-  closeScan() { this.setData({ scanVisible: false }); },
-  async demoScanSample(e) { const id = e.currentTarget.dataset.id; await api.logScan(id); this.closeScan(); detail(id); },
+  openScan() { this.activeLookup = null; this.setData({ scanVisible: true }); },
+  closeScan() { this.activeLookup = null; this.setData({ scanVisible: false }); },
+  beginLookup() {
+    const lookup = {};
+    this.activeLookup = lookup;
+    return lookup;
+  },
+  async demoScanSample(e) {
+    const id = e.currentTarget.dataset.id;
+    const lookup = this.beginLookup();
+    try { await api.logScan(id); }
+    catch (error) { if (this.activeLookup === lookup) throw error; return; }
+    if (this.activeLookup !== lookup) return;
+    this.closeScan(); detail(id);
+  },
   realScan() {
+    const lookup = this.beginLookup();
     wx.scanCode({
       scanType: ['qrCode'],
-      success: async ({ result }) => {
-        try { await this.resolveInput(result); } catch (error) { toast(error.message); }
-      },
-      fail: (error) => { if (!/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
+      success: ({ result }) => { if (this.activeLookup === lookup) return this.resolveInput(result, lookup); },
+      fail: (error) => { if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
     });
   },
   openMembership() { wx.navigateTo({ url: '/pages/membership/index' }); },
@@ -119,16 +184,23 @@ Page(guardPage({
     else if (this.data.user.role === 'admin') await this.claimParcel({currentTarget:{dataset:{id:task.exceptionId}}});
     else { const note = await prompt('追加包裹认领跟进说明'); if (note) { await api.addExceptionNote(task.exceptionId,note); await this.refresh(); } }
   },
-  async findCode() { const code = await prompt('输入类型、单件、寄样或货架编号'); if (code) await this.resolveInput(code); },
-  async resolveInput(code) {
-    const result = await api.resolveCode(code);
+  async findCode() {
+    const lookup = this.beginLookup();
+    const code = await prompt('输入类型、单件、寄样或货架编号');
+    if (code && this.activeLookup === lookup) await this.resolveInput(code, lookup);
+  },
+  async resolveInput(code, lookup = this.beginLookup()) {
+    let result;
+    try { result = await api.resolveCode(code); }
+    catch (error) { if (this.activeLookup === lookup) throw error; return; }
+    if (this.activeLookup !== lookup) return;
     if (!result) { toast('未找到对应编号'); return; }
-    this.closeScan();
+    this.setData({ scanVisible: false });
     if (result.sampleId) { wx.navigateTo({url:'/pages/sample-detail/index?id=' + encodeURIComponent(result.sampleId) + (result.unitId ? '&unitId=' + encodeURIComponent(result.unitId) : '')}); return; }
     if (result.shelfId) { this.openShelf({currentTarget:{dataset:{id:result.shelfId}}}); return; }
     const rows = result.samples || [];
     const selected = await choose('合集在库 ' + ((result.type || {}).stockQuantity || 0) + ' 件',rows.map((x) => ({label:x.name + ' · ' + x.code,id:x.id})));
-    if (selected) detail(selected.id);
+    if (selected && this.activeLookup === lookup) detail(selected.id);
   },
   async resetData() { if (await confirm('重置演示数据', '将重置 V1.4 本地演示样品与操作记录，原版数据和草稿保留。', '重置')) { await api.reset(); this.resetFilters(); await this.refresh(); toast('演示数据已重置'); } },
 }));

@@ -1,15 +1,17 @@
 <view
-  class="card"
+  class="card {{compact ? 'compact' : ''}}"
   bindtap="open"
   hover-class="pressed"
   role="button"
   aria-label="查看{{sample.name}}"
 >
   <image
-    wx:if="{{sample.images.length}}"
+    wx:if="{{imageSrc && !imageFailed}}"
     class="thumb"
-    src="{{sample.images[0]}}"
+    src="{{imageSrc}}"
+    data-src="{{imageSrc}}"
     mode="aspectFill"
+    binderror="imageError"
   />
   <view
     wx:else
@@ -20,7 +22,24 @@
       size="32"
     />
   </view>
-  <view class="body">
+  <block wx:if="{{compact}}">
+    <view class="body compact-body">
+      <text class="name">{{sample.name}}</text>
+      <text class="code">{{sample.code}}</text>
+      <text class="compact-owner">买手：{{sample.ownerName}}</text>
+    </view>
+    <view class="compact-meta">
+      <text class="status {{sample.status}}">{{compactStatus}}</text>
+      <text
+        wx:if="{{shelfText}}"
+        class="compact-shelf"
+      >{{shelfText}}</text>
+    </view>
+  </block>
+  <view
+    wx:else
+    class="body"
+  >
     <view class="top">
       <text class="name">{{sample.name}}</text>
       <text class="status {{sample.status}}">{{sample.statusLabel}}</text>

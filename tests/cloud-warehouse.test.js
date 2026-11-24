@@ -184,6 +184,49 @@ test('demo keeps uploaded and previously stored image references inside the auth
   assert.equal((await invoke('saveSample', { ...fields, images: [outside, good] }, created.data.id)).code, 'REJECTED');
 });
 
+test('library signs only visible first images in bounded batches and preserves rows after a failed batch', async () => {
+  const filePrefix = 'cloud://isolated-test-env.bucket/';
+  const root = filePrefix + 'senche-warehouse/';
+  const account = 'a'.repeat(64);
+  const file = (index) => root + account + '/' + String(index).padStart(36, '0') + '.jpg';
+  const batches = [];
+  const h = harness({ filePrefix, async temporaryUrls(ids) {
+    batches.push(ids);
+    if (ids.length === 50) throw new Error('unavailable');
+    return ids.map(() => 'https://example.test/valid');
+  } });
+  await h.run(admin, 'getSnapshot');
+  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  await create(h, admin, fields, 'thumbnail-sample-0001');
+  h.patch(({ state }) => {
+    const base = state.samples[0];
+    const visible = Array.from({ length: 51 }, (_, i) => ({ ...base, id: 's' + i, images: [file(i), file(900)] }));
+    state.samples = [...visible,
+      { ...base, id: 'duplicate', images: [file(50)] },
+      { ...base, id: 'outside', images: [file(100).replace('isolated-test-env', 'other-env')] },
+      { ...base, id: 'traversal', images: [root + '../sensitive.png'] },
+      { ...base, id: 'incoming', images: [root + 'incoming/' + account + '/photo.jpg'] },
+      { ...base, id: 'archive', deleted: true, images: [file(200)] },
+    ].map((row) => ({ ...row, code: row.id }));
+  });
+  await h.run(admin, 'getSnapshot');
+  assert.equal((await h.raw(unknown, 'getSnapshot', [{ thumbnails: true }])).code, 'MEMBERSHIP');
+  assert.equal(batches.length, 0);
+  const options = { thumbnails: true, files: [file(777)] };
+  const buyers = await h.run(buyer, 'getSnapshot', options);
+  assert.deepEqual(batches, [Array.from({ length: 50 }, (_, i) => file(i)), [file(50)]]);
+  assert.deepEqual(buyers.archivedSamples, []);
+  assert.deepEqual(buyers.samples.filter((s) => s.thumbnailUrl).map((s) => s.id), ['s50', 'duplicate']);
+  const wrongEnv = await h.invoke({ action: 'getSnapshot', args: [options] },
+    { OPENID: buyer, APPID: APP_ID, ENV: 'other-env' });
+  assert.equal(wrongEnv.ok, true);
+  assert.equal(wrongEnv.data.samples.every((s) => s.thumbnailUrl === ''), true);
+  assert.equal(batches.length, 2);
+  const admins = await h.run(admin, 'getSnapshot', options);
+  assert.deepEqual(batches[3], [file(50), file(200)]);
+  assert.equal(admins.archivedSamples[0].thumbnailUrl, 'https://example.test/valid');
+});
+
 test('demo direct photos require a live grant and a sealed ID bound to the same member and submission', async (t) => {
   const objects = new Map();
   let downloads = 0;
@@ -241,6 +284,8 @@ test('demo direct photos require a live grant and a sealed ID bound to the same 
   const detail = await invoke(admin, 'getSample', saved.data.id);
   assert.deepEqual(detail.data.sample.images, [fileId, legacy]);
   assert.deepEqual(detail.data.sample.imageUrls, ['https://example.test/photo', 'https://example.test/photo']);
+  const library = await invoke(admin, 'getSnapshot', { thumbnails: true });
+  assert.equal(library.data.samples.find((row) => row.id === saved.data.id).thumbnailUrl, 'https://example.test/photo');
   assert.equal((await invoke(admin, 'saveSample', { ...fields, images: [fileId, legacy] }, saved.data.id)).ok, true);
   const editId = 'edit-existing-photo-01';
   const editGrant = (await invoke(admin, 'reserveSamplePhoto', editId, saved.data.id, scope)).data;

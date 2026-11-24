@@ -201,6 +201,10 @@ function canonicalCreate(fields, intent, admin) {
       normalized[field] = flatList(source[field]);
     } else normalized[field] = flatText(source[field]);
   }
+  // 只对实际图片的分组签名；无分组时保留既有请求的原始摘要。
+  if (Array.isArray(source.photoKinds) && source.photoKinds.some(Boolean)) {
+    normalized.photoKinds = source.photoKinds;
+  }
   // 核对令牌是易变的签发凭证，不进内容指纹：否则同号重放会因令牌刷新被误判成「已用于其他内容」
   return { v: 2, intent: intent.intent, fields: normalized };
 }
@@ -380,6 +384,34 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       !file.startsWith(root + 'incoming/') &&
       /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-zA-Z0-9]+$/.test(file.slice(root.length));
   };
+  async function addThumbnails(snapshot, envId) {
+    const rows = [...snapshot.samples, ...snapshot.archivedSamples];
+    const bucketPrefix = `cloud://${envId}.`;
+    const canSign = envId && typeof temporaryUrls === 'function' && typeof filePrefix === 'string' &&
+      filePrefix.startsWith(bucketPrefix) && /^[a-z0-9-]+\/$/.test(filePrefix.slice(bucketPrefix.length));
+    const root = filePrefix + imageDirectory;
+    const allowedPath = /^[a-f0-9]{64}\/(?:[a-f0-9-]{36}|direct\/[a-f0-9]{64}-[a-f0-9]{64})\.(?:jpg|png)$/;
+    const signed = new Map();
+    for (const row of rows) {
+      row.thumbnailUrl = '';
+      const file = row.images?.[0];
+      if (canSign && typeof file === 'string' && file.startsWith(root) && allowedPath.test(file.slice(root.length))) {
+        signed.set(file, '');
+      }
+    }
+    // 微信云存储一次最多换取 50 个链接。单批失败时，其他批次和仓库列表仍可用。
+    const files = [...signed.keys()];
+    for (let offset = 0; offset < files.length; offset += 50) {
+      const batch = files.slice(offset, offset + 50);
+      try {
+        const urls = await temporaryUrls(batch);
+        batch.forEach((file, index) => { if (urls[index]) signed.set(file, urls[index]); });
+      } catch (error) {
+        report('thumbnail_urls', error);
+      }
+    }
+    for (const row of rows) row.thumbnailUrl = signed.get(row.images?.[0]) || '';
+  }
   // 物流查询的接线点：适配层、出站传输与配置从外部注入。缺任一项按「服务未开通」处理，
   // 不猜默认值也不出站；凭据只从云函数进程环境变量读，客户端拿不到。
   const trackingConfig = () => (tracking && typeof tracking.readTrackingConfig === 'function'
@@ -787,6 +819,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           result.createProtocol = CREATE_PROTOCOL;
           // 停写闸门也随快照下发：已打开的页面在每次动作前重取快照即可发现
           result.createPaused = createPaused(env);
+          if (args[0]?.thumbnails === true) await addThumbnails(result, context.ENV);
         }
         if (action === 'getSample' && result && result.sample.images.length) {
           try {

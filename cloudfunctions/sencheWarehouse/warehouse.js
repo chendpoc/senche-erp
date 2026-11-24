@@ -265,6 +265,21 @@ const api = {
     const data = {};
     ['name', 'brand', 'category', 'spec', 'quantity', 'supplier', 'description', 'sellingPoints', 'carrier', 'trackingNo', 'images'].forEach((k) => { if (fields[k] !== undefined) data[k] = clone(fields[k]); });
     if (current(s).sensitiveView === true) ['cost', 'contact'].forEach((k) => { if (fields[k] !== undefined) data[k] = fields[k]; });
+    const images = data.images || v?.images || [];
+    if (fields.photoKinds !== undefined) {
+      const validKinds = ['', '样品实拍', '包装', '标签', '资质', '检测报告'];
+      assert(Array.isArray(fields.photoKinds) && fields.photoKinds.length === images.length &&
+        fields.photoKinds.every((kind) => validKinds.includes(kind)), '图片分组无效');
+      data.imageKinds = fields.photoKinds.slice();
+    } else if (data.images && v?.imageKinds) {
+      // 老版本上传/删除照片时没有 photoKinds 意图，按旧图及其出现顺序保留已有分组。
+      const labels = new Map();
+      v.images.forEach((file, index) => {
+        if (!labels.has(file)) labels.set(file, []);
+        labels.get(file).push(v.imageKinds[index]);
+      });
+      data.imageKinds = images.map((file) => labels.get(file)?.shift() || '');
+    }
     const merged = { ...(v || {}), ...data };
     assert(text(merged.name) && text(merged.supplier), '请填写样品名称和厂家');
     assert(int(merged.quantity), '数量应为1至10000的整数');

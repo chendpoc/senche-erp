@@ -79,6 +79,13 @@ function db() {
 const { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current } = require('../cloudfunctions/sencheWarehouse/warehouse');
 const persist = (state) => { wx.setStorageSync(STORAGE_KEY, clone(state)); memory = state; };
 const api = createWarehouseApi(db, persist);
+function localDraftKey(expected) {
+  const user = current(db());
+  if (expected && expected.user?.id !== user.id) {
+    throw Object.assign(new Error('当前账号已变化，请重新打开填报页'), { code: 'SCOPE' });
+  }
+  return `${DRAFT_KEY}.${user.id}`;
+}
 // 本地原型的样品码令牌派生：无随机数来源，按编号确定性生成 32 位小写十六进制（仅本地原型，不是安全随机）
 function localQrToken(sampleId) {
   const source = 'senche-local-sample-qr:' + sampleId;
@@ -149,9 +156,13 @@ Object.assign(api, {
     if (!state.users.some((user) => user.id === id && user.active)) throw new Error('该身份不存在或已停用');
     state.userId = id; persist(state); return snapshot(state);
   },
-  getDraft: async () => { const u = current(db()); return clone(wx.getStorageSync(`${DRAFT_KEY}.${u.id}`) || null); },
-  saveDraft: async (fields) => { const u = current(db()); wx.setStorageSync(`${DRAFT_KEY}.${u.id}`, clone(fields)); return { success: true }; },
-  clearDraft: async () => { const u = current(db()); wx.removeStorageSync(`${DRAFT_KEY}.${u.id}`); },
+  getDraft: async (expected) => clone(wx.getStorageSync(localDraftKey(expected)) || null),
+  saveDraft: async (fields, expected) => { wx.setStorageSync(localDraftKey(expected), clone(fields)); return { success: true }; },
+  clearDraft: async (expected) => {
+    const key = localDraftKey(expected);
+    try { wx.removeStorageSync(key); }
+    catch { throw Object.assign(new Error('无法清理本机草稿'), { code: 'DRAFT_STORAGE' }); }
+  },
   // `admin` 不是 warehouse 的导出：这里用同一判定的等价写法，顺手清掉基线条目里记录的 no-undef
   reset: async () => { const s = db(); assert(current(s).role === 'admin', '仅管理员可操作'); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
 });

@@ -12,11 +12,12 @@ const SEALED = { status: 'rejectedFinal', reason: 'closedBeforeCommit' };
 
 function defer() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
 
-function harness() {
+function harness(filePrefix) {
   let doc = { revision: 0, bootstrapOpenId: admin };
   const gates = [];
   const control = { alwaysConflict: false };
   const handler = createHandler({
+    filePrefix,
     allowLegacyEnrollment: true,
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
@@ -125,6 +126,43 @@ function legacyInFlight(entry, args0) {
   if (entry.digest !== digest) return { code: 'CONFLICT' };
   return { data: { id: entry.id } };
 }
+
+test('photo groups follow image occurrences across replay, conflicting changes and an older editor', async () => {
+  const prefix = 'cloud://isolated-test-env.bucket/';
+  const root = prefix + 'senche-warehouse/' + accountOf(admin) + '/';
+  const first = root + '00000000-0000-4000-8000-000000000001.jpg';
+  const second = root + '00000000-0000-4000-8000-000000000002.jpg';
+  const h = harness(prefix);
+  await h.run(admin, 'getSnapshot');
+  const request = 'create-photo-groups-001';
+  const intent = { intent: 'createNew' };
+  const payload = { ...fields, images: [first, second, first], photoKinds: ['样品实拍', '包装', '标签'] };
+  const saved = await h.run(admin, 'saveSample', payload, '', request, intent);
+  const read = async () => (await h.run(admin, 'getSample', saved.id)).sample;
+  assert.deepEqual((await read()).imageKinds, ['样品实拍', '包装', '标签']);
+  const revision = h.doc().revision;
+  assert.equal((await h.run(admin, 'saveSample', payload, '', request, intent)).id, saved.id);
+  const changed = { ...payload, photoKinds: ['标签', '包装', '样品实拍'] };
+  assert.equal((await h.raw(admin, 'saveSample', [changed, '', request, intent])).code, 'CONFLICT');
+  assert.equal(h.doc().revision, revision);
+  // 老客户端会整行回传 imageKinds，但没有传表达分组意图的 photoKinds。
+  await h.run(admin, 'saveSample', { ...(await read()), images: [first, first] }, saved.id);
+  assert.deepEqual((await read()).imageKinds, ['样品实拍', '标签']);
+});
+
+test('unclassified photo groups replay an older create request without changing its digest', async () => {
+  const prefix = 'cloud://isolated-test-env.bucket/';
+  const image = prefix + 'senche-warehouse/' + accountOf(admin) + '/00000000-0000-4000-8000-000000000001.jpg';
+  const h = harness(prefix);
+  await h.run(admin, 'getSnapshot');
+  const payload = { ...fields, images: [image] };
+  const request = 'create-old-photos-001';
+  const intent = { intent: 'createNew' };
+  const saved = await h.run(admin, 'saveSample', payload, '', request, intent);
+  const revision = h.doc().revision;
+  assert.equal((await h.run(admin, 'saveSample', { ...payload, photoKinds: [''] }, '', request, intent)).id, saved.id);
+  assert.equal(h.doc().revision, revision);
+});
 
 test('a legacy create without an archive is refused instead of minting another same-name type', async () => {
   const h = await mount();

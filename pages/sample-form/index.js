@@ -1,6 +1,17 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const defaults = () => ({ typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
+const PHOTO_KINDS = ['样品实拍', '包装', '标签', '资质', '检测报告'];
+function photoSections(images, imageKinds, previews) {
+  const groups = PHOTO_KINDS.map((name) => ({ name, rows: [] }));
+  const older = { name: '未分类图片', rows: [] };
+  images.forEach((path, index) => {
+    const group = groups.find((item) => item.name === imageKinds?.[index]) || older;
+    group.rows.push({ index, src: previews[index] || path });
+  });
+  if (older.rows.length) groups.push(older);
+  return groups;
+}
 const { choose, guardPage } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const NEW_TYPE = '__new__';
@@ -190,13 +201,25 @@ async function openSaved(page, id, wasNew) {
   // 跳转只认可用编号：回包缺编号时留在原页，不带 id=undefined 进详情
   if (!hasSampleId(id)) { pageToast(page, '服务端回包缺少样品编号，请按原编号核实'); return; }
   if (wasNew) {
-    try { await api.clearDraft(); } catch { pageToast(page, '样品已保存，旧草稿未能清理'); }
+    try { await api.clearDraft(page.data); }
+    catch (error) {
+      if (!pageAlive(page)) return;
+      // 只有已核对同一归属后的本机删除失败，才可继续打开新样品。
+      if (error?.code !== 'DRAFT_STORAGE') {
+        page.setData({ stale: true });
+        page.dirty = false;
+        wx.disableAlertBeforeUnload();
+        pageError(page, '样品已保存，当前账号或工作区无法核实，请重新进入样品库查看');
+        return;
+      }
+      pageToast(page, '样品已保存，旧草稿未能清理');
+    }
     // 草稿清理自身又是一次异步等待：这段等待里用户可能已返回，导航前必须重新判定页面
     if (!pageAlive(page)) return;
   }
   page.setData({ id });
   page.dirty = false; wx.disableAlertBeforeUnload();
-  wx.redirectTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}&saved=1` });
+  wx.redirectTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}&saved=${wasNew ? 'created' : '1'}` });
 }
 
 // 建档已登记：先清本机槽再打开原寄样；当前不可见时保留原号事实并要求人工核对
@@ -475,7 +498,7 @@ Page(guardPage({
       state = await api.getSnapshot();
       if (this.unloaded) return;
       if (options.id) existing = await api.getSample(options.id);
-      else draft = await api.getDraft();
+      else draft = await api.getDraft(state);
     } catch (error) {
       if (this.unloaded) return;
       rememberFailure(this, 'load', error);
@@ -483,7 +506,7 @@ Page(guardPage({
       this.setData({
         loading: false, offline: true, pending: null,
         pendingHint: marker.exists ? '存在待核实的寄样提交。联网并确认为同一账号后才能核对原编号。' : '',
-        error: origin === 'business' || kind === 'target-mismatch' || kind === 'function-not-found' ? error.message : '',
+        error: error?.code === 'SCOPE' || origin === 'business' || kind === 'target-mismatch' || kind === 'function-not-found' ? error.message : '',
       });
       return;
     }
@@ -516,6 +539,7 @@ Page(guardPage({
     this.setData({
       user: state.user, types, typeIndex, typeLabel: types[typeIndex].name, intent: form.typeId ? 'useExisting' : '',
       locked: Boolean(options.id && form.status !== 'pending'), form, photoPreviews: form.imageUrls || form.images,
+      photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
       pending: slot, pendingHint, createPaused: Boolean(state.createPaused), stale: false,
       categoryRanges: [state.categories.map((c) => c.name), state.categories[parent].children], categoryIndexes: [parent, child],
@@ -546,7 +570,15 @@ Page(guardPage({
   },
   categoryChange(e) { const [p, c] = e.detail.value; this.setData({ categoryIndexes: [p, c], 'form.category': [this.categories[p].name, this.categories[p].children[c]], error: '' }); this.markDirty(); },
   carrierChange(e) { this.setData({ 'form.carrier': this.data.carriers[Number(e.detail.value)] }); this.markDirty(); },
-  chooseImages() {
+  stepQuantity(event) {
+    if (this.data.locked) return;
+    const value = Math.min(10000, Math.max(1, (Number(this.data.form.quantity) || 0) + Number(event.currentTarget.dataset.delta)));
+    this.setData({ 'form.quantity': String(value), error: '' });
+    this.markDirty();
+  },
+  chooseImages(event) {
+    const kind = event?.currentTarget?.dataset?.kind || PHOTO_KINDS[0];
+    if (!PHOTO_KINDS.includes(kind)) return;
     if (this.data.selectingImages || this.data.saving || this.data.form.images.length >= 9) return;
     this.setData({ selectingImages: true });
     wx.chooseMedia({ count: 9 - this.data.form.images.length, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['original'],
@@ -555,7 +587,9 @@ Page(guardPage({
           const images = await Promise.all(tempFiles.map((file) => new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({ tempFilePath: file.tempFilePath, success: (result) => resolve(result.savedFilePath), fail: reject }))));
           // 图片落盘期间页面可能已退出：不再写已卸载的页面，也不改下一个页面的离开提示
           if (this.unloaded) return;
-          this.setData({ 'form.images': this.data.form.images.concat(images), photoPreviews: (this.data.photoPreviews || []).concat(images) }); this.markDirty();
+          const kinds = this.data.form.images.map((_, index) => this.data.form.imageKinds?.[index] || '');
+          kinds.push(...images.map(() => kind));
+          this.updatePhotos(this.data.form.images.concat(images), kinds, this.data.photoPreviews.concat(images));
         } catch (error) {
           pageToast(this, error.message || '图片保存未完成');
         } finally {
@@ -570,9 +604,24 @@ Page(guardPage({
     });
   },
   previewImage(e) { wx.previewImage({ current: (this.data.photoPreviews || [])[e.currentTarget.dataset.index], urls: this.data.photoPreviews || [] }); },
-  removeImage(e) { this.setData({ 'form.images': this.data.form.images.filter((_, i) => i !== e.currentTarget.dataset.index), photoPreviews: (this.data.photoPreviews || []).filter((_, i) => i !== e.currentTarget.dataset.index) }); this.markDirty(); },
+  updatePhotos(images, kinds, previews) {
+    this.setData({ 'form.images': images, 'form.imageKinds': kinds, photoPreviews: previews,
+      photoSections: photoSections(images, kinds, previews) });
+    this.markDirty();
+  },
+  removeImage(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const images = this.data.form.images.filter((_, i) => i !== index);
+    const kinds = this.data.form.images.map((_, i) => this.data.form.imageKinds?.[i] || '').filter((_, i) => i !== index);
+    this.updatePhotos(images, kinds, this.data.photoPreviews.filter((_, i) => i !== index));
+  },
   async saveDraft() {
-    await api.saveDraft(this.data.form);
+    if (this.data.stale) { pageError(this, SCOPE_CHANGED); return; }
+    try { await api.saveDraft(this.data.form, this.data); }
+    catch (error) {
+      if (!this.unloaded && error?.code === 'SCOPE') this.setData({ stale: true });
+      throw error;
+    }
     // 写草稿本身要等一次快照：期间退出就不再改离开提示、也不在别的页面上弹提示
     if (this.unloaded) return;
     this.dirty = false; wx.disableAlertBeforeUnload(); toast('草稿已保存在本机');
@@ -613,6 +662,11 @@ Page(guardPage({
         if (this.unloaded) return;
         if (!this.data.requestId) this.setData({ requestId: newRequestId() });
         const base = { ...this.data.form, supplier: this.data.form.supplier.trim(), trackingNo: this.data.form.trackingNo.trim(), spec: this.data.form.spec.trim(), quantity: Number(this.data.form.quantity) };
+        if (Array.isArray(base.imageKinds)) {
+          // 上传按选择顺序返回；相同内容归档为同一 fileID 时，两次选择仍可分别分组。
+          base.photoKinds = base.imageKinds;
+          delete base.imageKinds;
+        }
         if (api.uploadImages) {
           this.uploaded = this.uploaded || new Map();
           try {

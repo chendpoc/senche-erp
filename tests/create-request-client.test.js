@@ -159,7 +159,7 @@ test('a failed local slot write stops the submit before anything is sent', async
   assert.deepEqual(h.requests(), { [`${h.state().users.find((user) => user.name === '仓库管理员').id}:create-seed-00000001`]: h.requests()[Object.keys(h.requests())[0]] });
 });
 
-test('the review prompt reuses an existing archive instead of minting a duplicate', async () => {
+test('a new shipment reuses the selected archive and its QR opens that shipment after scanning', async () => {
   const h = await setup();
   const state = await h.api.getSnapshot();
   const p = h.page('sample-form');
@@ -170,8 +170,36 @@ test('the review prompt reuses an existing archive instead of minting a duplicat
   await p.submit();
   assert.equal(h.state().types.length, 1);
   assert.equal(h.state().samples.length, 2);
-  assert.match(h.navigations.at(-1), /sample-detail/);
   assert.equal(h.api.readPendingCreate(state.workspace), null);
+  const id = h.state().samples.find((sample) => sample.trackingNo === 'REVIEW-REUSE').id;
+  const createdUrl = h.navigations.at(-1);
+  assert.equal(createdUrl, `/pages/sample-detail/index?id=${id}&saved=created`);
+  const detail = h.page('sample-detail');
+  detail.onLoad(Object.fromEntries(new URLSearchParams(createdUrl.split('?')[1])));
+  const committedRevision = h.doc().revision;
+  await Promise.all([detail.onShow(), detail.refresh()]);
+  assert.equal(detail.data.codeVisible, true);
+  assert.match(detail.data.qrPayload, /^SENCHE:SQ1:[0-9a-f]{32}$/);
+  assert.equal(h.doc().revision, committedRevision);
+  detail.closeCode();
+  await detail.onShow();
+  assert.equal(detail.data.codeVisible, false);
+
+  const query = h.page('sample-query');
+  query.onLoad();
+  await query.onShow();
+  let scan;
+  global.wx.scanCode = (options) => { scan = options; };
+  global.wx.navigateTo = ({ url }) => h.navigations.push(url);
+  query.scanCode();
+  await scan.success({ result: detail.data.qrPayload });
+  const scannedUrl = h.navigations.at(-1);
+  assert.equal(scannedUrl, `/pages/sample-detail/index?id=${id}`);
+  const scanned = h.page('sample-detail');
+  scanned.onLoad(Object.fromEntries(new URLSearchParams(scannedUrl.split('?')[1])));
+  await scanned.onShow();
+  assert.equal(scanned.data.sample.trackingNo, 'REVIEW-REUSE');
+  assert.equal(scanned.data.codeVisible, false);
 });
 
 test('confirming a different specification creates one new archive and keeps the old one', async () => {
@@ -410,7 +438,7 @@ test('a small photo selected from the album is saved unchanged after the file is
     if (input.data.action === 'uploadImage') uploaded.push(input.data.args[0]);
     return actual(input);
   };
-  p.chooseImages();
+  p.chooseImages({ currentTarget: { dataset: { kind: '标签' } } });
   await p.submit();
   assert.equal(h.state().samples.length, 1);
   finishSave();
@@ -418,7 +446,18 @@ test('a small photo selected from the album is saved unchanged after the file is
   assert.deepEqual(p.data.form.images, [photo]);
   await p.submit();
   assert.deepEqual(uploaded, [jpeg]);
-  assert.equal(h.state().samples.find((sample) => sample.trackingNo === 'PHOTO-ALBUM').images.length, 1);
+  const saved = h.state().samples.find((sample) => sample.trackingNo === 'PHOTO-ALBUM');
+  assert.equal(saved.images.length, 1);
+  assert.deepEqual(saved.imageKinds, ['标签']);
+  const edit = h.page('sample-form');
+  await edit.onLoad({ id: saved.id });
+  const group = edit.data.photoSections.find((section) => section.name === '标签');
+  assert.deepEqual(group.rows, [{ index: 0, src: 'https://example.test/photo' }]);
+  edit.removeImage({ currentTarget: { dataset: { index: 0 } } });
+  await edit.submit();
+  const reopened = await h.api.getSample(saved.id);
+  assert.deepEqual(reopened.sample.images, []);
+  assert.deepEqual(reopened.sample.imageKinds, []);
 });
 
 test('a 5 MB photo is compressed to the actual byte limit and keeps its original request on retry', async () => {
@@ -514,7 +553,7 @@ test('demo streams the original near-5 MB photo to storage and retries against o
   h.setOpenId(buyer);
   const p = h.page('sample-form');
   await p.onLoad({});
-  fill(p, { name: '直传标签图', trackingNo: 'PHOTO-DIRECT', images: [photo] });
+  fill(p, { name: '直传标签图', trackingNo: 'PHOTO-DIRECT', images: [photo, photo], imageKinds: ['样品实拍', '标签'] });
   chooseNewArchive(p);
   const original = structuredClone(p.data.form);
   const bytes = Buffer.alloc(4_999_999, 12);
@@ -572,7 +611,10 @@ test('demo streams the original near-5 MB photo to storage and retries against o
   assert.equal(h.api.readPendingMarker().exists, false);
   h.setOpenId(admin);
   const reopened = await h.api.getSample(savedId);
-  assert.deepEqual(reopened.sample.imageUrls, ['https://example.test/photo']);
+  assert.equal(reopened.sample.images.length, 2);
+  assert.equal(reopened.sample.images[0], reopened.sample.images[1]);
+  assert.deepEqual(reopened.sample.imageKinds, ['样品实拍', '标签']);
+  assert.deepEqual(reopened.sample.imageUrls, ['https://example.test/photo', 'https://example.test/photo']);
   assert.deepEqual(h.photos.get(reopened.sample.images[0]), bytes);
 });
 
@@ -1297,7 +1339,7 @@ test('saving an edit never clears an unrelated pending creation slot', async () 
   assert.ok(h.api.readPendingCreate(workspace));
   assert.equal(h.api.readPendingCreate(workspace).requestId, 'create-edit-0000001');
   assert.equal(h.requests()[`${workspace.memberId}:create-edit-0000001`], undefined);
-  assert.match(h.navigations.at(-1), /sample-detail/);
+  assert.equal(h.navigations.at(-1), `/pages/sample-detail/index?id=${own.id}&saved=1`);
 });
 
 test('the review token belongs to the frozen slot parameters', async () => {
@@ -1822,4 +1864,76 @@ test('the edit page only asks the index whether a pending creation exists', asyn
   assert.deepEqual(reads.filter((key) => key.startsWith('senche.cloud.pending.') && !key.endsWith('.index')), []);
   assert.equal(p.data.id, own.id);
   assert.equal(p.data.pending, null);
+});
+
+test('a form cannot read, overwrite or clear a different account’s local draft after a switch', async () => {
+  const h = await setup();
+  const page = h.page('sample-form');
+  await page.onLoad({});
+  fill(page, { name: '买手的标签照片', imageKinds: ['标签'], images: [photo] });
+  h.setOpenId(admin);
+  const adminDraft = { name: '管理员自己的草稿', images: [] };
+  await h.api.saveDraft(adminDraft, await h.api.getSnapshot());
+
+  await page.saveDraft();
+  assert.match(page.data.error, /账号或工作区已变化/);
+  assert.equal(page.data.stale, true);
+  await assert.rejects(h.api.getDraft(page.data), { code: 'SCOPE' });
+  await assert.rejects(h.api.clearDraft(page.data), { code: 'SCOPE' });
+  assert.deepEqual(await h.api.getDraft(), adminDraft);
+
+  h.setOpenId(buyer);
+  await page.saveDraft();
+  assert.equal(await h.api.getDraft(), null);
+  const fresh = h.page('sample-form');
+  await fresh.onLoad({});
+  fill(fresh, { name: '重新进入后保存', imageKinds: ['标签'], images: [photo] });
+  await fresh.saveDraft();
+  assert.deepEqual((await h.api.getDraft()).imageKinds, ['标签']);
+  const otherWorkspace = { ...page.data, workspace: { ...page.data.workspace, id: 'different-workspace' } };
+  await assert.rejects(h.api.getDraft(otherWorkspace), { code: 'SCOPE' });
+});
+
+for (const offline of [false, true]) {
+  test(`account switch during draft cleanup preserves the other draft and blocks QR navigation (offline=${offline})`, async () => {
+    const h = await setup();
+    h.setOpenId(admin);
+    await h.api.saveDraft({ name: '保留管理员草稿' }, await h.api.getSnapshot());
+    h.setOpenId(buyer);
+    const page = h.page('sample-form');
+    await page.onLoad({});
+    fill(page, { name: '已登记后换账号', trackingNo: 'DRAFT-CLEANUP-SWITCH' });
+    chooseNewArchive(page);
+    const clear = h.api.clearDraft;
+    h.api.clearDraft = (expected) => {
+      h.setOpenId(admin);
+      h.online(!offline);
+      return clear(expected);
+    };
+    await page.submit();
+    assert.equal(h.state().samples.filter((sample) => sample.trackingNo === 'DRAFT-CLEANUP-SWITCH').length, 1);
+    assert.deepEqual(h.navigations, []);
+    assert.equal(page.data.stale, true);
+    assert.match(page.data.error, /样品已保存/);
+    h.online(true);
+    assert.deepEqual(await h.api.getDraft(), { name: '保留管理员草稿' });
+  });
+}
+
+test('a local draft deletion failure still opens the QR after ownership has been verified', async () => {
+  const h = await setup();
+  const page = h.page('sample-form');
+  await page.onLoad({});
+  fill(page, { name: '已验身份的本地清理失败', trackingNo: 'DRAFT-DELETE-LOCAL' });
+  chooseNewArchive(page);
+  const remove = global.wx.removeStorageSync;
+  global.wx.removeStorageSync = (key) => {
+    if (key.startsWith('senche.cloud.draft.')) throw Error('local storage failure');
+    return remove(key);
+  };
+  await page.submit();
+  const saved = h.state().samples.find((row) => row.trackingNo === 'DRAFT-DELETE-LOCAL');
+  assert.ok(saved);
+  assert.deepEqual(h.navigations, [`/pages/sample-detail/index?id=${saved.id}&saved=created`]);
+  assert.equal(page.data.stale, false);
 });
