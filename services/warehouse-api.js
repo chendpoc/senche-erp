@@ -96,7 +96,7 @@ const api = { isCloud: true };
 [
   'joinStatus', 'getMembershipAdmin', 'applyMembership', 'createInvite', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
-  'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote',
+  'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'addSampleNote', 'openException', 'addExceptionNote',
   'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'maintainCategory', 'getOrCreateSampleQr', 'queryTracking',
   'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });

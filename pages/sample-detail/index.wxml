@@ -464,7 +464,16 @@
       </view>
     </block>
     <block wx:else>
-      <view class="muted history-note">共 {{logs.length}} 条记录</view>
+      <view class="row between history-note">
+        <text class="muted">共 {{logs.length}} 条记录</text>
+        <t-button
+          wx:if="{{sample.canEdit && !sample.deleted}}"
+          size="small"
+          variant="outline"
+          disabled="{{busy || retryWrite}}"
+          bind:tap="addSampleNote"
+        >记录进展</t-button>
+      </view>
       <view class="panel">
         <view class="timeline">
           <view
