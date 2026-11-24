@@ -25,6 +25,10 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.11
       - run: npm --prefix tools ci --ignore-scripts
       - run: npm --prefix tools run typecheck
+      # 物流适配层是 TypeScript，云函数入口仍是 CommonJS：这条把源码编译成临时函数包
+      # 并跑合成夹具冒烟，生成物落在 .gitignore 覆盖的 build/ 里，不入库。
+      - name: Build the tracking function package
+        run: npm --prefix tools run build:tracking
       - name: Check committed tree
         env:
           QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

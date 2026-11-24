@@ -6,10 +6,11 @@
     "node": "^22.13.0 || >=24"
   },
   "scripts": {
+    "build:tracking": "node --experimental-strip-types ../scripts/build-tracking.mts",
     "check": "node --experimental-strip-types quality/check.mts",
     "hooks:install": "git config --local core.hooksPath .githooks",
     "test:quality": "node --experimental-strip-types --test quality/*.test.mts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.tracking.json"
   },
   "devDependencies": {
     "@tofrankie/prettier-plugin-wxml": "0.1.0",

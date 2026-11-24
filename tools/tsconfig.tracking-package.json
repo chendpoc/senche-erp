@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "CommonJS",
+    "moduleResolution": "Node10",
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
+    "verbatimModuleSyntax": false,
+    "erasableSyntaxOnly": true,
+    "rootDir": "../cloudfunctions/sencheWarehouse/tracking",
+    "outDir": "../build/tracking-function/tracking"
+  },
+  "include": ["../cloudfunctions/sencheWarehouse/tracking/**/*"]
+}
