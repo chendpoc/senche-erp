@@ -537,7 +537,7 @@ Page(guardPage({
     if (!current()) return;
     let form = defaults();
     if (options.id) {
-      if (!existing || !existing.sample.canEdit) { this.setData({ loading: false, offline: false, unavailable: true }); return; }
+      if (!existing || !existing.sample.canEdit) { this.denyFormAccess(); return; }
       if (existing.user?.id && existing.user.id !== state.user.id) { this.denyFormAccess(); return; }
       form = { ...form, ...existing.sample, quantity: String(existing.sample.quantity) };
       wx.setNavigationBarTitle({ title: '编辑样品' });
@@ -613,6 +613,7 @@ Page(guardPage({
     }
     this.setData({ [`form.${key}`]: e.detail.value, error: '' }); this.markDirty(); },
   onHide() {
+    if (this.formDenied) return;
     this.formHidden = true;
     this.formRevision = (this.formRevision || 0) + 1;
     if (this.formLoaded && !this.data.checkingAccess) {

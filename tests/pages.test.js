@@ -969,6 +969,8 @@ test('editing revalidates on return, preserves permitted edits, and drops revoke
   h.api.getSnapshot = async () => { throw disconnected; };
   page.onHide(); await page.onShow();
   assert.equal(page.data.unavailable,true); assert.equal(page.data.form.brand,''); assert.equal(page.data.pending,null);
+  page.onHide(); await page.onShow();
+  assert.equal(page.data.unavailable,true); assert.equal(page.data.checkingAccess,false);
 });
 
 test('details and the workbench conceal old results before network revalidation completes or fails', async () => {
