@@ -203,3 +203,7 @@ page { background: #f3f3f3; }
 
 .shelf-manage { padding: 16rpx 0; }
 .shelf-buttons { display: flex; justify-content: flex-end; gap: 18rpx; }
+
+.receipt-sheet-batch .receipt-item-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+.receipt-sheet-batch .receipt-code { grid-column: 1; grid-row: 2; }
+.receipt-submitter { grid-column: 2; grid-row: 1; font-size: 22rpx; color: #65676b; text-align: right; overflow-wrap: anywhere; }

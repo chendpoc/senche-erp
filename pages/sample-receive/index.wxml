@@ -204,6 +204,10 @@
               <view class="receipt-item-header">
                 <text class="entry-name">{{item.name}}</text>
                 <text class="receipt-code">{{item.code}}</text>
+                <text
+                  wx:if="{{selectedCount > 1 && item.submitterName}}"
+                  class="receipt-submitter"
+                >原提交人 · {{item.submitterName}}</text>
               </view>
               <view class="receipt-grid">
                 <view class="receipt-quantity">

@@ -91,7 +91,7 @@ Page(guardPage({
       if (tooMany) stale.push(`${sample.name}：待收量已变化，请重新核对`);
       if (old && old.shelfId && !shelf) stale.push(`${sample.name}：原选货架已不可用，请重新选择`);
       return {
-        visible: true, id: sample.id, name: sample.name, code: sample.code, expectedQuantity: sample.remainingQuantity,
+        visible: true, id: sample.id, name: sample.name, code: sample.code, submitterName: sample.submitterName, expectedQuantity: sample.remainingQuantity,
         parcelText: (sample.parcel ? sample.parcel.carrier + ' ' + sample.parcel.trackingNo : ''),
         quantity: old && !tooMany ? old.quantity : '',
         shelfId: shelf ? shelf.id : '', shelfName: shelf ? shelf.name : '',
