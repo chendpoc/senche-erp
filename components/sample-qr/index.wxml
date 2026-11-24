@@ -31,3 +31,24 @@
     </view>
   </view>
 </view>
+<view
+  wx:if="{{exportable && payload && status === 'ready'}}"
+  class="label-tools"
+>
+  <canvas
+    id="label-canvas"
+    type="2d"
+    class="label-canvas"
+    aria-hidden="true"
+  />
+  <button
+    data-format="png"
+    bind:tap="exportLabel"
+    disabled="{{exporting}}"
+  >保存标签图片</button>
+  <button
+    data-format="pdf"
+    bind:tap="exportLabel"
+    disabled="{{exporting}}"
+  >打开打印 PDF</button>
+</view>

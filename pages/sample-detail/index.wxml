@@ -538,29 +538,26 @@
   close-btn
 >
   <view class="popup-body">
-    <view class="popup-title">卖点卡预览</view>
-    <view class="selling-card">
-      <view class="muted">样品卖点卡</view>
-      <view class="card-brand">{{sample.brand}}</view>
-      <view class="page-title">{{sample.name}}</view>
-      <view class="divider"></view>
-      <view
-        wx:for="{{sellingPoints}}"
-        wx:key="*this"
-        class="selling-point"
-      >
-        <text class="point-index">0{{index + 1}}</text>
-        <text>{{item}}</text>
-      </view>
-      <view class="muted small">{{sample.code}} · {{sample.ownerName}} 选品</view>
-    </view>
-    <view class="muted small">当前为前端排版预览；PPT 文件生成与打印留待后续接入。</view>
-    <view class="popup-action">
+    <view class="popup-title">卖点卡 · 图片预览</view>
+    <selling-card
+      wx:if="{{cardVisible && sample}}"
+      name="{{sample.name}}"
+      number="{{sample.code}}"
+      picture="{{coverUrl}}"
+      category="{{sample.category}}"
+      points="{{sellingPoints}}"
+    />
+    <view class="selling-secondary">
       <t-button
-        theme="primary"
-        block
+        variant="text"
+        size="small"
         bind:tap="copyCard"
-      >复制卖点文案</t-button>
+      >复制文案</t-button>
+      <t-button
+        variant="outline"
+        size="small"
+        bind:tap="closeCard"
+      >关闭</t-button>
     </view>
   </view>
 </t-popup>
@@ -614,6 +611,9 @@
       <sample-qr
         wx:else
         payload="{{qrPayload}}"
+        label-title="{{sample.name}}"
+        label-code="{{sample.code}}"
+        exportable="{{codeVisible}}"
         size="180"
       />
       <view class="qr-caption">使用小程序扫码，查看该样品档案</view>
