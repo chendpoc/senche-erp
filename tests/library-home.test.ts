@@ -137,3 +137,26 @@ test('cloud profiles omit the admission shortcut while workbench membership mana
   assert.ok(!bound(revoked, 'openScan'));
   assert.ok(bound(revoked, 'refresh'));
 });
+
+test('workbench inventory and tasks are mounted inside their tab and absent from the cloud profile', () => {
+  const task = { id: 'task-probe', title: '待办探针' };
+  const type = { id: 'type-probe', name: '库存探针' };
+  for (const role of ['buyer', 'admin']) {
+    const scope = { ...definition.data, isCloud: true, user: { id: 'member', role }, loading: false,
+      types: [type], tasks: [task], pendingReceive: [], myTransit: [] };
+    const workbench = visibleTags(home, { ...scope, tab: 'workbench' });
+    assert.ok(bound(workbench, 'findCode') && bound(workbench, 'taskOpen'));
+    const profile = visibleTags(home, { ...scope, tab: 'profile' });
+    assert.ok(bound(profile, 'showMine') && bound(profile, 'showLogs'));
+    assert.ok(!bound(profile, 'findCode') && !bound(profile, 'taskOpen'));
+    assert.ok(!profile.some(tag => tag.attrs.class === 'overview'));
+  }
+
+  // The native renderer can now remove the entire workbench in one conditional view.
+  const shell = home.find(node => node.attrs?.some(attr => attr.value?.includes('sample-page')));
+  const tabs = shell!.children.find(node => node.name === 'block' && node.attrs.some(attr => attr.name === ':wx:else'))!;
+  const pane = tabs.children.find(node => node.name === 'view' &&
+    node.attrs.some(attr => attr.name === ':wx:if' && attr.value === "{{tab === 'workbench'}}"))!;
+  assert.ok(pane);
+  assert.ok(pane.children.some(node => node.attrs?.some(attr => attr.value === 'overview')));
+});
