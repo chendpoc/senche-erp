@@ -119,3 +119,16 @@ test('compact cards distinguish original submitter, quantity and archived physic
   assert.match(cardText(false, false), /现负责人/);
   assert.doesNotMatch(cardText(false, true), /最初提交人|已归档/);
 });
+
+test('cloud profiles omit the admission shortcut while workbench membership management stays role-specific', () => {
+  for (const role of ['buyer', 'admin']) {
+    const tags = visibleTags(home, { ...definition.data, isCloud: true, user: { id: 'member', role }, tab: 'profile', loading: false });
+    assert.equal(bound(tags, 'openMembership'), false);
+    assert.equal(bound(tags, 'switchRole'), false);
+    assert.ok(bound(tags, 'showMine'));
+    assert.ok(bound(tags, 'showLogs'));
+    assert.equal(bound(screen(role, 'workbench'), 'manageUsers'), role === 'admin');
+  }
+  const denied = visibleTags(home, { ...definition.data, isCloud: true, user: {}, loading: false, accessDenied: true, error: '未加入仓库' });
+  assert.ok(bound(denied, 'openMembership'));
+});
