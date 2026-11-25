@@ -118,6 +118,7 @@
       <text>{{authorizingPhone ? '正在登录' : '微信手机号登录'}}</text>
     </button>
     <button
+      wx:if="{{!canAuthorizePhone}}"
       class="membership-entry-retry"
       bindtap="refresh"
       disabled="{{authorizingPhone}}"
