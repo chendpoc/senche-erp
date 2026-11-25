@@ -69,21 +69,22 @@ export function adminHttp(base: string, invoke: Invoke, directory = __dirname) {
     }
     if (!input || typeof input.action !== 'string' || !Array.isArray(input.args))
       return reply(400, { ok: false });
+    const login = input.action === 'webDemoLogin' || input.action === 'webLogin';
     const token =
-      input.action === 'webLogin'
+      login
         ? input.args[0]
         : (incoming.cookie || '').match(/(?:^|;\s*)senche_admin=([a-f0-9]{64})(?:;|$)/)?.[1];
     const result = await invoke(
-      { action: input.action, args: input.action === 'webLogin' ? [] : input.args },
+      { action: input.action, args: login ? [] : input.args },
       { credential: token || '', revision: input.revision },
     );
-    if (result.ok && input.action === 'webLogin' && result.data?.token) {
+    if (result.ok && login && result.data?.token) {
       headers['Set-Cookie'] = cookie(result.data.token, 3600);
       return reply(200, { ok: true });
     }
     if (input.action === 'webLogout' || result.code === 'WEB_SESSION') headers['Set-Cookie'] = cookie('', 0);
     return reply(
-      result.ok ? 200 : result.code === 'WEB_SESSION' ? 401 : result.code === 'STALE' ? 409 : 400,
+      result.ok ? 200 : ['WEB_SESSION','WEB_PASSWORD'].includes(result.code || '') ? 401 : result.code === 'WEB_ROLE' ? 403 : result.code === 'STALE' ? 409 : 400,
       result,
     );
   };
