@@ -35,6 +35,22 @@ async function setup() {
   };
   return { ...f, call, login };
 }
+test('failed administrator exchange keeps demo session, successful exchange unlocks privileged routes', async () => {
+  const f = await setup();
+  const demo = await f.call('webDemoLogin', [f.password]);
+  const cookie = demo.headers['Set-Cookie'].split(';')[0];
+  const failed = await f.call('webLogin', ['invalid'], cookie);
+  assert.equal(failed.statusCode, 401);
+  assert.equal(failed.headers['Set-Cookie'], undefined);
+  assert.equal((await f.call('getSnapshot', [], cookie)).result.data.user.role, 'buyer');
+  assert.equal((await f.call('listPhoneAllowlist', [], cookie)).statusCode, 403);
+  const grant = await f.native('issueWebLogin');
+  const exchange = await f.call('webLogin', [grant.data.token], cookie);
+  assert.equal(exchange.statusCode, 200);
+  const admin = exchange.headers['Set-Cookie'].split(';')[0];
+  assert.equal((await f.call('listPhoneAllowlist', [], admin)).statusCode, 200);
+  assert.equal((await f.call('previewSampleExport', [{scope:'all'}], admin)).statusCode, 200);
+});
 test('web login, whitelist and revocation share native WeChat membership', async () => {
   const f = await setup(),
     cookie = await f.login();
