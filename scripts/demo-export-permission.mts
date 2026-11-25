@@ -14,7 +14,7 @@ export function checkTarget(config: Record<string, string>) {
     throw new Error('仅支持已经核准的专用演示仓');
   }
 }
-export type WarehouseDoc = { _id: string; revision: number; payload: string };
+export type WarehouseDoc = { _id: string; revision: number; payload: string; bootstrapOpenId?: string; bootstrapName?: string };
 type Permission = 'grant' | 'revoke';
 type Member = { id: string; name: string; active: boolean; role: string; sampleExport?: boolean };
 
@@ -74,15 +74,16 @@ function execute(commandType: string, command: Record<string, unknown>) {
 }
 export function readDemoWarehouse(): WarehouseDoc {
   const rows = execute('QUERY', { find: approved.collection, filter: { _id: approved.document },
-    projection: { _id: 1, revision: 1, payload: 1 }, limit: 1 });
+    projection: { _id: 1, revision: 1, payload: 1, bootstrapOpenId: 1, bootstrapName: 1 }, limit: 1 });
   if (!Array.isArray(rows) || rows.length !== 1) throw new Error('演示仓文档不存在或无法读取');
   const row = rows[0];
-  return { _id: row._id, revision: Number(row.revision?.$numberInt ?? row.revision?.$numberLong ?? row.revision), payload: row.payload };
+  return { _id: row._id, revision: Number(row.revision?.$numberInt ?? row.revision?.$numberLong ?? row.revision), payload: row.payload,
+    bootstrapOpenId: row.bootstrapOpenId, bootstrapName: row.bootstrapName };
 }
 
 export function commitDemoWarehouse(revision: number, next: { payload: string; revision: number }) {
   execute('UPDATE', { update: approved.collection, updates: [{ q: { _id: approved.document, revision },
-    u: { $set: next }, multi: false, upsert: false }] });
+    u: revision === 0 ? { $set: next, $unset: { bootstrapOpenId: '', bootstrapName: '' } } : { $set: next }, multi: false, upsert: false }] });
 }
 
 export function verifyPermission(latest: WarehouseDoc, expected: number, memberId: string, action: Permission, reference: string) {

@@ -557,6 +557,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             } catch {
               return { ok: false, code: 'PHONE_AUTH', message: '手机号验证未完成，请重新授权或联系管理员' };
             }
+            // 兑换微信凭证期间可能发生撤权；后续判断须使用最新修订。
+            continue;
           }
           if (!denied && data.people.phones[userId] === phoneKey) return { ok: true, data: { phoneVerified: true } };
           const result = admitPhone(data, identity, member, phoneKey);
@@ -928,7 +930,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             if (!fields || !validOpenId(fields.openId) || data.members[memberKey(fields.openId)]) {
               throw new Error('请填写尚未登记的微信 OpenID');
             }
-            if (data.people?.applications.some((item) => item.identity === memberKey(fields.openId) && item.status === 'pending')) {
+            if (data.people?.applications?.some((item) => item.identity === memberKey(fields.openId) && item.status === 'pending')) {
               throw new Error('该微信已提交加入申请，请在待审批列表办理');
             }
             if (typeof fields.name !== 'string' || fields.name.trim().length > 32) throw new Error('请输入 1–32 字姓名');

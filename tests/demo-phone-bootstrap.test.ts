@@ -32,3 +32,30 @@ test('wrong target, missing administrator and existing bindings cannot seed a re
   payload.people = { phones: { admin: 'old-key' } };
   assert.throws(() => planBootstrap({ ...doc, payload: JSON.stringify(payload) }, 'admin', phone, secret));
 });
+
+test('a new warehouse is initialized by IAM only for the already designated WX admin', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const { APP_ID, createHandler } = require('../cloudfunctions/sencheWarehouse/handler.js');
+  const bootstrapOpenId = 'fixture-initial-admin-identity';
+  const doc = { _id: 'demo-20261123', revision: 0, bootstrapOpenId };
+  assert.throws(() => planBootstrap({ ...doc, bootstrapOpenId: '' }, 'admin', phone, secret));
+  assert.throws(() => planBootstrap(doc, 'other', phone, secret));
+  const seeded = planBootstrap(doc, 'admin', phone, secret)!;
+  assert.equal(seeded.revision, 1);
+  assert.ok(!seeded.payload.includes(bootstrapOpenId));
+  let current = { ...seeded };
+  const handler = createHandler({ read: async () => current,
+    commit: async (revision: number, payload: string) => {
+      if (revision !== current.revision) return false;
+      current = { revision: revision + 1, payload };
+      return true;
+    },
+    getPhoneNumber: async () => ({ countryCode: '86', purePhoneNumber: phone }), phoneSecret: secret,
+  });
+  const call = (action: string, OPENID = bootstrapOpenId) => handler({ action, args: ['fixture-code'] }, { OPENID, APPID: APP_ID });
+  assert.equal((await call('getSnapshot')).code, 'PHONE_REQUIRED');
+  assert.equal((await call('loginPhone', 'fixture-unrelated-wx-identity')).code, 'PHONE_NOT_ALLOWED');
+  assert.equal((await call('loginPhone')).ok, true);
+  assert.equal((await call('getSnapshot')).data.user.role, 'admin');
+});
