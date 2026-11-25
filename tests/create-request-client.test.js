@@ -1,3 +1,4 @@
+const { admitFixtureMembers, admittedFixtureDocument } = require('../scripts/demo/phone-fixture.cts');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
@@ -15,7 +16,7 @@ const jpeg = Buffer.from([255, 216, 255]).toString('base64');
 
 // 页面级 harness：wx 存储与云调用都是真实的，云函数是本机内存文档上的真实 handler
 function harness(release, env) {
-  let doc = { revision: 0, bootstrapOpenId: admin };
+  let doc = admittedFixtureDocument(admin);
   let online = true;
   let failWrites = false;
   let appId = APP_ID;
@@ -38,7 +39,7 @@ function harness(release, env) {
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       if (doc.revision !== revision) return false;
-      doc = { revision: revision + 1, payload };
+      doc = { revision: revision + 1, payload: admitFixtureMembers(payload) };
       return true;
     },
   });

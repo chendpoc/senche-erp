@@ -1,5 +1,5 @@
 const api = require('../../services/warehouse-api');
-const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions } = require('../../services/page-utils');
+const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, detailQuery } = require('../../services/page-utils');
 
 type PickerEvent = { detail: { value: string | number } };
 type CategoryTap = { currentTarget: { dataset: { index: number } } };
@@ -24,6 +24,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 
 Page(guardPage({
   data: {
+    accessDenied: false, canAuthorizePhone: false, authorizingPhone: false, error: '',
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
     keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
@@ -31,17 +32,53 @@ Page(guardPage({
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
+  onLoad(options: { id?: string; unitId?: string } = {}) {
+    this.returnDetail = detailQuery(options.id, options.unitId);
+  },
   onHide() {
     this.libraryHidden = true;
     this.closeQuickSample();
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     // Keep the active camera lookup while the native scanner is in the foreground.
-    this.setData({ loading: true, sensitivePolicy: null, samples: [], filtered: [], archivedSamples: [],
+    this.setData({ loading: true, scanVisible: false, categoryVisible: false, sensitivePolicy: null, samples: [], filtered: [], archivedSamples: [],
       pendingReceive: [], myTransit: [], logs: [], logsVisible: false, archiveVisible: false });
   },
   async onShow() { this.libraryHidden = false; await this.refresh(); },
-  onUnload() { this.unloaded = true; this.activeLookup = null; },
+  onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
+  clearWarehouse(failure) {
+    this.refreshRevision = (this.refreshRevision || 0) + 1;
+    this.closeQuickSample();
+    this.activeLookup = null;
+    this.pendingCamera = null;
+    this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
+      counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
+      scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false, tab: 'library',
+      keyword: '', onlyMine: false, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
+      categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }],
+      loading: false, accessDenied: isAdmissionDenied(failure.code), canAuthorizePhone: failure.code === 'PHONE_REQUIRED',
+      error: failure.code === 'PHONE_REQUIRED' ? '请授权微信手机号，以核对仓库访问白名单。' : (failure.message || '无法连接云仓库') });
+  },
+  async authorizePhone(event) {
+    if (this.data.authorizingPhone || !this.data.canAuthorizePhone) return;
+    const code = event.detail?.code;
+    if (!code) {
+      const refused = /deny|cancel/i.test(event.detail?.errMsg || '');
+      this.setData({ error: refused ? '你已取消手机号授权，可重新授权后登录。' : '微信未能提供手机号，请重新授权。' });
+      return;
+    }
+    this.setData({ authorizingPhone: true, error: '' });
+    try {
+      await api.loginPhone(code);
+      if (!this.unloaded) await this.refresh();
+    } catch (error) {
+      if (this.unloaded || this.libraryHidden) return;
+      if (error.code === 'MEMBERSHIP' || error.code === 'IDENTITY') this.clearWarehouse(error);
+      else this.setData({ error: error.message || '手机号登录失败，请重试。' });
+    } finally {
+      if (!this.unloaded) this.setData({ authorizingPhone: false });
+    }
+  },
   async refresh() {
     if (this.libraryHidden) return;
     if (this.data.quickId) this.closeQuickSample();
@@ -51,14 +88,7 @@ Page(guardPage({
       state = await api.getSnapshot({ thumbnails: true });
     } catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
-      this.closeQuickSample();
-      const failure = error as { code?: string; message?: string };
-      const accessDenied = ['MEMBERSHIP', 'IDENTITY'].includes(failure.code || '');
-      this.activeLookup = null;
-      this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
-        counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
-        scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false,
-        loading: false, accessDenied, error: failure.message || '无法连接云仓库' });
+      this.clearWarehouse(error);
       return;
     }
     if (this.unloaded || revision !== this.refreshRevision) return;
@@ -67,7 +97,7 @@ Page(guardPage({
     const matchCategory = (index: number) => categoryOptions.findIndex(option => option.id === this.data.categoryOptions[index]?.id);
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
-    this.setData({ ...state, sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    this.setData({ ...state, sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);
@@ -75,6 +105,15 @@ Page(guardPage({
       if (!shelf) toast('货架已删除');
     }
     this.applyFilters();
+    if (this.returnDetail) {
+      const query = this.returnDetail;
+      this.returnDetail = '';
+      wx.navigateTo({ url: '/pages/sample-detail/index?' + query, fail: () => {
+        this.returnDetail = query;
+        toast('未能打开样品详情，请刷新重试');
+      } });
+    }
+    await this.finishCamera();
   },
   applyFilters() {
     const { samples, keyword, status, categoryOptions, categoryIndex, onlyMine, user, shelfId } = this.data;
@@ -164,8 +203,8 @@ Page(guardPage({
     if (!shelf) return;
     this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false }); this.applyFilters(); this.setTab('library');
   },
-  openScan() { this.activeLookup = null; this.setData({ scanVisible: true }); },
-  closeScan() { this.activeLookup = null; this.setData({ scanVisible: false }); },
+  openScan() { this.activeLookup = null; this.pendingCamera = null; this.setData({ scanVisible: true }); },
+  closeScan() { this.activeLookup = null; this.pendingCamera = null; this.setData({ scanVisible: false }); },
   beginLookup() {
     const lookup = {};
     this.activeLookup = lookup;
@@ -184,11 +223,22 @@ Page(guardPage({
     const lookup = this.beginLookup();
     wx.scanCode({
       scanType: ['qrCode'],
-      success: ({ result }) => { if (this.activeLookup === lookup) return this.resolveInput(result, lookup, attempt); },
+      success: ({ result }) => {
+        if (this.activeLookup !== lookup) return;
+        this.pendingCamera = { lookup, attempt, result };
+        return this.finishCamera();
+      },
       fail: (error) => { if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
     });
   },
-  openMembership() { wx.navigateTo({ url: '/pages/membership/index' }); },
+  finishCamera() {
+    const camera = this.pendingCamera;
+    if (!camera || this.libraryHidden || this.data.loading) return;
+    this.pendingCamera = null;
+    if (this.activeLookup === camera.lookup && camera.attempt.memberId === this.data.user.id) {
+      return this.resolveInput(camera.result, camera.lookup, camera.attempt);
+    }
+  },
   async switchRole() {
     const selected = await choose('演示身份',this.data.users.filter((u) => u.active !== false).map((u) => ({label:u.name + ' · ' + (u.role === 'admin' ? '管理员' : '买手'),id:u.id})));
     if (!selected) return;

@@ -1,7 +1,4 @@
 {
   "navigationStyle": "default",
-  "navigationBarTitleText": "仓库成员",
-  "usingComponents": {
-    "t-input": "tdesign-miniprogram/input/input"
-  }
+  "navigationBarTitleText": "仓库成员"
 }

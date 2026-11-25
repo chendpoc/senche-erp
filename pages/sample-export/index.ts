@@ -101,7 +101,7 @@ Page({
   },
   onHide() {
     this.seq++;
-    this.setData({ busy: false });
+    this.setData({ loading: true, allowed: false, busy: false, preview: null, owners: [], shelves: [], categories: [], error: '', notice: '' });
   },
   async onShow() {
     const round = ++this.seq;

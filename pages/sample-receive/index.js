@@ -2,7 +2,7 @@ const api = require('../../services/warehouse-api');
 const { toast, backToList, guardPage } = require('../../services/page-utils');
 
 // 这些错误码都发生在 commit 之前，可以确定未落账；其余一律按「结果未知」核实
-const NOT_LANDED = new Set(['REJECTED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
+const NOT_LANDED = new Set(['REJECTED', 'PHONE_REQUIRED', 'PHONE_NOT_ALLOWED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
 const blank = (value) => value === '' || value === null || value === undefined || String(value).trim() === '';
 
 // 入库核验窗的弹层行为：打开、关闭、取消/确认、键盘高度与数量步进。
@@ -76,9 +76,20 @@ Page(guardPage({
     this.verifyToken += 1;
     this.guardUnload(false);
   },
+  onHide() {
+    this.snapshotToken = (this.snapshotToken || 0) + 1;
+    this.setData({ loading: true, allowed: false });
+  },
   async onShow() {
     const token = this.snapshotToken = (this.snapshotToken || 0) + 1;
-    const state = await api.getSnapshot();
+    this.setData({ loading: true, allowed: false });
+    let state;
+    try { state = await api.getSnapshot(); }
+    catch (error) {
+      if (this.unloaded || token !== this.snapshotToken) return;
+      this.setData({ loading: false, allowed: false, error: error.message || '无法读取待入库样品' });
+      return;
+    }
     if (this.unloaded || token !== this.snapshotToken) return;
     if (state.user.role !== 'admin') { this.setData({ allowed: false, loading: false }); return; }
     const candidates = state.samples.concat(state.archivedSamples || []).filter((s) => s.status === 'transit' && (!this.sampleId || s.id === this.sampleId));

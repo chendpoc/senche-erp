@@ -1,3 +1,4 @@
+const { admitFixtureMembers, admittedFixtureDocument } = require('../scripts/demo/phone-fixture.cts');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
@@ -31,12 +32,12 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 // 同一份文档同时供新版与原版 handler 读写：这是升级／回滚现场的真实关系
 function world() {
-  let doc = { revision: 0, bootstrapOpenId: admin };
+  let doc = admittedFixtureDocument(admin);
   const deps = {
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       if (doc.revision !== revision) return false;
-      doc = { revision: revision + 1, payload };
+      doc = { revision: revision + 1, payload: admitFixtureMembers(payload) };
       return true;
     },
   };

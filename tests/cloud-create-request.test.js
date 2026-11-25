@@ -1,3 +1,4 @@
+const { admitFixtureMembers, admittedFixtureDocument } = require('../scripts/demo/phone-fixture.cts');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
@@ -12,8 +13,8 @@ const SEALED = { status: 'rejectedFinal', reason: 'closedBeforeCommit' };
 
 function defer() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
 
-function harness(filePrefix) {
-  let doc = { revision: 0, bootstrapOpenId: admin };
+function harness(filePrefix, unconfigured = false) {
+  let doc = unconfigured ? { revision: 0, bootstrapOpenId: admin } : admittedFixtureDocument(admin);
   const gates = [];
   const control = { alwaysConflict: false };
   const handler = createHandler({
@@ -24,7 +25,7 @@ function harness(filePrefix) {
       const gate = gates.shift();
       if (gate) { gate.reached.resolve(); await gate.release.promise; }
       if (control.alwaysConflict || doc.revision !== revision) return false;
-      doc = { revision: revision + 1, payload };
+      doc = { revision: revision + 1, payload: admitFixtureMembers(payload) };
       return true;
     },
   });
@@ -75,13 +76,13 @@ function harness(filePrefix) {
 
 // 可注入环境变量的独立部署：不改进程环境，也不动模块缓存
 function sandbox(env, envId = 'isolated-test-env') {
-  let doc = { revision: 0, bootstrapOpenId: admin };
+  let doc = admittedFixtureDocument(admin);
   const handler = createHandler({
     allowLegacyEnrollment: true,
     read: async () => structuredClone(doc),
     commit: async (revision, payload) => {
       if (doc.revision !== revision) return false;
-      doc = { revision: revision + 1, payload };
+      doc = { revision: revision + 1, payload: admitFixtureMembers(payload) };
       return true;
     },
     env,
@@ -281,14 +282,15 @@ test('a legacy in-flight function reading a new success record gets CONFLICT, ne
 });
 
 test('reading the original number is read-only and never initializes the warehouse', async () => {
-  const h = harness();
-  const setup = await h.bare(admin, 'getCreateRequestResult', ['create-bootstrap-0001']);
+  const fresh = harness(undefined, true);
+  const setup = await fresh.bare(admin, 'getCreateRequestResult', ['create-bootstrap-0001']);
   assert.equal(setup.code, 'SETUP');
-  assert.equal(h.doc().revision, 0);
-  assert.equal(h.doc().payload, undefined);
-  const sealedSetup = await h.bare(admin, 'sealCreateRequest', ['create-bootstrap-0001']);
+  assert.equal(fresh.doc().revision, 0);
+  assert.equal(fresh.doc().payload, undefined);
+  const sealedSetup = await fresh.bare(admin, 'sealCreateRequest', ['create-bootstrap-0001']);
   assert.equal(sealedSetup.code, 'SETUP');
-  assert.equal(h.doc().payload, undefined);
+  assert.equal(fresh.doc().payload, undefined);
+  const h = harness();
   await h.run(admin, 'getSnapshot');
   const revision = h.doc().revision;
   assert.deepEqual(await h.run(admin, 'getCreateRequestResult', 'create-absent-0000001'), { status: 'pending' });

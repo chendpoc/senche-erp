@@ -123,12 +123,17 @@ test('compact cards distinguish original submitter, quantity and archived physic
 test('cloud profiles omit the admission shortcut while workbench membership management stays role-specific', () => {
   for (const role of ['buyer', 'admin']) {
     const tags = visibleTags(home, { ...definition.data, isCloud: true, user: { id: 'member', role }, tab: 'profile', loading: false });
-    assert.equal(bound(tags, 'openMembership'), false);
+    assert.equal(bound(tags, 'authorizePhone'), false);
     assert.equal(bound(tags, 'switchRole'), false);
     assert.ok(bound(tags, 'showMine'));
     assert.ok(bound(tags, 'showLogs'));
     assert.equal(bound(screen(role, 'workbench'), 'manageUsers'), role === 'admin');
   }
-  const denied = visibleTags(home, { ...definition.data, isCloud: true, user: {}, loading: false, accessDenied: true, error: '未加入仓库' });
-  assert.ok(bound(denied, 'openMembership'));
+  const gate = { ...definition.data, isCloud: true, user: {}, loading: false, accessDenied: true };
+  const button = visibleTags(home, { ...gate, canAuthorizePhone: true }).find(({ attrs }) => attrs['open-type'] === 'getPhoneNumber');
+  assert.equal(button?.attrs['bind:getphonenumber'], 'authorizePhone');
+  const revoked = visibleTags(home, { ...gate, canAuthorizePhone: false });
+  assert.ok(!bound(revoked, 'authorizePhone'));
+  assert.ok(!bound(revoked, 'openScan'));
+  assert.ok(bound(revoked, 'refresh'));
 });

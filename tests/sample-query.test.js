@@ -394,3 +394,29 @@ test('camera scan waits for audit confirmation and keeps a failed record out of 
   assert.deepEqual(toasts,['扫码记录未确认，请重新扫码']);
   assert.equal(page.data.scanPending,false);
 });
+
+test('native scanner return waits for foreground admission and discards the result if the member was revoked', async (t) => {
+  let read = async () => fixture();
+  const { page, navigations, audit, camera } = harness(t, () => read());
+  const resolve = t.mock.method(warehouse, 'resolveCode', async () => ({ kind: 'sample', sampleId: 'new' }));
+  await page.onShow();
+  page.scanCode();
+  page.onHide();
+  await camera().success({ result: SAMPLE_QR });
+  assert.equal(resolve.mock.callCount(), 0);
+  await page.onShow();
+  assert.deepEqual(navigations, ['/pages/sample-detail/index?id=new']);
+  assert.equal(audit.mock.callCount(), 1);
+
+  page.scanCode();
+  page.onHide();
+  let reject;
+  read = () => new Promise((_, fail) => { reject = fail; });
+  const returning = page.onShow();
+  await camera().success({ result: SAMPLE_QR });
+  reject(Object.assign(new Error('手机号白名单已停用'), { code: 'PHONE_NOT_ALLOWED' }));
+  await returning;
+  assert.equal(page.data.state, 'access');
+  assert.equal(resolve.mock.callCount(), 1);
+  assert.equal(audit.mock.callCount(), 1);
+});

@@ -1,6 +1,6 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
 const { mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
-const { membershipAction, readActions, writeActions, publicActions, verifiedPhoneKey } = require('./membership');
+const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
 
 const APP_ID = 'wxdbd4937796c689f8';
@@ -437,9 +437,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
   function trackingTarget(data, identity, sampleId) {
     const userId = data.members[identity];
     const member = data.state.users.find((entry) => entry.id === userId);
-    if (!member?.active) {
-      return { error: { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库或已停用，请联系管理员' } };
-    }
+    const denied = phoneAdmission(data, identity, member);
+    if (denied) return { error: denied };
     // 与详情页同一可见规则：归档件只有管理员还能打开，不存在与无权同一文案
     const sample = sampleOpen(data, sampleId, member);
     if (!sample) return { error: { ok: false, code: 'REJECTED', message: '样品已归档或不存在' } };
@@ -513,18 +512,33 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
         const userId = data.members[identity];
         const member = data.state.users.find(user => user.id === userId);
-        if (!member?.active && !publicActions.has(action)) {
-          return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库或已停用，请联系管理员' };
+        const denied = phoneAdmission(data, identity, member);
+        if (action === 'joinStatus') {
+          const statuses = { MEMBERSHIP: 'disabled', PHONE_REQUIRED: 'phoneRequired', PHONE_NOT_ALLOWED: 'notAllowed' };
+          return { ok: true, data: { status: denied ? statuses[denied.code] : 'active', phoneVerified: !denied } };
         }
-        if (member?.active) data.state.userId = userId;
-        validateState(data.state);
-        if (action === 'loginPhone' && !phoneKey) {
-          try {
-            phoneKey = await verifiedPhoneKey({ code: args[0], secret: phoneSecret, getPhoneNumber });
-          } catch {
-            return { ok: false, code: 'PHONE_AUTH', message: '手机号验证未完成，请重新授权或联系管理员' };
+        if (action === 'loginPhone' && denied?.code !== 'MEMBERSHIP') {
+          if (!phoneKey) {
+            try {
+              phoneKey = await verifiedPhoneKey({ code: args[0], secret: phoneSecret, getPhoneNumber });
+            } catch {
+              return { ok: false, code: 'PHONE_AUTH', message: '手机号验证未完成，请重新授权或联系管理员' };
+            }
+            // 微信兑换期间名单或人员可能已变更；一次性 code 只用一次，所有判断使用新读的仓库版本。
+            continue;
           }
+          if (!denied && data.people.phones[userId] === phoneKey) return { ok: true, data: { phoneVerified: true } };
+          const result = admitPhone(data, identity, member, phoneKey);
+          if (!result.ok) return result;
+          validateState(data.state);
+          const payload = JSON.stringify(data);
+          if (Buffer.byteLength(payload) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '仓库容量不足，请联系管理员' };
+          if (!await commit(doc.revision, payload)) continue;
+          return result;
         }
+        if (denied) return denied;
+        data.state.userId = userId;
+        validateState(data.state);
         // 本轮的确认范围：建档动作在写库前逐项比对工作区、成员与已验证账号
         const scope = { id: workspaceId, memberId: userId, accountId: identity };
         if (action === EXPORT_READ || action === EXPORT_FILE) {
@@ -543,7 +557,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
                 if (!latest?.payload || latest.revision !== doc.revision) return false;
                 const fresh = JSON.parse(latest.payload);
                 const person = fresh.state.users.find((row) => row.id === fresh.members[identity]);
-                return person?.id === member.id && person.active === true && person.role === 'admin' && person.sampleExport === true;
+                return !phoneAdmission(fresh, identity, person) && person.id === member.id && person.role === 'admin' && person.sampleExport === true;
               },
             });
             return { ok: true, data: output };
@@ -844,7 +858,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         try {
           const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
           if (readActions.has(action) || writeActions.has(action)) {
-            result = membershipAction(data, action, args, identity, member, phoneKey);
+            result = membershipAction(data, action, args, identity, member);
             validateState(data.state);
           } else if (action === 'getSampleSheet') {
             const { name, fileId } = await api.getSampleSheet(args[0]);
@@ -934,4 +948,4 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
   };
 }
 
-module.exports = { createHandler, configuredTarget, errorResult, APP_ID, COLLECTION, DOCUMENT, WORKSPACE_ID, CREATE_PROTOCOL };
+module.exports = { createHandler, configuredTarget, emptyWarehouse, errorResult, APP_ID, COLLECTION, DOCUMENT, WORKSPACE_ID, CREATE_PROTOCOL };

@@ -2,7 +2,7 @@ const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const { catalogOptions } = require('../../services/page-utils');
 const defaults = () => ({ typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
-const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument } = require('../../services/page-utils');
+const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, isAdmissionDenied } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
 function canReplay(slot, user) {
@@ -538,6 +538,7 @@ Page(guardPage({
       else draft = await api.getDraft(state);
     } catch (error) {
       if (!current()) return;
+      if (isAdmissionDenied(error.code)) { this.denyFormAccess(); return; }
       rememberFailure(this, 'load', error);
       const { origin, kind } = error?.diagnostic || {};
       this.setData({
@@ -695,7 +696,7 @@ Page(guardPage({
       if (!slot) updateDraftCategory(this, state);
     } catch (error) {
       if (!current()) return;
-      if (['SCOPE', 'IDENTITY', 'MEMBERSHIP'].includes(error.code)) { this.denyFormAccess(); return; }
+      if (error.code === 'SCOPE' || isAdmissionDenied(error.code)) { this.denyFormAccess(); return; }
       this.suspendedDraft = null;
       this.setData({ form: blankPrivate(this.data.form), user: { ...this.data.user, sensitiveView: false }, pending: null, checkingAccess: false, offline: true,
         loading: false, error: error.message || '当前权限无法核对，请重试' });

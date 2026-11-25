@@ -14,6 +14,11 @@ Page(guardPage({
   },
   goBack: backToList,
   onShow() { return this.refresh(); },
+  onHide() {
+    this.token = (this.token || 0) + 1;
+    this.setData({ loading: true, admin: false, shelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null,
+      codeVisible: false, edit: '', payload: '' });
+  },
   onUnload() { this.gone = true; },
   async refresh() {
     const token = this.token = (this.token || 0) + 1;

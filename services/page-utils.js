@@ -22,6 +22,35 @@ function recordResolvedScan(api, attempt, result) {
 }
 module.exports = { toast, confirm, eventValue, detail, backToList, sampleThumbnail, cameraAttempt, recordResolvedScan };
 
+function isAdmissionDenied(code) {
+  return ['PHONE_REQUIRED', 'PHONE_NOT_ALLOWED', 'MEMBERSHIP', 'IDENTITY'].includes(code);
+}
+
+function activePage() {
+  return typeof getCurrentPages === 'function' ? getCurrentPages().slice(-1)[0] : null;
+}
+
+function detailQuery(id, unitId) {
+  if (typeof id !== 'string' || !id || id.length > 128) return '';
+  const unit = typeof unitId === 'string' && unitId.length <= 128 ? unitId : '';
+  return 'id=' + encodeURIComponent(id) + (unit ? '&unitId=' + encodeURIComponent(unit) : '');
+}
+
+function showAdmission(page, action, error) {
+  if (!page || activePage() !== page || !isAdmissionDenied(error.code) || action === 'loginPhone') return;
+  if (page.route === 'pages/samples/index') {
+    // Home orders its own snapshot responses by revision. Other actions can lose access mid-session.
+    if (action !== 'getSnapshot') page.clearWarehouse(error);
+    return;
+  }
+  if (page.admissionRedirecting) return;
+  page.admissionRedirecting = true;
+  const query = page.route === 'pages/sample-detail/index' ? detailQuery(page.options?.id, page.options?.unitId) : '';
+  wx.disableAlertBeforeUnload?.();
+  wx.reLaunch({ url: '/pages/samples/index' + (query ? '?' + query : ''), fail() { page.admissionRedirecting = false; } });
+}
+Object.assign(module.exports, { isAdmissionDenied, activePage, detailQuery, showAdmission });
+
 // Native input prompts keep cancelled actions free of business writes.
 function prompt(title, placeholder = '', value = '') {
   return new Promise((resolve) => wx.showModal({ title, editable: true, placeholderText: placeholder, content: value, success: (r) => resolve(r.confirm ? String(r.content || '').trim() : null), fail: () => resolve(null) }));
