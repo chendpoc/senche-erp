@@ -170,7 +170,7 @@ async function api<T>(action: string, args: unknown[] = [], rev?: number): Promi
   });
   const result = await response.json();
   if (!result.ok) {
-    if (response.status === 401) clearDesk();
+    if (response.status === 401 && action !== 'webLogin' && action !== 'webDemoLogin') clearDesk();
     throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status });
   }
   return result.data as T;
@@ -198,17 +198,26 @@ async function refresh() {
   el('logout').hidden = false;
   const admin = state.user.role === 'admin';
   el('account').textContent = admin ? state.user.name + ' · 管理员' : state.user.name;
-  document.querySelector<HTMLButtonElement>('[data-tab="people"]')!.hidden = !admin;
-  if (!admin && tab === 'people') tab = 'samples';
-  const exportNav = document.querySelector<HTMLButtonElement>('[data-tab="exports"]')!;
-  exportNav.hidden = !state.user.sampleExport;
-  if (tab === 'exports' && exportNav.hidden) tab = 'samples';
   await render();
 }
 async function render() {
   document
     .querySelectorAll<HTMLElement>('[data-tab]')
     .forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
+  if (tab !== 'samples' && state!.user.role !== 'admin') {
+    const title = tab === 'people' ? '手机号白名单' : '导出 Excel';
+    el('workspace').innerHTML = '<h1>' + title + '</h1><section class="panel"><h2>验证管理员身份</h2>' +
+      '<p>用已开通的管理员微信进入小程序，在「成员管理」复制一次性网页登录码。</p></section>';
+    const form = el<HTMLFormElement>('auth').cloneNode(true) as HTMLFormElement;
+    form.id = 'stepUp';
+    form.reset();
+    el('workspace').querySelector('.panel')!.append(form);
+    return;
+  }
+  if (tab === 'exports' && !state!.user.sampleExport) {
+    el('workspace').innerHTML = '<h1>导出 Excel</h1><section class="panel"><p>当前管理员尚未获得台账导出权限，请联系仓库负责人为此账号开通。</p></section>';
+    return;
+  }
   if (tab === 'samples') samples();
   else if (tab === 'people') await people();
   else exportsPage();
@@ -539,10 +548,13 @@ document.addEventListener('submit', (e) => {
       form.reset();
       await refresh();
     }
-    if (form.id === 'auth') {
+    if (form.id === 'auth' || form.id === 'stepUp') {
+      const destination = form.id === 'stepUp' ? tab : 'samples';
       const { token } = formData(form);
       await api('webLogin', [token.trim()]);
       form.reset();
+      clearDesk();
+      tab = destination;
       await refresh();
     }
     if (form.id === 'sampleForm') await save();

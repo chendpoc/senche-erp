@@ -82,7 +82,7 @@ export function adminHttp(base: string, invoke: Invoke, directory = __dirname) {
       headers['Set-Cookie'] = cookie(result.data.token, 3600);
       return reply(200, { ok: true });
     }
-    if (input.action === 'webLogout' || result.code === 'WEB_SESSION') headers['Set-Cookie'] = cookie('', 0);
+    if (input.action === 'webLogout' || (!login && result.code === 'WEB_SESSION')) headers['Set-Cookie'] = cookie('', 0);
     return reply(
       result.ok ? 200 : ['WEB_SESSION','WEB_PASSWORD'].includes(result.code || '') ? 401 : result.code === 'WEB_ROLE' ? 403 : result.code === 'STALE' ? 409 : 400,
       result,
