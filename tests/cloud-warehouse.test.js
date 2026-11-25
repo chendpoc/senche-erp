@@ -246,7 +246,7 @@ test('demo direct photos require a live grant and a sealed ID bound to the same 
   const id = 'create-direct-001';
   const otherId = 'create-direct-002';
   const grant = (await invoke(admin, 'reserveSamplePhoto', id, '', scope)).data;
-  assert.equal((await invoke(unknown, 'reserveSamplePhoto', id, '', scope)).code, 'PHONE_REQUIRED');
+  assert.equal((await invoke(unknown, 'reserveSamplePhoto', id, '', scope)).code, 'MEMBERSHIP');
   assert.equal((await invoke(buyer, 'finalizeSamplePhoto', id, '', scope, grant.fileId)).code, 'SCOPE');
   assert.equal((await invoke(buyer, 'finalizeSamplePhoto', id, '', other, grant.fileId)).code, 'IMAGE');
   assert.equal((await invoke(admin, 'finalizeSamplePhoto', otherId, '', scope, grant.fileId)).code, 'IMAGE');
@@ -1096,4 +1096,28 @@ test('shelf names and QR references stay stable across maintenance, archived sto
   const audit = snapshot.logs.find(log => log.objectId === row.id && log.action === '重命名货架');
   assert.deepEqual(audit.changes, [{ field: '货架名称', before: 'B-4', after: 'C-12' }]);
   assert.ok(!(await h.run(admin, 'getSample', sample.id)).shelves.some(shelf => shelf.id === row.id));
+});
+
+test('only enabled registered WeChat members enter the dedicated demo without a phone; website admin still needs proof', async () => {
+  let exchanges = 0;
+  const h = harness({ demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
+    legacyEnrollment: false, target: () => release, getPhoneNumber: async () => { exchanges++; } });
+  const invoke = (OPENID, action, args = []) => h.invoke(demoEvent(action, args), { ...demoContext, OPENID });
+  h.patch(data => {
+    delete data.people;
+    const id = 'registered-buyer';
+    data.members[require('node:crypto').createHash('sha256').update(buyer).digest('hex')] = id;
+    data.state.users.push({ id, name: '买手', active: true, role: 'buyer' });
+  });
+  for (const [account, role] of [[admin, 'admin'], [buyer, 'buyer']]) {
+    assert.equal((await invoke(account, 'getSnapshot')).data.user.role, role);
+    assert.deepEqual((await invoke(account, 'joinStatus')).data, { status: 'active', phoneVerified: false });
+  }
+  assert.equal((await invoke(admin, 'getMembershipAdmin')).data.webPhoneRequired, true);
+  assert.equal((await invoke(admin, 'issueWebLogin')).code, 'WEB_SESSION');
+  assert.equal((await invoke(unknown, 'getSnapshot')).code, 'MEMBERSHIP');
+  assert.equal((await invoke(unknown, 'loginPhone', ['ticket'])).code, 'MEMBERSHIP');
+  assert.equal(exchanges, 0);
+  h.patch(data => { data.state.users.find(u => u.id === 'registered-buyer').active = false; });
+  assert.equal((await invoke(buyer, 'getSample', ['sample-137'])).code, 'MEMBERSHIP');
 });

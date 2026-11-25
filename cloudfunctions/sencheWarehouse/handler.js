@@ -440,10 +440,18 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
   };
   // 物流查询的判定：鉴权、可见范围、运单与票标识。出站前判定一次，回包前再用最新文档判定一次，
   // 两处共用同一份规则，避免「前置通过、回包时已失权」这类时序各写一套。
+  const registeredDemo = demoRelease?.functionName === 'sencheWarehouseDemo';
+  function nativeAdmission(data, identity, member) {
+    if (!registeredDemo) return phoneAdmission(data, identity, member);
+    if (member?.active === true && data.members[identity] === member.id &&
+      (member.role === 'admin' || member.role === 'buyer')) return null;
+    return { ok: false, code: 'MEMBERSHIP', message: '此微信尚未登记为启用的演示仓成员，请联系仓库管理员。' };
+  }
+
   function trackingTarget(data, identity, sampleId) {
     const userId = data.members[identity];
     const member = data.state.users.find((entry) => entry.id === userId);
-    const denied = phoneAdmission(data, identity, member);
+    const denied = nativeAdmission(data, identity, member);
     if (denied) return { error: denied };
     // 与详情页同一可见规则：归档件只有管理员还能打开，不存在与无权同一文案
     const sample = sampleOpen(data, sampleId, member);
@@ -516,6 +524,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         }
         const initial = !doc.payload;
         if (initial && (web || action === 'issueWebLogin')) return webDenied();
+        if (initial && registeredDemo) return { ok: false, code: 'SETUP', message: '演示仓尚未完成成员登记' };
         if (initial && (doc.revision !== 0 || doc.bootstrapOpenId !== OPENID)) {
           return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库，请联系管理员' };
         }
@@ -540,7 +549,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const userId = demo ? web.demoPassword.actorId : data.members[identity];
         const member = data.state.users.find(user => user.id === userId);
         if (demo && (!member?.active || member.role !== 'buyer' || Object.values(data.members).includes(userId))) return loginDenied();
-        const denied = demo ? null : phoneAdmission(data, identity, member);
+        const phoneDenied = demo ? null : phoneAdmission(data, identity, member);
+        const denied = web || action === 'issueWebLogin' ? phoneDenied : nativeAdmission(data, identity, member);
         if (!demo && (web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
         if (demoLogin || ['issueWebLogin', 'webLogin', 'webLogout'].includes(action)) {
           const kind = action === 'issueWebLogin' ? 'code' : 'session';
@@ -565,7 +575,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         }
         if (action === 'joinStatus') {
           const statuses = { MEMBERSHIP: 'disabled', PHONE_REQUIRED: 'phoneRequired', PHONE_NOT_ALLOWED: 'notAllowed' };
-          return { ok: true, data: { status: denied ? statuses[denied.code] : 'active', phoneVerified: !denied } };
+          return { ok: true, data: { status: denied ? statuses[denied.code] : 'active', phoneVerified: !phoneDenied } };
         }
         if (action === 'loginPhone' && denied?.code !== 'MEMBERSHIP') {
           if (!phoneKey) {
@@ -577,7 +587,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             // 兑换微信凭证期间可能发生撤权；后续判断须使用最新修订。
             continue;
           }
-          if (!denied && data.people.phones[userId] === phoneKey) return { ok: true, data: { phoneVerified: true } };
+          if (!phoneDenied && data.people.phones[userId] === phoneKey) return { ok: true, data: { phoneVerified: true } };
           const result = admitPhone(data, identity, member, phoneKey);
           if (!result.ok) return result;
           validateState(data.state);
@@ -628,7 +638,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
                 const fresh = JSON.parse(latest.payload);
                 const person = fresh.state.users.find((row) => row.id === fresh.members[identity]);
                 if (web && !(fresh.webAccess?.[webKey]?.expires > Date.now())) return false;
-                return !phoneAdmission(fresh, identity, person) && person.id === member.id && person.role === 'admin' && person.sampleExport === true;
+                const currentDenied = web ? phoneAdmission(fresh, identity, person) : nativeAdmission(fresh, identity, person);
+                return !currentDenied && person.id === member.id && person.role === 'admin' && person.sampleExport === true;
               },
             });
             return { ok: true, data: output };
@@ -930,7 +941,10 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
           if (readActions.has(action) || writeActions.has(action)) {
             result = membershipAction(data, action, args, identity, member);
-            if (action === 'getMembershipAdmin' && webEnabled && !web) result.webAdminUrl = ADMIN_URL;
+            if (action === 'getMembershipAdmin' && webEnabled && !web) {
+              result.webAdminUrl = ADMIN_URL;
+              result.webPhoneRequired = Boolean(phoneDenied);
+            }
             validateState(data.state);
           } else if (action === 'getSampleSheet') {
             const { name, fileId } = await api.getSampleSheet(args[0]);
