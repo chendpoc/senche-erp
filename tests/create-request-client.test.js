@@ -2075,3 +2075,34 @@ test('运单扫码返回时核验会话，不覆盖更新的手填值或写入�
   assert.equal(opened, 3);
   assert.equal(p.data.form.trackingNo, 'KEEP-5');
 });
+
+
+test('a category selection only arms the leave alert after returning from the picker to the form', async () => {
+  const h = await setup();
+  const form = h.page('sample-form');
+  await form.onLoad({});
+  let receiver;
+  const previousNavigate = global.wx.navigateTo;
+  const previousEnable = global.wx.enableAlertBeforeUnload;
+  const alerts = [];
+  let visiblePage = 'form';
+  global.wx.navigateTo = options => { receiver = options.events.categoryPicked; };
+  global.wx.enableAlertBeforeUnload = () => { alerts.push(visiblePage); };
+  try {
+    form.openCategoryPicker();
+    form.onHide();
+    visiblePage = 'picker';
+    const state = await h.api.getSnapshot();
+    const node = state.categoryNodes[0];
+    receiver({ ...node, label: node.path.join(' / ') });
+    assert.deepEqual(alerts, []);
+    assert.equal(form.dirty, true);
+    visiblePage = 'form';
+    await form.onShow();
+    assert.equal(form.data.form.categoryId, node.id);
+    assert.deepEqual(alerts, ['form']);
+  } finally {
+    global.wx.navigateTo = previousNavigate;
+    global.wx.enableAlertBeforeUnload = previousEnable;
+  }
+});

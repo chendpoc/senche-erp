@@ -617,7 +617,11 @@ Page(guardPage({
     this.setData({ typeIndex, typeLabel: option.name, intent, reviewToken: '', 'form.typeId': option.id === NEW_TYPE ? '' : option.id });
     this.markDirty();
   },
-  markDirty() { this.dirty = true; wx.enableAlertBeforeUnload({ message: '样品资料尚未保存，确定离开吗？' }); },
+  markDirty() {
+    this.dirty = true;
+    // WeChat attaches the alert to the foreground page, including during a picker callback.
+    if (!this.formHidden && !this.unloaded) wx.enableAlertBeforeUnload({ message: '样品资料尚未保存，确定离开吗？' });
+  },
   input(e) { const key = e.currentTarget.dataset.field;
     if (key === 'cost' || key === 'contact') {
       if (!maySeePrivate(this.data.user) || this.data.checkingAccess) return;
@@ -648,6 +652,7 @@ Page(guardPage({
       if (this.formDenied) return;
       this.accessCheck = this.formLoaded ? this.refreshFormAccess() : this.loadForm();
       await this.accessCheck;
+      if (this.dirty && !this.formDenied) this.markDirty();
     } finally { waiting?.(); }
   },
   denyFormAccess() {
