@@ -165,5 +165,13 @@ exports.main = (event) => {
   if (!demoRelease && (runningFunction === 'sencheWarehouseDemo' || deployment.functionName === 'sencheWarehouseDemo')) {
     return { ok: false, code: 'TARGET', message: '演示云函数缺少固定部署包' };
   }
-  return handler(event, cloud.getWXContext());
+  const context = cloud.getWXContext();
+  if (event?.httpMethod) {
+    const { adminHttp, adminUrl } = require('./admin/http');
+    if ((process.env.SENCHE_ADMIN_URL ?? (demoRelease ? adminUrl : '')) !== adminUrl) return { statusCode: 404, body: '' };
+    return adminHttp(adminUrl, (command, web) => handler(
+      { ...command, sourceSha: demoRelease?.sourceSha }, { APPID: deployment.appId, ENV: context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE }, { ...web, phoneAllowlist: require('./admin/phone-allowlist') }
+    ))(event);
+  }
+  return handler(event, context);
 };

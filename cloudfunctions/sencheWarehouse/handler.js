@@ -16,6 +16,12 @@ function configuredTarget(env = process.env) {
   };
 }
 const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT } = configuredTarget();
+const ADMIN_URL = 'https://senche.space/mini';
+const PHONE_ADMIN_ACTIONS = new Set(['listPhoneAllowlist', 'grantPhoneAccess', 'revokePhoneAccess']);
+const WEB_ACTIONS = new Set([...PHONE_ADMIN_ACTIONS, 'webLogin', 'webLogout', 'getMembershipAdmin', 'revokeInvite',
+  'reviewMembership', 'setMemberActive', 'addUser', 'getSnapshot', 'getSample', 'saveSample', 'deleteSample',
+  'getCreateRequestResult', 'sealCreateRequest', 'previewSampleExport', 'exportSamplesXlsx']);
+const webDenied = () => ({ ok: false, code: 'WEB_SESSION', message: '网页登录已失效，请在小程序成员管理重新领取登录码' });
 const CREATE_READ = 'getCreateRequestResult';
 const CREATE_SEAL = 'sealCreateRequest';
 const CREATE_REVIEW = 'reviewCreate';
@@ -464,12 +470,15 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       return { ok: false, code, message: tracking.MESSAGES[code], requestId: (error && error.requestId) || '' };
     }
   }
-  return async function handle(event, context) {
+  return async function handle(event, context, web) {
     const { OPENID, APPID } = context;
-    if (APPID !== APP_ID || !validOpenId(OPENID)) {
+    if (!web && (APPID !== APP_ID || !validOpenId(OPENID))) {
       return { ok: false, code: 'IDENTITY', message: '微信身份校验失败' };
     }
     const { action, args = [] } = event || {};
+    const webEnabled = (env.SENCHE_ADMIN_URL ?? (demoRelease?.functionName === 'sencheWarehouseDemo' ? ADMIN_URL : '')) === ADMIN_URL;
+    if (web && (!webEnabled || !WEB_ACTIONS.has(action) || !Array.isArray(args) ||
+        typeof web.credential !== 'string' || !/^[a-f0-9]{32,64}$/.test(web.credential))) return webDenied();
     if (demoRelease) {
       const actual = target(context);
       if (!validStorage || event?.sourceSha !== demoRelease.sourceSha ||
@@ -478,30 +487,32 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         return { ok: false, code: 'TARGET', message: '演示仓库版本或云端目标不一致，请联系管理员' };
       }
       // Native identity is sufficient for a release check; no membership or warehouse data is returned.
-      if (action === 'checkRelease') {
+      if (!web && action === 'checkRelease') {
         return { ok: true, data: directPhotoUpload ? { ...actual, directPhotoUpload: true } : actual };
       }
     }
     if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
     const stagingPhoto = action === PHOTO_RESERVE || action === PHOTO_FINALIZE;
     if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action)
+      && !(web && (['webLogin', 'webLogout'].includes(action) || PHONE_ADMIN_ACTIONS.has(action))) && !(webEnabled && action === 'issueWebLogin' && !web)
       && action !== 'uploadImage' && action !== 'uploadSampleSheet' && !stagingPhoto) || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
     }
-    if (['addUser', 'handoverUser'].includes(action) && !allowLegacyEnrollment) {
+    if (['addUser', 'handoverUser'].includes(action) && !allowLegacyEnrollment && !(web && action === 'addUser')) {
       return { ok: false, code: 'ACTION', message: '请通过人员管理办理' };
     }
     // 封存与发码的 CAS 重试耗尽必须回结构化待核实，不能落成通用错误通道
     let sealConflict = false;
     try {
       let phoneKey;
-      const identity = memberKey(OPENID);
+      const nativeIdentity = web ? null : memberKey(OPENID);
       for (let attempt = 0; attempt < 4; attempt += 1) {
         const doc = await read();
         if (!doc || !Number.isSafeInteger(doc.revision) || doc.revision < 0) {
           return { ok: false, code: 'SETUP', message: '仓库尚未配置，请联系管理员' };
         }
         const initial = !doc.payload;
+        if (initial && (web || action === 'issueWebLogin')) return webDenied();
         if (initial && (doc.revision !== 0 || doc.bootstrapOpenId !== OPENID)) {
           return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库，请联系管理员' };
         }
@@ -510,9 +521,31 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           return { ok: false, code: 'SETUP', message: '仓库尚未配置，请联系管理员' };
         }
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
+        const webKey = web && memberKey(web.credential);
+        const grant = web && data.webAccess?.[webKey];
+        if (web && (!grant || grant.expires <= Date.now() || grant.kind !== (action === 'webLogin' ? 'code' : 'session'))) return webDenied();
+        const identity = web ? grant.identity : nativeIdentity;
         const userId = data.members[identity];
         const member = data.state.users.find(user => user.id === userId);
         const denied = phoneAdmission(data, identity, member);
+        if ((web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
+        if (['issueWebLogin', 'webLogin', 'webLogout'].includes(action)) {
+          const kind = action === 'issueWebLogin' ? 'code' : 'session';
+          const token = randomBytes(kind === 'code' ? 16 : 32).toString('hex');
+          const expires = Date.now() + (kind === 'code' ? 300000 : 3600000);
+          data.webAccess ||= {};
+          for (const [key, value] of Object.entries(data.webAccess)) {
+            if (value.identity === identity || value.expires <= Date.now()) delete data.webAccess[key];
+          }
+          if (action !== 'webLogout') data.webAccess[memberKey(token)] = { kind, identity, expires };
+          const payload = JSON.stringify(data);
+          if (Buffer.byteLength(payload) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '仓库容量不足' };
+          if (!await commit(doc.revision, payload)) continue;
+          return { ok: true, data: action === 'webLogout' ? {} : { token, expires } };
+        }
+        if (web && (action === 'deleteSample' || (action === 'saveSample' && args[1])) && web.revision !== doc.revision) {
+          return { ok: false, code: 'STALE', message: '仓库已更新，请重新打开记录并核对后保存' };
+        }
         if (action === 'joinStatus') {
           const statuses = { MEMBERSHIP: 'disabled', PHONE_REQUIRED: 'phoneRequired', PHONE_NOT_ALLOWED: 'notAllowed' };
           return { ok: true, data: { status: denied ? statuses[denied.code] : 'active', phoneVerified: !denied } };
@@ -524,8 +557,6 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             } catch {
               return { ok: false, code: 'PHONE_AUTH', message: '手机号验证未完成，请重新授权或联系管理员' };
             }
-            // 微信兑换期间名单或人员可能已变更；一次性 code 只用一次，所有判断使用新读的仓库版本。
-            continue;
           }
           if (!denied && data.people.phones[userId] === phoneKey) return { ok: true, data: { phoneVerified: true } };
           const result = admitPhone(data, identity, member, phoneKey);
@@ -539,6 +570,26 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         if (denied) return denied;
         data.state.userId = userId;
         validateState(data.state);
+        if (web && PHONE_ADMIN_ACTIONS.has(action)) {
+          const service = web.phoneAllowlist;
+          if (action === 'listPhoneAllowlist') return { ok: true, data: service.listPhoneAllowlist(data) };
+          let change;
+          try {
+            if (action === 'grantPhoneAccess' && (args.length === 1 || args.length === 2)) {
+              change = service.grantPhoneAccess(data, args[0], phoneSecret, member, args[1]);
+            } else if (action === 'revokePhoneAccess' && args.length === 1) {
+              change = service.revokePhoneAccess(data, args[0], member);
+            } else return { ok: false, code: 'ACTION', message: '请核对白名单操作参数' };
+          } catch (error) { return errorResult(error); }
+          if (change.changed) {
+            const payload = JSON.stringify(data);
+            if (action === 'grantPhoneAccess' && Buffer.byteLength(payload) > 384 * 1024) {
+              return { ok: false, code: 'CAPACITY', message: '仓库容量不足，请联系管理员' };
+            }
+            if (!await commit(doc.revision, payload)) continue;
+          }
+          return { ok: true, data: change.entry };
+        }
         // 本轮的确认范围：建档动作在写库前逐项比对工作区、成员与已验证账号
         const scope = { id: workspaceId, memberId: userId, accountId: identity };
         if (action === EXPORT_READ || action === EXPORT_FILE) {
@@ -557,6 +608,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
                 if (!latest?.payload || latest.revision !== doc.revision) return false;
                 const fresh = JSON.parse(latest.payload);
                 const person = fresh.state.users.find((row) => row.id === fresh.members[identity]);
+                if (web && !(fresh.webAccess?.[webKey]?.expires > Date.now())) return false;
                 return !phoneAdmission(fresh, identity, person) && person.id === member.id && person.role === 'admin' && person.sampleExport === true;
               },
             });
@@ -859,6 +911,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const api = createWarehouseApi(() => data.state, (next) => { data.state = next; });
           if (readActions.has(action) || writeActions.has(action)) {
             result = membershipAction(data, action, args, identity, member);
+            if (action === 'getMembershipAdmin' && webEnabled && !web) result.webAdminUrl = ADMIN_URL;
             validateState(data.state);
           } else if (action === 'getSampleSheet') {
             const { name, fileId } = await api.getSampleSheet(args[0]);
@@ -875,6 +928,10 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             if (!fields || !validOpenId(fields.openId) || data.members[memberKey(fields.openId)]) {
               throw new Error('请填写尚未登记的微信 OpenID');
             }
+            if (data.people?.applications.some((item) => item.identity === memberKey(fields.openId) && item.status === 'pending')) {
+              throw new Error('该微信已提交加入申请，请在待审批列表办理');
+            }
+            if (typeof fields.name !== 'string' || fields.name.trim().length > 32) throw new Error('请输入 1–32 字姓名');
             result = await api.addUser(fields);
             data.members[memberKey(fields.openId)] = result.id;
           } else {
@@ -907,6 +964,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
           if (!await commit(doc.revision, payload)) continue;
         }
+        if (web && result && ['getSample', 'getSnapshot'].includes(action)) result.revision = doc.revision;
         if (action === 'getSample' && result) result.detailScope = writeScope();
         // 建档动作的成功回包也带本轮范围：客户端先核对范围再落地、清槽或换号
         if ((creating || reviewing) && result && typeof result === 'object') {

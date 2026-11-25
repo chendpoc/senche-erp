@@ -53,12 +53,19 @@ Page({
   },
   async refresh(session) {
     if (this.session !== session) return;
-    const { users, applications, duties, currentId } = await api.getMembershipAdmin();
+    const { users, applications, duties, currentId, webAdminUrl } = await api.getMembershipAdmin();
     if (this.session !== session) return;
     const receivers = users.filter(item => item.active).map(item => ({ ...item, label: item.name + ' · ' + item.id }));
-    this.setData({ people: { users, applications, duties, currentId, receivers } });
+    this.setData({ people: { users, applications, duties, currentId, receivers, webAdminUrl } });
   },
   setRole(event) { this.setData({ roleIndex: Number(event.detail.value) }); },
+  issueWebLogin() {
+    return this.run(async (current) => {
+      if (!await confirm('登录网页后台', '仅在自己的设备打开 ' + this.data.people.webAdminUrl + '，登录码 5 分钟内有效。重新领取会退出之前的网页登录。') || !current()) return;
+      const grant = await api.issueWebLogin();
+      if (current()) wx.setClipboardData({ data: grant.token, success: () => toast('已复制一次性登录码') });
+    });
+  },
   approve(event) {
     const { id, name } = event.currentTarget.dataset;
     const index = this.data.roleIndex;

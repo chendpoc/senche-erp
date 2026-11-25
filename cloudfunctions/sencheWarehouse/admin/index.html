@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>样品仓储 · 管理后台</title>
+    <link rel="stylesheet" href="?asset=style" />
+    <script defer src="?asset=client"></script>
+  </head>
+  <body>
+    <header>
+      <b class="mark" aria-hidden="true">S</b><strong>森澈仓储</strong><span class="divider">管理后台</span
+      ><span id="account"></span><button id="logout" hidden>退出</button>
+    </header>
+    <main id="login">
+      <section class="login">
+        <p class="kicker">管理员登录</p>
+        <h1>进入样品仓库</h1>
+        <p>用已启用的管理员微信打开小程序，在「成员管理」复制网页登录码。</p>
+        <form id="auth">
+          <label
+            >一次性登录码<input
+              name="token"
+              type="password"
+              required
+              maxlength="32"
+              autocomplete="one-time-code"
+              placeholder="粘贴 5 分钟内有效的登录码" /></label
+          ><button class="primary">登录后台</button>
+        </form>
+      </section>
+    </main>
+    <div id="desk" hidden>
+      <nav aria-label="后台导航">
+        <button data-tab="samples">样品台账</button><button data-tab="people">成员与准入</button
+        ><button data-tab="exports">导出 Excel</button>
+      </nav>
+      <main id="workspace"></main>
+    </div>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <dialog id="editor">
+      <form id="sampleForm">
+        <div class="sectionhead">
+          <h2 id="formTitle"></h2>
+          <button type="button" id="closeForm" aria-label="关闭">×</button>
+        </div>
+        <div id="sampleFields" class="grid"></div>
+        <p id="formError" role="alert"></p>
+        <footer><button class="primary">保存样品</button></footer>
+      </form>
+    </dialog>
+  </body>
+</html>
