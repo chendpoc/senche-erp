@@ -122,3 +122,23 @@ test('a protected action clears an open home screen; denying other entry routes 
   await assert.rejects(f.api.getMembershipAdmin(), { code: 'PHONE_NOT_ALLOWED' });
   assert.deepEqual(f.routes, ['/pages/samples/index']);
 });
+
+test('native failures before consent show a specific next action and never send unverified data', async t => {
+  const f = fixture(t);
+  await f.home.onShow();
+  for (const [detail, expected] of [
+    [{ errno: 1400001 }, /验证额度.*1400001/],
+    [{ errMsg: 'getPhoneNumber:fail api scope is not declared in the privacy agreement' }, /隐私保护指引/],
+    [{ errMsg: 'getPhoneNumber:fail no permission' }, /认证状态/],
+    [{ errMsg: 'getPhoneNumber:fail network timeout' }, /网络/],
+    [{ errno: -999, errMsg: 'private-details' }, /微信错误码 -999/],
+    [{ encryptedData: 'private-details', iv: 'secret' }, /更新微信/],
+    [{ code: ' ' }, /微信未提供错误码/],
+  ] as const) {
+    await f.home.authorizePhone({ detail });
+    assert.match(f.home.data.error, expected);
+    assert.doesNotMatch(f.home.data.error, /private-details|secret/);
+    assert.equal(f.home.data.canAuthorizePhone, true);
+  }
+  assert.equal(f.calls.filter(c => c.action === 'loginPhone').length, 0);
+});
