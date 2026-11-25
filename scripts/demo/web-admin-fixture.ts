@@ -8,9 +8,13 @@ async function webFixture(exportService: unknown) {
   const phoneSecret = randomBytes(32).toString('hex');
   const phoneAllowlist = require('../../cloudfunctions/sencheWarehouse/admin/phone-allowlist.ts');
   const phones: Record<string, string> = { admin: '13800001000', second: '13800002000', buyer: '13800003000' };
+  const demoPassword = require('../../cloudfunctions/sencheWarehouse/admin/demo-password.ts');
+  const password = randomBytes(12).toString('hex');
   const initial = emptyWarehouse(fixtureAdmin, '演示管理员');
   phoneAllowlist.grantPhoneAccess(initial, phones.admin, phoneSecret, { id: 'fixture-operator', name: '测试仓负责人' });
   initial.state.users[0].sampleExport = true;
+  initial.state.users.push({ id: demoPassword.actorId, role: 'buyer', active: true, name: '网页演示' });
+  initial.webDemoVerifier = await demoPassword.verifier(password);
   document = { ...document, revision: 1, payload: JSON.stringify(initial) };
   const handler = createHandler({
     read: async () => ({ ...document }),
@@ -38,9 +42,14 @@ async function webFixture(exportService: unknown) {
   const context = { APPID: APP_ID, ENV: 'isolated-test' };
   const native = (action: string, args: unknown[] = [], openId = fixtureAdmin) =>
     handler({ action, args }, { ...context, OPENID: openId });
-  const web = (command: object, grant: object) => handler(command, context, { ...grant, phoneAllowlist });
+  const web = (command: object, grant: object) => handler(command, context, { ...grant, phoneAllowlist, demoPassword });
   const result = await native('loginPhone', ['admin']);
   if (!result.ok) throw Error(result.message);
-  return { native, web, fixtureAdmin };
+  async function disableDemo() {
+    const data = JSON.parse(document.payload);
+    delete data.webDemoVerifier;
+    document = { ...document, revision: document.revision + 1, payload: JSON.stringify(data) };
+  }
+  return { native, web, fixtureAdmin, password, disableDemo };
 }
 module.exports = { webFixture };

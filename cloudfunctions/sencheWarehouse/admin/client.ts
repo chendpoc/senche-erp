@@ -8,6 +8,7 @@ interface Member extends Choice {
   sampleExport?: boolean;
 }
 interface Sample extends Choice {
+  canEdit: boolean;
   deleted?: boolean;
   code: string;
   category: string[];
@@ -195,7 +196,10 @@ async function refresh() {
   el('login').hidden = true;
   el('desk').hidden = false;
   el('logout').hidden = false;
-  el('account').textContent = state.user.name + ' · 管理员';
+  const admin = state.user.role === 'admin';
+  el('account').textContent = admin ? state.user.name + ' · 管理员' : state.user.name;
+  document.querySelector<HTMLButtonElement>('[data-tab="people"]')!.hidden = !admin;
+  if (!admin && tab === 'people') tab = 'samples';
   const exportNav = document.querySelector<HTMLButtonElement>('[data-tab="exports"]')!;
   exportNav.hidden = !state.user.sampleExport;
   if (tab === 'exports' && exportNav.hidden) tab = 'samples';
@@ -252,10 +256,10 @@ function rows() {
           escapeText(s.quantity),
           '<span class="status">' + escapeText(s.statusLabel) + '</span>',
           escapeText(s.ownerName),
-          button('edit', '编辑', s.id) +
+          (s.canEdit ? button('edit', '编辑', s.id) : '') +
             ' ' +
             (state!.user.sampleExport ? button('single', '导出', s.id) + ' ' : '') +
-            button('archive', '归档', s.id, 'danger'),
+            (state!.user.role === 'admin' ? button('archive', '归档', s.id, 'danger') : ''),
         ),
       ),
     );
@@ -529,6 +533,12 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target as HTMLFormElement;
   void task(async () => {
+    if (form.id === 'demoAuth') {
+      const { password } = formData(form);
+      await api('webDemoLogin', [password]);
+      form.reset();
+      await refresh();
+    }
     if (form.id === 'auth') {
       const { token } = formData(form);
       await api('webLogin', [token.trim()]);

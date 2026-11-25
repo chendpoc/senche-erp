@@ -145,3 +145,78 @@ test('expired grants fail closed for both exchange and subsequent API calls', as
   assert.equal((await f.call('getSnapshot', [], cookie)).statusCode, 401);
   assert.equal((await f.call('createInvite', [], cookie)).statusCode, 401);
 });
+
+test('demo password opens separate buyer sessions, writes own samples, and cannot reach privileged operations', async () => {
+  const f = await setup();
+  assert.equal((await f.call('webDemoLogin', ['incorrect'])).statusCode, 401);
+  const enter = async () => {
+    const r = await f.call('webDemoLogin', [f.password]);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.result, { ok: true });
+    return r.headers['Set-Cookie'].split(';')[0];
+  };
+  const first = await enter(),
+    second = await enter();
+  const w = async (action: string, args: unknown[] = [], rev?: number) =>
+    (await f.call(action, args, second, rev)).result;
+  const s = (await w('getSnapshot')).data;
+  assert.equal(s.user.name, '网页演示');
+  assert.equal(s.user.role, 'buyer');
+  assert.equal(s.users, undefined);
+  const category = s.categoryNodes.at(-1);
+  const fields = {
+    name: '演示杯',
+    supplier: '合成厂',
+    spec: '500ml',
+    categoryId: category.id,
+    category: category.path,
+    quantity: 1,
+    carrier: '测试',
+    trackingNo: 'FIXTURE',
+    images: [],
+  };
+  const write = [fields, '', 'shared-web-test-0001', { intent: 'createNew', scope: s.workspace }];
+  const result = await w('saveSample', write);
+  assert.equal(result.ok, true, result.message);
+  const detail = (await w('getSample', [result.data.id])).data;
+  assert.equal(detail.sample.ownerId, s.user.id);
+  assert.equal((await w('saveSample', [{ name: '更新杯' }, result.data.id], detail.revision)).ok, true);
+  for (const action of [
+    'listPhoneAllowlist',
+    'grantPhoneAccess',
+    'revokePhoneAccess',
+    'getMembershipAdmin',
+    'previewSampleExport',
+    'exportSamplesXlsx',
+    'deleteSample',
+  ]) {
+    assert.equal((await f.call(action, [], second)).statusCode, 403, action);
+  }
+  const adminCookie = await f.login();
+  const admin = (await f.call('getSnapshot', [], adminCookie)).result.data;
+  const other = (
+    await f.call(
+      'saveSample',
+      [
+        { ...fields, name: '管理员样品' },
+        '',
+        'admin-sample-test-0001',
+        { intent: 'createNew', scope: admin.workspace },
+      ],
+      adminCookie,
+    )
+  ).result;
+  assert.equal(other.ok, true, other.message);
+  const latest = (await w('getSnapshot')).data;
+  assert.equal((await w('saveSample', [{ name: '越权' }, other.data.id], latest.revision)).ok, false);
+  await f.call('webLogout', [], first);
+  assert.equal((await f.call('getSnapshot', [], first)).statusCode, 401);
+  assert.equal((await w('getSnapshot')).ok, true);
+  assert.equal((await f.call('setMemberActive', [s.user.id, false], adminCookie)).statusCode, 200);
+  assert.equal((await f.call('setMemberActive', [s.user.id, true, 'buyer'], adminCookie)).statusCode, 200);
+  assert.equal((await f.call('getSnapshot', [], second)).statusCode, 401);
+  const afterRestore = await enter();
+  await f.disableDemo();
+  assert.equal((await f.call('getSnapshot', [], afterRestore)).statusCode, 401);
+  assert.equal((await f.call('getSnapshot', [], adminCookie)).statusCode, 200);
+});

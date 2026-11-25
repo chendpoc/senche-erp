@@ -18,7 +18,7 @@ function configuredTarget(env = process.env) {
 const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT } = configuredTarget();
 const ADMIN_URL = 'https://senche.space/mini';
 const PHONE_ADMIN_ACTIONS = new Set(['listPhoneAllowlist', 'grantPhoneAccess', 'revokePhoneAccess']);
-const WEB_ACTIONS = new Set([...PHONE_ADMIN_ACTIONS, 'webLogin', 'webLogout', 'getMembershipAdmin', 'revokeInvite',
+const WEB_ACTIONS = new Set([...PHONE_ADMIN_ACTIONS, 'webDemoLogin', 'webLogin', 'webLogout', 'getMembershipAdmin', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'addUser', 'getSnapshot', 'getSample', 'saveSample', 'deleteSample',
   'getCreateRequestResult', 'sealCreateRequest', 'previewSampleExport', 'exportSamplesXlsx']);
 const webDenied = () => ({ ok: false, code: 'WEB_SESSION', message: '网页登录已失效，请在小程序成员管理重新领取登录码' });
@@ -477,8 +477,11 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     }
     const { action, args = [] } = event || {};
     const webEnabled = (env.SENCHE_ADMIN_URL ?? (demoRelease?.functionName === 'sencheWarehouseDemo' ? ADMIN_URL : '')) === ADMIN_URL;
+    const demoLogin = web && action === 'webDemoLogin';
+    const loginDenied = () => ({ ok: false, code: 'WEB_PASSWORD', message: '演示密码不正确或演示登录已关闭' });
+    if (demoLogin && (!web.demoPassword || typeof web.credential !== 'string' || !web.credential.length || web.credential.length > 128)) return loginDenied();
     if (web && (!webEnabled || !WEB_ACTIONS.has(action) || !Array.isArray(args) ||
-        typeof web.credential !== 'string' || !/^[a-f0-9]{32,64}$/.test(web.credential))) return webDenied();
+        (!demoLogin && (typeof web.credential !== 'string' || !/^[a-f0-9]{32,64}$/.test(web.credential))))) return webDenied();
     if (demoRelease) {
       const actual = target(context);
       if (!validStorage || event?.sourceSha !== demoRelease.sourceSha ||
@@ -494,7 +497,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
     const stagingPhoto = action === PHOTO_RESERVE || action === PHOTO_FINALIZE;
     if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action)
-      && !(web && (['webLogin', 'webLogout'].includes(action) || PHONE_ADMIN_ACTIONS.has(action))) && !(webEnabled && action === 'issueWebLogin' && !web)
+      && !(web && (demoLogin || ['webLogin', 'webLogout'].includes(action) || PHONE_ADMIN_ACTIONS.has(action))) && !(webEnabled && action === 'issueWebLogin' && !web)
       && action !== 'uploadImage' && action !== 'uploadSampleSheet' && !stagingPhoto) || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
     }
@@ -523,21 +526,35 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
         const webKey = web && memberKey(web.credential);
         const grant = web && data.webAccess?.[webKey];
-        if (web && (!grant || grant.expires <= Date.now() || grant.kind !== (action === 'webLogin' ? 'code' : 'session'))) return webDenied();
-        const identity = web ? grant.identity : nativeIdentity;
-        const userId = data.members[identity];
+        const demoSession = grant?.kind === 'demo';
+        const demo = demoLogin || demoSession;
+        const verifier = data.webDemoVerifier;
+        if (demo && (!web.demoPassword || typeof verifier !== 'string')) return loginDenied();
+        if (demoLogin && !await web.demoPassword.matches(web.credential, verifier)) return loginDenied();
+        if (demoSession && (grant.expires <= Date.now() || grant.version !== memberKey(verifier) || !web.demoPassword.actions.has(action))) {
+          return grant.expires <= Date.now() || grant.version !== memberKey(verifier) ? webDenied() :
+            { ok: false, code: 'WEB_ROLE', message: '此操作需要微信管理员登录' };
+        }
+        if (web && !demo && (!grant || grant.expires <= Date.now() || grant.kind !== (action === 'webLogin' ? 'code' : 'session'))) return webDenied();
+        const identity = demo ? memberKey('web-demo/' + workspaceId) : web ? grant.identity : nativeIdentity;
+        const userId = demo ? web.demoPassword.actorId : data.members[identity];
         const member = data.state.users.find(user => user.id === userId);
-        const denied = phoneAdmission(data, identity, member);
-        if ((web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
-        if (['issueWebLogin', 'webLogin', 'webLogout'].includes(action)) {
+        if (demo && (!member?.active || member.role !== 'buyer' || Object.values(data.members).includes(userId))) return loginDenied();
+        const denied = demo ? null : phoneAdmission(data, identity, member);
+        if (!demo && (web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
+        if (demoLogin || ['issueWebLogin', 'webLogin', 'webLogout'].includes(action)) {
           const kind = action === 'issueWebLogin' ? 'code' : 'session';
           const token = randomBytes(kind === 'code' ? 16 : 32).toString('hex');
           const expires = Date.now() + (kind === 'code' ? 300000 : 3600000);
           data.webAccess ||= {};
           for (const [key, value] of Object.entries(data.webAccess)) {
-            if (value.identity === identity || value.expires <= Date.now()) delete data.webAccess[key];
+            if ((demo ? key === webKey || (value.kind === 'demo' && value.version !== memberKey(verifier)) : value.identity === identity) || value.expires <= Date.now()) delete data.webAccess[key];
           }
-          if (action !== 'webLogout') data.webAccess[memberKey(token)] = { kind, identity, expires };
+          if (demoLogin && Object.values(data.webAccess).filter(item => item.kind === 'demo').length >= 100) {
+            return { ok: false, code: 'CAPACITY', message: '演示会话已满，请稍后登录' };
+          }
+          if (action !== 'webLogout') data.webAccess[memberKey(token)] = demoLogin
+            ? { kind: 'demo', actorId: userId, version: memberKey(verifier), expires } : { kind, identity, expires };
           const payload = JSON.stringify(data);
           if (Buffer.byteLength(payload) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '仓库容量不足' };
           if (!await commit(doc.revision, payload)) continue;
@@ -986,6 +1003,13 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           result.createPaused = createPaused(env);
           if (args[0]?.thumbnails === true) await addThumbnails(result, context.ENV);
         }
+        if (demo && action === 'getSnapshot') {
+          const { user, workspace, revision, samples, categoryNodes, types } = result;
+          result = { user: { id: user.id, name: user.name, role: user.role, active: true }, workspace, revision, categoryNodes, types,
+            samples: samples.map(({ id, name, code, category, categoryId, supplier, quantity, statusLabel, ownerName, canEdit }) =>
+              ({ id, name, code, category, categoryId, supplier, quantity, statusLabel, ownerName, canEdit })) };
+        }
+        if (demo && action === 'getSample' && !result?.sample?.canEdit) return { ok: false, code: 'WEB_ROLE', message: '仅可编辑网页演示登记的样品' };
         if (action === 'getSample' && result && result.sample.images.length) {
           try {
             const allowed = result.sample.images.filter(inImageScope);

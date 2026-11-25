@@ -14,20 +14,19 @@
     </header>
     <main id="login">
       <section class="login">
-        <p class="kicker">管理员登录</p>
+        <p class="kicker">演示仓</p>
         <h1>进入样品仓库</h1>
-        <p>用已启用的管理员微信打开小程序，在「成员管理」复制网页登录码。</p>
-        <form id="auth">
-          <label
-            >一次性登录码<input
-              name="token"
-              type="password"
-              required
-              maxlength="32"
-              autocomplete="one-time-code"
-              placeholder="粘贴 5 分钟内有效的登录码" /></label
-          ><button class="primary">登录后台</button>
+        <form id="demoAuth">
+          <label>演示密码<input name="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="输入演示密码" /></label>
+          <button class="primary">进入演示仓</button>
         </form>
+        <details class="admin-login"><summary>微信管理员登录</summary>
+          <p>在小程序「成员管理」复制一次性登录码，可管理成员和导出台账。</p>
+          <form id="auth">
+            <label>一次性登录码<input name="token" type="password" required maxlength="32" autocomplete="one-time-code" /></label>
+            <button>管理员登录</button>
+          </form>
+        </details>
       </section>
     </main>
     <div id="desk" hidden>
