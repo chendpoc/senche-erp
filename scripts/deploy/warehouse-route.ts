@@ -1,5 +1,5 @@
 // Deploy on the existing senche.space zone at /mini*. Other paths fall through to the original site.
-const warehouseOrigin = 'https://cloud1-d1gwqdgc1e2160a77.service.tcloudbase.com';
+const warehouseOrigin = 'https://cloud1-d1gwqdgc1e2160a77-1501872177.ap-shanghai.app.tcloudbase.com';
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
