@@ -1,24 +1,11 @@
 const api = require('../../services/warehouse-api');
-const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, detailQuery } = require('../../services/page-utils');
+const { phoneAuthorizationMessage, cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, detailQuery } = require('../../services/page-utils');
 
 type PickerEvent = { detail: { value: string | number } };
 type CategoryTap = { currentTarget: { dataset: { index: number } } };
 type CategoryOption = { id: string; parentId: string; name: string; label: string; path: string[] };
 
 type PhoneCallback = { code?: string; errno?: number | string; errMsg?: string; encryptedData?: string; iv?: string };
-
-function phoneAuthorizationMessage(result: PhoneCallback) {
-  const message = typeof result.errMsg === 'string' ? result.errMsg : '';
-  const number = /^-?\d{1,8}$/.test(String(result.errno)) ? String(result.errno) : '';
-  const reference = number ? '（微信错误码 ' + number + '）' : '';
-  if (number === '1400001') return '小程序的手机号验证额度已用完，请联系管理员检查微信公众平台的付费管理。' + reference;
-  if (/scope is not declared|privacy.*not declared/i.test(message)) return '小程序尚未声明获取手机号的用途，请联系管理员更新微信公众平台的用户隐私保护指引。' + reference;
-  if (/user (?:deny|denied|cancel)|auth deny|:cancel/i.test(message)) return '你已取消手机号授权，可重新授权后登录。';
-  if (/no permission|permission denied|has no auth/i.test(message)) return '微信未开放当前小程序的取号权限，请联系管理员核对小程序认证状态和手机号验证能力。' + reference;
-  if (result.encryptedData && result.iv) return '当前微信返回了旧版授权结果，请更新微信后重试。' + reference;
-  if (/network|timeout/i.test(message)) return '微信手机号服务连接失败，请检查网络后重试。' + reference;
-  return '微信未返回手机号授权凭证，请联系管理员核对手机号验证能力。' + (reference || '（微信未提供错误码）');
-}
 
 function categoryDraft(options: CategoryOption[], selected: number) {
   const index = options[selected] ? selected : 0;

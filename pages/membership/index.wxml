@@ -12,7 +12,14 @@
     >
       <view class="title">网页后台</view>
       <view class="muted">{{people.webAdminUrl}}</view>
+      <button
+        wx:if="{{people.webPhoneRequired}}"
+        open-type="getPhoneNumber"
+        bind:getphonenumber="authorizeWebPhone"
+        disabled="{{busy}}"
+      >验证网页管理员手机号</button>
       <t-button
+        wx:else
         variant="outline"
         bind:tap="issueWebLogin"
         disabled="{{busy}}"
@@ -20,7 +27,7 @@
     </view>
     <view class="section">
       <view class="title">仓库成员</view>
-      <view class="muted">请在网站后台的手机号白名单中开通访问权限。</view>
+      <view class="muted">可在网站后台登记微信成员；停用成员后，该微信不能进入仓库。</view>
       <picker
         range="{{roleOptions}}"
         value="{{roleIndex}}"

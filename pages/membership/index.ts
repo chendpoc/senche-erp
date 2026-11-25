@@ -1,5 +1,5 @@
 const api = require('../../services/warehouse-api');
-const { confirm, toast } = require('../../services/page-utils');
+const { confirm, toast, phoneAuthorizationMessage } = require('../../services/page-utils');
 
 const roleOptions = ['采购', '样品间管理员'];
 const roles = ['buyer', 'admin'];
@@ -53,12 +53,25 @@ Page({
   },
   async refresh(session) {
     if (this.session !== session) return;
-    const { users, applications, duties, currentId, webAdminUrl } = await api.getMembershipAdmin();
+    const { users, applications, duties, currentId, webAdminUrl, webPhoneRequired } = await api.getMembershipAdmin();
     if (this.session !== session) return;
     const receivers = users.filter(item => item.active).map(item => ({ ...item, label: item.name + ' · ' + item.id }));
-    this.setData({ people: { users, applications, duties, currentId, receivers, webAdminUrl } });
+    this.setData({ people: { users, applications, duties, currentId, receivers, webAdminUrl, webPhoneRequired } });
   },
   setRole(event) { this.setData({ roleIndex: Number(event.detail.value) }); },
+  authorizeWebPhone(event) {
+    const code = event.detail?.code;
+    if (typeof code !== 'string' || !code.trim()) { this.setData({ error: phoneAuthorizationMessage(event.detail || {}) }); return; }
+    return this.run(async (current, session) => {
+      try { await api.loginPhone(code); }
+      catch (error) {
+        if (!['PHONE_AUTH', 'PHONE_NOT_ALLOWED'].includes(error.code)) throw error;
+        if (current()) this.setData({ error: error.message });
+        return;
+      }
+      if (current()) await this.refresh(session);
+    });
+  },
   issueWebLogin() {
     return this.run(async (current) => {
       if (!await confirm('登录网页后台', '仅在自己的设备打开 ' + this.data.people.webAdminUrl + '，登录码 5 分钟内有效。重新领取会退出之前的网页登录。') || !current()) return;

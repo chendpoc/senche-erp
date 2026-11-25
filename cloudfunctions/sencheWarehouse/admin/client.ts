@@ -395,7 +395,7 @@ async function people() {
       escapeText(n.maskedPhone), escapeText(n.name || '—'), n.active ? '允许进入' : '已撤销',
       n.active ? button('revokePhone', '撤销准入', n.id, 'danger') : '重新填写号码可恢复'
     ))) + '</section>' +
-    '<section class="panel"><details><summary>预设微信成员岗位</summary><p>新买手可直接用白名单手机号登录。预设管理员岗位需要指定微信身份，并单独添加其手机号。</p><form id="enroll" class="filters">' +
+    '<section class="panel"><details><summary>预设微信成员岗位</summary><p>登记微信身份并启用后，成员可直接进入演示小程序。管理员登录网页时还需验证白名单手机号。</p><form id="enroll" class="filters">' +
     input('name', '姓名', '', true, 'text', 'maxlength="32"') +
     input('openId', '本小程序 OpenID', '', true, 'text', 'pattern="[A-Za-z0-9_\\-]{20,128}"') +
     '<label>岗位<select name="role">' + options(roles) +
@@ -564,14 +564,14 @@ document.addEventListener('submit', (e) => {
       const entry = await api<WhitelistRow>('grantPhoneAccess', [phone.trim(), name.trim()]);
       form.reset();
       await people();
-      notice(entry.maskedPhone + ' 已允许进入');
+      notice(entry.maskedPhone + ' 已加入手机号白名单');
     }
     if (form.id === 'enroll') {
       const data = formData(form);
       if (!confirm('确认预录 ' + data.name + ' 为' + roleName(data.role) + '？')) return;
       await api('addUser', [data]);
       await people();
-      notice('岗位已预设，登录还需授权白名单手机号');
+      notice('岗位已登记，成员可用该微信进入演示小程序');
     }
   });
 });
@@ -613,7 +613,7 @@ document.addEventListener('click', (e) => {
     }
     if (a === 'revokePhone') {
       const masked = b.closest('tr')?.cells[0]?.textContent || '该号码';
-      if (!confirm('撤销 ' + masked + ' 的准入？该号码的使用者将失去小程序和网页访问权限。')) return;
+      if (!confirm('撤销 ' + masked + ' 的准入？原网页管理凭证将失效。要关闭演示小程序访问，请同时停用成员。')) return;
       await api('revokePhoneAccess', [id]);
     }
     if (a === 'revoke') {
