@@ -1098,7 +1098,7 @@ test('shelf names and QR references stay stable across maintenance, archived sto
   assert.ok(!(await h.run(admin, 'getSample', sample.id)).shelves.some(shelf => shelf.id === row.id));
 });
 
-test('only enabled registered WeChat members enter the dedicated demo without a phone; website admin still needs proof', async () => {
+test('existing demo members keep their roles and fresh visitors enter as buyers; website admin still needs proof', async () => {
   let exchanges = 0;
   const h = harness({ demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
     legacyEnrollment: false, target: () => release, getPhoneNumber: async () => { exchanges++; } });
@@ -1115,9 +1115,54 @@ test('only enabled registered WeChat members enter the dedicated demo without a 
   }
   assert.equal((await invoke(admin, 'getMembershipAdmin')).data.webPhoneRequired, true);
   assert.equal((await invoke(admin, 'issueWebLogin')).code, 'WEB_SESSION');
-  assert.equal((await invoke(unknown, 'getSnapshot')).code, 'MEMBERSHIP');
   assert.equal((await invoke(unknown, 'loginPhone', ['ticket'])).code, 'MEMBERSHIP');
+  const newcomer = (await invoke(unknown, 'getSnapshot')).data.user;
+  assert.equal(newcomer.role, 'buyer');
+  assert.notEqual(newcomer.id, 'registered-buyer');
+  assert.deepEqual((await invoke(unknown, 'joinStatus')).data, { status: 'active', phoneVerified: false });
+  assert.equal((await invoke(unknown, 'getMembershipAdmin')).ok, false);
+  assert.equal((await invoke(unknown, 'previewSampleExport')).code, 'EXPORT_ACCESS');
   assert.equal(exchanges, 0);
   h.patch(data => { data.state.users.find(u => u.id === 'registered-buyer').active = false; });
   assert.equal((await invoke(buyer, 'getSample', ['sample-137'])).code, 'MEMBERSHIP');
+});
+
+test('concurrent demo entries persist one buyer and audit per WeChat identity and respect explicit deactivation', async () => {
+  const options = { demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
+    legacyEnrollment: false, target: () => release };
+  const h = harness({ ...options, gated: true });
+  const call = (store, OPENID, action, ...args) => store.invoke(demoEvent(action, args), { ...demoContext, OPENID });
+  const gate = h.gate();
+  const first = call(h, unknown, 'getSnapshot');
+  await gate.reached.promise;
+  const concurrent = await call(h, unknown, 'getSnapshot');
+  gate.release.resolve();
+  const { user } = (await first).data;
+  assert.equal(user.id, concurrent.data.user.id);
+  assert.equal(h.doc().revision, 1);
+  const before = JSON.parse(h.doc().payload);
+  assert.equal(before.state.logs.filter(e => e.action === '微信进入演示仓' && e.actorId === user.id).length, 1);
+  assert.ok(!before.people.phones[user.id]);
+  assert.equal((await call(h, buyer2, 'resolveCode', 'senche://shelf/shelf-a')).ok, true);
+  const secondBuyer = (await call(h, buyer2, 'getSnapshot')).data.user;
+  assert.notEqual(secondBuyer.id, user.id);
+  assert.equal(h.doc().revision, 2);
+  await call(h, admin, 'setMemberActive', secondBuyer.id, false);
+  assert.equal((await call(h, buyer2, 'getSnapshot')).code, 'MEMBERSHIP');
+
+  assert.equal((await call(h, unknown, 'getSnapshot')).data.user.id, user.id);
+});
+
+test('first entry by sample detail opens the original record, and failed enrollment returns no data', async () => {
+  const { h: existing, sample } = await seed();
+  const h = harness({ demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
+    legacyEnrollment: false, target: () => release });
+  h.patch(data => Object.assign(data, JSON.parse(existing.doc().payload)));
+  const detail = () => h.invoke(demoEvent('getSample', [sample.id]), { ...demoContext, OPENID: unknown });
+  h.control.failCommit = true;
+  assert.equal((await detail()).code, 'CONFLICT');
+  assert.equal(h.doc().revision, 0);
+  h.control.failCommit = false;
+  assert.equal((await detail()).data.sample.id, sample.id);
+  assert.equal(h.doc().revision, 1);
 });

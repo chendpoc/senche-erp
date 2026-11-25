@@ -1,5 +1,5 @@
 const { createHash, createHmac, randomBytes } = require('node:crypto');
-const { assert, log } = require('./warehouse');
+const { assert, key, log } = require('./warehouse');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const readActions = new Set(['joinStatus', 'getMembershipAdmin']);
@@ -73,6 +73,17 @@ function admitPhone(data, identity, member, key) {
   data.state.userId = member.id;
   log(data.state, null, '手机号授权登录', member.id);
   return { ok: true, data: { phoneVerified: true } };
+}
+
+function enrollDemoBuyer(data, identity) {
+  const state = data.state;
+  const application = data.people?.applications?.find(item => item.identity === identity && item.status === 'pending');
+  const id = key(state, 'user');
+  state.users.push({ id, name: application?.name || '买手 ' + state.sequence, role: 'buyer', active: true });
+  data.members[identity] = id;
+  state.userId = id;
+  if (application) application.status = 'approved';
+  log(state, null, '微信进入演示仓', id);
 }
 
 function revokePhoneConsent(data, memberId) {
@@ -197,4 +208,4 @@ function membershipAction(data, action, args, identity, member) {
   return { success: true };
 }
 
-module.exports = { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneLookupKey, phoneAdmission, admitPhone, revokePhoneConsent };
+module.exports = { enrollDemoBuyer, membershipAction, readActions, writeActions, verifiedPhoneKey, phoneLookupKey, phoneAdmission, admitPhone, revokePhoneConsent };
