@@ -85,6 +85,13 @@ Page({
       toast('手机号已验证');
     });
   },
+  issueWebLogin() {
+    return this.run(async (current) => {
+      if (!await confirm('登录网页后台', '仅在自己的设备打开 ' + this.data.people.webAdminUrl + '，登录码 5 分钟内有效。重新领取会退出之前的网页登录。') || !current()) return;
+      const grant = await api.issueWebLogin();
+      if (current()) wx.setClipboardData({ data: grant.token, success: () => toast('已复制一次性登录码') });
+    });
+  },
   createInvite() {
     return this.run(async (current, session) => {
       const invite = await api.createInvite();

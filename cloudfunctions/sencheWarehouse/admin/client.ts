@@ -1,0 +1,618 @@
+interface Choice {
+  id: string;
+  name: string;
+}
+interface Member extends Choice {
+  role: string;
+  active: boolean;
+  sampleExport?: boolean;
+}
+interface Sample extends Choice {
+  deleted?: boolean;
+  code: string;
+  category: string[];
+  categoryId: string;
+  brand: string;
+  supplier: string;
+  spec: string;
+  quantity: number;
+  carrier: string;
+  trackingNo: string;
+  description: string;
+  status: string;
+  statusLabel: string;
+  ownerName: string;
+}
+interface Snapshot {
+  user: Member;
+  samples: Sample[];
+  categoryNodes: (Choice & { path: string[] })[];
+  types: (Choice & { spec: string; selectable: boolean })[];
+  workspace: { id: string; memberId: string; accountId: string };
+  revision: number;
+  exportFilterOptions?: { owners: Choice[]; shelves: Choice[] };
+}
+interface Roster {
+  users: Member[];
+  currentId: string;
+  invites: { id: string; expires: number; revoked: boolean }[];
+  applications: Choice[];
+}
+interface Preview {
+  total: number;
+  previewToken: string;
+  limit: number;
+  preview: { code: string; name: string; status: string }[];
+}
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const escapeText = (v: unknown) =>
+  String(v ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
+const options = (items: Choice[], selected = '') =>
+  items
+    .map(
+      (i) =>
+        '<option value="' +
+        escapeText(i.id) +
+        '" ' +
+        (i.id === selected ? 'selected' : '') +
+        '>' +
+        escapeText(i.name) +
+        '</option>',
+    )
+    .join('');
+const categories = () => state!.categoryNodes.map((c) => ({ id: c.id, name: c.path.join(' / ') }));
+const button = (action: string, label: string, id = '', cls = '') =>
+  '<button type="button" data-action="' +
+  action +
+  '" data-id="' +
+  escapeText(id) +
+  '" class="' +
+  cls +
+  '">' +
+  label +
+  '</button>';
+const select = (name: string, values: Choice[], empty: string, selected = '') =>
+  '<select name="' +
+  name +
+  '"><option value="">' +
+  empty +
+  '</option>' +
+  options(values, selected) +
+  '</select>';
+const input = (
+  key: string,
+  label: string,
+  value: unknown = '',
+  required = false,
+  type = 'text',
+  attrs = '',
+) =>
+  '<label>' +
+  label +
+  '<input name="' +
+  key +
+  '" type="' +
+  type +
+  '" value="' +
+  escapeText(value) +
+  '" ' +
+  (required ? 'required' : '') +
+  ' ' +
+  attrs +
+  '></label>';
+const table = (columns: string[], rows: string[]) =>
+  rows.length
+    ? '<div class="table"><table><thead><tr>' +
+      columns.map((c) => '<th>' + c + '</th>').join('') +
+      '</tr></thead><tbody>' +
+      rows.join('') +
+      '</tbody></table></div>'
+    : '<p class="empty">暂无符合条件的记录</p>';
+const tr = (...cells: string[]) => '<tr>' + cells.map((c) => '<td>' + c + '</td>').join('') + '</tr>';
+const statusNames = [
+  { id: 'pending', name: '待寄出' },
+  { id: 'transit', name: '运输中' },
+  { id: 'stored', name: '核收结算' },
+];
+const roles = [
+  { id: 'buyer', name: '买手' },
+  { id: 'admin', name: '管理员' },
+];
+const roleName = (r: string) => (r === 'admin' ? '管理员' : '买手');
+let state: Snapshot | null = null,
+  tab = 'samples',
+  busy = false,
+  listSearch = '',
+  listCategory = '',
+  single = '',
+  editing: Sample | undefined;
+let revision = 0,
+  requestId = '',
+  exportRequest = '',
+  preview: Preview | null = null,
+  newInvite = '',
+  review = '';
+let confirmedQuery: Record<string, unknown> | null = null;
+const notice = (msg: string) => {
+  el('notice').textContent = msg;
+};
+const formData = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
+function clearDesk() {
+  state = null;
+  preview = null;
+  confirmedQuery = null;
+  newInvite = '';
+  editing = undefined;
+  review = '';
+  requestId = '';
+  single = '';
+  listSearch = '';
+  listCategory = '';
+  tab = 'samples';
+  el<HTMLDialogElement>('editor').close();
+  el('sampleFields').replaceChildren();
+  el('workspace').replaceChildren();
+  el('account').textContent = '';
+  el('logout').hidden = true;
+  el('desk').hidden = true;
+  el('login').hidden = false;
+}
+async function api<T>(action: string, args: unknown[] = [], rev?: number): Promise<T> {
+  const response = await fetch('/mini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    body: JSON.stringify({ action, args, revision: rev }),
+  });
+  const result = await response.json();
+  if (!result.ok) {
+    if (response.status === 401) clearDesk();
+    throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status });
+  }
+  return result.data as T;
+}
+async function task(operation: () => Promise<void>) {
+  if (busy) return;
+  busy = true;
+  notice('');
+  document.body.setAttribute('aria-busy', 'true');
+  try {
+    await operation();
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : '操作失败';
+    if (el<HTMLDialogElement>('editor').open) el('formError').textContent = msg;
+    else notice(msg);
+  } finally {
+    busy = false;
+    document.body.removeAttribute('aria-busy');
+  }
+}
+async function refresh() {
+  state = await api<Snapshot>('getSnapshot', [{ exportOptions: true }]);
+  el('login').hidden = true;
+  el('desk').hidden = false;
+  el('logout').hidden = false;
+  el('account').textContent = state.user.name + ' · 管理员';
+  const exportNav = document.querySelector<HTMLButtonElement>('[data-tab="exports"]')!;
+  exportNav.hidden = !state.user.sampleExport;
+  if (tab === 'exports' && exportNav.hidden) tab = 'samples';
+  await render();
+}
+async function render() {
+  document
+    .querySelectorAll<HTMLElement>('[data-tab]')
+    .forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
+  if (tab === 'samples') samples();
+  else if (tab === 'people') await people();
+  else exportsPage();
+}
+function samples() {
+  el('workspace').innerHTML =
+    '<div class="sectionhead"><h1>样品台账</h1>' +
+    button('new', '登记样品', '', 'primary') +
+    '</div><section class="panel"><div class="filters"><input id="search" aria-label="搜索样品" placeholder="搜索名称、编号或厂家" value="' +
+    escapeText(listSearch) +
+    '">' +
+    select('listCategory', categories(), '全部分类', listCategory) +
+    button('refresh', '刷新') +
+    '</div><div id="rows"></div></section>';
+  const filter = document.querySelector<HTMLSelectElement>('[name=listCategory]')!;
+  filter.setAttribute('aria-label', '筛选分类');
+  filter.onchange = () => {
+    listCategory = filter.value;
+    rows();
+  };
+  el<HTMLInputElement>('search').oninput = (e) => {
+    listSearch = (e.target as HTMLInputElement).value;
+    rows();
+  };
+  rows();
+}
+function rows() {
+  const path = state!.categoryNodes.find((c) => c.id === listCategory)?.path;
+  const matches = state!.samples.filter(
+    (s) =>
+      (!path || path.every((v, i) => s.category[i] === v)) &&
+      [s.name, s.code, s.supplier].some((v) => v?.toLowerCase().includes(listSearch.trim().toLowerCase())),
+  );
+  el('rows').innerHTML =
+    '<p>' +
+    matches.length +
+    ' 条活动样品</p>' +
+    table(
+      ['样品 / 编号', '分类', '厂家', '数量', '状态', '负责人', '操作'],
+      matches.map((s) =>
+        tr(
+          '<b>' + escapeText(s.name) + '</b><small>' + escapeText(s.code) + '</small>',
+          escapeText(s.category.join(' / ')),
+          escapeText(s.supplier),
+          escapeText(s.quantity),
+          '<span class="status">' + escapeText(s.statusLabel) + '</span>',
+          escapeText(s.ownerName),
+          button('edit', '编辑', s.id) +
+            ' ' +
+            (state!.user.sampleExport ? button('single', '导出', s.id) + ' ' : '') +
+            button('archive', '归档', s.id, 'danger'),
+        ),
+      ),
+    );
+}
+const pendingPrefix = () =>
+  ['senche-web-create', state!.workspace.id, state!.workspace.memberId, state!.workspace.accountId, ''].join(
+    '.',
+  );
+async function resolvePending() {
+  const prefix = pendingPrefix();
+  for (const key of Object.keys(localStorage).filter((k) => k.startsWith(prefix))) {
+    const previous = key.slice(prefix.length);
+    const args = [previous, state!.workspace];
+    let outcome = await api<{ status: string; id?: string }>('getCreateRequestResult', args);
+    if (outcome.status === 'pending') {
+      if (!confirm('上次登记结果待核对。是否结束原请求后重新登记？')) return false;
+      outcome = await api('sealCreateRequest', [...args, 'closedBeforeCommit']);
+    }
+    if (outcome.status === 'pending') throw Error('上次登记尚未确认，请稍后核对');
+    localStorage.removeItem(key);
+    if (outcome.status === 'committed') {
+      await refresh();
+      notice('上次登记已成功：' + outcome.id);
+      return false;
+    }
+  }
+  return true;
+}
+async function openForm(id: string) {
+  if (!id && !(await resolvePending())) return;
+  const detail = id ? await api<{ sample: Sample; revision: number }>('getSample', [id]) : null;
+  if (id && (!detail?.sample || detail.sample.deleted)) {
+    await refresh();
+    throw Error('该样品已归档或不存在');
+  }
+  editing = detail?.sample;
+  revision = detail?.revision ?? state!.revision;
+  requestId = crypto.randomUUID();
+  review = '';
+  const s = editing;
+  el('formError').textContent = '';
+  el('formTitle').textContent = s ? '编辑样品 · ' + s.code : '登记样品';
+  el('sampleFields').innerHTML =
+    input('name', '样品名称', s?.name, true) +
+    input('supplier', '厂家', s?.supplier, true) +
+    '<label>样品分类<select name="categoryId" required><option value="">选择分类</option>' +
+    options(categories(), s?.categoryId) +
+    '</select></label>' +
+    (s
+      ? ''
+      : '<label>规格档案' +
+        select(
+          'typeId',
+          state!.types.filter((t) => t.selectable).map((t) => ({ id: t.id, name: t.name + ' · ' + t.spec })),
+          '新建规格档案',
+        ) +
+        '</label>') +
+    input('spec', '规格', s?.spec) +
+    input('brand', '品牌', s?.brand) +
+    input(
+      'quantity',
+      '申报数量',
+      s?.quantity ?? 1,
+      true,
+      'number',
+      'min="1" max="10000" ' + (s && s.status !== 'pending' ? 'readonly' : ''),
+    ) +
+    input('carrier', '快递公司', s?.carrier, true, 'text', s && s.status !== 'pending' ? 'readonly' : '') +
+    input(
+      'trackingNo',
+      '运单号',
+      s?.trackingNo,
+      true,
+      'text',
+      s && s.status !== 'pending' ? 'readonly' : '',
+    ) +
+    '<label>样品说明<textarea name="description">' +
+    escapeText(s?.description) +
+    '</textarea></label>';
+  el<HTMLDialogElement>('editor').showModal();
+}
+async function save() {
+  const fields = formData(el<HTMLFormElement>('sampleForm'));
+  const data = {
+    ...fields,
+    category: state!.categoryNodes.find((c) => c.id === fields.categoryId)?.path,
+    quantity: Number(fields.quantity),
+    ...(editing ? {} : { images: [] }),
+  };
+  const intent = { intent: fields.typeId ? 'useExisting' : 'createNew', review, scope: state!.workspace };
+  const key = pendingPrefix() + requestId;
+  if (!editing) localStorage.setItem(key, 'pending');
+  const result = await api<{
+    status?: string;
+    reviewToken?: string;
+    candidates?: { name: string; spec: string }[];
+    id?: string;
+  }>('saveSample', [data, editing?.id || '', requestId, intent], revision);
+  if (result.status === 'needsReview') {
+    localStorage.removeItem(key);
+    const names = result.candidates?.map((c) => c.name + ' · ' + c.spec).join('、') || '候选档案已变化';
+    if (window.confirm(names + '。确认这是不同规格，要继续新建档案？')) {
+      review = result.reviewToken || '';
+      await save();
+    }
+    return;
+  }
+  if (!result.id) throw new Error('提交结果需核对，请刷新台账');
+  localStorage.removeItem(key);
+  el<HTMLDialogElement>('editor').close();
+  await refresh();
+  notice('已保存样品');
+}
+async function people() {
+  const r = await api<Roster>('getMembershipAdmin');
+  const active = r.invites.filter((i) => !i.revoked && i.expires > Date.now());
+  el('workspace').innerHTML =
+    '<h1>成员白名单</h1><section class="panel"><h2>预录微信成员</h2><form id="enroll" class="filters">' +
+    input('name', '姓名', '', true, 'text', 'maxlength="32"') +
+    input('openId', '本小程序 OpenID', '', true, 'text', 'pattern="[A-Za-z0-9_\\-]{20,128}"') +
+    '<label>岗位<select name="role">' +
+    options(roles) +
+    '</select></label><button class="primary">加入白名单</button></form></section>' +
+    '<section class="panel"><div class="sectionhead"><h2>邀请与申请</h2>' +
+    button('invite', '创建邀请码') +
+    '</div>' +
+    (newInvite ? '<p>新邀请码 <code>' + escapeText(newInvite) + '</code></p>' : '') +
+    active
+      .map(
+        (i) =>
+          '<p>邀请 ' +
+          escapeText(i.id) +
+          ' · ' +
+          escapeText(new Date(i.expires).toLocaleString()) +
+          ' 到期 ' +
+          button('revoke', '撤销', i.id) +
+          '</p>',
+      )
+      .join('') +
+    table(
+      ['申请人', '核准岗位', '操作'],
+      r.applications.map((a) =>
+        tr(
+          escapeText(a.name),
+          '<select aria-label="核准岗位">' + options(roles) + '</select>',
+          button('approve', '批准', a.id) + ' ' + button('reject', '拒绝', a.id),
+        ),
+      ),
+    ) +
+    '</section>' +
+    '<section class="panel"><h2>已登记成员</h2>' +
+    table(
+      ['姓名', '岗位', '状态', '操作'],
+      r.users.map((u) =>
+        tr(
+          escapeText(u.name),
+          escapeText(roleName(u.role)),
+          u.active ? '已启用' : '已停用',
+          u.id === r.currentId
+            ? '当前账号'
+            : u.active
+              ? button('disable', '停用', u.id)
+              : '<select aria-label="恢复岗位">' +
+                options(roles, u.role) +
+                '</select> ' +
+                button('enable', '恢复', u.id),
+        ),
+      ),
+    ) +
+    '</section>';
+}
+function exportsPage() {
+  preview = null;
+  confirmedQuery = null;
+  el('workspace').innerHTML =
+    '<h1>导出 Excel</h1><section class="panel"><form id="exportForm"><div class="grid"><label>导出范围<select name="scope">' +
+    options(
+      single
+        ? [{ id: 'single', name: state!.samples.find((s) => s.id === single)?.name || '所选样品' }]
+        : [
+            { id: 'filtered', name: '组合筛选' },
+            { id: 'all', name: '全部活动样品' },
+          ],
+    ) +
+    '</select></label></div><div id="criteria" class="grid">' +
+    '<label>分类' +
+    select('categoryId', categories(), '全部分类') +
+    '</label><label>状态' +
+    select('status', statusNames, '全部状态') +
+    '</label>' +
+    '<label>负责人' +
+    select('owner', state!.exportFilterOptions?.owners || [], '全部负责人') +
+    '</label><label>在库货架' +
+    select('shelf', state!.exportFilterOptions?.shelves || [], '全部货架') +
+    '</label>' +
+    input('from', '创建起日', '', false, 'date') +
+    input('until', '创建止日', '', false, 'date') +
+    '<label>搜索方式<select name="mode"><option value="text">文字包含</option><option value="pattern">模式匹配（grep）</option></select></label><label>模式匹配字段<select name="field"><option value="name">名称</option><option value="code">编号</option><option value="supplier">厂家</option></select></label>' +
+    input('search', '搜索内容', '', false, 'text', 'maxlength="128"') +
+    '</div><footer><button class="primary">预览导出结果</button></footer></form></section><div id="preview"></div>';
+  const f = el<HTMLFormElement>('exportForm');
+  const invalidate = () => {
+    preview = null;
+    confirmedQuery = null;
+    el('preview').replaceChildren();
+    el('criteria').hidden = formData(f).scope !== 'filtered';
+  };
+  f.oninput = invalidate;
+  f.onchange = invalidate;
+  invalidate();
+}
+async function previewExport() {
+  const q = formData(el<HTMLFormElement>('exportForm'));
+  const query =
+    q.scope === 'filtered'
+      ? {
+          scope: q.scope,
+          categoryId: q.categoryId,
+          statuses: q.status ? [q.status] : [],
+          ownerIds: q.owner ? [q.owner] : [],
+          shelfIds: q.shelf ? [q.shelf] : [],
+          from: q.from,
+          until: q.until,
+          mode: q.mode,
+          field: q.field,
+          search: q.search,
+        }
+      : { scope: q.scope, sampleId: single };
+  const fingerprint = JSON.stringify(q);
+  const result = await api<Preview>('previewSampleExport', [query]);
+  if (JSON.stringify(formData(el<HTMLFormElement>('exportForm'))) !== fingerprint) return;
+  preview = result;
+  confirmedQuery = query;
+  exportRequest = 'export-' + crypto.randomUUID();
+  el('preview').innerHTML =
+    '<section class="panel"><div class="sectionhead"><h2>匹配 ' +
+    result.total +
+    ' 条样品</h2>' +
+    (result.total && result.total <= result.limit ? button('download', '下载 XLSX', '', 'primary') : '') +
+    '</div>' +
+    table(
+      ['编号', '名称', '状态'],
+      result.preview.map((r) => tr(escapeText(r.code), escapeText(r.name), escapeText(r.status))),
+    ) +
+    '</section>';
+}
+async function download() {
+  if (!preview || !confirmedQuery) return;
+  const f = await api<{ base64: string; fileName: string }>('exportSamplesXlsx', [
+    confirmedQuery,
+    preview.previewToken,
+    exportRequest,
+  ]);
+  const url = URL.createObjectURL(
+    new Blob([Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = f.fileName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = e.target as HTMLFormElement;
+  void task(async () => {
+    if (form.id === 'auth') {
+      const { token } = formData(form);
+      await api('webLogin', [token.trim()]);
+      form.reset();
+      await refresh();
+    }
+    if (form.id === 'sampleForm') await save();
+    if (form.id === 'exportForm') await previewExport();
+    if (form.id === 'enroll') {
+      const data = formData(form);
+      if (!confirm('确认预录 ' + data.name + ' 为' + roleName(data.role) + '？')) return;
+      await api('addUser', [data]);
+      await people();
+      notice('成员已加入白名单');
+    }
+  });
+});
+document.addEventListener('click', (e) => {
+  const b = (e.target as Element).closest<HTMLButtonElement>('button');
+  if (!b) return;
+  if (b.id === 'closeForm' && !busy) {
+    el<HTMLDialogElement>('editor').close();
+    return;
+  }
+  if (!b.dataset.action && !b.dataset.tab && b.id !== 'logout') return;
+  void task(async () => {
+    if (b.id === 'logout') {
+      await api('webLogout');
+      clearDesk();
+      return;
+    }
+    if (b.dataset.tab) {
+      tab = b.dataset.tab;
+      single = '';
+      newInvite = '';
+      await refresh();
+      return;
+    }
+    const a = b.dataset.action,
+      id = b.dataset.id || '',
+      role = b.closest('tr')?.querySelector('select')?.value || 'buyer';
+    if (a === 'new' || a === 'edit') return openForm(id);
+    if (a === 'refresh') return refresh();
+    if (a === 'single') {
+      single = id;
+      tab = 'exports';
+      return render();
+    }
+    if (a === 'download') return download();
+    if (a === 'archive') {
+      if (!confirm('确认归档这条样品？历史和库存记录将保留。')) return;
+      await api('deleteSample', [id], state!.revision);
+      return refresh();
+    }
+    if (a === 'invite') {
+      newInvite = (await api<{ token: string }>('createInvite')).token;
+    }
+    if (a === 'revoke') {
+      if (!confirm('撤销该邀请码？')) return;
+      await api('revokeInvite', [id]);
+      newInvite = '';
+    }
+    if (a === 'approve') {
+      if (!confirm('确认核准此申请为' + roleName(role) + '？')) return;
+      await api('reviewMembership', [id, 'approve', role]);
+    }
+    if (a === 'reject') {
+      const reason = prompt('请输入拒绝原因');
+      if (!reason?.trim()) return;
+      await api('reviewMembership', [id, 'reject', reason.trim()]);
+    }
+    if (a === 'enable' || a === 'disable') {
+      if (!confirm((a === 'enable' ? '恢复为' + roleName(role) : '停用') + '此成员？')) return;
+      await api('setMemberActive', [id, a === 'enable', role]);
+    }
+    await people();
+  });
+});
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) {
+    clearDesk();
+    void task(refresh);
+  }
+});
+void task(async () => {
+  try {
+    await refresh();
+  } catch (error) {
+    if ((error as { status?: number }).status !== 401) throw error;
+  }
+});
