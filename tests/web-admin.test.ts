@@ -179,6 +179,9 @@ test('demo password opens separate buyer sessions, writes own samples, and canno
   assert.equal(s.user.name, '网页演示');
   assert.equal(s.user.role, 'buyer');
   assert.equal(s.users, undefined);
+  assert.equal(s.memberDirectory, undefined);
+  const roster = (await w('getSnapshot', [{ memberDirectory: true }])).data.memberDirectory;
+  assert.deepEqual(roster, [{ name: '演示管理员', role: 'admin', active: true }]);
   const category = s.categoryNodes.at(-1);
   const fields = {
     name: '演示杯',

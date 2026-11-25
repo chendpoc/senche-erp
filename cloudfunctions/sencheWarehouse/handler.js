@@ -1,6 +1,6 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
 const { mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
-const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone } = require('./membership');
+const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone, enrollDemoBuyer } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
 
 const APP_ID = 'wxdbd4937796c689f8';
@@ -440,9 +440,9 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
   };
   // 物流查询的判定：鉴权、可见范围、运单与票标识。出站前判定一次，回包前再用最新文档判定一次，
   // 两处共用同一份规则，避免「前置通过、回包时已失权」这类时序各写一套。
-  const registeredDemo = demoRelease?.functionName === 'sencheWarehouseDemo';
+  const dedicatedDemo = demoRelease?.functionName === 'sencheWarehouseDemo';
   function nativeAdmission(data, identity, member) {
-    if (!registeredDemo) return phoneAdmission(data, identity, member);
+    if (!dedicatedDemo) return phoneAdmission(data, identity, member);
     if (member?.active === true && data.members[identity] === member.id &&
       (member.role === 'admin' || member.role === 'buyer')) return null;
     return { ok: false, code: 'MEMBERSHIP', message: '此微信尚未登记为启用的演示仓成员，请联系仓库管理员。' };
@@ -524,7 +524,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         }
         const initial = !doc.payload;
         if (initial && (web || action === 'issueWebLogin')) return webDenied();
-        if (initial && registeredDemo) return { ok: false, code: 'SETUP', message: '演示仓尚未完成成员登记' };
+        if (initial && dedicatedDemo) return { ok: false, code: 'SETUP', message: '演示仓尚未完成成员登记' };
         if (initial && (doc.revision !== 0 || doc.bootstrapOpenId !== OPENID)) {
           return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库，请联系管理员' };
         }
@@ -546,6 +546,14 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         }
         if (web && !demo && (!grant || grant.expires <= Date.now() || grant.kind !== (action === 'webLogin' ? 'code' : 'session'))) return webDenied();
         const identity = demo ? memberKey('web-demo/' + workspaceId) : web ? grant.identity : nativeIdentity;
+        if (dedicatedDemo && !web && !Object.hasOwn(data.members, identity) &&
+            ['getSnapshot', 'getSample', 'resolveCode', 'joinStatus'].includes(action)) {
+          enrollDemoBuyer(data, identity);
+          validateState(data.state);
+          const payload = JSON.stringify(data);
+          if (Buffer.byteLength(payload) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '仓库容量不足，请联系管理员' };
+          if (!await commit(doc.revision, payload)) continue;
+        }
         const userId = demo ? web.demoPassword.actorId : data.members[identity];
         const member = data.state.users.find(user => user.id === userId);
         if (demo && (!member?.active || member.role !== 'buyer' || Object.values(data.members).includes(userId))) return loginDenied();
@@ -1022,6 +1030,11 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           result = { user: { id: user.id, name: user.name, role: user.role, active: true }, workspace, revision, categoryNodes, types,
             samples: samples.map(({ id, name, code, category, categoryId, supplier, quantity, statusLabel, ownerName, canEdit }) =>
               ({ id, name, code, category, categoryId, supplier, quantity, statusLabel, ownerName, canEdit })) };
+          if (args[0]?.memberDirectory === true) {
+            const wechatMembers = new Set(Object.values(data.members));
+            result.memberDirectory = data.state.users.filter(user => wechatMembers.has(user.id))
+              .map(({ name, role, active }) => ({ name, role, active }));
+          }
         }
         if (demo && action === 'getSample' && !result?.sample?.canEdit) return { ok: false, code: 'WEB_ROLE', message: '仅可编辑网页演示登记的样品' };
         if (action === 'getSample' && result && result.sample.images.length) {
