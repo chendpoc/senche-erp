@@ -1,6 +1,7 @@
 const cloudbase = require('./cloudbase');
 const config = require('../config/cloudbase');
 const { preparePhoto } = require('./sample-photo');
+const { activePage, showAdmission } = require('./page-utils');
 
 let firstCloudFailure;
 const errorKinds = [
@@ -88,8 +89,14 @@ async function checkDemoRelease() {
 }
 
 async function call(action, args = [], beforeSend) {
+  const page = activePage();
   await checkDemoRelease();
-  return invoke(action, args, beforeSend);
+  try {
+    return await invoke(action, args, beforeSend);
+  } catch (error) {
+    showAdmission(page, action, error);
+    throw error;
+  }
 }
 
 const api = { isCloud: true };

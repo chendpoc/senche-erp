@@ -1119,3 +1119,26 @@ test('receipt exception entry checks role, validates the form, records once and 
   reopened.dismissAction(); assert.equal(back,2);
   assert.equal((await h.api.getSample('sample-4')).exceptions.length,1);
 });
+
+test('the library waits for fresh warehouse access after returning from the native camera', async () => {
+  const h = harness();
+  const p = h.page('samples');
+  await p.onShow();
+  const opened = [];
+  let camera;
+  global.wx.scanCode = options => { camera = options; };
+  global.wx.navigateTo = ({ url }) => opened.push(url);
+  h.api.resolveCode = async () => ({ kind: 'sample', sampleId: 'sample-2' });
+  p.openScan(); p.realScan(); p.onHide();
+  await camera.success({ result: 'sample-qr' });
+  assert.deepEqual(opened, []);
+  await p.onShow();
+  assert.deepEqual(opened, ['/pages/sample-detail/index?id=sample-2']);
+
+  p.openScan(); p.realScan(); p.onHide();
+  await camera.success({ result: 'sample-qr' });
+  h.api.getSnapshot = async () => { throw Object.assign(new Error('手机号白名单已停用'), { code: 'PHONE_NOT_ALLOWED' }); };
+  await p.onShow();
+  assert.equal(p.data.accessDenied, true);
+  assert.deepEqual(opened, ['/pages/sample-detail/index?id=sample-2']);
+});

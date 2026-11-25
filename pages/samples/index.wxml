@@ -60,12 +60,12 @@
   </view>
 </template>
 <t-navbar
-  t-class-left="{{user.role === 'admin' && tab === 'library' ? 'admin-navbar-left' : ''}}"
-  class="samples-navbar {{user.id && tab === 'library' ? 'buyer-navbar' : ''}}"
-  title="{{user.id && tab === 'library' ? (user.role === 'admin' ? '' : '样品库') : '样品仓储'}}"
+  t-class-left="{{!loading && user.role === 'admin' && tab === 'library' ? 'admin-navbar-left' : ''}}"
+  class="samples-navbar {{!loading && user.id && tab === 'library' ? 'buyer-navbar' : ''}}"
+  title="{{!loading && user.id && tab === 'library' ? (user.role === 'admin' ? '' : '样品库') : '样品仓储'}}"
 >
   <view
-    wx:if="{{user.id && tab === 'library'}}"
+    wx:if="{{!loading && user.id && tab === 'library'}}"
     slot="left"
     class="{{user.role === 'admin' ? 'admin-header' : ''}}"
   >
@@ -102,21 +102,26 @@
     class="membership-entry-content"
   >
     <view class="membership-entry-title">样品仓储</view>
-    <view class="membership-entry-hint">{{error || '仅限已获准加入仓库的成员使用'}}</view>
+    <view class="membership-entry-hint">{{error || '使用已加入仓库白名单的微信手机号登录。'}}</view>
     <button
+      wx:if="{{canAuthorizePhone}}"
       class="membership-entry-primary"
-      bindtap="openMembership"
+      open-type="getPhoneNumber"
+      bind:getphonenumber="authorizePhone"
+      disabled="{{authorizingPhone}}"
+      loading="{{authorizingPhone}}"
     >
       <t-icon
         name="logo-wechat-stroke-filled"
         size="22"
       />
-      <text>使用微信身份继续</text>
+      <text>{{authorizingPhone ? '正在登录' : '微信手机号登录'}}</text>
     </button>
     <button
       class="membership-entry-retry"
       bindtap="refresh"
-    >重新检查成员资格</button>
+      disabled="{{authorizingPhone}}"
+    >重新检查访问权限</button>
   </view>
   <view
     wx:elif="{{!user.id}}"
@@ -393,7 +398,7 @@
         <view
           class="menu-row link"
           bindtap="manageUsers"
-        >人员加入 / 交接停用</view>
+        >成员管理 / 工作交接</view>
         <view
           class="menu-row link"
           bindtap="unclaimed"

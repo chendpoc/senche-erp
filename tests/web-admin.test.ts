@@ -46,25 +46,46 @@ test('web login, whitelist and revocation share native WeChat membership', async
     403,
   );
   assert.equal((await w('issueWebLogin')).ok, false);
-  const pendingId = 'fixture-pending-openid-0000002';
-  const invite = (await w('createInvite')).data;
-  const application = (await f.native('applyMembership', [invite.token, '申请人'], pendingId)).data;
-  assert.equal((await w('addUser', [{ name: '申请人', role: 'buyer', openId: pendingId }])).ok, false);
-  assert.equal((await w('reviewMembership', [application.id, 'approve', 'buyer'])).ok, true);
+  assert.equal((await w('createInvite')).ok, false);
+  assert.equal((await f.native('listPhoneAllowlist')).ok, false);
+  assert.equal((await f.call('listPhoneAllowlist', [], '')).statusCode, 401);
+  assert.equal((await w('grantPhoneAccess', ['13800002000', '选品员', 'admin'])).ok, false);
   const member = await w('addUser', [{ name: '第二管理员', role: 'admin', openId: second }]);
   assert.equal(member.ok, true, member.message);
+  assert.equal((await f.native('issueWebLogin', [], second)).ok, false);
+  assert.equal((await f.native('loginPhone', ['second'], second)).code, 'PHONE_NOT_ALLOWED');
+  const allowed = (await w('grantPhoneAccess', ['13800002000', '选品员'])).data;
+  assert.equal(allowed.maskedPhone, '138****2000');
+  assert.equal((await f.native('loginPhone', ['second'], second)).ok, true);
   const secondCookie = await f.login(second);
   assert.equal((await f.call('getSnapshot', [], secondCookie)).result.data.user.name, '第二管理员');
   assert.equal(
     (await f.call('previewSampleExport', [{ scope: 'all' }], secondCookie)).result.code,
     'EXPORT_ACCESS',
   );
+  const entries = (await w('listPhoneAllowlist')).data;
+  assert.equal(entries.length, 2);
+  assert.ok(!JSON.stringify(entries).includes('13800002000'));
+  assert.equal((await w('revokePhoneAccess', [allowed.id])).data.active, false);
+  assert.equal((await f.call('getMembershipAdmin', [], secondCookie)).statusCode, 401);
+  assert.equal((await f.native('getSnapshot', [], second)).code, 'PHONE_NOT_ALLOWED');
+  await w('grantPhoneAccess', ['13800002000']);
+  assert.equal((await f.native('getSnapshot', [], second)).code, 'PHONE_REQUIRED');
+  assert.equal((await f.native('loginPhone', ['second'], second)).ok, true);
+  assert.equal((await f.call('getMembershipAdmin', [], secondCookie)).statusCode, 401);
+  const renewedCookie = await f.login(second);
+  assert.equal((await f.call('getMembershipAdmin', [], renewedCookie)).result.ok, true);
   assert.equal((await w('setMemberActive', [member.data.id, false])).ok, true);
   assert.equal((await f.native('joinStatus', [], second)).data.status, 'disabled');
   assert.equal((await f.call('getSnapshot', [], secondCookie)).statusCode, 401);
   await w('setMemberActive', [member.data.id, true, 'buyer']);
   assert.equal((await f.native('issueWebLogin', [], second)).ok, false);
   assert.equal((await f.call('getSnapshot', [], secondCookie)).statusCode, 401);
+  await w('grantPhoneAccess', ['13800003000', '采购']);
+  const buyerId = 'fixture-buyer-openid-0000003';
+  assert.equal((await f.native('loginPhone', ['buyer'], buyerId)).ok, true);
+  assert.equal((await f.native('getSnapshot', [], buyerId)).data.user.role, 'buyer');
+  assert.equal((await f.native('issueWebLogin', [], buyerId)).ok, false);
   await w('webLogout');
   assert.equal((await w('getSnapshot')).ok, false);
 });

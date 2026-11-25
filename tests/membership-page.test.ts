@@ -3,13 +3,13 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 
-function page(mode, api) {
+function page(mode, api, destinations: string[] = []) {
   let definition;
-  const wx = { setNavigationBarTitle() {}, reLaunch() { throw Error('unexpected warehouse relaunch'); } };
+  const wx = { setNavigationBarTitle() {}, reLaunch({ url }) { destinations.push(url); } };
   const source = readFileSync(require.resolve('../pages/membership/index.ts'), 'utf8');
   runInNewContext(source, {
     wx, Page: value => { definition = value; },
-    require: path => path.endsWith('warehouse-api') ? api : { toast() {} },
+    require: path => path.endsWith('warehouse-api') ? api : { toast() {}, confirm: async () => true },
   });
   const instance = { ...definition, data: { ...definition.data }, setData(patch) { Object.assign(this.data, patch); } };
   instance.onLoad({ mode });
@@ -24,27 +24,22 @@ function deferred() {
 
 const roster = () => ({ currentId: 'manager', invites: [], applications: [], users: [], duties: [] });
 
-test('the admission route still reads the verified status of an active member and allows unregistered applications', async () => {
-  const active = page(undefined, { joinStatus: async () => ({ status: 'active', phoneVerified: true }) });
-  await active.onShow();
-  assert.equal(active.data.status, 'active');
-  assert.equal(active.data.phoneVerified, true);
-  const join = page(undefined, { joinStatus: async () => ({ status: 'unregistered' }) });
-  await join.onShow();
-  assert.equal(join.data.status, 'unregistered');
+test('legacy admission links reopen the phone login screen without submitting an invitation', async () => {
+  const destinations = [];
+  const p = page(undefined, {}, destinations);
+  await p.onShow();
+  assert.deepEqual(destinations, ['/pages/samples/index']);
+  assert.equal(p.data.people, null);
 });
 
-test('a hidden management page drops the roster and invite; late reads cannot restore them after access denial', async () => {
+test('a hidden management page drops the roster; late reads cannot restore it after access denial', async () => {
   const delayed = deferred();
-  const api = { getMembershipAdmin: async () => roster(), createInvite: async () => ({ token: 'demo-only' }) };
+  const api = { getMembershipAdmin: async () => roster() };
   const p = page('admin', api);
   await p.onShow();
-  await p.createInvite();
   assert.ok(p.data.people);
-  assert.ok(p.data.newInvite);
   p.onHide();
   assert.equal(p.data.people, null);
-  assert.equal(p.data.newInvite, null);
   api.getMembershipAdmin = () => delayed.promise;
   const oldRead = p.onShow();
   p.onHide();
@@ -53,21 +48,19 @@ test('a hidden management page drops the roster and invite; late reads cannot re
   delayed.resolve(roster());
   await oldRead;
   assert.equal(p.data.people, null);
-  assert.equal(p.data.newInvite, null);
   assert.match(p.data.error, /仅管理员/);
 });
 
-test('an invite reply after dismissal is never displayed or refreshed with the old authorization', async () => {
+test('finishing an existing membership review after dismissal cannot refresh the old roster', async () => {
   const delayed = deferred();
   let reads = 0;
-  const p = page('admin', { getMembershipAdmin: async () => { reads++; return roster(); }, createInvite: () => delayed.promise });
+  const p = page('admin', { getMembershipAdmin: async () => { reads++; return roster(); }, reviewMembership: () => delayed.promise });
   await p.onShow();
-  const request = p.createInvite();
-  await Promise.resolve();
+  const request = p.approve({ currentTarget: { dataset: { id: 'pending', name: '测试成员' } } });
+  await new Promise(resolve => setImmediate(resolve));
   p.onHide();
-  delayed.resolve({ token: 'hidden' });
+  delayed.resolve({ success: true });
   await request;
-  assert.equal(p.data.newInvite, null);
   assert.equal(p.data.people, null);
   assert.equal(reads, 1);
 });

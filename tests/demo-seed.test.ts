@@ -1,3 +1,4 @@
+const { admitFixtureMembers }: { admitFixtureMembers(payload: string): string } = require('../scripts/demo/phone-fixture.cts');
 /**
  * 演示数据种子的业务回归：可重复生成，以及样品码留给服务端按需补齐。
  *
@@ -67,7 +68,7 @@ function parseDoc(payload: string): SampleSeedDoc {
 
 /** 把种子文档原样喂给真实 handler：读到的就是种子，提交照常递增 revision。 */
 function replayWorld(seed: SeedBuild) {
-  let doc: HandlerDoc = { revision: 7, payload: seed.payload };
+  let doc: HandlerDoc = { revision: 7, payload: admitFixtureMembers(seed.payload) };
   const create = handler.createHandler({
     allowLegacyEnrollment: true,
     env: {},

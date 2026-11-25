@@ -32,6 +32,7 @@ interface Snapshot {
   revision: number;
   exportFilterOptions?: { owners: Choice[]; shelves: Choice[] };
 }
+interface WhitelistRow { id: string; name: string; maskedPhone: string; active: boolean; }
 interface Roster {
   users: Member[];
   currentId: string;
@@ -133,7 +134,6 @@ let revision = 0,
   requestId = '',
   exportRequest = '',
   preview: Preview | null = null,
-  newInvite = '',
   review = '';
 let confirmedQuery: Record<string, unknown> | null = null;
 const notice = (msg: string) => {
@@ -144,7 +144,6 @@ function clearDesk() {
   state = null;
   preview = null;
   confirmedQuery = null;
-  newInvite = '';
   editing = undefined;
   review = '';
   requestId = '';
@@ -371,19 +370,24 @@ async function save() {
   notice('已保存样品');
 }
 async function people() {
-  const r = await api<Roster>('getMembershipAdmin');
+  const [r, numbers] = await Promise.all([api<Roster>('getMembershipAdmin'), api<WhitelistRow[]>('listPhoneAllowlist')]);
   const active = r.invites.filter((i) => !i.revoked && i.expires > Date.now());
   el('workspace').innerHTML =
-    '<h1>成员白名单</h1><section class="panel"><h2>预录微信成员</h2><form id="enroll" class="filters">' +
+    '<h1>成员与准入</h1><section class="panel"><h2>手机号白名单</h2>' +
+    '<form id="phoneGrant" class="filters">' +
+    input('phone', '中国大陆手机号', '', true, 'tel', 'inputmode="numeric" pattern="1[3-9][0-9]{9}" maxlength="11" autocomplete="off"') +
+    input('name', '姓名（选填）', '', false, 'text', 'maxlength="32" autocomplete="off"') +
+    '<button class="primary">添加或恢复准入</button></form>' +
+    table(['手机号', '姓名', '状态', '操作'], numbers.map(n => tr(
+      escapeText(n.maskedPhone), escapeText(n.name || '—'), n.active ? '允许进入' : '已撤销',
+      n.active ? button('revokePhone', '撤销准入', n.id, 'danger') : '重新填写号码可恢复'
+    ))) + '</section>' +
+    '<section class="panel"><details><summary>预设微信成员岗位</summary><p>新买手可直接用白名单手机号登录。预设管理员岗位需要指定微信身份，并单独添加其手机号。</p><form id="enroll" class="filters">' +
     input('name', '姓名', '', true, 'text', 'maxlength="32"') +
     input('openId', '本小程序 OpenID', '', true, 'text', 'pattern="[A-Za-z0-9_\\-]{20,128}"') +
-    '<label>岗位<select name="role">' +
-    options(roles) +
-    '</select></label><button class="primary">加入白名单</button></form></section>' +
-    '<section class="panel"><div class="sectionhead"><h2>邀请与申请</h2>' +
-    button('invite', '创建邀请码') +
-    '</div>' +
-    (newInvite ? '<p>新邀请码 <code>' + escapeText(newInvite) + '</code></p>' : '') +
+    '<label>岗位<select name="role">' + options(roles) +
+    '</select></label><button>预设岗位</button></form></details></section>' +
+    '<section class="panel"><h2>待处理的历史邀请与申请</h2>' +
     active
       .map(
         (i) =>
@@ -533,12 +537,19 @@ document.addEventListener('submit', (e) => {
     }
     if (form.id === 'sampleForm') await save();
     if (form.id === 'exportForm') await previewExport();
+    if (form.id === 'phoneGrant') {
+      const { phone, name } = formData(form);
+      const entry = await api<WhitelistRow>('grantPhoneAccess', [phone.trim(), name.trim()]);
+      form.reset();
+      await people();
+      notice(entry.maskedPhone + ' 已允许进入');
+    }
     if (form.id === 'enroll') {
       const data = formData(form);
       if (!confirm('确认预录 ' + data.name + ' 为' + roleName(data.role) + '？')) return;
       await api('addUser', [data]);
       await people();
-      notice('成员已加入白名单');
+      notice('岗位已预设，登录还需授权白名单手机号');
     }
   });
 });
@@ -559,8 +570,7 @@ document.addEventListener('click', (e) => {
     if (b.dataset.tab) {
       tab = b.dataset.tab;
       single = '';
-      newInvite = '';
-      await refresh();
+          await refresh();
       return;
     }
     const a = b.dataset.action,
@@ -579,14 +589,15 @@ document.addEventListener('click', (e) => {
       await api('deleteSample', [id], state!.revision);
       return refresh();
     }
-    if (a === 'invite') {
-      newInvite = (await api<{ token: string }>('createInvite')).token;
+    if (a === 'revokePhone') {
+      const masked = b.closest('tr')?.cells[0]?.textContent || '该号码';
+      if (!confirm('撤销 ' + masked + ' 的准入？该号码的使用者将失去小程序和网页访问权限。')) return;
+      await api('revokePhoneAccess', [id]);
     }
     if (a === 'revoke') {
       if (!confirm('撤销该邀请码？')) return;
       await api('revokeInvite', [id]);
-      newInvite = '';
-    }
+        }
     if (a === 'approve') {
       if (!confirm('确认核准此申请为' + roleName(role) + '？')) return;
       await api('reviewMembership', [id, 'approve', role]);

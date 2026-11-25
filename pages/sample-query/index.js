@@ -1,5 +1,5 @@
 const warehouse = require('../../services/warehouse-api');
-const { sampleThumbnail, cameraAttempt, recordResolvedScan } = require('../../services/page-utils');
+const { sampleThumbnail, cameraAttempt, recordResolvedScan, isAdmissionDenied } = require('../../services/page-utils');
 
 const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
 const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
@@ -81,6 +81,9 @@ function makeScope(snapshot) {
 
 function errorView(error) {
   switch (error?.code) {
+    case 'PHONE_REQUIRED':
+    case 'PHONE_NOT_ALLOWED':
+      return { state: 'access', message: error.message };
     case 'MEMBERSHIP':
       return { state: 'access', message: '当前账号未加入仓库，请联系管理员开通后重试。' };
     case 'IDENTITY':
@@ -122,6 +125,7 @@ Page({
     this._revision += 1;
     this._scanRevision += 1;
     this._scope = null;
+    this._camera = null;
   },
 
   async onPullDownRefresh() {
@@ -152,10 +156,12 @@ Page({
       this._scope = makeScope(snapshot);
       this._identity = identity;
       this.renderResults();
+      await this.finishCamera();
     } catch (error) {
       if (revision !== this._revision) return;
       this._scope = null;
-      if (['MEMBERSHIP', 'IDENTITY'].includes(error?.code)) {
+      this._camera = null;
+      if (isAdmissionDenied(error?.code)) {
         this._filters = emptyFilters();
         this._identity = null;
       }
@@ -228,26 +234,43 @@ Page({
   submitManual() { return this.resolveAndOpen(this.data.manualCode); },
 
   scanCode() {
-    if (!this._scope || this.data.scanPending) return;
-    const revision = ++this._scanRevision;
-    const attempt = cameraAttempt(this._scope.user.id);
+    if (!this._scope || this._camera || this.data.scanPending) return;
+    const camera = this._camera = { attempt: cameraAttempt(this._scope.user.id) };
     this.setData({ scanPending: true });
     wx.scanCode({
       onlyFromCamera: true,
       scanType: ['barCode', 'qrCode'],
       success: ({ result }) => {
-        if (revision !== this._scanRevision) return;
-        this.setData({ scanPending: false });
-        return this.resolveAndOpen(result, attempt);
+        if (camera !== this._camera) return;
+        camera.reply = { result };
+        return this.finishCamera();
       },
       fail: (error) => {
-        if (revision !== this._scanRevision) return;
-        this.setData({ scanPending: false });
-        if (/cancel/i.test(error?.errMsg || '')) return;
-        this.openManual();
-        wx.showToast({ title: '无法使用相机，请手输编码', icon: 'none' });
+        if (camera !== this._camera) return;
+        camera.reply = { error };
+        return this.finishCamera();
       },
     });
+  },
+  finishCamera() {
+    const camera = this._camera;
+    if (!camera || !this._scope) return;
+    if (camera.attempt.memberId !== this._scope.user.id) {
+      this._camera = null;
+      this.setData({ scanPending: false });
+      return;
+    }
+    if (!camera.reply) { this.setData({ scanPending: true }); return; }
+    this._camera = null;
+    this.setData({ scanPending: false });
+    if (camera.reply.error) {
+      if (!/cancel/i.test(camera.reply.error.errMsg || '')) {
+        this.openManual();
+        wx.showToast({ title: '无法使用相机，请手输编码', icon: 'none' });
+      }
+      return;
+    }
+    return this.resolveAndOpen(camera.reply.result, camera.attempt);
   },
 
   async resolveAndOpen(raw, attempt = null) {
@@ -278,7 +301,7 @@ Page({
       open();
     } catch (error) {
       if (revision !== this._scanRevision) return;
-      if (['MEMBERSHIP', 'IDENTITY'].includes(error?.code)) {
+      if (isAdmissionDenied(error?.code)) {
         await this.loadSnapshot();
         return;
       }

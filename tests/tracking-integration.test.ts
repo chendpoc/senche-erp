@@ -1,3 +1,4 @@
+const { admitFixtureMembers }: { admitFixtureMembers(payload: string): string } = require('../scripts/demo/phone-fixture.cts');
 /**
  * 物流查询接线的离线回归（CDPF-26 接线批次修订）。
  *
@@ -98,7 +99,7 @@ function harness({ env = ENV, http, seed, omit, quota }: {
   omit?: 'tracking' | 'http' | 'quotaStore';
   quota?: MemoryQuotaStore;
 } = {}) {
-  let doc: { revision: number; payload?: string } = { revision: 1, payload: JSON.stringify(seed || seedPayload()) };
+  let doc: { revision: number; payload?: string } = { revision: 1, payload: admitFixtureMembers(JSON.stringify(seed || seedPayload())) };
   const calls: OutboundRequest[] = [];
   const reports: { stage: string; fields: Diagnostics }[] = [];
   const respond = http || (() => ({ status: 200, body: JSON.stringify(DELIVERED) }));
@@ -140,6 +141,7 @@ function harness({ env = ENV, http, seed, omit, quota }: {
 
 type Result = { ok: boolean; code?: string; message?: string; retryAfterSeconds?: number; data?: Record<string, unknown> };
 type MutablePayload = {
+  people: { phones: Record<string, string>; phoneAllowlist: Record<string, { active: boolean }> };
   state: {
     users: { id: string; active: boolean }[];
     samples: { handoverPending?: boolean; trackingNo: string }[];
@@ -168,7 +170,7 @@ test('未授权身份在前置拒绝，且零出站零写入', async () => {
   const before = h.revision();
   parity(await h.call(buyer, ['sample-1'], 'wx-not-our-app'), 'IDENTITY');
   // 没加入仓库的微信：连成员都算不上
-  parity(await h.call('openid-stranger-000000000000', ['sample-1']), 'MEMBERSHIP');
+  parity(await h.call('openid-stranger-000000000000', ['sample-1']), 'PHONE_REQUIRED');
   assert.equal(h.calls.length, 0);
   assert.equal(h.revision(), before);
   assert.equal(h.quotaRevision(), 0, '前置拒绝不得占额度');
@@ -430,6 +432,17 @@ test('出站期间成员被停用：丢弃回包并返回 MEMBERSHIP，已用额
   parity(result, 'MEMBERSHIP');
   assert.equal(h.calls.length, 1);
   // 额度不退：那次已经出站，可能已计费；退额度等于给被撤权账号免费重试
+  assert.deepEqual(Object.keys(h.quota().leases), ['parcel-101']);
+});
+
+test('出站期间撤销手机号准入时丢弃运单回包', async () => {
+  const provider = deferred();
+  const h = harness({ http: () => provider.promise });
+  const pending = h.call(buyer, ['sample-1']);
+  await until(() => h.calls.length === 1);
+  h.mutate(({ people }) => { people.phoneAllowlist[people.phones['buyer-1']].active = false; });
+  provider.resolve({ status: 200, body: JSON.stringify(DELIVERED) });
+  parity(await pending, 'PHONE_NOT_ALLOWED');
   assert.deepEqual(Object.keys(h.quota().leases), ['parcel-101']);
 });
 

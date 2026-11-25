@@ -1,3 +1,4 @@
+const { admitFixtureMembers, admittedFixtureDocument } = require('../scripts/demo/phone-fixture.cts');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHandler, configuredTarget, errorResult, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
@@ -12,7 +13,7 @@ const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], 
 function defer() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
 
 function harness({ gated = false, legacyEnrollment = true, getPhoneNumber, ...adapters } = {}) {
-  let doc = { revision: 0, bootstrapOpenId: admin };
+  let doc = admittedFixtureDocument(admin);
   const gates = [];
   const control = { failCommit: false };
   const handler = createHandler({
@@ -24,7 +25,7 @@ function harness({ gated = false, legacyEnrollment = true, getPhoneNumber, ...ad
       const gate = gated ? gates.shift() : null;
       if (gate) { gate.reached.resolve(); await gate.release.promise; }
       if (control.failCommit || doc.revision !== revision) return false;
-      doc = { revision: revision + 1, payload };
+      doc = { revision: revision + 1, payload: legacyEnrollment ? admitFixtureMembers(payload) : payload };
       return true;
     },
     ...adapters,
@@ -84,7 +85,7 @@ async function seed(quantity = 5, requestId = 'create-receipt-0001') {
 
 test('cloud bootstrap, native identity, shared receipt and membership revocation', async () => {
   const h = harness();
-  assert.equal((await h.raw(unknown, 'getSnapshot')).code, 'MEMBERSHIP');
+  assert.equal((await h.raw(unknown, 'getSnapshot')).code, 'PHONE_REQUIRED');
   assert.equal((await h.raw(admin, 'getSnapshot', [], 'wrong-app')).code, 'IDENTITY');
   assert.equal((await h.run(unknown, 'identity')), unknown);
   assert.equal((await h.run(admin, 'getSnapshot')).samples.length, 0);
@@ -117,7 +118,7 @@ test('deployment target keeps defaults, supports isolated overrides and is admin
   const revision = h.doc().revision;
   assert.deepEqual(await h.run(admin, 'getTarget'), { functionName: 'sencheWarehouse', envId: 'isolated-test-env', collection: 'senche_warehouse', document: 'main' });
   assert.equal((await h.raw(buyer, 'getTarget')).code, 'REJECTED');
-  assert.equal((await h.raw(unknown, 'getTarget')).code, 'MEMBERSHIP');
+  assert.equal((await h.raw(unknown, 'getTarget')).code, 'PHONE_REQUIRED');
   assert.equal(h.doc().revision, revision);
 });
 
@@ -210,7 +211,7 @@ test('library signs only visible first images in bounded batches and preserves r
     ].map((row) => ({ ...row, code: row.id }));
   });
   await h.run(admin, 'getSnapshot');
-  assert.equal((await h.raw(unknown, 'getSnapshot', [{ thumbnails: true }])).code, 'MEMBERSHIP');
+  assert.equal((await h.raw(unknown, 'getSnapshot', [{ thumbnails: true }])).code, 'PHONE_REQUIRED');
   assert.equal(batches.length, 0);
   const options = { thumbnails: true, files: [file(777)] };
   const buyers = await h.run(buyer, 'getSnapshot', options);
@@ -245,7 +246,7 @@ test('demo direct photos require a live grant and a sealed ID bound to the same 
   const id = 'create-direct-001';
   const otherId = 'create-direct-002';
   const grant = (await invoke(admin, 'reserveSamplePhoto', id, '', scope)).data;
-  assert.equal((await invoke(unknown, 'reserveSamplePhoto', id, '', scope)).code, 'MEMBERSHIP');
+  assert.equal((await invoke(unknown, 'reserveSamplePhoto', id, '', scope)).code, 'PHONE_REQUIRED');
   assert.equal((await invoke(buyer, 'finalizeSamplePhoto', id, '', scope, grant.fileId)).code, 'SCOPE');
   assert.equal((await invoke(buyer, 'finalizeSamplePhoto', id, '', other, grant.fileId)).code, 'IMAGE');
   assert.equal((await invoke(admin, 'finalizeSamplePhoto', otherId, '', scope, grant.fileId)).code, 'IMAGE');
@@ -575,7 +576,7 @@ test('late original arriving after an edited retry is refused, not double writte
   assert.equal(state.units.length, 4);
 });
 
-test('invitation is admission-only until administrator approval, and disabling revokes access before duties are assigned', async () => {
+test('pending legacy applications still support administrator approval and duty handover requires active phone admission', async () => {
   let phoneCalls = 0;
   const h = harness({ legacyEnrollment: false, getPhoneNumber: async () => {
     phoneCalls += 1;
@@ -583,20 +584,26 @@ test('invitation is admission-only until administrator approval, and disabling r
   } });
   await h.run(admin, 'getSnapshot');
   assert.equal((await h.raw(admin, 'addUser', [{ name: 'old route', role: 'admin', openId: buyer }])).code, 'ACTION');
-  assert.equal((await h.raw(buyer, 'loginPhone', ['unused-code'])).code, 'MEMBERSHIP');
-  assert.equal(phoneCalls, 0);
+  assert.equal((await h.raw(buyer, 'loginPhone', ['unused-code'])).code, 'PHONE_NOT_ALLOWED');
+  assert.equal(phoneCalls, 1);
   const invite = await h.run(admin, 'createInvite');
-  const application = await h.run(buyer, 'applyMembership', invite.token, '采购甲');
-  assert.equal((await h.run(buyer, 'applyMembership', invite.token, '采购甲')).id, application.id);
+  assert.equal((await h.raw(buyer, 'applyMembership', [invite.token, '采购甲'])).code, 'PHONE_REQUIRED');
   await h.run(admin, 'revokeInvite', invite.id);
-  assert.equal((await h.raw(buyer2, 'applyMembership', [invite.token, '采购乙'])).code, 'REJECTED');
-  assert.equal((await h.raw(buyer, 'getSnapshot', [])).code, 'MEMBERSHIP');
-  await h.run(admin, 'reviewMembership', application.id, 'approve', 'buyer');
+  const id = 'existing-application';
+  h.patch(data => {
+    const crypto = require('node:crypto');
+    const identity = crypto.createHash('sha256').update(buyer).digest('hex');
+    data.people.applications.push({ id, identity, name: '采购甲', status: 'pending', createdAt: '2026-11-24' });
+    const key = crypto.createHmac('sha256', 'offline-test-only-key-not-for-deployment').update('13800000000').digest('hex');
+    data.people.phoneAllowlist[key] = { active: true };
+  });
+  await h.run(admin, 'reviewMembership', id, 'approve', 'buyer');
+  assert.equal((await h.raw(buyer, 'getSnapshot')).code, 'PHONE_REQUIRED');
+  assert.deepEqual(await h.run(buyer, 'loginPhone', 'valid-code'), { phoneVerified: true });
+  assert.equal(phoneCalls, 2);
   const snapshot = await h.run(buyer, 'getSnapshot');
   assert.equal(snapshot.user.role, 'buyer');
   assert.equal((await h.raw(buyer, 'getMembershipAdmin', [])).code, 'REJECTED');
-  assert.deepEqual(await h.run(buyer, 'loginPhone', 'valid-code'), { phoneVerified: true });
-  assert.equal(phoneCalls, 1);
   assert.ok(!h.doc().payload.includes('13800000000'));
   assert.ok(!h.doc().payload.includes(invite.token));
   const shipment = await create(h, buyer, fields, 'create-admission-test-1');
@@ -786,8 +793,8 @@ test('an archived code opens for an administrator and gives a buyer nothing', as
 test('a removed or disabled member gets nothing back from either code endpoint', async () => {
   const { h, member, sample } = await qrWorld();
   const code = (await h.run(buyer, 'getOrCreateSampleQr', sample.id)).payload;
-  assert.equal((await h.raw(unknown, 'resolveCode', [code])).code, 'MEMBERSHIP');
-  assert.equal((await h.raw(unknown, 'getOrCreateSampleQr', [sample.id])).code, 'MEMBERSHIP');
+  assert.equal((await h.raw(unknown, 'resolveCode', [code])).code, 'PHONE_REQUIRED');
+  assert.equal((await h.raw(unknown, 'getOrCreateSampleQr', [sample.id])).code, 'PHONE_REQUIRED');
   await h.run(admin, 'handoverUser', member.id, 'admin');
   assert.equal((await h.raw(buyer, 'resolveCode', [code])).code, 'MEMBERSHIP');
   assert.equal((await h.raw(buyer, 'getOrCreateSampleQr', [sample.id])).code, 'MEMBERSHIP');
@@ -904,7 +911,7 @@ test('a camera result has an independent idempotent audit command; resolving the
   assert.equal(audit[0].actorId,member.id);
   assert.equal(audit[0].sampleCode,sample.code);
   assert.ok(!JSON.stringify(audit).includes(payload));
-  assert.equal((await h.raw(unknown,'recordCameraScan',args)).code,'MEMBERSHIP');
+  assert.equal((await h.raw(unknown,'recordCameraScan',args)).code,'PHONE_REQUIRED');
 });
 
 test('export endpoints honor server identity and warehouse revision and never grant or audit in the main record', async () => {
@@ -928,7 +935,7 @@ test('export endpoints honor server identity and warehouse revision and never gr
   const second = (await h.run(admin2,'getSnapshot')).user;
   assert.equal((await h.raw(admin2,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
   assert.equal((await h.raw(buyer,'previewSampleExport',[query])).code,'EXPORT_ACCESS');
-  assert.equal((await h.raw(unknown,'previewSampleExport',[query])).code,'MEMBERSHIP');
+  assert.equal((await h.raw(unknown,'previewSampleExport',[query])).code,'PHONE_REQUIRED');
   assert.equal((await h.run(admin2,'getSnapshot',{exportOptions:true})).exportFilterOptions,undefined);
   h.patch(data=>{data.state.users.find(u=>u.id===second.id).sampleExport=true;});
   const choices = (await h.run(admin2,'getSnapshot',{exportOptions:true})).exportFilterOptions;

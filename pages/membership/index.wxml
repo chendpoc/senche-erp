@@ -19,34 +19,8 @@
       >复制网页登录码</t-button>
     </view>
     <view class="section">
-      <view class="title">邀请</view>
-      <t-button
-        theme="primary"
-        bind:tap="createInvite"
-        disabled="{{busy}}"
-      >创建 24 小时邀请码</t-button>
-      <t-button
-        wx:if="{{newInvite}}"
-        variant="outline"
-        bind:tap="copyInvite"
-      >复制新邀请码</t-button>
-      <view
-        wx:for="{{people.invites}}"
-        wx:key="id"
-        class="row"
-      >
-        <view>{{item.id}} · {{item.expiresLabel}} 到期</view>
-        <t-button
-          size="small"
-          variant="outline"
-          data-id="{{item.id}}"
-          bind:tap="revokeInvite"
-          disabled="{{busy}}"
-        >撤销</t-button>
-      </view>
-    </view>
-    <view class="section">
-      <view class="title">核对申请与成员</view>
+      <view class="title">仓库成员</view>
+      <view class="muted">请在网站后台的手机号白名单中开通访问权限。</view>
       <picker
         range="{{roleOptions}}"
         value="{{roleIndex}}"
@@ -55,7 +29,7 @@
       >
         <view class="role">启用或恢复岗位：{{roleOptions[roleIndex]}} ▾</view>
       </picker>
-      <view wx:if="{{!people.applications.length}}">暂无待核对申请</view>
+      <view wx:if="{{people.applications.length}}">待核对的历史申请</view>
       <view
         wx:for="{{people.applications}}"
         wx:key="id"
@@ -118,55 +92,10 @@
       </view>
     </view>
   </block>
-  <block wx:elif="{{!adminMode}}">
-    <view
-      wx:if="{{status === 'active'}}"
-      class="section"
-    >
-      <view class="title">成员已启用</view>
-      <view wx:if="{{phoneVerified}}">手机号已验证</view>
-      <t-button
-        wx:else
-        open-type="getPhoneNumber"
-        bind:getphonenumber="phoneLogin"
-        disabled="{{busy}}"
-      >微信授权验证手机号</t-button>
-      <t-button
-        theme="primary"
-        bind:tap="openWarehouse"
-      >进入样品库</t-button>
-    </view>
-    <view wx:elif="{{status === 'pending'}}">申请待管理员核对</view>
-    <view wx:elif="{{status === 'disabled'}}">成员已停用，请联系管理员</view>
-    <view
-      wx:elif="{{status === 'unregistered' || status === 'rejected'}}"
-      class="section"
-    >
-      <view wx:if="{{status === 'rejected'}}">上次申请已关闭。{{reason}}</view>
-      <t-input
-        label="邀请码"
-        maxlength="32"
-        value="{{token}}"
-        bind:change="setToken"
-      />
-      <t-input
-        label="姓名"
-        maxlength="32"
-        value="{{name}}"
-        bind:change="setName"
-      />
-      <t-button
-        theme="primary"
-        bind:tap="apply"
-        loading="{{busy}}"
-        disabled="{{busy || !token || !name}}"
-      >提交加入申请</t-button>
-    </view>
-  </block>
   <t-button
-    wx:if="{{!adminMode && status !== 'active' || error}}"
+    wx:if="{{error}}"
     variant="outline"
     bind:tap="onShow"
     disabled="{{busy}}"
-  >刷新</t-button>
+  >重试</t-button>
 </view>

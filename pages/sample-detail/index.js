@@ -1,5 +1,5 @@
 const api = require('../../services/warehouse-api');
-const { toast, confirm, backToList } = require('../../services/page-utils');
+const { toast, confirm, backToList, isAdmissionDenied } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
@@ -213,7 +213,7 @@ Page(guardPage({
       if (operation.scope && response?.operationId !== operation.id) throw new Error('无法确认本次提交，请按原操作核实');
     } catch (error) {
       if (this.unloaded) return;
-      if (['MEMBERSHIP', 'IDENTITY', 'SCOPE'].includes(error.code)) {
+      if (error.code === 'SCOPE' || isAdmissionDenied(error.code)) {
         this.clearDetail();
       } else if (dispatched && ['REJECTED', 'CAPACITY'].includes(error.code) && !this.data.retryWrite) {
         this.clearDetailOperation(operation);

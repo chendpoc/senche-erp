@@ -1,10 +1,17 @@
 // Isolated acceptance warehouse. This module is excluded from both deployment packages.
-const { createHandler, APP_ID } = require('../../cloudfunctions/sencheWarehouse/handler');
+const { createHandler, emptyWarehouse, APP_ID } = require('../../cloudfunctions/sencheWarehouse/handler');
 const { randomBytes } = require('node:crypto');
 const fixtureAdmin = 'fixture-admin-openid-0000001';
 async function webFixture(exportService: unknown) {
   let document = { revision: 0, bootstrapOpenId: fixtureAdmin, bootstrapName: '演示管理员', payload: '' };
   const journal = new Map();
+  const phoneSecret = randomBytes(32).toString('hex');
+  const phoneAllowlist = require('../../cloudfunctions/sencheWarehouse/admin/phone-allowlist.ts');
+  const phones: Record<string, string> = { admin: '13800001000', second: '13800002000', buyer: '13800003000' };
+  const initial = emptyWarehouse(fixtureAdmin, '演示管理员');
+  phoneAllowlist.grantPhoneAccess(initial, phones.admin, phoneSecret, { id: 'fixture-operator', name: '测试仓负责人' });
+  initial.state.users[0].sampleExport = true;
+  document = { ...document, revision: 1, payload: JSON.stringify(initial) };
   const handler = createHandler({
     read: async () => ({ ...document }),
     commit: async (revision: number, payload: string) => {
@@ -12,6 +19,8 @@ async function webFixture(exportService: unknown) {
       document = { ...document, revision: revision + 1, payload };
       return true;
     },
+    phoneSecret,
+    getPhoneNumber: async (code: string) => ({ countryCode: '86', purePhoneNumber: phones[code] }),
     exportService,
     exportJournal: {
       read: async (k: string) => journal.get(k),
@@ -29,12 +38,9 @@ async function webFixture(exportService: unknown) {
   const context = { APPID: APP_ID, ENV: 'isolated-test' };
   const native = (action: string, args: unknown[] = [], openId = fixtureAdmin) =>
     handler({ action, args }, { ...context, OPENID: openId });
-  const web = (command: object, grant: object) => handler(command, context, grant);
-  const result = await native('getSnapshot');
+  const web = (command: object, grant: object) => handler(command, context, { ...grant, phoneAllowlist });
+  const result = await native('loginPhone', ['admin']);
   if (!result.ok) throw Error(result.message);
-  const payload = JSON.parse(document.payload);
-  payload.state.users.find((u: { id: string }) => u.id === result.data.user.id).sampleExport = true;
-  document = { ...document, payload: JSON.stringify(payload), revision: document.revision + 1 };
   return { native, web, fixtureAdmin };
 }
 module.exports = { webFixture };

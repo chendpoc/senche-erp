@@ -17,6 +17,11 @@ Page(guardPage({
   },
   goBack: backToList,
   onShow() { return this.refresh(); },
+  onHide() {
+    this.revision = (this.revision || 0) + 1;
+    this.nodes = [];
+    this.setData({ loading: true, allowed: false, menu: null, removing: null, edit: '', current: null, tree: [], children: [], trail: [] });
+  },
   onUnload() { this.gone = true; },
   async refresh() {
     const revision = this.revision = (this.revision || 0) + 1;

@@ -170,7 +170,7 @@ exports.main = (event) => {
     const { adminHttp, adminUrl } = require('./admin/http');
     if ((process.env.SENCHE_ADMIN_URL ?? (demoRelease ? adminUrl : '')) !== adminUrl) return { statusCode: 404, body: '' };
     return adminHttp(adminUrl, (command, web) => handler(
-      { ...command, sourceSha: demoRelease?.sourceSha }, { APPID: deployment.appId, ENV: context.ENV }, web
+      { ...command, sourceSha: demoRelease?.sourceSha }, { APPID: deployment.appId, ENV: context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE }, { ...web, phoneAllowlist: require('./admin/phone-allowlist') }
     ))(event);
   }
   return handler(event, context);

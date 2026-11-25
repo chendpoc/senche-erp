@@ -14,7 +14,7 @@ export function checkTarget(config: Record<string, string>) {
     throw new Error('仅支持已经核准的专用演示仓');
   }
 }
-type WarehouseDoc = { _id: string; revision: number; payload: string };
+export type WarehouseDoc = { _id: string; revision: number; payload: string; bootstrapOpenId?: string; bootstrapName?: string };
 type Permission = 'grant' | 'revoke';
 type Member = { id: string; name: string; active: boolean; role: string; sampleExport?: boolean };
 
@@ -72,12 +72,18 @@ function execute(commandType: string, command: Record<string, unknown>) {
   if (!Array.isArray(parsed.data?.results) || parsed.data.results.length !== 1) throw new Error('云数据库未返回唯一的命令结果');
   return parsed.data.results[0];
 }
-function read(): WarehouseDoc {
+export function readDemoWarehouse(): WarehouseDoc {
   const rows = execute('QUERY', { find: approved.collection, filter: { _id: approved.document },
-    projection: { _id: 1, revision: 1, payload: 1 }, limit: 1 });
+    projection: { _id: 1, revision: 1, payload: 1, bootstrapOpenId: 1, bootstrapName: 1 }, limit: 1 });
   if (!Array.isArray(rows) || rows.length !== 1) throw new Error('演示仓文档不存在或无法读取');
   const row = rows[0];
-  return { _id: row._id, revision: Number(row.revision?.$numberInt ?? row.revision?.$numberLong ?? row.revision), payload: row.payload };
+  return { _id: row._id, revision: Number(row.revision?.$numberInt ?? row.revision?.$numberLong ?? row.revision), payload: row.payload,
+    bootstrapOpenId: row.bootstrapOpenId, bootstrapName: row.bootstrapName };
+}
+
+export function commitDemoWarehouse(revision: number, next: { payload: string; revision: number }) {
+  execute('UPDATE', { update: approved.collection, updates: [{ q: { _id: approved.document, revision },
+    u: revision === 0 ? { $set: next, $unset: { bootstrapOpenId: '', bootstrapName: '' } } : { $set: next }, multi: false, upsert: false }] });
 }
 
 export function verifyPermission(latest: WarehouseDoc, expected: number, memberId: string, action: Permission, reference: string) {
@@ -92,18 +98,17 @@ async function main() {
     throw new Error('用法：grant|revoke <成员ID> <负责人授权单号> [--apply <预览的revision>]');
   }
   checkTarget(target);
-  const doc = read();
+  const doc = readDemoWarehouse();
   const next = planPermission(doc, memberId, action as Permission, reference);
   if (!next || !apply) {
     console.log(JSON.stringify({ result: next ? 'preview' : 'already-effective', memberId, action, revision: doc.revision }));
     return;
   }
   if (Number(expected) !== doc.revision) throw new Error('仓库版本已变，请重新预览');
-  execute('UPDATE', { update: approved.collection, updates: [{ q: { _id: approved.document, revision: doc.revision },
-    u: { $set: next }, multi: false, upsert: false }] });
+  commitDemoWarehouse(doc.revision, next);
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, 250 * attempt));
-    const latest = read();
+    const latest = readDemoWarehouse();
     if (verifyPermission(latest, next.revision, memberId, action as Permission, reference)) {
       console.log(JSON.stringify({ result: 'verified', memberId, action, revision: latest.revision }));
       return;
