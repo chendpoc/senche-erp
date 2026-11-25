@@ -7,22 +7,53 @@ const roles = ['buyer', 'admin'];
 Page({
   data: { status: '', loading: true, busy: false, token: '', name: '', roleOptions, roleIndex: 0, people: null, error: '' },
   onLoad(options) {
-    this.setData({ adminMode: options.mode === 'admin', token: /^[a-f0-9]{32}$/.test(options.invite) ? options.invite : '' });
+    const adminMode = options.mode === 'admin';
+    wx.setNavigationBarTitle({ title: adminMode ? '成员管理' : '加入仓库' });
+    this.setData({ adminMode, token: /^[a-f0-9]{32}$/.test(options.invite) ? options.invite : '' });
   },
-  async onShow() { await this.run(() => this.refresh()); },
-  async run(action) {
-    if (this.data.busy) return;
-    this.setData({ busy: true, error: '' });
+  async onShow() {
+    const session = {};
+    this.session = session;
+    this.setData({ loading: true, people: null, newInvite: null, status: '', phoneVerified: false, error: '' });
+    if (this.pendingAction) await this.pendingAction;
+    if (this.session !== session) return;
     try {
-      await action();
+      await this.refresh(session);
     } catch (error) {
-      if (['IDENTITY', 'MEMBERSHIP'].includes(error.code)) this.setData({ people: null, status: '' });
-      this.setData({ error: error.message });
-    } finally { this.setData({ loading: false, busy: false }); }
+      if (this.session === session) this.showError(error);
+    } finally {
+      if (this.session === session) this.setData({ loading: false, busy: false });
+    }
   },
-  async refresh() {
+  onHide() {
+    this.session = null;
+    this.setData({ loading: true, people: null, newInvite: null, status: '', phoneVerified: false, error: '' });
+  },
+  onUnload() { this.session = null; },
+  showError(error) {
+    const clear = this.data.adminMode || ['IDENTITY', 'MEMBERSHIP'].includes(error.code);
+    if (clear) this.setData({ people: null, newInvite: null, status: '', phoneVerified: false });
+    this.setData({ error: error.message || '成员信息读取失败，请重试' });
+  },
+  async run(action) {
+    const session = this.session;
+    if (!session || this.pendingAction || this.data.loading) return;
+    const current = () => this.session === session;
+    this.setData({ busy: true, error: '' });
+    this.pendingAction = Promise.resolve().then(() => current() && action(current, session)).catch(error => {
+      if (current()) this.showError(error);
+    });
+    try { await this.pendingAction; }
+    finally {
+      this.pendingAction = null;
+      if (current()) this.setData({ busy: false });
+    }
+  },
+  async refresh(session) {
+    if (this.session !== session) return;
     if (this.data.adminMode) {
       const people = await api.getMembershipAdmin();
+      if (this.session !== session) return;
       people.invites = people.invites.filter(item => !item.revoked && item.expires > Date.now())
         .map(item => ({ ...item, expiresLabel: new Date(item.expires).toLocaleString() }));
       people.receivers = people.users.filter(item => item.active)
@@ -30,6 +61,7 @@ Page({
       this.setData({ people });
     } else {
       const result = await api.joinStatus();
+      if (this.session !== session) return;
       this.setData({ status: result.status, phoneVerified: result.phoneVerified || false, reason: result.reason || '' });
     }
   },
@@ -37,25 +69,28 @@ Page({
   setName(event) { this.setData({ name: event.detail.value }); },
   setRole(event) { this.setData({ roleIndex: Number(event.detail.value) }); },
   apply() {
-    return this.run(async () => {
+    return this.run(async (current) => {
       const result = await api.applyMembership(this.data.token, this.data.name);
+      if (!current()) return;
       this.setData({ status: result.status, token: '', name: '' });
       toast('已提交申请');
     });
   },
   phoneLogin(event) {
-    return this.run(async () => {
+    return this.run(async (current) => {
       if (!event.detail?.code) { toast('未授权手机号'); return; }
       await api.loginPhone(event.detail.code);
+      if (!current()) return;
       this.setData({ phoneVerified: true });
       toast('手机号已验证');
     });
   },
   createInvite() {
-    return this.run(async () => {
+    return this.run(async (current, session) => {
       const invite = await api.createInvite();
+      if (!current()) return;
       this.setData({ newInvite: invite });
-      await this.refresh();
+      await this.refresh(session);
     });
   },
   copyInvite() {
@@ -63,34 +98,37 @@ Page({
   },
   revokeInvite(event) {
     const { id } = event.currentTarget.dataset;
-    return this.run(async () => {
+    return this.run(async (current, session) => {
       if (!await confirm('撤销邀请', '撤销后停止新申请，已提交申请继续待核对。')) return;
+      if (!current()) return;
       await api.revokeInvite(id);
+      if (!current()) return;
       if (this.data.newInvite?.id === id) this.setData({ newInvite: null });
-      await this.refresh();
+      await this.refresh(session);
     });
   },
   approve(event) {
     const { id, name } = event.currentTarget.dataset;
     const index = this.data.roleIndex;
-    return this.run(async () => {
+    return this.run(async (current, session) => {
       if (!await confirm('核对并启用', '确认 ' + name + ' 的身份并启用为' + roleOptions[index] + '？')) return;
+      if (!current()) return;
       await api.reviewMembership(id, 'approve', roles[index]);
-      await this.refresh();
-      toast('成员已启用');
+      await this.refresh(session);
+      if (current()) toast('成员已启用');
     });
   },
   reject(event) {
     const { id } = event.currentTarget.dataset;
-    return this.run(async () => {
+    return this.run(async (current, session) => {
       const reason = await new Promise(resolve => wx.showModal({
         title: '关闭申请', editable: true, placeholderText: '填写原因',
         success: result => resolve(result.confirm ? result.content : ''), fail: () => resolve(''),
       }));
-      if (!reason) return;
+      if (!reason || !current()) return;
       await api.reviewMembership(id, 'reject', reason);
-      await this.refresh();
-      toast('申请已关闭');
+      await this.refresh(session);
+      if (current()) toast('申请已关闭');
     });
   },
   toggleActive(event) {
@@ -98,23 +136,25 @@ Page({
     const user = this.data.people.users.find(item => item.id === id);
     if (!user) return;
     const index = this.data.roleIndex;
-    return this.run(async () => {
+    return this.run(async (current, session) => {
       const description = user.active ? '停用后立即撤销访问，职责移入待指派。' : '恢复为' + roleOptions[index] + '，原有待指派事项保留。';
       if (!await confirm(user.active ? '停用成员' : '恢复成员', user.name + '。' + description)) return;
+      if (!current()) return;
       await api.setMemberActive(id, !user.active, roles[index]);
-      await this.refresh();
-      toast(user.active ? '成员已停用' : '成员已恢复');
+      await this.refresh(session);
+      if (current()) toast(user.active ? '成员已停用' : '成员已恢复');
     });
   },
   assign(event) {
     const { kind, id } = event.currentTarget.dataset;
     const receiver = this.data.people.receivers[Number(event.detail.value)];
     if (!receiver) return;
-    return this.run(async () => {
+    return this.run(async (current, session) => {
       if (!await confirm('指派接手人', '确认由 ' + receiver.label + ' 接手？')) return;
+      if (!current()) return;
       await api.assignMemberDuty(kind, id, receiver.id);
-      await this.refresh();
-      toast('已指派');
+      await this.refresh(session);
+      if (current()) toast('已指派');
     });
   },
   openWarehouse() { wx.reLaunch({ url: '/pages/samples/index' }); },

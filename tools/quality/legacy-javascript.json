@@ -3,7 +3,6 @@
   "note": "CDPF-25（PR #16）在 TypeScript 规则启用（#13 合并 8301a6c 之前）的分支提交。只放行该提交上原样存在的路径与内容；条目只能删除，不能新增或更新。",
   "files": {
     "cloudfunctions/sencheWarehouse/photo-upload.js": "b4029fb19f9ef8ec48a80c72ae1b9b6cad32fcbc989c9174eca42aea84bc3dac",
-    "pages/membership/index.js": "795b98bc41e490098afc710729d47bb50780332e8013a91571f189aa0e44f7c6",
     "scripts/demo-capacity-probe.cjs": "6a9e4d7a69d32daa79f068b6c032a3b895ad119d43fe06d32613b8525d9f64c7",
     "scripts/demo/apply.cjs": "c77f85f9fd6e60d2d092cfb43ec4883d156610c6c3759ff37a7aac5e626e3691",
     "scripts/demo/cli.cjs": "144d8c50fb378cf761bb29489634e6e3e1aa5e36ee192cdac2e36299500bc26d",

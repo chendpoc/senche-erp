@@ -510,45 +510,41 @@
           name="lock-on"
           size="16"
         /> {{user.role === 'admin' ? '你可以管理全部样品并确认入库。' : '你可以查看全部样品，只能编辑自己负责的样品。'}}{{user.sensitiveView ? '你已获准查看成本和供货联系人。' : ''}}</view>
-      <view class="section-title">{{isCloud ? "微信成员" : "演示设置"}}</view>
-      <view class="panel">
-        <view
-          wx:if="{{isCloud}}"
-          class="menu-row"
-          bindtap="openMembership"
-        >成员身份与手机号</view>
-        <view
-          wx:else
-          class="menu-row"
-          bindtap="switchRole"
-        >
-          <t-icon
-            name="user-circle"
-            size="22"
-          />
-          <text class="grow">切换演示身份</text>
-          <text class="muted small">{{user.role === 'admin' ? '管理员' : '买手'}}</text>
-          <t-icon
-            name="chevron-right"
-            size="18"
-          />
+      <block wx:if="{{!isCloud}}">
+        <view class="section-title">演示设置</view>
+        <view class="panel">
+          <view
+            class="menu-row"
+            bindtap="switchRole"
+          >
+            <t-icon
+              name="user-circle"
+              size="22"
+            />
+            <text class="grow">切换演示身份</text>
+            <text class="muted small">{{user.role === 'admin' ? '管理员' : '买手'}}</text>
+            <t-icon
+              name="chevron-right"
+              size="18"
+            />
+          </view>
+          <view
+            wx:if="{{user.role === 'admin'}}"
+            class="menu-row danger"
+            bindtap="resetData"
+          >
+            <t-icon
+              name="refresh"
+              size="22"
+            />
+            <text class="grow">重置演示数据</text>
+            <t-icon
+              name="chevron-right"
+              size="18"
+            />
+          </view>
         </view>
-        <view
-          wx:if="{{!isCloud && user.role === 'admin'}}"
-          class="menu-row danger"
-          bindtap="resetData"
-        >
-          <t-icon
-            name="refresh"
-            size="22"
-          />
-          <text class="grow">重置演示数据</text>
-          <t-icon
-            name="chevron-right"
-            size="18"
-          />
-        </view>
-      </view>
+      </block>
       <view class="muted small demo-note">{{isCloud ? "业务数据由云仓库同步" : "交互预览 V1.4 · 业务数据保存在本机"}}</view>
     </block>
     <view
