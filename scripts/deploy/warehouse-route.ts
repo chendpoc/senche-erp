@@ -20,7 +20,8 @@ export default {
         headers.get('content-type')?.split(';')[0] !== 'application/json')
     )
       return new Response(null, { status: 403 });
-    const destination = new URL('/mini', warehouseOrigin);
+    // The HTTP service consumes its /mini mount. The function receives the remaining /mini resource.
+    const destination = new URL('/mini/mini', warehouseOrigin);
     const asset = url.searchParams.get('asset');
     if (asset) destination.searchParams.set('asset', asset);
     const upstream = await fetch(destination, {

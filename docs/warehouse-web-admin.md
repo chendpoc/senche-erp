@@ -22,6 +22,6 @@ npm --prefix tools run build:tracking
 node scripts/demo/web-admin.mts
 ```
 
-专用演示发布流程会把页面、HTTP 适配器和业务模块构建在同一个函数包里。把 CloudBase HTTP 路径 /mini 映射到 sencheWarehouseDemo。Cloudflare Worker 使用 scripts/deploy/warehouse-route.ts，在现有区域接管 senche.space/mini*，仅为精确路径 /mini 和 /mini/ 转发到固定演示云函数网关。根站和其他路径继续走原站。保留 Origin 和仅属于后台的会话 Cookie，关闭网页、接口及资源缓存。此路径与主站属于同一浏览器安全来源，主站脚本应视作受信代码。网关和边缘均不得记录请求体或 Cookie。
+专用演示发布流程会把页面、HTTP 适配器和业务模块构建在同一个函数包里。把 CloudBase HTTP 路径 /mini 映射到 sencheWarehouseDemo。Cloudflare Worker 使用 scripts/deploy/warehouse-route.ts，在现有区域接管 senche.space/mini*，仅为精确路径 /mini 和 /mini/ 转发到固定演示云函数网关的 /mini/mini（网关剥离服务前缀后，函数收到 /mini）。根站和其他路径继续走原站。保留 Origin 和仅属于后台的会话 Cookie，关闭网页、接口及资源缓存。此路径与主站属于同一浏览器安全来源，主站脚本应视作受信代码。网关和边缘均不得记录请求体或 Cookie。
 
 发布前从干净 main 用 scripts/root-release.mts prepare demo 生成固定版本，更新云函数后核对同版小程序。保留现有生产仓配置。演示包默认启用后台；设置函数环境变量 SENCHE_ADMIN_URL=off 即可同时禁用网页和领码。回滚公网入口时先移除本次 Worker 路由和专用 HTTP 接入路径。线上验收至少包含首页可达、无会话拒绝、跨来源拒绝、微信管理员领码登录并读取同一仓、退出后无法再读取。
