@@ -6,6 +6,18 @@
   >{{error}}</view>
   <view wx:if="{{loading}}">正在读取成员信息…</view>
   <block wx:elif="{{adminMode && people}}">
+    <view
+      wx:if="{{people.webAdminUrl}}"
+      class="section"
+    >
+      <view class="title">网页后台</view>
+      <view class="muted">{{people.webAdminUrl}}</view>
+      <t-button
+        variant="outline"
+        bind:tap="issueWebLogin"
+        disabled="{{busy}}"
+      >复制网页登录码</t-button>
+    </view>
     <view class="section">
       <view class="title">邀请</view>
       <t-button

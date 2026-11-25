@@ -111,6 +111,9 @@ function membershipAction(data, action, args, identity, member, phoneKey) {
     const [id, active, role] = args;
     const user = state.users.find(item => item.id === id);
     assert(user && user.id !== member.id && typeof active === 'boolean' && user.active !== active, '请选择可变更的成员');
+    for (const [key, grant] of Object.entries(data.webAccess || {})) {
+      if (data.members[grant.identity] === id) delete data.webAccess[key];
+    }
     delete user.sampleExport;
     if (active) {
       assert(['buyer', 'admin'].includes(role), '请选择恢复后的岗位');
