@@ -196,6 +196,10 @@
         <view class="query-card-name">{{item.name}}</view>
         <view class="muted query-meta">{{item.code}} · {{item.owner}}</view>
         <view class="muted query-meta">{{filters.shelf ? '该货架' : ''}}在库 {{item.stock}} 件 · 库位 {{item.locations}}</view>
+        <view
+          wx:if="{{item.onsiteQuantities}}"
+          class="muted query-meta"
+        >{{item.onsiteQuantities}}</view>
         <view class="query-tags">
           <text class="status {{item.status}}">{{item.statusLabel}}</text>
           <text

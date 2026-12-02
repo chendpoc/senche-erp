@@ -1,9 +1,11 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
+const onsiteSlotKey = (scope, sampleId) => 'senche.onsite.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
-  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'progress', label: '流程进度' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
+  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'progress', label: '流程进度' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }],
+    onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
   onUnload() { this.unloaded = true; },
   onLoad(options) {
     this.id = options.id;
@@ -30,6 +32,7 @@ Page(guardPage({
       return;
     }
     const { sample } = result;
+    if (this.detailScope !== result.detailScope) this.setData({ onsiteActionId: '', onsiteError: '' });
     this.detailScope = result.detailScope;
     if (this.detailScope) {
       this.pendingDetail = wx.getStorageSync(detailSlotKey(this.detailScope, this.id)) || null;
@@ -39,7 +42,7 @@ Page(guardPage({
     result.exceptions = result.exceptions || sample.exceptions || [];
     result.receipts = result.receipts || sample.receipts || [];
     const timeline = [];
-    if (sample.receipt) {
+    if (sample.receipt && !sample.onsiteProgress) {
       const receipt = sample.receipt;
       const total = sample.settled ? `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件` : `仍待核收 ${sample.remainingQuantity} 件`;
       timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐',
@@ -51,7 +54,8 @@ Page(guardPage({
         : { title: '运输中', text: `仍待管理员核收 ${sample.remainingQuantity} 件`, time: '' });
       timeline.push({ title: '已寄出', text: '已在仓库确认寄出', time: sample.shippedAt });
     }
-    timeline.push({ title: sample.deliveryMode === 'onsite' ? '现场提报 · 未入库' : '待寄出', text: sample.deliveryMode === 'onsite' ? `${sample.submitterName || ''}已登记本批样品` : (sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息'), time: sample.createdAt });
+    const submissionTitle = sample.onsiteProgress ? '现场提报' : (sample.deliveryMode === 'onsite' ? '现场提报 · 未入库' : '待寄出');
+    timeline.push({ title: submissionTitle, text: sample.deliveryMode === 'onsite' ? `${sample.submitterName || ''}已登记本批样品` : (sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息'), time: sample.createdAt });
     // 清掉不属于当次运单的旧回包后再渲染，避免旧轨迹跟新运单同屏
     this.settleTracking(sample);
     const stockShelves = [...new Set(result.units.filter((unit) => unit.status === 'stored').map((unit) => unit.shelfName).filter(Boolean))];
@@ -59,7 +63,9 @@ Page(guardPage({
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
     this.setData({ ...result, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}, {value:'progress',label:'流程进度'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
-    if (this.data.tab === 'progress') void this.loadFlowProgress();
+    if (sample.onsiteProgress) await this.loadOnsiteRuntime();
+    else if (this.data.tab === 'progress') void this.loadFlowProgress();
+    if (this.unloaded || this.detailHidden || revision !== this.refreshRevision) return;
     if (this.openReceiptException) {
       this.openReceiptException = false;
       if (result.user.role === 'admin' && sample.canReceive && !this.data.retryWrite) {
@@ -83,7 +89,8 @@ Page(guardPage({
     this.detailScope = '';
     this.pendingDetail = null;
     this.setData({ loading: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], exceptions: [], shelves: [],
-      logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', exceptionDraft: null, stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '' });
+      logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', exceptionDraft: null, stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
+      onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
   // 并递增代次让在途请求作废，旧回包无论成功还是失败都不得落到新票或已失权的页面上
@@ -129,7 +136,7 @@ Page(guardPage({
   changeTab(e) {
     const tab = e.currentTarget.dataset.tab;
     this.setData({ tab });
-    if (tab === 'progress') void this.loadFlowProgress();
+    if (tab === 'progress' && !this.data.sample?.onsiteProgress) void this.loadFlowProgress();
   },
   async loadFlowProgress() {
     const { sample, user } = this.data;
@@ -140,7 +147,7 @@ Page(guardPage({
     const stillCurrent = () => !this.unloaded && !this.detailHidden && this.refreshRevision === revision && this.flowRequest === request;
     const canRead = authorized && typeof api.getWorkflowRuntime === 'function';
     this.setData({ flowProgress: sampleProgress(sample, null, authorized ? 'missing' : 'private'),
-      flowPending: Boolean(canRead), flowRuntime: null, flowError: '' });
+      flowPending: Boolean(canRead), flowRuntime: null, flowError: '', flowBusy: Boolean(this.flowSubmission) });
     if (!canRead) return;
     try {
       const runtime = await api.getWorkflowRuntime(sample.id);
@@ -155,7 +162,7 @@ Page(guardPage({
   async submitWorkflowTask(event) {
     const { sample, flowRuntime, flowBusy } = this.data;
     const input = event.detail;
-    if (flowBusy || !sample || !flowRuntime || input.expectedRevision !== flowRuntime.revision
+    if (flowBusy || this.flowSubmission || this.data.busy || this.data.onsiteBusy || !sample || !flowRuntime || input.expectedRevision !== flowRuntime.revision
       || input.nodeId !== flowRuntime.currentNodeId || this.detailHidden || this.unloaded) return;
     const command = { ...input, sampleId: sample.id };
     const fingerprint = JSON.stringify(command);
@@ -163,6 +170,7 @@ Page(guardPage({
       this.workflowIntent = { fingerprint, requestId: 'flow-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) };
     }
     const intent = this.workflowIntent;
+    const submission = this.flowSubmission = {};
     const revision = this.refreshRevision;
     const stillCurrent = () => !this.unloaded && !this.detailHidden && this.refreshRevision === revision;
     this.setData({ flowBusy: true, flowError: '' });
@@ -177,10 +185,129 @@ Page(guardPage({
       if (!stillCurrent()) return;
       this.setData({ flowError: error.message || '提交未完成，请重试。' });
     } finally {
-      if (stillCurrent()) this.setData({ flowBusy: false });
+      if (this.flowSubmission === submission) {
+        this.flowSubmission = null;
+        if (!this.unloaded) this.setData({ flowBusy: false });
+      }
     }
   },
   refreshWorkflow() { if (!this.data.flowBusy) void this.loadFlowProgress(); },
+  async loadOnsiteRuntime() {
+    const sample = this.data.sample;
+    if (!sample?.onsiteProgress || this.unloaded || this.detailHidden) return;
+    const scope = this.detailScope;
+    const pending = this.readOnsiteOperation();
+    const revision = this.refreshRevision;
+    const request = this.onsiteRead = (this.onsiteRead || 0) + 1;
+    const active = () => !this.unloaded && !this.detailHidden && revision === this.refreshRevision && request === this.onsiteRead;
+    const canLoad = !sample.deleted && typeof api.getOnsiteRuntime === 'function';
+    this.setData({ onsiteRuntime: null, onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: canLoad, onsiteLoadError: '', onsiteRetry: Boolean(pending),
+      onsiteBusy: Boolean(this.onsiteSubmission?.scope === scope && this.onsiteSubmission?.sampleId === sample.id) });
+    if (!canLoad) { this.setData({ onsiteActionId: '' }); return; }
+    try {
+      const runtime = await api.getOnsiteRuntime(sample.id);
+      if (!active()) return;
+      if (!runtime || runtime.scope !== scope) throw new Error('无法读取此批次的办理信息，请刷新后重试。');
+      const actions = (Array.isArray(runtime.actions) ? runtime.actions : []).map((action) => Array.isArray(action.shelfOptions)
+        ? { ...action, shelfOptions: [{ label: '请选择入库货位', value: '' }, ...action.shelfOptions] } : action);
+      const current = this.data.onsiteActionId;
+      const onsiteActionId = actions.some((action) => action.id === current) ? current : (actions.length === 1 ? actions[0].id : '');
+      this.setData({ onsiteRuntime: { ...runtime, actions }, onsiteActionId, onsiteViewGeneration: request });
+    } catch (error) {
+      if (active()) this.setData({ onsiteActionId: '', onsiteLoadError: error.message || '暂时无法读取办理信息。' });
+    } finally {
+      if (active()) this.setData({ onsiteLoading: false });
+    }
+  },
+  selectOnsiteAction(event) {
+    if (this.data.onsiteBusy || this.data.onsiteRetry) return;
+    const id = event.currentTarget.dataset.id;
+    if (id !== this.data.onsiteActionId && this.data.onsiteRuntime?.actions?.some((action) => action.id === id)) {
+      this.setData({ onsiteActionId: id, onsiteShelfIndex: 0, onsiteError: '' });
+    }
+  },
+  selectOnsiteShelf(event) {
+    const { id, viewGeneration } = event.currentTarget.dataset;
+    if (this.data.onsiteBusy || this.data.onsiteRetry || id !== this.data.onsiteActionId ||
+      Number(viewGeneration) !== this.data.onsiteViewGeneration) return;
+    const action = this.data.onsiteRuntime?.actions?.find((item) => item.id === this.data.onsiteActionId);
+    const index = Number(event.detail.value);
+    if (Number.isSafeInteger(index) && action?.shelfOptions?.[index]) this.setData({ onsiteShelfIndex: index, onsiteError: '' });
+  },
+  readOnsiteOperation() {
+    if (!this.detailScope || !this.id) return null;
+    const operation = wx.getStorageSync(onsiteSlotKey(this.detailScope, this.id));
+    return operation?.scope === this.detailScope && operation?.sampleId === this.id && operation?.requestId ? operation : null;
+  },
+  async submitOnsiteAction(event) {
+    const { onsiteRuntime, onsiteActionId, sample, onsiteBusy, busy, retryWrite } = this.data;
+    if (this.unloaded || this.detailHidden || this.onsiteSubmission || onsiteBusy || busy || retryWrite ||
+      !sample?.onsiteProgress || sample.deleted || !onsiteRuntime || onsiteRuntime.scope !== this.detailScope || !this.detailScope) return;
+    if (this.readOnsiteOperation()) { this.setData({ onsiteRetry: true }); return; }
+    const action = onsiteRuntime.actions?.find((item) => item.id === onsiteActionId);
+    if (!action?.form || action.form.id !== event.detail.formId || action.id !== event.currentTarget.dataset.id || event.detail.attachments?.length) return;
+    const shelfId = action.shelfOptions?.[this.data.onsiteShelfIndex]?.value;
+    if (action.shelfOptions && !shelfId) { this.setData({ onsiteError: '请选择入库货位。' }); return; }
+    const operation = {
+      sampleId: sample.id, actionId: action.id, operationId: action.operationId, expectedRevision: onsiteRuntime.revision,
+      requestId: 'onsite-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12),
+      values: action.shelfOptions ? { ...event.detail.values, shelfId } : event.detail.values, scope: this.detailScope,
+    };
+    try {
+      wx.setStorageSync(onsiteSlotKey(operation.scope, operation.sampleId), operation);
+    } catch {
+      this.setData({ onsiteError: '无法保存本次办理，请清理本机存储后重试。' });
+      return;
+    }
+    await this.runOnsiteOperation(operation, false);
+  },
+  retryOnsiteAction() {
+    if (this.onsiteSubmission || this.data.onsiteBusy || this.data.busy || this.data.retryWrite) return;
+    const operation = this.readOnsiteOperation();
+    if (operation) return this.runOnsiteOperation(operation, true);
+    this.setData({ onsiteRetry: false, onsiteError: '' });
+    return this.refresh();
+  },
+  async runOnsiteOperation(operation, verifyFirst) {
+    const active = () => !this.unloaded && !this.detailHidden && this.detailScope === operation.scope && this.id === operation.sampleId;
+    if (!active() || this.onsiteSubmission) return;
+    this.onsiteSubmission = operation;
+    const clearStored = () => {
+      const key = onsiteSlotKey(operation.scope, operation.sampleId);
+      if (wx.getStorageSync(key)?.requestId === operation.requestId) wx.removeStorageSync(key);
+    };
+    this.setData({ onsiteBusy: true, onsiteError: '' });
+    try {
+      const query = { sampleId: operation.sampleId, operationId: operation.operationId, requestId: operation.requestId, scope: operation.scope };
+      let result = verifyFirst ? await api.getOnsiteActionResult(query) : null;
+      if (!result) {
+        if (!active()) return;
+        if (this.data.sample?.deleted) {
+          this.setData({ onsiteError: '本批次已归档，暂无可核实的办理回执。' });
+          return;
+        }
+        result = await api.applyOnsiteAction(operation);
+      }
+      if (result?.operationId !== operation.operationId || !['applied', 'replayed', 'alreadyApplied'].includes(result?.status)) {
+        throw new Error('无法确认本次办理，请按原编号核实。');
+      }
+      clearStored();
+      if (active()) {
+        this.setData({ onsiteRetry: false, onsiteActionId: '' });
+        toast(result.status === 'alreadyApplied' ? '该操作已完成，已读取办理结果' : '办理已记录');
+        await this.refresh();
+      }
+    } catch (error) {
+      if (!active()) return;
+      if (error.code === 'SCOPE' || isAdmissionDenied(error.code)) { this.clearDetail(); return; }
+      const rejected = ['ONSITE_CONFLICT', 'ONSITE_INVALID', 'REJECTED', 'CAPACITY'].includes(error.code);
+      if (rejected) clearStored();
+      this.setData({ onsiteRetry: !rejected, onsiteError: error.message || '办理结果待确认，请按原编号核实。' });
+    } finally {
+      if (this.onsiteSubmission === operation) this.onsiteSubmission = null;
+      if (active()) this.setData({ onsiteBusy: false });
+    }
+  },
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
   ship() {
@@ -224,7 +351,7 @@ Page(guardPage({
   },
   toggleUnit(e) { const id = e.currentTarget.dataset.id; this.setData({units:this.data.units.map((u) => ({...u,selected:u.id === id ? !u.selected : u.selected}))}); },
   async withWrite(action, retry = false) {
-    if (this.unloaded || this.data.busy || (this.data.retryWrite && !retry)) return;
+    if (this.unloaded || this.data.busy || this.data.flowBusy || this.data.onsiteBusy || (this.data.retryWrite && !retry)) return;
     this.setData({ busy: true });
     try { await action(); }
     finally { if (!this.unloaded) this.setData({ busy: false }); }

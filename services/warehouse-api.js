@@ -112,6 +112,9 @@ const api = { isCloud: true };
 api.getWorkflowRuntime = (sampleId) => call('workflow.getRuntime', [{ sampleId }]);
 api.completeWorkflow = (input) => call('workflow.complete', [input]);
 api.getWorkflowProgress = (sampleId) => call('workflow.getProgress', [{ sampleId }]);
+api.getOnsiteRuntime = (sampleId) => call('onsite.getRuntime', [{ sampleId }]);
+api.applyOnsiteAction = (input) => call('onsite.apply', [input]);
+api.getOnsiteActionResult = (input) => call('onsite.getResult', [input]);
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
 
 async function uploadDirectPhoto(filePath, submission, beforeSend) {
