@@ -27,6 +27,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 Page(guardPage({
   data: {
     accessDenied: false, canAuthorizePhone: false, authorizingPhone: false, error: '',
+    presentationMode: false, savingPresentationMode: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
     keyword: '', status: '', relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], includeArchived: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
@@ -106,7 +107,7 @@ Page(guardPage({
     const matchCategory = (index: number) => categoryOptions.findIndex(option => option.id === this.data.categoryOptions[index]?.id);
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
-    this.setData({ ...state, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    this.setData({ ...state, presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);
@@ -300,6 +301,18 @@ Page(guardPage({
   showLogs() { this.setData({ logsVisible: true }); },
   closeLogs() { this.setData({ logsVisible: false }); },
   toggleArchive() { this.setData({ archiveVisible: !this.data.archiveVisible }); },
+  async togglePresentationMode() {
+    if (this.data.loading || this.data.user.role !== 'admin' || this.data.savingPresentationMode) return;
+    this.setData({ savingPresentationMode: true });
+    try {
+      await api.setPresentationMode(!this.data.presentationMode);
+    } finally {
+      if (!this.unloaded) {
+        await this.refresh();
+        this.setData({ savingPresentationMode: false });
+      }
+    }
+  },
   async toggleSensitiveLock() {
     const policy = this.data.sensitivePolicy;
     if (this.data.user.role !== 'admin' || this.changingPrivacy || !policy) return;
