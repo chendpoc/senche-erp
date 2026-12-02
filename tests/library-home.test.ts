@@ -59,7 +59,7 @@ require('../pages/samples/index.ts');
 function screen(role: string, tab = 'library') {
   return visibleTags(home, {
     ...definition.data, user: { id: 'user', name: '测试员', role }, tab, loading: false,
-    filtered: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
+    filtered: [sample], styleRows: [{ id: 'type', count: 1 }], expandedType: 'type', expandedBatches: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
   });
 }
 
@@ -76,10 +76,10 @@ for (const role of ['admin', 'buyer']) {
     assert.equal(cards[0].attrs['bind:open'], 'openLibrarySample');
     const adminView = cards[0].attrs['admin-view'];
     assert.equal(Boolean(adminView && expression(adminView, cards[0].scope)), role === 'admin');
-    for (const action of ['openScan', 'search', 'openCategories', 'pickStatus', 'toggleMine', 'addSample']) {
+    for (const action of ['openScan', 'search', 'openCategories', 'pickStatus', 'pickRelation', 'toggleStyle', 'addSample']) {
       assert.ok(bound(tags, action), `missing library action: ${action}`);
     }
-    for (const action of ['receive', 'showLogs']) assert.equal(bound(tags, action), role === 'admin', action);
+    for (const action of ['receive', 'showLogs', 'toggleHistory']) assert.equal(bound(tags, action), role === 'admin', action);
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.ok(!bound(tags, action), action);
     assert.ok(!bound(tags, 'findCode'), 'inventory overview must stay off the library home');
     const workbench = screen(role, 'workbench');
@@ -159,4 +159,55 @@ test('workbench inventory and tasks are mounted inside their tab and absent from
     node.attrs.some(attr => attr.name === ':wx:if' && attr.value === "{{tab === 'workbench'}}"))!;
   assert.ok(pane);
   assert.ok(pane.children.some(node => node.attrs?.some(attr => attr.value === 'overview')));
+});
+
+test('style lookup separates specifications, selects a specific batch and applies submission, responsibility and history filters', async t => {
+  const types = [
+    { id: 's', name: '随行杯', code: 'K-1', spec: '350 mL' },
+    { id: 'l', name: '随行杯', code: 'K-2', spec: '500 mL' },
+  ];
+  const first = { ...sample, id: 'a', typeId: 's', typeCode: 'K-1', category: [], code: 'P-01', ownerId: 'other', submitterId: 'me' };
+  const second = { ...first, id: 'b', code: 'P-02', ownerId: 'me', submitterId: 'other' };
+  const large = { ...second, id: 'c', typeId: 'l', typeCode: 'K-2', code: 'P-03' };
+  const archived = { ...first, id: 'd', code: 'P-04', deleted: true };
+  const page = { ...definition, data: { ...structuredClone(definition.data), user: { id: 'me', role: 'buyer' },
+    types, samples: [first, second, large], archivedSamples: [archived],
+    batchGroups: [{ typeId: 's', batchIds: ['a','b','d'] }, { typeId: 'l', batchIds: ['c'] }] },
+    setData(patch) { Object.assign(this.data, patch); } };
+  const query = value => page.search({ detail: { value } });
+  const choose = id => page.toggleStyle({ currentTarget: { dataset: { id } } });
+  const selectRelation = value => page.pickRelation({ detail: { value } });
+  const summaries = () => page.data.styleRows.map(s => [s.spec, s.count]);
+  const batchIds = () => page.data.expandedBatches.map(b => b.id);
+  query('随行杯');
+  assert.deepEqual(summaries(), [['350 mL', 2], ['500 mL', 1]]);
+  query('500 ml');
+  assert.deepEqual(summaries(), [['500 mL', 1]]);
+  query('P-02');
+  choose('s');
+  assert.deepEqual(batchIds(), ['a', 'b']);
+  const routes = [];
+  runtime.wx = { navigateTo({ url }) { routes.push(url); } };
+  t.after(() => { delete runtime.wx; });
+  for (const id of batchIds()) page.openLibrarySample({ detail: { id } });
+  assert.deepEqual(routes, ['/pages/sample-detail/index?id=a', '/pages/sample-detail/index?id=b']);
+  query('K-1');
+  selectRelation(1);
+  assert.deepEqual(batchIds(), ['a']);
+  selectRelation(2);
+  assert.deepEqual(batchIds(), ['b']);
+  selectRelation(0);
+  page.toggleHistory();
+  assert.deepEqual(batchIds(), ['a','b']);
+  page.data.user.role = 'admin';
+  page.toggleHistory();
+  assert.deepEqual(batchIds(), ['a','b','d']);
+  const api = require('../services/warehouse-api');
+  t.mock.method(api, 'getSample', async id => ({ sample: archived, user: page.data.user }));
+  await page.openLibrarySample({ detail: { id: 'd' } });
+  assert.equal(page.data.quickId, 'd');
+  assert.equal(page.data.quickSample.code, 'P-04');
+  page.onHide();
+  assert.deepEqual(page.data.styleRows, []);
+  assert.deepEqual(page.data.expandedBatches, []);
 });

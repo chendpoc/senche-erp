@@ -8,7 +8,7 @@
     class="empty"
   >
     <view class="empty-title">当前样品不可编辑</view>
-    <view class="muted">买手只能编辑自己提交的样品</view>
+    <view class="muted">买手可编辑当前由自己负责的样品</view>
     <t-button bind:tap="goBack">返回</t-button>
   </view>
   <view
@@ -80,7 +80,7 @@
       <view class="identity-row"><text>提交时间</text><text>{{form.createdAt || '未记录'}}</text></view>
     </view>
     <view class="form-card">
-      <view class="form-heading"><text>{{id ? '基础规格参数' : '基础信息'}}</text><text class="muted small">* 为必填项</text></view>
+      <view class="form-heading"><text>{{id ? '基础规格参数' : (draftTypeId ? '追加新批次' : (firstBatch ? '新款首批提报' : '基础信息'))}}</text><text class="muted small">* 为必填项</text></view>
       <view class="field">
         <text class="field-label">样品名称<text class="required">*</text></text>
         <input
@@ -251,7 +251,7 @@
       <view class="field">
         <text class="field-label">同商品同规格档案<text class="required">*</text></text>
         <picker
-          disabled="{{id}}"
+          disabled="{{id || draftTypeId}}"
           data-field="typeId"
           range="{{types}}"
           range-key="name"
@@ -262,11 +262,12 @@
             <text class="{{form.typeId || intent === 'createNew' ? '' : 'placeholder'}}">{{typeLabel}}</text>
           </view>
         </picker>
-        <view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次寄样沿所选档案的编号与扫码归属。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
+        <view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次沿用款号和规格，提交后生成独立批号和二维码。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
       </view>
       <view class="field">
         <text class="field-label">可辨认规格{{intent === 'createNew' ? '（新建必填）' : ''}}</text>
         <input
+          disabled="{{!!draftTypeId}}"
           data-field="spec"
           value="{{form.spec}}"
           bindinput="input"
@@ -320,8 +321,19 @@
       </view>
     </view>
     <view class="form-card">
-      <view class="form-heading"><text>寄样物流信息</text></view>
-      <view class="field">
+      <view class="form-heading"><text>交样方式</text></view>
+      <picker
+        disabled="{{!!id}}"
+        range="{{['现场交样', '快递寄样']}}"
+        value="{{form.deliveryMode === 'onsite' ? 0 : 1}}"
+        bindchange="deliveryChange"
+      >
+        <view class="picker-value">{{form.deliveryMode === 'onsite' ? '现场交样（无需运单）' : '快递寄样'}}</view>
+      </picker>
+      <view
+        wx:if="{{form.deliveryMode !== 'onsite'}}"
+        class="field"
+      >
         <text class="field-label">快递公司<text class="required">*</text></text>
         <picker
           disabled="{{locked}}"
@@ -337,7 +349,10 @@
           </view>
         </picker>
       </view>
-      <view class="field">
+      <view
+        wx:if="{{form.deliveryMode !== 'onsite'}}"
+        class="field"
+      >
         <text class="field-label">快递单号<text class="required">*</text></text>
         <view class="tracking-input">
           <input
@@ -430,7 +445,7 @@
           loading="{{saving}}"
           disabled="{{saving || selectingImages || selectingSheet}}"
           bind:tap="submit"
-        >{{id ? '保存修改' : '提交样品'}}</t-button>
+        >{{id ? '保存修改' : (draftTypeId ? '提交新增批次' : '提交样品')}}</t-button>
       </view>
     </view>
   </block>

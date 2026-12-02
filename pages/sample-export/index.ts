@@ -3,6 +3,7 @@ const statuses = [
   { id: 'pending', name: '待寄出' },
   { id: 'transit', name: '运输中' },
   { id: 'stored', name: '核收结算' },
+  { id: 'onsite', name: '现场提报 · 未入库' },
 ];
 const fields = [
   { id: 'name', name: '样品名称' },

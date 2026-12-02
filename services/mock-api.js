@@ -84,7 +84,7 @@ function localDraftKey(expected) {
   if (expected && expected.user?.id !== user.id) {
     throw Object.assign(new Error('当前账号已变化，请重新打开填报页'), { code: 'SCOPE' });
   }
-  return `${DRAFT_KEY}.${user.id}`;
+  return `${DRAFT_KEY}.${user.id}` + (expected?.draftTypeId ? '.batch.' + encodeURIComponent(expected.draftTypeId) : '');
 }
 // 本地原型的样品码令牌派生：无随机数来源，按编号确定性生成 32 位小写十六进制（仅本地原型，不是安全随机）
 function localQrToken(sampleId) {
@@ -127,6 +127,7 @@ Object.assign(api, {
     if (user.role !== 'admin' && (sample.handoverPending || sample.ownerId !== user.id)) {
       throw Object.assign(new Error('仅寄样人或管理员可查询该票物流'), { code: 'REJECTED' });
     }
+    if (sample.deliveryMode === 'onsite') throw Object.assign(new Error('现场交样无运单'), { code: 'NO_TRACKING' });
     throw Object.assign(new Error('物流服务尚未开通，请联系管理员'), { code: 'PROVIDER_NOT_CONFIGURED' });
   },
   // 本地原型没有服务端的随机数来源：按样品编号派生固定令牌，同一记录反复打开得到同一个码，
@@ -158,6 +159,7 @@ Object.assign(api, {
     state.userId = id; persist(state); return snapshot(state);
   },
   getDraft: async (expected) => clone(wx.getStorageSync(localDraftKey(expected)) || null),
+  cacheBatchDraft: (fields, expected) => wx.setStorageSync(localDraftKey(expected), clone(fields)),
   saveDraft: async (fields, expected) => { wx.setStorageSync(localDraftKey(expected), clone(fields)); return { success: true }; },
   clearDraft: async (expected) => {
     const key = localDraftKey(expected);

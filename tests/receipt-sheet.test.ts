@@ -51,7 +51,7 @@ async function receiptPage(role = 'admin') {
     require(pagePath);
     page.onLoad({});
     await page.onShow();
-    return { page, received, restore };
+    return { page, received, restore, changeRole(next) { role = next; } };
   } catch (error) {
     restore();
     throw error;
@@ -178,4 +178,26 @@ test('a buyer cannot open or submit the receipt sheet', async (t) => {
   assert.equal(page.data.allowed, false);
   assert.equal(page.data.dialogVisible, false);
   assert.equal(received.length, 0);
+});
+
+
+test('losing the administrator role discards the open receipt and its draft before another member can use it', async t => {
+  const { page, received, restore, changeRole } = await receiptPage();
+  t.after(restore);
+  page.toggleAll();
+  page.openReceiptSheet();
+  page.input(fieldEvent(0, 'note', '旧收货备注'));
+  page.onHide();
+  changeRole('buyer');
+  await page.onShow();
+  assert.equal(page.data.allowed, false);
+  assert.deepEqual(page.data.entries, []);
+  assert.equal(page.data.dialogVisible, false);
+  assert.equal(page.data.pending, null);
+  await page.dialogAction(confirm);
+  assert.deepEqual(received, []);
+  changeRole('admin');
+  await page.onShow();
+  assert.equal(page.data.entries[0].note, '');
+  assert.equal(page.data.selectedCount, 0);
 });

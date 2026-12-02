@@ -49,20 +49,47 @@ function detailQuery(id, unitId) {
   return 'id=' + encodeURIComponent(id) + (unit ? '&unitId=' + encodeURIComponent(unit) : '');
 }
 
-function showAdmission(page, action, error) {
+// Only an interrupted in-app sample scan can supply a return intent. Keep it in
+// memory and bind it to the member who started the lookup.
+let redirectedScan;
+function takeRedirectedScan(key) {
+  const scan = redirectedScan;
+  redirectedScan = null;
+  return scan && scan.key === key ? scan : null;
+}
+function withScanIntent(page, code, attempt, memberId, current, run) {
+  page.scanIntent = { code, attempt, memberId, current };
+  try { return run(); }
+  finally { page.scanIntent = null; }
+}
+function resumableScan(code, memberId, attempt) {
+  if (!memberId || typeof code !== 'string' || !/^SENCHE:SQ1:[0-9a-f]{32}$/.test(code)) return null;
+  return { code, memberId, attempt };
+}
+function showAdmission(page, action, error, lookup) {
   if (!page || activePage() !== page || !isAdmissionDenied(error.code) || action === 'loginPhone') return;
+  let resume = ['resolveCode', 'recordCameraScan'].includes(action) && error.code === 'PHONE_REQUIRED' && lookup?.current()
+    ? resumableScan(lookup.code, lookup.memberId, lookup.attempt) : null;
   if (page.route === 'pages/samples/index') {
+    if (resume) page.returnScan = resume;
     // Home orders its own snapshot responses by revision. Other actions can lose access mid-session.
     if (action !== 'getSnapshot') page.clearWarehouse(error);
     return;
   }
+  if (action === 'getSnapshot' && error.code === 'PHONE_REQUIRED') resume = page.interruptedCamera?.();
   if (page.admissionRedirecting) return;
   page.admissionRedirecting = true;
-  const query = page.route === 'pages/sample-detail/index' ? detailQuery(page.options?.id, page.options?.unitId) : '';
+  page.onAdmissionLost?.(error);
+  let query = page.route === 'pages/sample-detail/index' ? detailQuery(page.options?.id, page.options?.unitId) : '';
+  if (resume) {
+    const key = cameraAttempt(resume.memberId).id;
+    redirectedScan = { ...resume, key };
+    query = 'resumeScan=' + encodeURIComponent(key);
+  }
   wx.disableAlertBeforeUnload?.();
-  wx.reLaunch({ url: '/pages/samples/index' + (query ? '?' + query : ''), fail() { page.admissionRedirecting = false; } });
+  wx.reLaunch({ url: '/pages/samples/index' + (query ? '?' + query : ''), fail() { if (resume) redirectedScan = null; page.admissionRedirecting = false; } });
 }
-Object.assign(module.exports, { isAdmissionDenied, activePage, detailQuery, showAdmission });
+Object.assign(module.exports, { isAdmissionDenied, activePage, detailQuery, resumableScan, withScanIntent, takeRedirectedScan, showAdmission });
 
 // Native input prompts keep cancelled actions free of business writes.
 function prompt(title, placeholder = '', value = '') {

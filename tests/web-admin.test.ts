@@ -239,3 +239,18 @@ test('demo password opens separate buyer sessions, writes own samples, and canno
   assert.equal((await f.call('getSnapshot', [], afterRestore)).statusCode, 401);
   assert.equal((await f.call('getSnapshot', [], adminCookie)).statusCode, 200);
 });
+test('web storage maintenance shares native state and rejects stale or demo writes', async () => {
+  const f = await setup();
+  const cookie = await f.login();
+  const demo = await f.call('webDemoLogin', [f.password]);
+  const demoCookie = demo.headers['Set-Cookie'].split(';')[0];
+  for (const [action, field] of [['maintainShelf', 'shelves'], ['maintainCategory', 'categoryNodes']]) {
+    const command = [{ operation: 'add', parentId: '', name: '网页测试' }];
+    const { revision } = (await f.call('getSnapshot', [], cookie)).result.data;
+    assert.equal((await f.call(action, command, demoCookie, revision)).statusCode, 403);
+    const write = await f.call(action, command, cookie, revision);
+    assert.equal(write.result.ok, true, write.result.message);
+    assert.equal((await f.call(action, command, cookie, revision)).statusCode, 409);
+    assert.ok((await f.native('getSnapshot')).data[field].some((row: {name: string}) => row.name === '网页测试'));
+  }
+});

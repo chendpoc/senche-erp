@@ -88,7 +88,7 @@ function harness(release, env) {
   }
   function page(name) {
     let definition; global.Page = (value) => { definition = value; };
-    const file = require.resolve(`../pages/${name}/index`);
+    const file = require.resolve(name === 'samples' ? '../pages/samples/index.ts' : `../pages/${name}/index`);
     delete require.cache[file];
     require(file);
     return Object.assign({}, definition, {
@@ -2106,4 +2106,105 @@ test('a category selection only arms the leave alert after returning from the pi
     global.wx.navigateTo = previousNavigate;
     global.wx.enableAlertBeforeUnload = previousEnable;
   }
+});
+
+for (const [creator, next] of [[buyer, admin], [admin, buyer]]) {
+  test('onsite first batch and append through the form for ' + (creator === buyer ? 'buyer then admin' : 'admin then buyer'), async () => {
+    const h = await setup({ SENCHE_WAREHOUSE_SIGNING_KEY: 'onsite-sheet-fixture' });
+    h.setOpenId(creator);
+    const entries = [];
+    global.wx.navigateTo = ({ url }) => entries.push(url);
+    const home = h.page('samples');
+    await home.onShow();
+    home.addSample();
+    const page = h.page('sample-form');
+    await page.onLoad(Object.fromEntries(new URL(entries[0], 'https://test.invalid').searchParams));
+    assert.equal(page.data.intent, 'createNew');
+    assert.equal(page.data.form.deliveryMode, 'onsite');
+    global.wx.getFileSystemManager = () => ({ readFile: options => options.success({ data: Buffer.from('%PDF-1.4').toString('base64') }) });
+    fill(page, { name: '现场杯', carrier: '', trackingNo: '', quantity: '3', description: '首批专属备注',
+      sheetChange: { op: 'replace', visibility: 'admin', name: '首批规格.pdf', path: '/first.pdf' } });
+    await page.submit();
+    const first = h.state().samples.find(s => s.name === '现场杯');
+    assert.ok(first, page.data.error);
+    assert.equal(first.status, 'onsite');
+    assert.equal(first.parcelId, '');
+    assert.equal(first.sheet.name, '首批规格.pdf');
+    const qr = await h.run(creator, 'getOrCreateSampleQr', first.id);
+    assert.equal(qr.created, false);
+    const original = structuredClone(first);
+    const parcelCount = h.state().parcels.length;
+    h.setOpenId(next);
+    await home.onShow();
+    const event = { currentTarget: { dataset: { id: first.typeId } } };
+    home.toggleStyle(event);
+    home.appendBatch(event);
+    const append = h.page('sample-form');
+    await append.onLoad(Object.fromEntries(new URL(entries[1], 'https://test.invalid').searchParams));
+    assert.equal(append.data.id, '');
+    assert.equal(append.data.form.typeId, first.typeId);
+    assert.equal(append.data.intent, 'useExisting');
+    assert.equal(append.data.form.description, '');
+    assert.equal(append.data.form.quantity, '1');
+    assert.equal(append.data.form.supplier, '');
+    assert.deepEqual(append.data.form.images, []);
+    assert.equal(append.data.form.sheet, undefined);
+    append.setData({ 'form.supplier': '第二批厂家', 'form.quantity': '4' });
+    // A lost connection before dispatch can be recovered from this style's own draft.
+    h.online(false);
+    await append.submit();
+    h.online(true);
+    const retry = h.page('sample-form');
+    h.modals.push({ confirm: true });
+    await retry.onLoad({ typeId: first.typeId });
+    assert.equal(retry.data.form.supplier, '第二批厂家');
+    await retry.submit();
+    const second = h.state().samples.find(s => s.typeId === first.typeId && s.id !== first.id);
+    assert.ok(second, retry.data.error);
+    assert.equal(second.quantity, 4);
+    assert.equal(second.sheet, undefined);
+    assert.notEqual(second.code, first.code);
+    assert.equal(second.submitterId, (await h.run(next, 'getSnapshot')).user.id);
+    assert.equal(first.submitterId, (await h.run(creator, 'getSnapshot')).user.id);
+    assert.deepEqual(h.state().samples.find(s => s.id === first.id), original);
+    assert.equal(h.state().parcels.length, parcelCount);
+    assert.equal(h.state().units.length, 0);
+    assert.equal(h.state().receipts.length, 0);
+    const otherQr = await h.run(next, 'getOrCreateSampleQr', second.id);
+    assert.equal(otherQr.created, false);
+    assert.notEqual(otherQr.payload, qr.payload);
+    assert.equal((await h.run(next, 'getOrCreateSampleQr', first.id)).payload, qr.payload);
+    for (const [sampleId, label] of [[first.id, qr], [second.id, otherQr]]) {
+      assert.equal((await h.run(next, 'resolveCode', label.payload)).sampleId, sampleId);
+      const { sample } = await h.run(next, 'getSample', sampleId);
+      assert.equal(sample.logisticsVisible, false);
+      assert.equal(sample.parcel, undefined);
+      assert.equal(sample.stockQuantity, 0);
+      assert.equal(sample.canReceive, false);
+    }
+    const detail = h.page('sample-detail');
+    detail.onLoad({ id: second.id, saved: 'created' });
+    await detail.onShow();
+    assert.equal(detail.data.qrPayload, otherQr.payload);
+    assert.equal(detail.data.codeVisible, true);
+    assert.ok(detail.data.tabs.every(tab => tab.value !== 'logistics'));
+    assert.deepEqual(detail.data.timeline.map(node => node.title), ['现场提报 · 未入库']);
+    assert.deepEqual(h.navigations, [first, second].map(s => '/pages/sample-detail/index?id=' + s.id + '&saved=created'));
+  });
+}
+
+test('the first batch entry can switch to courier, require a waybill, and follow the original dispatch flow', async () => {
+  const h = await setup();
+  const form = h.page('sample-form');
+  await form.onLoad({ first: '1' });
+  form.deliveryChange({ detail: { value: 1 } });
+  fill(form, { name: '邮寄首批', trackingNo: '' });
+  assert.match(form.validate(), /快递单号/);
+  form.setData({ 'form.trackingNo': 'SF-COURIER-73' });
+  await form.submit();
+  const created = h.state().samples.find(s => s.name === '邮寄首批');
+  assert.equal(created.status, 'pending');
+  assert.ok(created.parcelId);
+  await h.run(buyer, 'shipSample', created.id);
+  assert.equal((await h.run(buyer, 'getSample', created.id)).sample.status, 'transit');
 });

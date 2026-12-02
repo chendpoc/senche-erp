@@ -31,6 +31,7 @@ interface Snapshot {
   categoryNodes: (Choice & { path: string[] })[];
   types: (Choice & { spec: string; selectable: boolean })[];
   workspace: { id: string; memberId: string; accountId: string };
+  shelves: (Choice & { count: number; stockQuantity: number })[];
   revision: number;
   exportFilterOptions?: { owners: Choice[]; shelves: Choice[] };
 }
@@ -198,6 +199,7 @@ async function refresh() {
   el('desk').hidden = false;
   el('logout').hidden = false;
   const admin = state.user.role === 'admin';
+  el('storageTab').hidden = !admin;
   el('peopleTab').textContent = admin ? '成员与准入' : '微信成员';
   el('account').textContent = admin ? state.user.name + ' · 管理员' : state.user.name;
   await render();
@@ -226,8 +228,35 @@ async function render() {
     return;
   }
   if (tab === 'samples') samples();
+  else if (tab === 'storage' && state!.user.role === 'admin') storagePage();
   else if (tab === 'people') await people();
   else exportsPage();
+}
+function storagePage() {
+  const section = (kind: 'category' | 'shelf', title: string, items: Choice[]) =>
+    '<section class="panel"><div class="sectionhead"><h2>' + title + '</h2>' +
+    button(kind + '-add', '新增' + title) + '</div>' +
+    table([title, '操作'], items.map(item => tr(escapeText(item.name),
+      (kind === 'category' ? button('category-add', '添加子分类', item.id) : '') +
+      button(kind + '-rename', '改名', item.id) + button(kind + '-remove', '删除', item.id)))) + '</section>';
+  el('workspace').innerHTML = '<h1>分类与货架</h1>' + section('category', '分类', categories()) +
+    section('shelf', '货架', state!.shelves);
+}
+async function changeStorage(action: string, id: string) {
+  const [kind, operation] = action.split('-');
+  const category = kind === 'category';
+  const item = (category ? state!.categoryNodes : state!.shelves).find(entry => entry.id === id);
+  const title = category ? '分类' : '货架';
+  const name = operation === 'remove' ? '' : prompt(title + '名称', operation === 'rename' ? item?.name : '')?.trim();
+  if (operation === 'remove' ? !confirm('确认删除' + title + '「' + item?.name + '」？') : !name) return;
+  try {
+    await api(category ? 'maintainCategory' : 'maintainShelf',
+      [operation === 'add' ? { operation, parentId: id, name } : { operation, id, previousName: item?.name, name }],
+      state!.revision);
+  } finally {
+    if (state) await refresh();
+  }
+  notice(title + '已更新');
 }
 function samples() {
   el('workspace').innerHTML =
@@ -605,6 +634,7 @@ document.addEventListener('click', (e) => {
     const a = b.dataset.action,
       id = b.dataset.id || '',
       role = b.closest('tr')?.querySelector('select')?.value || 'buyer';
+    if (a?.startsWith('category-') || a?.startsWith('shelf-')) return changeStorage(a, id);
     if (a === 'new' || a === 'edit') return openForm(id);
     if (a === 'refresh') return refresh();
     if (a === 'single') {

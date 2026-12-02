@@ -831,3 +831,56 @@ test('a read exit never serializes an archive the viewer may not read', async ()
   assert.equal(adminUnit.units[0].typeId, created.typeId);
   assert.equal(adminUnit.units[0].code, realUnit.code);
 });
+
+test('style batch lists and quick lookup agree on shared, assigned-only and archived batches without counting stock units', async () => {
+  const h = await mount();
+  const first = await h.run(admin, 'saveSample', fields, '', 'style-group-first-01', { intent: 'createNew' });
+  const typeId = first.typeId;
+  await h.run(admin, 'updateType', typeId, { visibility: 'public' });
+  const second = await h.run(buyer, 'saveSample', { ...fields, typeId }, '', 'style-group-next-002', { intent: 'useExisting' });
+  const groups = async who => (await h.run(who, 'getSnapshot')).batchGroups;
+  assert.deepEqual(await groups(buyer2), [{ typeId, batchIds: [second.id, first.id] }]);
+  assert.equal((await h.run(buyer2, 'getSnapshot')).types[0].stockQuantity, 0);
+
+  await h.run(admin, 'updateType', typeId, { visibility: 'private' });
+  assert.deepEqual(await groups(buyer2), []);
+  assert.deepEqual(await groups(buyer), [{ typeId, batchIds: [second.id] }]);
+  assert.equal((await h.run(buyer, 'getSample', first.id)).sample.typeId, '');
+  assert.deepEqual((await h.run(buyer, 'resolveCode', typeId)).samples.map(s => s.id), [second.id]);
+  await h.run(admin, 'updateType', typeId, { visibility: 'public' });
+  await h.run(admin, 'deleteSample', second.id);
+  assert.deepEqual(await groups(buyer2), [{ typeId, batchIds: [first.id] }]);
+  assert.deepEqual(await groups(admin), [{ typeId, batchIds: [first.id, second.id] }]);
+});
+
+test('concurrent onsite submissions to one style both commit and replay retains the original batch and QR', async () => {
+  const h = await mount();
+  const onsite = { ...fields, deliveryMode: 'onsite', carrier: '', trackingNo: '', quantity: 3 };
+  const first = await h.run(buyer, 'saveSample', onsite, '', 'onsite-original-0001', { intent: 'createNew' });
+  h.patch(data => { data.state.users.find(user => user.role === 'admin').sensitiveView = true; });
+  await h.run(admin, 'saveSample', { cost: '18.50' }, first.id);
+  const original = h.state().samples.find(row => row.id === first.id);
+  assert.equal(original.cost, '18.50');
+  const nextFields = { ...onsite, typeId: first.typeId };
+  const args = [nextFields, '', 'onsite-append-admin-1', { intent: 'useExisting' }];
+  const gate = h.gate();
+  const inFlight = h.raw(admin, 'saveSample', args);
+  await gate.reached.promise;
+  const peer = await h.run(buyer2, 'saveSample', nextFields, '', 'onsite-append-peer-01', { intent: 'useExisting' });
+  gate.release.resolve();
+  const committed = await inFlight;
+  assert.ok(committed.ok, committed.message);
+  assert.notEqual(committed.data.id, peer.id);
+  const revision = h.doc().revision;
+  assert.equal((await h.run(admin, 'saveSample', ...args)).id, committed.data.id);
+  assert.equal(h.doc().revision, revision);
+  const ids = [first.id, peer.id, committed.data.id];
+  assert.equal(h.state().samples.length, 3);
+  assert.equal(h.state().types.length, 1);
+  assert.equal(new Set(ids.map(id => h.payload().sampleQrTokens[id])).size, 3);
+  assert.ok(ids.every(id => h.payload().sampleQrTokens[id]));
+  assert.deepEqual(h.state().samples.find(row => row.id === first.id), original);
+  assert.ok(h.state().samples.filter(row => row.id !== first.id).every(row => !row.cost));
+  assert.equal(h.state().parcels.length, 0);
+  assert.equal(h.state().units.length, 0);
+});

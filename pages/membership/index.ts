@@ -33,6 +33,7 @@ Page({
     this.session = null;
     this.setData({ loading: true, people: null, error: '' });
   },
+  onAdmissionLost(error) { this.session = null; this.setData({ people: null, busy: false, loading: false, error: error.message }); },
   onUnload() { this.session = null; },
   showError(error) {
     this.setData({ people: null, error: error.message || '成员信息读取失败，请重试' });

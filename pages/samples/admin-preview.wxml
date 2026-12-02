@@ -46,7 +46,7 @@
           </view>
           <view class="archive-id">
             <text class="archive-name">{{quickSample.name}}</text>
-            <text>编号 · {{quickSample.code}}</text>
+            <text>批次编号 · {{quickSample.code}}</text>
             <text wx:if="{{quickSample.tracking}}">{{quickSample.tracking}}</text>
           </view>
           <text class="status {{quickSample.status}}">{{quickSample.statusLabel}}</text>
