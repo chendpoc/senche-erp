@@ -1,0 +1,86 @@
+<view
+  wx:if="{{task}}"
+  class="workflow-task"
+>
+  <view class="workflow-task-title">当前办理 · {{task.title}}</view>
+  <picker
+    wx:if="{{runtime.tasks.length > 1}}"
+    disabled="{{busy}}"
+    range="{{runtime.tasks}}"
+    range-key="title"
+    value="{{taskIndex}}"
+    bindchange="pickTask"
+  >
+    <t-cell
+      title="并行任务"
+      note="{{task.title}}"
+      arrow
+    />
+  </picker>
+  <picker
+    wx:if="{{task.actions.length}}"
+    disabled="{{busy}}"
+    range="{{task.actions}}"
+    range-key="title"
+    value="{{actionIndex}}"
+    bindchange="pickAction"
+  >
+    <t-cell
+      title="办理选项"
+      note="{{action.title || '请选择'}}"
+      arrow
+    />
+  </picker>
+  <view
+    wx:if="{{action.rework}}"
+    class="workflow-action"
+  >
+    <t-textarea
+      value="{{reason}}"
+      disabled="{{busy}}"
+      bordered
+      maxlength="{{240}}"
+      placeholder="退回原因"
+      bind:change="changeReason"
+    />
+    <checkbox-group
+      wx:if="{{action.reopenTasks.length}}"
+      bindchange="chooseReopens"
+    >
+      <label
+        wx:for="{{action.reopenTasks}}"
+        wx:key="id"
+        class="workflow-reopen"
+      ><checkbox
+          value="{{item.id}}"
+          disabled="{{busy}}"
+        />{{item.title}}</label>
+    </checkbox-group>
+  </view>
+  <block
+    wx:for="{{runtime.tasks}}"
+    wx:key="id"
+    wx:for-item="candidate"
+  >
+    <schema-form
+      id="published-task-form"
+      wx:if="{{candidate.id === task.id && candidate.form.fields.length}}"
+      schema="{{candidate.form}}"
+      submit-label="{{busy ? '提交中…' : '提交办理'}}"
+      disabled="{{busy}}"
+      bind:submit="submitValues"
+    />
+  </block>
+  <t-button
+    wx:if="{{!task.form.fields.length}}"
+    theme="primary"
+    block
+    loading="{{busy}}"
+    bind:tap="submitEmpty"
+  >提交办理</t-button>
+  <view
+    wx:if="{{localError || error}}"
+    class="workflow-error"
+    role="alert"
+  >{{localError || error}}</view>
+</view>

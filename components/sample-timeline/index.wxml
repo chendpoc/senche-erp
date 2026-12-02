@@ -1,0 +1,128 @@
+<template name="stage-block">
+  <t-steps
+    layout="vertical"
+    theme="dot"
+    current="{{-1}}"
+    readonly
+  >
+    <t-step-item
+      wx:for="{{nodes}}"
+      wx:for-item="node"
+      wx:key="id"
+      title="{{node.title}}"
+      status="{{node.status}}"
+      aria-label="{{node.title + '，' + node.label}}"
+      t-class-content="timeline-step-content"
+    >
+      <view
+        slot="title-right"
+        class="timeline-badge"
+      >
+        <t-tag
+          size="small"
+          variant="light"
+          theme="{{node.theme}}"
+        >{{node.label}}</t-tag>
+      </view>
+      <view
+        slot="content"
+        class="timeline-body {{node.state === 'active' ? 'timeline-current-step' : ''}}"
+        wx:if="{{node.detail || node.at || node.children.length || node.routes.length}}"
+      >
+        <view
+          wx:if="{{node.detail}}"
+          class="timeline-detail"
+        >{{node.detail}}</view>
+        <view
+          wx:if="{{node.at}}"
+          class="timeline-time"
+        >{{node.at}}</view>
+        <view
+          wx:if="{{node.children.length}}"
+          class="timeline-tasks"
+        >
+          <view class="timeline-subhead">并行任务</view>
+          <view
+            wx:for="{{node.children}}"
+            wx:for-item="child"
+            wx:key="id"
+            class="timeline-task"
+          >
+            <text class="timeline-task-name">{{child.title}}</text>
+            <t-tag
+              theme="{{child.theme}}"
+              size="small"
+              variant="light"
+            >{{child.label}}</t-tag>
+          </view>
+        </view>
+        <view
+          wx:if="{{node.routes.length}}"
+          class="timeline-routes"
+        >
+          <view class="timeline-subhead">分支</view>
+          <t-tag
+            wx:for="{{node.routes}}"
+            wx:for-item="route"
+            wx:key="id"
+            size="small"
+            variant="light"
+            theme="{{route.taken ? 'primary' : 'default'}}"
+          >{{route.rework ? '退回 · ' : ''}}{{route.title}}{{route.taken ? ' · 已走' : ''}}</t-tag>
+        </view>
+      </view>
+    </t-step-item>
+  </t-steps>
+</template>
+
+<view
+  wx:if="{{progress}}"
+  class="sample-timeline"
+>
+  <view class="timeline-overview">
+    <text class="timeline-section-title">当前进度</text>
+    <view
+      class="timeline-overview-items"
+      wx:if="{{progress.current.length}}"
+    >
+      <t-tag
+        wx:for="{{progress.current}}"
+        wx:key="id"
+        theme="primary"
+        variant="light"
+        size="medium"
+        class="timeline-overview-tag"
+      >{{item.title}} · {{item.label}}</t-tag>
+    </view>
+    <view
+      wx:else
+      class="timeline-detail"
+    >{{loading ? '正在读取进度' : (progress.reference ? '暂无可查看的当前节点' : '暂无待办节点')}}</view>
+  </view>
+  <view class="timeline-card">
+    <view class="timeline-section-title">仓储</view>
+    <template
+      is="stage-block"
+      data="{{nodes: progress.warehouse}}"
+    />
+  </view>
+  <view class="timeline-card">
+    <view class="timeline-card-heading">
+      <view class="timeline-section-title">产品流程</view>
+      <t-tag
+        wx:if="{{progress.reference}}"
+        size="small"
+        variant="light"
+        theme="default"
+      >未同步</t-tag>
+    </view>
+    <view
+      wx:if="{{progress.reference}}"
+      class="timeline-hint"
+    >{{loading ? '正在读取已发布流程' : (progress.availability === 'unavailable' ? '暂时无法读取产品进度' : (progress.availability === 'private' ? '当前成员无法查看产品进度' : '暂无已绑定的产品流程记录'))}}</view>
+    <template
+      is="stage-block"
+      data="{{nodes: progress.business}}"
+    />
+  </view>
+</view>

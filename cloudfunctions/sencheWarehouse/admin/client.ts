@@ -138,6 +138,12 @@ let revision = 0,
   exportRequest = '',
   preview: Preview | null = null,
   review = '';
+type ReleaseNode = { id: string; title: string; kind: string; formId: string };
+type ReleaseFile = { version: number; nodes: ReleaseNode[]; portableForms?: { nodeId: string; schema: unknown }[] };
+type ReleaseHead = { revision: number; publishedVersion: number };
+let releaseHead: ReleaseHead | undefined;
+let releaseFile: ReleaseFile | undefined;
+let releaseAttempt: { fingerprint: string; requestId: string } | undefined;
 let confirmedQuery: Record<string, unknown> | null = null;
 const notice = (msg: string) => {
   el('notice').textContent = msg;
@@ -145,6 +151,9 @@ const notice = (msg: string) => {
 const formData = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
 function clearDesk() {
   state = null;
+  releaseHead = undefined;
+  releaseFile = undefined;
+  releaseAttempt = undefined;
   preview = null;
   confirmedQuery = null;
   editing = undefined;
@@ -200,6 +209,7 @@ async function refresh() {
   el('logout').hidden = false;
   const admin = state.user.role === 'admin';
   el('storageTab').hidden = !admin;
+  el('releaseTab').hidden = !admin;
   el('peopleTab').textContent = admin ? '成员与准入' : '微信成员';
   el('account').textContent = admin ? state.user.name + ' · 管理员' : state.user.name;
   await render();
@@ -230,7 +240,10 @@ async function render() {
   if (tab === 'samples') samples();
   else if (tab === 'storage' && state!.user.role === 'admin') storagePage();
   else if (tab === 'people') await people();
-  else exportsPage();
+  else if (tab === 'workflow') {
+    if (state!.user.role !== 'admin') throw new Error('需要管理员登录。');
+    await workflowReleasePage();
+  } else exportsPage();
 }
 function storagePage() {
   const section = (kind: 'category' | 'shelf', title: string, items: Choice[]) =>
@@ -258,6 +271,86 @@ async function changeStorage(action: string, id: string) {
   }
   notice(title + '已更新');
 }
+function releaseStatus() {
+  const file = releaseFile;
+  el('workflowSource').textContent = file ? `已载入 ${file.nodes.length} 个节点` : '选择从流程设计导出的 JSON';
+  el<HTMLSelectElement>('bindingNode').innerHTML = '<option value="">请选择节点</option>' +
+    options((file?.nodes ?? []).filter(node => ['task', 'decision', 'lane'].includes(node.kind))
+      .map(node => ({ id: node.id, name: node.title })));
+  el('publishedForms').innerHTML = (file?.portableForms ?? []).map(binding => {
+    const schema = binding.schema as { title?: unknown };
+    const node = file?.nodes.find(item => item.id === binding.nodeId);
+    return '<p>' + escapeText(node?.title ?? binding.nodeId) + ' · ' + escapeText(schema?.title || '表单') + '</p>';
+  }).join('');
+  el<HTMLButtonElement>('publishWorkflow').disabled = !file;
+}
+
+async function workflowReleasePage() {
+  releaseHead = await api<ReleaseHead>('workflow.getDraft');
+  el('workspace').innerHTML = '<h1>流程发布</h1><section class="panel"><h2>发布配置</h2>' +
+    '<p>当前版本 ' + (releaseHead.publishedVersion || '未发布') + '</p>' +
+    '<label>流程 JSON<input type="file" id="workflowFile" accept=".json,application/json"></label><p id="workflowSource"></p>' +
+    '<form id="bindPublishedForm"><label>节点<select id="bindingNode" name="nodeId" required></select></label>' +
+    '<label>表单 JSON<input type="file" id="publishedFormFile" accept=".json,application/json" required></label>' +
+    '<button type="submit">关联表单</button></form><div id="publishedForms"></div>' +
+    '<button id="publishWorkflow" type="button" class="primary" data-action="publishWorkflow">发布版本</button></section>' +
+    '<section class="panel"><h2>给样品启动流程</h2><form id="startPublishedFlow">' +
+    select('sampleId', state!.samples.filter(sample => !sample.deleted).map(sample => ({id: sample.id, name: sample.code + ' · ' + sample.name})), '请选择样品') +
+    '<button type="submit"' + (releaseHead.publishedVersion ? '' : ' disabled') + '>启动当前版本</button></form></section>';
+  el<HTMLInputElement>('workflowFile').addEventListener('change', () => void task(async () => {
+    const raw = await readConfigFile(el<HTMLInputElement>('workflowFile').files?.[0]) as ReleaseFile;
+    if (raw?.version !== 1 || !Array.isArray(raw.nodes) || raw.nodes.length > 60
+      || !raw.nodes.every(node => node && typeof node.id === 'string' && typeof node.title === 'string' && typeof node.kind === 'string')
+      || (raw.portableForms !== undefined && (!Array.isArray(raw.portableForms) || raw.portableForms.some(binding =>
+        !binding || typeof binding.nodeId !== 'string' || !binding.schema)))) throw new Error('请选择有效的流程 JSON。');
+    releaseFile = raw;
+    releaseAttempt = undefined;
+    releaseStatus();
+  }));
+  releaseStatus();
+}
+
+async function readConfigFile(file?: File): Promise<unknown> {
+  if (!file) throw new Error('请选择 JSON 文件。');
+  if (file.size > 60_000) throw new Error('文件已超过 60 KB。');
+  try { return JSON.parse(await file.text()); }
+  catch { throw new Error('无法读取 JSON 文件。'); }
+}
+
+async function bindPublishedForm(form: HTMLFormElement) {
+  if (!releaseFile) throw new Error('请先载入流程 JSON。');
+  const node = releaseFile.nodes.find(entry => entry.id === formData(form).nodeId);
+  if (!node || !['task', 'decision', 'lane'].includes(node.kind)) throw new Error('请选择办理节点。');
+  const schema = await readConfigFile(el<HTMLInputElement>('publishedFormFile').files?.[0]) as { schemaVersion?: number; title?: string };
+  if (schema?.schemaVersion !== 1 || typeof schema.title !== 'string') throw new Error('请选择从表单设计导出的 JSON。');
+  node.formId = '';
+  releaseFile.portableForms = [...(releaseFile.portableForms ?? []).filter(item => item.nodeId !== node.id), { nodeId: node.id, schema }];
+  releaseAttempt = undefined;
+  form.reset();
+  releaseStatus();
+}
+
+async function publishWorkflow() {
+  if (!releaseFile || !releaseHead) return;
+  if (!confirm('发布后，新启动的样品将使用此版本。确认发布？')) return;
+  const fingerprint = JSON.stringify(releaseFile);
+  if (new TextEncoder().encode(fingerprint).length > 60_000) throw new Error('流程和表单合计不能超过 60 KB。');
+  const previous = releaseAttempt?.fingerprint === fingerprint ? releaseAttempt : undefined;
+  releaseAttempt = previous ?? { fingerprint, requestId: 'publish-' + crypto.randomUUID() };
+  await api('workflow.publish', [{ definition: releaseFile, expectedRevision: releaseHead.revision, requestId: releaseAttempt.requestId }]);
+  releaseAttempt = undefined;
+  await workflowReleasePage();
+  notice('已发布流程版本 ' + releaseHead.publishedVersion);
+}
+
+async function startPublishedFlow(form: HTMLFormElement) {
+  if (!releaseHead?.publishedVersion) return;
+  const { sampleId } = formData(form);
+  if (!sampleId) throw new Error('请选择样品。');
+  await api('workflow.start', [{ sampleId, templateVersion: releaseHead.publishedVersion, requestId: 'start-' + crypto.randomUUID() }]);
+  notice('样品已启动，可在小程序办理。');
+}
+
 function samples() {
   el('workspace').innerHTML =
     '<div class="sectionhead"><h1>样品台账</h1>' +
@@ -593,6 +686,8 @@ document.addEventListener('submit', (e) => {
       tab = destination;
       await refresh();
     }
+    if (form.id === 'bindPublishedForm') return bindPublishedForm(form);
+    if (form.id === 'startPublishedFlow') return startPublishedFlow(form);
     if (form.id === 'sampleForm') await save();
     if (form.id === 'exportForm') await previewExport();
     if (form.id === 'phoneGrant') {
@@ -635,6 +730,7 @@ document.addEventListener('click', (e) => {
       id = b.dataset.id || '',
       role = b.closest('tr')?.querySelector('select')?.value || 'buyer';
     if (a?.startsWith('category-') || a?.startsWith('shelf-')) return changeStorage(a, id);
+    if (a === 'publishWorkflow') return publishWorkflow();
     if (a === 'new' || a === 'edit') return openForm(id);
     if (a === 'refresh') return refresh();
     if (a === 'single') {

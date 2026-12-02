@@ -171,3 +171,77 @@ function catalogOptions(snapshot) {
   return nodes.map(node => ({ ...node, label: node.path.join(' / ') }));
 }
 module.exports.catalogOptions = catalogOptions;
+
+const names = { active: '当前节点', done: '已完成', waiting: '未到达', skipped: '未走' };
+const style = { active: 'process', done: 'finish', waiting: 'default', skipped: 'default' };
+const tone = { active: 'primary', done: 'success', waiting: 'default', skipped: 'default' };
+
+function item(id, title, state, detail = '', at = '', children = [], routes = [], label = names[state]) {
+  return { id, title, state, status: style[state], theme: tone[state], label, detail, at, children, routes };
+}
+
+function receiptItem(sample) {
+  const quantity = sample.receivedQuantity ?? sample.receipt?.quantity ?? 0;
+  const received = Number(quantity) > 0;
+  if (sample.deleted) return item('receipt', '收样入库', received ? 'done' : 'skipped');
+  if (sample.settled || sample.status === 'stored') return received
+    ? item('receipt', '收样入库', 'done', `实收 ${quantity} 件 · 核收已结清`, sample.logisticsVisible ? sample.receipt?.receivedAt : '')
+    : item('receipt', '核收结清', 'done', '实收 0 件', '', [], [], '未入库');
+  if (received) return item('receipt', '收样入库', 'active', `已收 ${quantity} 件`, '', [], [], '部分入库');
+  if (sample.status === 'onsite') return item('receipt', '收样入库', 'active', '', '', [], [], '待管理员收样');
+  return item('receipt', '收样入库', 'active', '', '', [], [], sample.status === 'transit' ? '待核收' : '待寄出');
+}
+
+function orderedNodes(nodes, transitions) {
+  const incoming = new Map(nodes.map(node => [node.id, 0]));
+  const edges = new Map(nodes.map(node => [node.id, []]));
+  for (const route of transitions) {
+    if (route.rework || !edges.has(route.from) || !incoming.has(route.to)) continue;
+    incoming.set(route.to, incoming.get(route.to) + 1);
+    edges.get(route.from).push(route.to);
+  }
+  const ordered = [];
+  const seen = new Set();
+  const queue = nodes.filter(node => incoming.get(node.id) === 0);
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  for (let index = 0; index < queue.length; index += 1) {
+    const node = queue[index];
+    ordered.push(node);
+    seen.add(node.id);
+    for (const next of edges.get(node.id)) {
+      const degree = incoming.get(next) - 1;
+      incoming.set(next, degree);
+      if (!degree) queue.push(byId.get(next));
+    }
+  }
+  return ordered.concat(nodes.filter(node => !seen.has(node.id)));
+}
+
+function businessItems(progress) {
+  if (!progress?.nodes?.length) return [];
+  const { nodes, transitions = [] } = progress;
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  return orderedNodes(nodes.filter(node => !node.parentId), transitions).map(node => {
+    const children = nodes.filter(child => child.parentId === node.id)
+      .map(child => item(child.id, child.title, child.status, '', child.at));
+    const outbound = transitions.filter(route => route.from === node.id && byId.has(route.to));
+    const branches = outbound.length > 1 || node.kind === 'decision'
+      ? outbound.map((route, index) => ({ id: `${node.id}-${index}`, title: byId.get(route.to).title, taken: route.taken, rework: route.rework })) : [];
+    return item(node.id, node.title, node.status, '', node.at, children, branches);
+  });
+}
+
+function sampleProgress(sample, progress, availability = 'missing') {
+  if (!sample) return null;
+  const warehouse = [
+    item('submitted', '提交样品', 'done', '', sample.createdAt),
+    receiptItem(sample),
+  ];
+  const business = businessItems(progress);
+  const current = warehouse.concat(business).filter(node => node.state === 'active');
+  return {
+    warehouse, business, current, reference: !progress, availability,
+  };
+}
+
+module.exports.sampleProgress = sampleProgress;

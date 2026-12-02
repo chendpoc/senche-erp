@@ -1,0 +1,17 @@
+.sample-timeline { display: flex; flex-direction: column; gap: 18rpx; margin-top: 20rpx; }
+.timeline-card, .timeline-overview { padding: 22rpx 24rpx; background: var(--td-bg-color-container, #fff); border-radius: 16rpx; }
+.timeline-overview { border: 1px solid var(--td-brand-color-2, #d9eaff); background: var(--td-brand-color-light, #eef5ff); }
+.timeline-section-title { font-size: 30rpx; font-weight: 650; color: var(--td-text-color-primary, #202633); }
+.timeline-card-heading, .timeline-task { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.timeline-card > t-steps { display: block; margin-top: 20rpx; }
+.timeline-overview-items, .timeline-routes { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 12rpx; }
+.timeline-badge { margin-left: auto; padding-left: 10rpx; flex: none; }
+.timeline-detail, .timeline-time, .timeline-hint { margin-top: 8rpx; color: var(--td-text-color-secondary, #596478); font-size: 24rpx; }
+.timeline-time { font-variant-numeric: tabular-nums; }
+.timeline-body { margin-top: 8rpx; }
+.timeline-current-step { padding: 8rpx 14rpx; border-radius: 8rpx; background: var(--td-brand-color-light, #eef5ff); }
+.timeline-task { min-height: 43rpx; padding-block: 4rpx; }
+.timeline-task-name { min-width: 0; color: var(--td-text-color-secondary, #596478); }
+.timeline-subhead { flex-basis: 100%; color: var(--td-text-color-secondary, #596478); font-size: 22rpx; }
+.timeline-tasks, .timeline-routes { padding-top: 5rpx; }
+.timeline-step-content { min-width: 0; }

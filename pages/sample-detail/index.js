@@ -1,9 +1,9 @@
 const api = require('../../services/warehouse-api');
-const { toast, confirm, backToList, isAdmissionDenied } = require('../../services/page-utils');
+const { toast, confirm, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const { prompt, choose, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
-  data: { loading: true, sample: null, tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
+  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'progress', label: '流程进度' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }] },
   onUnload() { this.unloaded = true; },
   onLoad(options) {
     this.id = options.id;
@@ -58,7 +58,8 @@ Page(guardPage({
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    this.setData({ ...result, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}, {value:'progress',label:'流程进度'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    if (this.data.tab === 'progress') void this.loadFlowProgress();
     if (this.openReceiptException) {
       this.openReceiptException = false;
       if (result.user.role === 'admin' && sample.canReceive && !this.data.retryWrite) {
@@ -82,7 +83,7 @@ Page(guardPage({
     this.detailScope = '';
     this.pendingDetail = null;
     this.setData({ loading: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], exceptions: [], shelves: [],
-      logs: [], timeline: [], actionDialog: '', exceptionDraft: null, stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '' });
+      logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', exceptionDraft: null, stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '' });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
   // 并递增代次让在途请求作废，旧回包无论成功还是失败都不得落到新票或已失权的页面上
@@ -125,7 +126,61 @@ Page(guardPage({
       });
     }
   },
-  changeTab(e) { this.setData({ tab: e.currentTarget.dataset.tab }); },
+  changeTab(e) {
+    const tab = e.currentTarget.dataset.tab;
+    this.setData({ tab });
+    if (tab === 'progress') void this.loadFlowProgress();
+  },
+  async loadFlowProgress() {
+    const { sample, user } = this.data;
+    if (!sample || this.detailHidden || this.unloaded) return;
+    const authorized = !sample.deleted && (user.role === 'admin' || (user.id && user.id === sample.submitterId));
+    const revision = this.refreshRevision;
+    const request = this.flowRequest = (this.flowRequest || 0) + 1;
+    const stillCurrent = () => !this.unloaded && !this.detailHidden && this.refreshRevision === revision && this.flowRequest === request;
+    const canRead = authorized && typeof api.getWorkflowRuntime === 'function';
+    this.setData({ flowProgress: sampleProgress(sample, null, authorized ? 'missing' : 'private'),
+      flowPending: Boolean(canRead), flowRuntime: null, flowError: '' });
+    if (!canRead) return;
+    try {
+      const runtime = await api.getWorkflowRuntime(sample.id);
+      if (stillCurrent()) this.setData({ flowProgress: sampleProgress(sample, runtime), flowPending: false, flowRuntime: runtime });
+    } catch (error) {
+      if (!stillCurrent()) return;
+      const availability = error?.code === 'WORKFLOW_ACCESS' ? 'private'
+        : ['ACTION', 'WORKFLOW_SETUP'].includes(error?.code) ? 'missing' : 'unavailable';
+      this.setData({ flowProgress: sampleProgress(sample, null, availability), flowPending: false });
+    }
+  },
+  async submitWorkflowTask(event) {
+    const { sample, flowRuntime, flowBusy } = this.data;
+    const input = event.detail;
+    if (flowBusy || !sample || !flowRuntime || input.expectedRevision !== flowRuntime.revision
+      || input.nodeId !== flowRuntime.currentNodeId || this.detailHidden || this.unloaded) return;
+    const command = { ...input, sampleId: sample.id };
+    const fingerprint = JSON.stringify(command);
+    if (this.workflowIntent?.fingerprint !== fingerprint) {
+      this.workflowIntent = { fingerprint, requestId: 'flow-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) };
+    }
+    const intent = this.workflowIntent;
+    const revision = this.refreshRevision;
+    const stillCurrent = () => !this.unloaded && !this.detailHidden && this.refreshRevision === revision;
+    this.setData({ flowBusy: true, flowError: '' });
+    try {
+      await api.completeWorkflow({ ...command, requestId: intent.requestId });
+      if (this.workflowIntent === intent) this.workflowIntent = null;
+      if (stillCurrent()) {
+        toast('已提交办理');
+        await this.loadFlowProgress();
+      }
+    } catch (error) {
+      if (!stillCurrent()) return;
+      this.setData({ flowError: error.message || '提交未完成，请重试。' });
+    } finally {
+      if (stillCurrent()) this.setData({ flowBusy: false });
+    }
+  },
+  refreshWorkflow() { if (!this.data.flowBusy) void this.loadFlowProgress(); },
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
   ship() {

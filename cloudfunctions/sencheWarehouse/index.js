@@ -37,6 +37,12 @@ function createQuotaStore(quotaCollection, documentId) {
   };
 }
 const quotaStore = quotaCollectionName ? createQuotaStore(database.collection(quotaCollectionName), quotaDocumentId) : null;
+const workflowCollection = process.env.SENCHE_WORKFLOW_COLLECTION;
+const allowedWorkflowCollection = demoRelease ? 'senche_demo_workflows' : 'senche_erp_workflows';
+const workflow = workflowCollection === allowedWorkflowCollection
+  ? require('./cloudfunctions/sencheWarehouse/workflow/service').createWorkflowService(
+    require('./cloudfunctions/sencheWarehouse/workflow/cloudbase-store').createCloudbaseWorkflowStore(database.collection(workflowCollection)),
+  ) : null;
 function readPhotoUrl(url) {
   return new Promise((resolve, reject) => {
     const request = https.get(url, { timeout: 5000 }, async (response) => {
@@ -117,7 +123,7 @@ const exportJournal = {
   },
 };
 const handler = createHandler({
-  exportService, exportJournal,
+  exportService, exportJournal, workflow,
   demoRelease,
   tracking,
   http: sendJson,
