@@ -1,14 +1,15 @@
-import { ClipboardCheck, Download, Eye, Pencil, Plus, Save, Undo2 } from 'lucide-react';
+import { ClipboardCheck, Download, Eye, Pencil, Plus, Save, Undo2, Workflow } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { editNode, edgeId, linkProblem, loadDiagram, makeNode, nodeSubtitle, nodeTitle, placeNode, removeNode,
   saveDiagram, setNodeKind, type Diagram, type DiagramLink } from './diagram';
 import { isFlowNode } from './flow';
 import { readNodeFormLibrary } from './form-designer/nodeBinding';
 import { NodeFormBinding } from './NodeFormBinding';
+import { OnsiteReleaseSettings } from './OnsiteReleaseSettings';
 import { StepPanel } from './StepPanel';
 import type { Actor, Sample } from './sample';
 import { WorkflowLinkSettings, WorkflowNodeSettings } from './WorkflowSettings';
-import { workflowReleaseJson } from './workflow-release';
+import { downloadWorkflowFile, workflowReleaseJson } from './workflow-release';
 
 const FlowCanvas = lazy(() => import('./FlowCanvas').then((module) => ({ default: module.FlowCanvas })));
 
@@ -25,6 +26,7 @@ type Props = {
 
 export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onSelect, onChangeSample, showCode }: Props) {
   const [editing, setEditing] = useState(false);
+  const [onsiteEditing, setOnsiteEditing] = useState(false);
   const [saved, setSaved] = useState(() => JSON.stringify(loadDiagram()));
   const [selectedEdge, setSelectedEdge] = useState<string>();
   const [inlineNode, setInlineNode] = useState<string>();
@@ -42,6 +44,7 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
 
   function mode(edit: boolean) {
     setEditing(edit);
+    setOnsiteEditing(false);
     setSelectedEdge(undefined);
     setInlineNode(undefined);
     setConnectingRework(false);
@@ -125,12 +128,7 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
     try {
       const { library, bindings } = readNodeFormLibrary(localStorage);
       const json = workflowReleaseJson(diagram, library, bindings);
-      const url = URL.createObjectURL(new Blob([json], { type: 'application/json;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'sample-workflow.json';
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadWorkflowFile('sample-workflow.json', json);
       setNotice({ text: '已导出流程和表单。可在管理后台的「流程发布」上传。', error: false });
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : '暂时无法导出流程。', error: true });
@@ -150,6 +148,8 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
         <button type="button" className="secondary" disabled={Boolean(inlineNode)} onClick={exportRelease}>
           <Download size={15} />导出流程 JSON
         </button>
+        <button type="button" className="secondary" aria-pressed={onsiteEditing} disabled={Boolean(inlineNode)}
+          onClick={() => setOnsiteEditing(current => !current)}><Workflow size={15} />现场办理配置</button>
       </>}
       <button type="button" className="primary" disabled={!dirty || Boolean(inlineNode)} onClick={save}><Save size={15} />保存流程图</button>
     </>}
@@ -164,7 +164,7 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
         onEditText={editText} onCancelText={() => setInlineNode(undefined)} onCommitText={commitText}
         onConnect={addLink} onDeleteNode={deleteNode} onDeleteEdge={deleteLink} />
     </Suspense>
-    {editing ? <aside className="step-panel diagram-inspector" aria-label="画布属性">
+    {editing && onsiteEditing && canAuthor ? <OnsiteReleaseSettings /> : editing ? <aside className="step-panel diagram-inspector" aria-label="画布属性">
       <div className="step-caption"><Pencil size={15} /> 画布属性</div>
       <h2>{edge ? '连线属性' : '节点属性'}</h2>
       <p className="step-description">{dirty ? '未保存的更改' : '本机流程图'}</p>
