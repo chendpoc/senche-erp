@@ -1,3 +1,23 @@
+<template name="onsite-history">
+  <view
+    wx:if="{{history.length}}"
+    class="panel detail-facts"
+  >
+    <view class="facts-heading">现场办理记录</view>
+    <view
+      wx:for="{{history}}"
+      wx:key="id"
+      class="onsite-history-row"
+    >
+      <view>{{item.command === 'confirmOnsiteStock' ? '确认入库' : '登记收样'}} · {{item.quantity == null ? '数量待确认' : item.quantity + ' 件'}}</view>
+      <view class="muted">{{item.actor}} · {{item.at}}<text wx:if="{{item.shelfName}}"> · {{item.shelfName}}</text></view>
+      <view
+        wx:if="{{item.reviewReason}}"
+        class="muted"
+      >{{item.reviewReason}}</view>
+    </view>
+  </view>
+</template>
 <view class="sample-page">
   <view
     wx:if="{{loading}}"
@@ -45,7 +65,7 @@
       <view class="summary-body">
         <view class="summary-line">
           <view class="summary-name">{{sample.name}}</view>
-          <text class="status {{sample.status}}">{{sample.statusLabel}}</text>
+          <text class="status {{sample.status}}">{{sample.onsiteProgress.label || sample.statusLabel}}</text>
         </view>
         <text class="summary-caption">唯一样品编号</text>
         <text
@@ -58,6 +78,25 @@
       wx:if="{{tab === 'archive'}}"
       class="detail-links"
     >
+      <view
+        wx:if="{{sample.onsiteProgress}}"
+        class="detail-link"
+        data-tab="progress"
+        bind:tap="changeTab"
+        role="button"
+      >
+        <t-icon
+          name="order-adjustment"
+          size="20"
+          color="#0052d9"
+        />
+        <text class="grow">现场办理</text>
+        <text class="action-hint">{{onsiteRetry ? '核实上次办理' : (onsiteRuntime.actions[0].title || sample.onsiteProgress.label)}}</text>
+        <t-icon
+          name="chevron-right"
+          size="16"
+        />
+      </view>
       <view
         class="detail-link"
         bind:tap="openCode"
@@ -116,12 +155,19 @@
           <text class="value">{{categoryLabel}}</text>
         </view>
         <view class="kv">
-          <text class="key">寄样数量</text>
+          <text class="key">{{sample.onsiteProgress ? '申报数量' : '寄样数量'}}</text>
           <text>{{sample.quantity}} 件</text>
         </view>
         <view class="kv">
           <text class="key">实收数量</text>
-          <text class="{{sample.receivedQuantity ? '' : 'unreceived'}}">{{sample.receivedQuantity}} 件</text>
+          <text
+            wx:if="{{sample.onsiteProgress && sample.onsiteProgress.receivedQuantity == null}}"
+            class="unreceived"
+          >待确认</text>
+          <text
+            wx:else
+            class="{{sample.receivedQuantity ? '' : 'unreceived'}}"
+          >{{sample.receivedQuantity}} 件</text>
         </view>
         <view class="kv">
           <text class="key">仓库货位</text>
@@ -140,7 +186,7 @@
           <text>{{sample.createdAt}}</text>
         </view>
       </view>
-      <block wx:if="{{sample.receipt}}">
+      <block wx:if="{{sample.receipt && !sample.onsiteProgress}}">
         <view class="section-title">入库信息</view>
         <view class="panel">
           <view class="kv">
@@ -276,7 +322,8 @@
       </view>
       <view class="panel">
         <view>类型合集：{{sample.typeCode}}</view>
-        <view>申报 {{sample.quantity}} · 累计实收 {{sample.receivedQuantity}} · 待收 {{sample.remainingQuantity}} · 在库 {{sample.stockQuantity}}</view>
+        <view wx:if="{{sample.onsiteProgress}}">申报 {{sample.quantity}} · 实收 {{sample.onsiteProgress.receivedQuantity == null ? '待确认' : sample.receivedQuantity}} · 累计入库 {{sample.onsiteProgress.stockedQuantity}} · 在库 {{sample.stockQuantity}}</view>
+        <view wx:else>申报 {{sample.quantity}} · 累计实收 {{sample.receivedQuantity}} · 待收 {{sample.remainingQuantity}} · 在库 {{sample.stockQuantity}}</view>
         <view class="muted">原提交人 {{sample.submitterName}} · 当前负责人 {{sample.ownerName}}</view>
         <view>{{sample.nextAction}}</view>
         <view wx:if="{{sample.settled && sample.historicalGap > 0}}">按实收结清，历史缺件 {{sample.historicalGap}} 件</view>
@@ -349,7 +396,7 @@
         <view
           wx:if="{{!units.length}}"
           class="muted"
-        >实际收货后生成单件编号</view>
+        >{{sample.onsiteProgress ? (sample.onsiteProgress.stockedQuantity ? '暂无可查看的单件' : '确认入库后生成单件编号') : '实际收货后生成单件编号'}}</view>
         <t-button
           wx:if="{{user.role === 'admin' && units.length}}"
           id="dispose-units"
@@ -403,18 +450,25 @@
           class="muted"
         >暂无异常</text>
       </view>
-      <view class="section-title">历次收货</view>
-      <view class="panel">
-        <view
-          wx:for="{{receipts}}"
-          wx:key="id"
-          class="field"
-        >实收 {{item.quantity}} 件 · {{item.shelfName || item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view>
-        <text
-          wx:if="{{!receipts.length}}"
-          class="muted"
-        >尚未实际收货</text>
-      </view>
+      <template
+        wx:if="{{sample.onsiteProgress}}"
+        is="onsite-history"
+        data="{{history: sample.onsiteProgress.history}}"
+      />
+      <block wx:else>
+        <view class="section-title">历次收货</view>
+        <view class="panel">
+          <view
+            wx:for="{{receipts}}"
+            wx:key="id"
+            class="field"
+          >实收 {{item.quantity}} 件 · {{item.shelfName || item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view>
+          <text
+            wx:if="{{!receipts.length}}"
+            class="muted"
+          >尚未实际收货</text>
+        </view>
+      </block>
       <view
         wx:if="{{sample.deliveryMode !== 'onsite'}}"
         class="progress"
@@ -441,24 +495,122 @@
       >归档样品档案</view>
     </block>
     <block wx:elif="{{tab === 'progress'}}">
-      <workflow-task
-        id="published-workflow-task"
-        wx:if="{{flowRuntime.tasks.length}}"
-        runtime="{{flowRuntime}}"
-        busy="{{flowBusy}}"
-        error="{{flowError}}"
-        bind:submit="submitWorkflowTask"
-      />
-      <t-button
-        wx:if="{{flowError}}"
-        variant="outline"
-        size="small"
-        bind:tap="refreshWorkflow"
-      >刷新办理状态</t-button>
-      <sample-timeline
-        progress="{{flowProgress}}"
-        loading="{{flowPending}}"
-      />
+      <block wx:if="{{sample.onsiteProgress}}">
+        <view class="panel detail-facts">
+          <view class="facts-heading">{{sample.onsiteProgress.label}}</view>
+          <view class="kv"><text>申报数量</text><text>{{sample.quantity}} 件</text></view>
+          <view class="kv">
+            <text>实收数量</text>
+            <text>{{sample.onsiteProgress.receivedQuantity == null ? '待确认' : sample.onsiteProgress.receivedQuantity + ' 件'}}</text>
+          </view>
+          <view class="kv">
+            <text>累计入库</text>
+            <text>{{sample.onsiteProgress.stockedQuantity}} 件</text>
+          </view>
+          <view class="kv">
+            <text>当前在库</text>
+            <text>{{sample.onsiteProgress.currentStockQuantity}} 件</text>
+          </view>
+          <view
+            wx:if="{{onsiteRuntime.phase === 'awaitingStock'}}"
+            class="kv"
+          ><text>可入库数量</text><text>{{onsiteRuntime.remainingQuantity}} 件</text></view>
+          <view
+            wx:if="{{onsiteRuntime.releaseTag}}"
+            class="kv"
+          ><text>办理版本</text><text>{{onsiteRuntime.releaseTag}}</text></view>
+        </view>
+        <view
+          wx:if="{{onsiteLoading || onsiteLoadError || onsiteRetry || onsiteError}}"
+          class="panel onsite-notice"
+        >
+          <view wx:if="{{onsiteLoading}}">正在读取办理信息…</view>
+          <view wx:if="{{onsiteLoadError}}">{{onsiteLoadError}}</view>
+          <view wx:if="{{onsiteError}}">{{onsiteError}}</view>
+          <view wx:if="{{onsiteRetry}}">有一笔办理待确认，请先核实原提交结果。</view>
+          <t-button
+            wx:if="{{onsiteRetry}}"
+            size="small"
+            theme="primary"
+            loading="{{onsiteBusy}}"
+            disabled="{{busy || onsiteBusy}}"
+            bind:tap="retryOnsiteAction"
+          >核实或重试原办理</t-button>
+          <t-button
+            wx:elif="{{onsiteLoadError || onsiteError}}"
+            size="small"
+            variant="outline"
+            disabled="{{busy || onsiteBusy}}"
+            bind:tap="refresh"
+          >刷新办理信息</t-button>
+        </view>
+        <view
+          wx:if="{{onsiteRuntime.phase === 'awaitingStock' && user.role === 'admin' && !onsiteRuntime.actions.length}}"
+          class="panel onsite-notice"
+        >
+          <view>暂无可入库的货位，请核对货位后刷新。</view>
+          <t-button
+            size="small"
+            variant="outline"
+            disabled="{{busy || onsiteBusy}}"
+            bind:tap="refresh"
+          >刷新办理信息</t-button>
+        </view>
+        <block wx:if="{{!onsiteRetry && onsiteRuntime.actions.length}}">
+          <view
+            wx:if="{{onsiteRuntime.actions.length > 1}}"
+            class="onsite-action-options"
+          >
+            <t-button
+              wx:for="{{onsiteRuntime.actions}}"
+              wx:key="id"
+              size="small"
+              variant="{{onsiteActionId === item.id ? 'base' : 'outline'}}"
+              theme="primary"
+              disabled="{{busy || onsiteBusy}}"
+              data-id="{{item.id}}"
+              bind:tap="selectOnsiteAction"
+            >{{item.title}}</t-button>
+          </view>
+          <block
+            wx:for="{{onsiteRuntime.actions}}"
+            wx:key="id"
+          >
+            <schema-form
+              wx:if="{{onsiteActionId === item.id}}"
+              schema="{{item.form}}"
+              submit-label="{{onsiteBusy ? '办理中…' : item.title}}"
+              disabled="{{busy || onsiteBusy}}"
+              data-id="{{item.id}}"
+              bind:submit="submitOnsiteAction"
+            />
+          </block>
+        </block>
+        <template
+          is="onsite-history"
+          data="{{history: sample.onsiteProgress.history}}"
+        />
+      </block>
+      <block wx:else>
+        <workflow-task
+          id="published-workflow-task"
+          wx:if="{{flowRuntime.tasks.length}}"
+          runtime="{{flowRuntime}}"
+          busy="{{flowBusy || busy}}"
+          error="{{flowError}}"
+          bind:submit="submitWorkflowTask"
+        />
+        <t-button
+          wx:if="{{flowError}}"
+          variant="outline"
+          size="small"
+          bind:tap="refreshWorkflow"
+        >刷新办理状态</t-button>
+        <sample-timeline
+          progress="{{flowProgress}}"
+          loading="{{flowPending}}"
+        />
+      </block>
     </block>
     <block wx:elif="{{tab === 'logistics' && sample.logisticsVisible}}">
       <view class="panel shipping-summary">
@@ -572,7 +724,7 @@
         wx:if="{{sample.canEdit && (sample.status === 'pending' || sample.canReceive)}}"
         variant="outline"
         bind:tap="edit"
-        disabled="{{busy}}"
+        disabled="{{busy || flowBusy || onsiteBusy}}"
       >编辑资料</t-button>
       <view class="primary">
         <t-button
@@ -582,20 +734,21 @@
           block
           bind:tap="ship"
           loading="{{busy}}"
-          disabled="{{busy}}"
+          disabled="{{busy || flowBusy || onsiteBusy}}"
         >确认已寄出</t-button>
         <t-button
           wx:elif="{{sample.canReceive}}"
           theme="primary"
           block
           bind:tap="receive"
+          disabled="{{busy || flowBusy || onsiteBusy}}"
         >签收入库</t-button>
         <t-button
           wx:else
           theme="primary"
           block
           bind:tap="edit"
-          disabled="{{busy}}"
+          disabled="{{busy || flowBusy || onsiteBusy}}"
         >修改信息</t-button>
       </view>
     </view>
