@@ -166,6 +166,7 @@ type CanvasProps = {
   selected?: string;
   selectedEdge?: string;
   inlineNode?: string;
+  connectingRework: boolean;
   tools: ReactNode;
   onSelect: (node: string) => void;
   onSelectEdge: (edge: string) => void;
@@ -173,22 +174,29 @@ type CanvasProps = {
   onEditText: (node: string) => void;
   onCancelText: () => void;
   onCommitText: (node: string, title: string, subtitle: string) => void;
-  onConnect: (from: string, to: string) => void;
+  onConnect: (from: string, to: string, rework: boolean) => void;
   onDeleteNode: (node: string) => void;
   onDeleteEdge: (edge: string) => void;
 };
 
-function vertices(from: DiagramNode, to: DiagramNode) {
+function vertices(from: DiagramNode, to: DiagramNode, rework?: boolean) {
+  const center = nodeHeight / 2;
+  if (rework) {
+    const right = from.x + nodeWidth + 22;
+    const left = to.x - 22;
+    const bottom = Math.max(from.y, to.y) + nodeHeight + 40;
+    return [{ x: right, y: from.y + center }, { x: right, y: bottom },
+      { x: left, y: bottom }, { x: left, y: to.y + center }];
+  }
   if (from.y === to.y) return [];
   const start = from.x + nodeWidth;
   const midpoint = (to.x - start) / 2;
   const bend = start + (from.id === 'decision' ? Math.min(23, midpoint) : midpoint);
-  const center = nodeHeight / 2;
   return [{ x: bend, y: from.y + center }, { x: bend, y: to.y + center }];
 }
 
 export function FlowCanvas(props: CanvasProps) {
-  const { sample, diagram, editing, selected, selectedEdge, inlineNode, tools } = props;
+  const { sample, diagram, editing, selected, selectedEdge, inlineNode, connectingRework, tools } = props;
   const panel = useRef<HTMLElement>(null);
   const mount = useRef<HTMLDivElement>(null);
   const instance = useRef<Graph | null>(null);
@@ -278,7 +286,7 @@ export function FlowCanvas(props: CanvasProps) {
         validateMagnet: ({ magnet }) => latest.current.editing && magnet.classList.contains('flow-port-hit-out'),
         validateConnection: ({ sourceCell, targetCell, sourcePort, targetPort }) =>
           Boolean(latest.current.editing && sourceCell && targetCell && sourcePort === 'out' && (!targetPort || targetPort === 'in')
-            && !linkProblem(latest.current.diagram, sourceCell.id, targetCell.id)),
+            && !linkProblem(latest.current.diagram, sourceCell.id, targetCell.id, latest.current.connectingRework)),
         createEdge() {
           return this.createEdge({
             attrs: { line: { stroke: '#1a9677', strokeWidth: 2, strokeDasharray: '5 3', targetMarker: 'classic' } },
@@ -366,9 +374,10 @@ export function FlowCanvas(props: CanvasProps) {
       if (!isNew) return;
       const from = edge.getSourceCellId();
       const to = edge.getTargetCellId();
+      const rework = latest.current.connectingRework;
       queueMicrotask(() => {
         graph.removeCell(edge);
-        if (from && to && latest.current.editing) latest.current.onConnect(from, to);
+        if (from && to && latest.current.editing) latest.current.onConnect(from, to, rework);
       });
     });
     graph.on('node:moved', ({ node }) => {
@@ -423,7 +432,7 @@ export function FlowCanvas(props: CanvasProps) {
       const id = edgeId(link);
       const from = nodes.get(link.from)!;
       const to = nodes.get(link.to)!;
-      const route = vertices(from, to);
+      const route = vertices(from, to, link.rework);
       const existing = graph.getCellById(id);
       const edge = existing?.isEdge() ? existing : graph.addEdge({
         id,
@@ -443,6 +452,7 @@ export function FlowCanvas(props: CanvasProps) {
       });
       const { reached, flowing } = editing ? { reached: true, flowing: false } : diagramLinkState(link, states, sample);
       const highlighted = editing && id === selectedEdge;
+      const label = link.label?.trim() || (link.rework ? '退回' : '');
       if (highlighted && !edge.hasTools()) {
         edge.addTools({
           name: 'button',
@@ -460,13 +470,14 @@ export function FlowCanvas(props: CanvasProps) {
         edge.removeTools();
       }
       edge.setVertices(route);
+      edge.setLabels(label ? [{ position: 0.32, attrs: { label: { text: label, fill: '#36564b', fontSize: 11 } } }] : []);
       edge.setZIndex(highlighted || flowing ? 2 : reached ? 1 : 0);
       edge.attr({
         hit: { pointerEvents: editing ? 'stroke' : 'none' },
         line: {
-          stroke: highlighted || flowing ? '#087e64' : reached ? '#629381' : '#a5b8b0',
+          stroke: highlighted || flowing ? '#087e64' : link.rework ? '#a87141' : reached ? '#629381' : '#a5b8b0',
           strokeWidth: highlighted ? 3 : flowing ? 2 : 1.55,
-          strokeDasharray: reached ? 'none' : '4 4',
+          strokeDasharray: reached && !link.rework && link.route !== 'reference' ? 'none' : '4 4',
         },
         trail: { display: flowing ? 'inline' : 'none' },
       });
@@ -497,7 +508,8 @@ export function FlowCanvas(props: CanvasProps) {
       else event.stopPropagation();
     }}>
     <div className="canvas-heading">
-      <div><h2>样品流转</h2><p>{editing ? '从右端口拖到目标卡片即可连线。' : '提交后，入库与审核分别推进。'}</p></div>
+      <div><h2>样品流转</h2><p>{connectingRework ? '从当前节点右端口拖向左侧节点，建立退回线路。'
+        : editing ? '从右端口拖到目标卡片即可连线。' : '提交后，入库与审核分别推进。'}</p></div>
       <div className="diagram-tools">{tools}</div>
     </div>
     <div className={`canvas-stage${!editing && zoom < 60 ? ' is-overview' : ''}`}>

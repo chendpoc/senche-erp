@@ -2,8 +2,15 @@ import { flowNodes, isFlowNode, links, nodeWidth, orderLinks, positions, type Fl
 import { demoSamples, type Sample } from './sample.ts';
 import { nodeBindingStorageKey, parseNodeBindings } from './form-designer/library.ts';
 
-export type DiagramNode = { id: string; x: number; y: number; title?: string; subtitle?: string };
-export type DiagramLink = { from: string; to: string };
+export const workflowKinds = {
+  start: '开始', task: '办理', decision: '决策', group: '并行组', lane: '并行任务', end: '结束', reference: '仅作图示',
+} as const;
+export type WorkflowKind = keyof typeof workflowKinds;
+export type LinkRoute = 'always' | 'action' | 'choice' | 'empty' | 'fallback' | 'reference';
+export type DiagramNode = { id: string; x: number; y: number; title?: string; subtitle?: string; kind?: WorkflowKind; parentId?: string };
+export type DiagramLink = { from: string; to: string; label?: string; route?: LinkRoute; field?: string; value?: string; rework?: boolean };
+
+const linkRoutes: readonly LinkRoute[] = ['always', 'action', 'choice', 'empty', 'fallback', 'reference'];
 export type Diagram = { nodes: DiagramNode[]; links: DiagramLink[] };
 
 const storageKey = 'senche.sample-flow.diagram.v1';
@@ -52,7 +59,7 @@ export function diagramNodeView(node: DiagramNode, states: Record<FlowNode, Node
     title: nodeTitle(node),
     sub: nodeSubtitle(node),
     icon: base?.icon ?? 'layers',
-    status: state?.status ?? (base ? '节点' : '自定义'),
+    status: state?.status ?? (editing && node.kind ? workflowKinds[node.kind] : base ? '节点' : '自定义'),
     tone: state?.tone ?? 'waiting',
   };
 }
@@ -68,12 +75,14 @@ export function diagramLinkState(link: DiagramLink, states: Record<FlowNode, Nod
   return { reached, flowing: reached && states[to].tone === 'active' };
 }
 
-export function linkProblem(diagram: Diagram, from: string, to: string) {
+export function linkProblem(diagram: Diagram, from: string, to: string, rework = false) {
   const start = diagram.nodes.find((node) => node.id === from);
   const end = diagram.nodes.find((node) => node.id === to);
   if (!start || !end) return '请选择画布上的节点。';
   if (start === end) return '请选择另一个节点作为终点。';
-  if (end.x - start.x < minimumGap) return '请连接到右侧有足够间距的节点。';
+  if (rework ? start.x - end.x < minimumGap : end.x - start.x < minimumGap) {
+    return rework ? '请选择左侧有足够间距的退回节点。' : '请连接到右侧有足够间距的节点。';
+  }
   if (diagram.links.some((link) => link.from === from && link.to === to)) return '这条连线已存在。';
   return '';
 }
@@ -82,18 +91,27 @@ export function editNode(diagram: Diagram, id: string, text: Pick<DiagramNode, '
   return { ...diagram, nodes: diagram.nodes.map((node) => node.id === id ? { ...node, ...text } : node) };
 }
 
+export function setNodeKind(diagram: Diagram, id: string, kind: WorkflowKind | undefined): Diagram {
+  return { ...diagram, nodes: diagram.nodes.map(node => {
+    if (node.id === id) return { ...node, kind, parentId: kind === 'lane' ? node.parentId : undefined };
+    return node.parentId === id && kind !== 'group' ? { ...node, parentId: undefined } : node;
+  }) };
+}
+
 export function removeNode(diagram: Diagram, id: string): Diagram {
   return {
-    nodes: diagram.nodes.filter((node) => node.id !== id),
+    nodes: diagram.nodes.filter((node) => node.id !== id)
+      .map((node) => node.parentId === id ? { ...node, parentId: undefined } : node),
     links: diagram.links.filter((link) => link.from !== id && link.to !== id),
   };
 }
 
 export function nodeHorizontalLimits(diagram: Diagram, id: string) {
-  const min = Math.max(-Infinity, ...diagram.links.filter((link) => link.to === id)
-    .map((link) => diagram.nodes.find((node) => node.id === link.from)!.x + minimumGap));
-  const max = Math.min(Infinity, ...diagram.links.filter((link) => link.from === id)
-    .map((link) => diagram.nodes.find((node) => node.id === link.to)!.x - minimumGap));
+  const fromLeft = diagram.links.map(link => link.rework ? [link.to, link.from] : [link.from, link.to]);
+  const min = Math.max(-Infinity, ...fromLeft.filter(([, right]) => right === id)
+    .map(([left]) => diagram.nodes.find((node) => node.id === left)!.x + minimumGap));
+  const max = Math.min(Infinity, ...fromLeft.filter(([left]) => left === id)
+    .map(([, right]) => diagram.nodes.find((node) => node.id === right)!.x - minimumGap));
   return { min, max };
 }
 
@@ -120,10 +138,13 @@ function readNode(value: unknown): DiagramNode {
     || (!isFlowNode(value.id) && !retiredOrderNodes.has(value.id) && !/^custom-[a-f0-9-]{36}$/.test(value.id))
     || typeof value.x !== 'number' || !Number.isFinite(value.x) || typeof value.y !== 'number' || !Number.isFinite(value.y)
     || (value.title !== undefined && (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 80))
-    || (value.subtitle !== undefined && (typeof value.subtitle !== 'string' || value.subtitle.length > 160))) {
+    || (value.subtitle !== undefined && (typeof value.subtitle !== 'string' || value.subtitle.length > 160))
+    || (value.kind !== undefined && (typeof value.kind !== 'string' || !Object.hasOwn(workflowKinds, value.kind)))
+    || (value.parentId !== undefined && (typeof value.parentId !== 'string' || value.kind !== 'lane'))) {
     throw new Error('节点需要有效的位置和名称。');
   }
-  return { id: value.id, x: value.x, y: value.y, title: value.title, subtitle: value.subtitle };
+  return { id: value.id, x: value.x, y: value.y, title: value.title, subtitle: value.subtitle,
+    ...(value.kind ? { kind: value.kind as WorkflowKind } : {}), ...(value.parentId ? { parentId: value.parentId } : {}) };
 }
 
 export function readDiagram(value: unknown): Diagram {
@@ -132,10 +153,17 @@ export function readDiagram(value: unknown): Diagram {
   if (new Set(nodes.map((node) => node.id)).size !== nodes.length) throw new Error('画布中存在重复节点。');
   const diagram: Diagram = { nodes, links: [] };
   for (const link of value.links) {
-    if (!isRecord(link) || typeof link.from !== 'string' || typeof link.to !== 'string') throw new Error('无效的连线配置。');
-    const problem = linkProblem(diagram, link.from, link.to);
+    if (!isRecord(link) || typeof link.from !== 'string' || typeof link.to !== 'string'
+      || (link.label !== undefined && (typeof link.label !== 'string' || link.label.length > 80))
+      || (link.route !== undefined && !linkRoutes.some(route => route === link.route))
+      || (link.field !== undefined && (typeof link.field !== 'string' || link.field.length > 64))
+      || (link.value !== undefined && (typeof link.value !== 'string' || link.value.length > 96))
+      || (link.rework !== undefined && typeof link.rework !== 'boolean')) throw new Error('无效的连线配置。');
+    const problem = linkProblem(diagram, link.from, link.to, link.rework);
     if (problem) throw new Error(problem);
-    diagram.links.push({ from: link.from, to: link.to });
+    diagram.links.push({ from: link.from, to: link.to, ...(link.label ? { label: link.label } : {}),
+      ...(link.route ? { route: link.route as LinkRoute } : {}), ...(link.field ? { field: link.field } : {}),
+      ...(link.value ? { value: link.value } : {}), ...(link.rework ? { rework: true } : {}) });
   }
   return diagram;
 }

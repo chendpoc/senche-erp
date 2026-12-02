@@ -1,48 +1,19 @@
 import { FilePenLine, FileText } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Field } from './FormParts';
-import { isFlowNode } from './flow';
 import {
-  canReuseNodeTemplate, formNumbers, libraryForms, nodeBindingStorageKey, numberedFormTitle, parseLibrary, parseNodeBindings,
-  saveNodeTemplate, templateStorageKey, type TemplateLibrary,
+  canReuseNodeTemplate, nodeBindingStorageKey, numberedFormTitle, parseLibrary, parseNodeBindings,
+  saveNodeTemplate, templateStorageKey,
 } from './form-designer/library';
-import { nodeFormIds } from './form-designer/nodeTemplates';
+import { nodeForms, readNodeFormLibrary, useDefaultNodeForm as useDefault } from './form-designer/nodeBinding';
 import { newSchema, type FormSchema } from './form-designer/schema';
 
 const Preview = lazy(() => import('./form-designer/FormPreview').then(module => ({ default: module.FormPreview })));
 const Editor = lazy(() => import('./NodeFormEditor').then(module => ({ default: module.NodeFormEditor })));
-const useDefault = '@default';
-
-function nodeForms(node: string, library: TemplateLibrary, bindings: Record<string, string>) {
-  const forms = libraryForms(library);
-  const numbers = formNumbers(forms);
-  const byId = new Map(forms.map(form => [form.id, form]));
-  const defaults = isFlowNode(node) ? nodeFormIds[node] : [];
-  const defaultForm = byId.get(defaults[0]);
-  const override = bindings[node];
-  const selection = override ?? (defaultForm ? useDefault : '');
-  const id = override ?? defaultForm?.id;
-  const bound = id ? byId.get(id) : undefined;
-  const archivedIds = new Set(library.archivedIds);
-  const form = bound?.fields.length ? bound : undefined;
-  const options = forms.filter(template => template.fields.length && !archivedIds.has(template.id));
-  return {
-    selection, defaultForm, form, options, numbers,
-    sources: defaults.flatMap(templateId => {
-      const template = byId.get(templateId);
-      return template?.fields.length && template.id !== form?.id ? [template] : [];
-    }),
-    archivedIds,
-    status: id && archivedIds.has(id) ? '已归档' : id && !form ? '不可用' : '',
-    label: bound ? numberedFormTitle(bound, numbers) : id ? '原表单' : '未关联表单',
-    error: '',
-  };
-}
-
 function readNodeForms(node: string) {
   try {
-    return nodeForms(node, parseLibrary(localStorage.getItem(templateStorageKey)),
-      parseNodeBindings(localStorage.getItem(nodeBindingStorageKey)));
+    const { library, bindings } = readNodeFormLibrary(localStorage);
+    return nodeForms(node, library, bindings);
   } catch {
     return {
       selection: '', defaultForm: undefined, form: undefined, options: [], sources: [],
@@ -108,8 +79,7 @@ export function NodeFormBinding({ node, nodeLabel, editable }: { node: string; n
 
   function edit() {
     try {
-      const library = parseLibrary(localStorage.getItem(templateStorageKey));
-      const bindings = parseNodeBindings(localStorage.getItem(nodeBindingStorageKey));
+      const { library, bindings } = readNodeFormLibrary(localStorage);
       const { form, selection, status, numbers } = nodeForms(node, library, bindings);
       const suffix = `（${nodeLabel.slice(0, 24)}）`;
       const draft = form ? structuredClone(form) : { ...newSchema(), title: `${nodeLabel.slice(0, 76)}表单` };

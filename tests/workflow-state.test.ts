@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import { seedDraft } from '../demos/workflow-editor/src/model.ts';
+import { workflowReleaseJson } from '../demos/sample-flow-x6/src/workflow-release.ts';
 import { createWorkflowService } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
 import type { Document, WorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
 import { createCloudbaseWorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/cloudbase-store.ts';
@@ -41,6 +42,55 @@ function fixture() {
   }
   return { call, write, prepare };
 }
+
+test('a published X6 definition drives the native parallel forms and follows its form-value branch', async () => {
+  const { call, write } = fixture();
+  const release = workflowReleaseJson({
+    nodes: [
+      { id: 'created', kind: 'start', x: 0, y: 0 },
+      { id: 'review', kind: 'group', x: 180, y: 0 },
+      { id: 'quality', kind: 'lane', parentId: 'review', x: 180, y: 90 },
+      { id: 'pricing', title: '人工复核报价', kind: 'lane', parentId: 'review', x: 180, y: 180 },
+      { id: 'decision', kind: 'decision', x: 360, y: 0 },
+      { id: 'confirmed', kind: 'end', x: 540, y: 0 },
+      { id: 'eliminated', kind: 'end', x: 540, y: 90 },
+    ],
+    links: [
+      { from: 'created', to: 'review' }, { from: 'review', to: 'decision' },
+      { from: 'decision', to: 'confirmed', route: 'choice', field: 'outcome', value: 'confirmed', label: '确认样品' },
+      { from: 'decision', to: 'eliminated', route: 'fallback', label: '结束评估' },
+    ],
+  }, { archivedIds: [], templates: [{
+    id: 'quote-check', schemaVersion: 1, title: '核价确认表', description: '', fields: [
+      { id: 'quote', key: 'amount', label: '核定报价', type: 'number', required: true, min: 0, width: 'full' },
+    ],
+  }] }, { pricing: 'quote-check' });
+  const sampleId = 'sample-1';
+  assert.equal((await write('publish', { expectedRevision: 0, definition: JSON.parse(release) })).ok, true);
+  assert.equal((await write('start', { sampleId, templateVersion: 1 })).ok, true);
+  assert.equal((await write('complete', { sampleId, expectedRevision: 1, nodeId: 'created' })).ok, true);
+  const initial = (await call('getRuntime', { sampleId })).data;
+  assert.equal(initial?.currentNodeId, 'review');
+  assert.deepEqual(initial?.tasks.map(task => [task.id, task.title]), [['quality', '品控资质审核'], ['pricing', '人工复核报价']]);
+  assert.equal(initial?.tasks[1].form?.fields[0].key, 'amount');
+  const pricing = { sampleId, expectedRevision: 2, nodeId: 'review', taskId: 'pricing', formId: 'quote-check' };
+  assert.equal((await write('complete', { ...pricing, values: {} })).ok, false);
+  assert.equal((await write('complete', { ...pricing, values: { amount: 28 } })).ok, true);
+  const partial = (await call('getRuntime', { sampleId })).data;
+  assert.equal(partial?.currentNodeId, 'review');
+  assert.deepEqual(partial?.tasks.map(task => task.id), ['quality']);
+  assert.equal((await write('complete', { sampleId, expectedRevision: 3, nodeId: 'review', taskId: 'quality',
+    formId: 'quality-review', values: { qualification: 'complete', capacity: '20,000 件/月', credentials: '已核验' } })).ok, true);
+  const choice = { sampleId, expectedRevision: 4, nodeId: 'decision', formId: 'product-decision',
+    values: { outcome: 'confirmed' }, requestId: 'test-x6-native-review-1' };
+  assert.equal((await call('complete', choice)).ok, true);
+  assert.equal((await call('complete', choice)).data?.replayed, true);
+  const progress = (await call('getRuntime', { sampleId })).data;
+  assert.equal(progress?.currentNodeId, 'confirmed');
+  assert.equal(progress?.templateVersion, 1);
+  assert.deepEqual(progress?.transitions.filter(edge => edge.from === 'decision').map(edge => [edge.title, edge.taken]),
+    [['确认样品', true], ['结束评估', false]]);
+});
 
 test('form writes, parallel join and selective rework persist together', async () => {
   const { call, write, prepare } = fixture();
@@ -165,11 +215,33 @@ test('progress projection permits scoped readers and excludes form values and re
   assert.equal(view?.nodes.find(node => node.id === 'work')?.status, 'active');
   assert.equal(view?.nodes.find(node => node.id === 'quality')?.status, 'done');
   assert.equal(view?.nodes.find(node => node.id === 'bom')?.status, 'active');
-  assert.equal(view?.transitions.find(route => route.from === 'meeting' && route.to === 'work')?.taken, true);
+  assert.deepEqual(view?.transitions.find(route => route.id === 'to-work'), {
+    id: 'to-work', title: '确定推进', from: 'meeting', to: 'work', rework: false, taken: true,
+  });
+  assert.deepEqual(view?.transitions.find(route => route.id === 'to-keep'), {
+    id: 'to-keep', title: '留样', from: 'meeting', to: 'keep', rework: false, taken: false,
+  });
   assert.doesNotMatch(JSON.stringify(view), /保密|actorId|sampleFields|formId|fields|reason/);
   assert.equal((await call('getInstance', { sampleId }, reader)).code, 'WORKFLOW_ACCESS');
   assert.equal((await call('getProgress', { sampleId: 'sample-2' }, reader)).code, 'WORKFLOW_ACCESS');
+  assert.equal((await call('getRuntime', { sampleId: 'sample-2' }, reader)).code, 'WORKFLOW_ACCESS');
   assert.equal((await call('getProgress', { sampleId }, { ...reader, workspaceId: 'warehouse-b' })).data, null);
+
+  for (const [index, taskId] of ['bom', 'design', 'buyer'].entries()) {
+    assert.equal((await complete(4 + index, 'work', { taskId })).ok, true);
+  }
+  assert.equal((await complete(7, 'review', {
+    values: { action: 'revise' }, reason: '保密原因', reopenTaskIds: ['design'],
+  })).ok, true);
+  const runtime = (await call('getRuntime', { sampleId }, reader)).data;
+  assert.equal(runtime?.currentNodeId, 'work');
+  assert.deepEqual(runtime?.transitions.find(route => route.id === 'rework'), {
+    id: 'rework', title: '定向退回', from: 'review', to: 'work', rework: true, taken: true,
+  });
+  assert.deepEqual(runtime?.transitions.find(route => route.id === 'to-work'), view?.transitions.find(route => route.id === 'to-work'));
+  assert.deepEqual(runtime?.tasks, []);
+  assert.doesNotMatch(JSON.stringify(runtime), /保密|actorId|sampleFields|formId|fields|reason|condition/);
+  assert.deepEqual((await call('getRuntime', { sampleId })).data?.tasks.map(task => task.taskId), ['design']);
 });
 
 test('published portable JSON pins the form version and runs validated mobile values exactly once', async () => {

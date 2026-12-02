@@ -1,11 +1,14 @@
-import { ClipboardCheck, Eye, Pencil, Plus, Save } from 'lucide-react';
+import { ClipboardCheck, Download, Eye, Pencil, Plus, Save, Undo2 } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { editNode, edgeId, linkProblem, loadDiagram, makeNode, nodeSubtitle, nodeTitle, placeNode, removeNode,
-  saveDiagram, type Diagram } from './diagram';
+  saveDiagram, setNodeKind, type Diagram, type DiagramLink } from './diagram';
 import { isFlowNode } from './flow';
+import { readNodeFormLibrary } from './form-designer/nodeBinding';
 import { NodeFormBinding } from './NodeFormBinding';
 import { StepPanel } from './StepPanel';
 import type { Actor, Sample } from './sample';
+import { WorkflowLinkSettings, WorkflowNodeSettings } from './WorkflowSettings';
+import { workflowReleaseJson } from './workflow-release';
 
 const FlowCanvas = lazy(() => import('./FlowCanvas').then((module) => ({ default: module.FlowCanvas })));
 
@@ -25,10 +28,12 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
   const [saved, setSaved] = useState(() => JSON.stringify(loadDiagram()));
   const [selectedEdge, setSelectedEdge] = useState<string>();
   const [inlineNode, setInlineNode] = useState<string>();
+  const [connectingRework, setConnectingRework] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const active = diagram.nodes.find((node) => node.id === selected) ?? diagram.nodes[0];
   const edge = editing ? diagram.links.find((link) => edgeId(link) === selectedEdge) : undefined;
   const dirty = JSON.stringify(diagram) !== saved;
+  const canAuthor = actor.role === 'admin';
 
   function labelFor(id: string) {
     const node = diagram.nodes.find((entry) => entry.id === id);
@@ -39,6 +44,7 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
     setEditing(edit);
     setSelectedEdge(undefined);
     setInlineNode(undefined);
+    setConnectingRework(false);
     setNotice(undefined);
   }
 
@@ -75,16 +81,18 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
     setNotice(undefined);
   }
 
-  function addLink(from: string, to: string) {
-    const error = linkProblem(diagram, from, to);
+  function addLink(from: string, to: string, rework: boolean) {
+    if (rework && !canAuthor) return;
+    const error = linkProblem(diagram, from, to, rework);
     if (error) {
       setNotice({ text: error, error: true });
       return;
     }
-    const link = { from, to };
+    const link: DiagramLink = { from, to, ...(rework ? { rework: true, route: 'action' } : {}) };
     onEdit({ ...diagram, links: [...diagram.links, link] });
     setInlineNode(undefined);
     setNotice(undefined);
+    setConnectingRework(false);
     setSelectedEdge(edgeId(link));
   }
 
@@ -112,6 +120,23 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
     }
   }
 
+  function exportRelease() {
+    if (!canAuthor) return;
+    try {
+      const { library, bindings } = readNodeFormLibrary(localStorage);
+      const json = workflowReleaseJson(diagram, library, bindings);
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'sample-workflow.json';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice({ text: '已导出流程和表单。可在管理后台的「流程发布」上传。', error: false });
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : '暂时无法导出流程。', error: true });
+    }
+  }
+
   const toolbar = <>
     <div className="diagram-modes" aria-label="画布模式">
       <button type="button" data-flow-preview aria-pressed={!editing} onClick={() => mode(false)}><Eye size={14} />预览态</button>
@@ -119,6 +144,13 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
     </div>
     {editing && <>
       <button type="button" className="secondary" onClick={addNode}><Plus size={15} />新增节点</button>
+      {canAuthor && <>
+        <button type="button" className="secondary workflow-rework-tool" aria-pressed={connectingRework}
+          onClick={() => setConnectingRework(current => !current)}><Undo2 size={15} />退回连线</button>
+        <button type="button" className="secondary" disabled={Boolean(inlineNode)} onClick={exportRelease}>
+          <Download size={15} />导出流程 JSON
+        </button>
+      </>}
       <button type="button" className="primary" disabled={!dirty || Boolean(inlineNode)} onClick={save}><Save size={15} />保存流程图</button>
     </>}
   </>;
@@ -127,6 +159,7 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
     <Suspense fallback={<section className="canvas-panel canvas-loading" aria-live="polite">正在加载流转图…</section>}>
       <FlowCanvas sample={sample} diagram={diagram} editing={editing} selected={edge ? undefined : active?.id}
         tools={toolbar} inlineNode={editing ? inlineNode : undefined} selectedEdge={editing ? selectedEdge : undefined}
+        connectingRework={editing && canAuthor && connectingRework}
         onSelect={pick} onSelectEdge={pickEdge} onMove={(id, point) => onEdit(placeNode(diagram, id, point))}
         onEditText={editText} onCancelText={() => setInlineNode(undefined)} onCommitText={commitText}
         onConnect={addLink} onDeleteNode={deleteNode} onDeleteEdge={deleteLink} />
@@ -138,10 +171,22 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
       {notice && <p className={notice.error ? 'form-error' : 'form-success'} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
       {edge ? <div className="step-content">
         <dl className="detail-list"><div><dt>起点</dt><dd>{labelFor(edge.from)}</dd></div><div><dt>终点</dt><dd>{labelFor(edge.to)}</dd></div></dl>
+        {canAuthor && <WorkflowLinkSettings link={edge} from={diagram.nodes.find(node => node.id === edge.from)!}
+          to={diagram.nodes.find(node => node.id === edge.to)!} change={next => {
+            onEdit({ ...diagram, links: diagram.links.map(link => link === edge ? next : link) });
+            setNotice(undefined);
+          }} />}
       </div> : active ? <div className="step-content">
         <div className="step-title"><h2>{nodeTitle(active)}</h2></div>
         {nodeSubtitle(active) && <p className="step-description">{nodeSubtitle(active)}</p>}
-        <NodeFormBinding key={active.id} node={active.id} nodeLabel={nodeTitle(active)} editable={actor.role === 'admin'} />
+        {canAuthor && <WorkflowNodeSettings node={active} nodes={diagram.nodes} disabled={inlineNode === active.id} setKind={kind => {
+          onEdit(setNodeKind(diagram, active.id, kind));
+          setNotice(undefined);
+        }} setParent={parentId => {
+          onEdit({ ...diagram, nodes: diagram.nodes.map(node => node.id === active.id ? { ...node, parentId } : node) });
+          setNotice(undefined);
+        }} />}
+        <NodeFormBinding key={active.id} node={active.id} nodeLabel={nodeTitle(active)} editable={canAuthor} />
       </div> : <p className="step-description">新增节点后即可关联表单。</p>}
     </aside> : active && sample && isFlowNode(active.id)
       ? <StepPanel sample={sample} selected={active.id} actor={actor} onChange={onChangeSample} onSelect={pick}

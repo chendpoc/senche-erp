@@ -119,7 +119,8 @@ function progressView(state: Instance) {
       at };
   });
   return { templateVersion: state.templateVersion, nodes, transitions: state.definition.transitions.map((transition) => ({
-    from: transition.from, to: transition.to, rework: Boolean(transition.rework), taken: taken.has(transition.id),
+    id: transition.id, title: transition.title, from: transition.from, to: transition.to,
+    rework: Boolean(transition.rework), taken: taken.has(transition.id),
   })) };
 }
 
