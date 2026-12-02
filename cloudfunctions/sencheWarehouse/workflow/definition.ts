@@ -14,6 +14,7 @@ type Route = {
   condition?: { fieldId: string; operator: Operator; value: string };
   fallback?: boolean; rework?: boolean;
 };
+type RouteCondition = NonNullable<Route['condition']>;
 export type Definition = {
   version: 1; nodes: Node[]; transitions: Route[];
   forms: { id: string; name: string; fields: Field[] }[];
@@ -121,6 +122,23 @@ function unique(entities: { id: string }[]) {
   requireThat(new Set(entities.map(entity => entity.id)).size === entities.length, '节点、表单、字段或连线标识重复。');
 }
 
+function matchesCondition(rule: RouteCondition, actual: string) {
+  if (rule.operator === 'empty') return !actual;
+  if (rule.operator === 'equals') return Boolean(actual) && actual === rule.value;
+  return Boolean(actual) && actual !== rule.value;
+}
+
+function forwardReach(start: string, transitions: Route[], blocked?: string) {
+  const reached = new Set<string>();
+  function visit(nodeId: string) {
+    if (reached.has(nodeId) || nodeId === blocked) return;
+    reached.add(nodeId);
+    transitions.filter(edge => edge.from === nodeId && !edge.rework).forEach(edge => visit(edge.to));
+  }
+  visit(start);
+  return reached;
+}
+
 export function validatePublished(definition: Definition) {
   const { nodes, transitions, forms } = definition;
   const map = new Map(nodes.map(node => [node.id, node]));
@@ -163,9 +181,9 @@ export function validatePublished(definition: Definition) {
       const field = forms.find(form => form.id === from.formId)?.fields.find(entry => entry.id === rule.fieldId);
       const portable = bindings.find(binding => binding.nodeId === from.id)?.schema.fields.find(entry => entry.key === rule.fieldId);
       const allowedPortable = portable && (portable.type === 'select' || portable.type === 'radio')
-        && (rule.operator === 'empty' || portable.options?.some(entry => entry.value === rule.value));
+        && (rule.operator === 'empty' ? !portable.required : portable.options?.some(entry => entry.value === rule.value));
       requireThat(allowedPortable || (field && field.type === 'choice' && field.mode !== 'read'
-        && (rule.operator === 'empty' || field.options.some(entry => entry.id === rule.value))), '分支引用了无效的表单选项。');
+        && (rule.operator === 'empty' ? !field.required : field.options.some(entry => entry.id === rule.value))), '分支引用了无效的表单选项。');
     }
   });
 
@@ -179,18 +197,32 @@ export function validatePublished(definition: Definition) {
     requireThat(node.kind === 'end' || node.kind === 'lane' || outgoing.length > 0, `「${node.title}」缺少出口。`);
     requireThat(outgoing.filter(edge => edge.fallback).length <= 1, '每个节点至多有一个默认去向。');
     requireThat(node.kind !== 'decision' || outgoing.every(edge => edge.fallback || edge.condition), '决策节点需要配置每条出口条件。');
-    requireThat(!outgoing.some(edge => edge.condition && edge.condition.fieldId !== 'action')
-      || outgoing.some(edge => edge.fallback), '表单条件节点需要默认去向。');
     requireThat(outgoing.length <= 1 || outgoing.every(edge => edge.fallback || edge.condition), '多出口节点不能使用无条件连线。');
+    const rules = outgoing.flatMap(edge => edge.condition ? [edge.condition] : []);
+    const manual = rules.filter(rule => rule.fieldId === 'action');
+    if (manual.length) {
+      requireThat(manual.length === outgoing.length, `「${node.title}」使用办理按钮时，每条出口都要配置为办理按钮。`);
+      requireThat(manual.every(rule => rule.value) && new Set(manual.map(rule => rule.value)).size === manual.length,
+        `「${node.title}」的办理选项不能留空或重复。`);
+    } else if (rules.length) {
+      requireThat(outgoing.some(edge => edge.fallback), '表单条件节点需要默认去向。');
+      const fieldId = rules[0].fieldId;
+      requireThat(rules.every(rule => rule.fieldId === fieldId), `「${node.title}」的表单分支应使用同一个字段。`);
+      const portable = bindings.find(binding => binding.nodeId === node.id)?.schema.fields.find(field => field.key === fieldId);
+      const choices = portable?.type === 'select' || portable?.type === 'radio' ? portable.options?.map(choice => choice.value)
+        : form?.fields.find(field => field.id === fieldId)?.options.map(choice => choice.id);
+      requireThat(['', ...(choices ?? [])].every(value => rules.filter(rule => matchesCondition(rule, value)).length <= 1),
+        `「${node.title}」的表单分支条件重叠。`);
+    }
   });
 
-  const reached = new Set<string>();
-  const visit = (key: string) => {
-    if (reached.has(key)) return;
-    reached.add(key);
-    transitions.filter(edge => edge.from === key).forEach(edge => visit(edge.to));
-  };
-  visit(starts[0].id);
+  const reached = forwardReach(starts[0].id, transitions);
+  for (const edge of transitions) {
+    if (edge.rework && map.get(edge.to)?.kind === 'group') {
+      requireThat(reached.has(edge.to) && !forwardReach(starts[0].id, transitions, edge.to).has(edge.from),
+        `「${edge.title}」须退回办理此节点之前已完成的并行组。`);
+    }
+  }
   requireThat(nodes.every(node => node.kind === 'lane' || reached.has(node.id))
     && nodes.some(node => node.kind === 'end' && reached.has(node.id)), '存在不可达节点或缺少可达的结束节点。');
   const stack = new Set<string>();
@@ -288,11 +320,15 @@ export function collectValues(definition: Definition, node: Node, input: unknown
 
 export function chooseRoute(definition: Definition, nodeId: string, values: Record<string, string>) {
   const outgoing = definition.transitions.filter(edge => edge.from === nodeId);
+  const manual = outgoing.filter(edge => edge.condition?.fieldId === 'action');
+  if (manual.length > 0) {
+    if (!values.action) return undefined;
+    const selected = manual.filter(edge => edge.condition?.value === values.action);
+    return selected.length === 1 ? selected[0] : undefined;
+  }
   return outgoing.find(edge => {
     if (edge.fallback) return false;
     if (!edge.condition) return true;
-    const { fieldId, operator, value } = edge.condition;
-    const actual = values[fieldId] ?? '';
-    return operator === 'empty' ? !actual : !!actual && (operator === 'equals' ? actual === value : actual !== value);
+    return matchesCondition(edge.condition, values[edge.condition.fieldId] ?? '');
   }) ?? outgoing.find(edge => edge.fallback);
 }
