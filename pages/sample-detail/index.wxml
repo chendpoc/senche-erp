@@ -437,6 +437,26 @@
         bindtap="remove"
       >归档样品档案</view>
     </block>
+    <block wx:elif="{{tab === 'progress'}}">
+      <workflow-task
+        id="published-workflow-task"
+        wx:if="{{flowRuntime.tasks.length}}"
+        runtime="{{flowRuntime}}"
+        busy="{{flowBusy}}"
+        error="{{flowError}}"
+        bind:submit="submitWorkflowTask"
+      />
+      <t-button
+        wx:if="{{flowError}}"
+        variant="outline"
+        size="small"
+        bind:tap="refreshWorkflow"
+      >刷新办理状态</t-button>
+      <sample-timeline
+        progress="{{flowProgress}}"
+        loading="{{flowPending}}"
+      />
+    </block>
     <block wx:elif="{{tab === 'logistics' && sample.logisticsVisible}}">
       <view class="panel shipping-summary">
         <view class="row between">

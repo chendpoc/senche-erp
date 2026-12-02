@@ -1,0 +1,5 @@
+.workflow-task { margin-top: 18rpx; padding: 20rpx; background: var(--td-bg-color-container, #fff); border-radius: 14rpx; }
+.workflow-task-title { margin-bottom: 14rpx; font-size: 29rpx; font-weight: 650; }
+.workflow-action, .workflow-error { margin-block: 12rpx; }
+.workflow-reopen { display: flex; gap: 8rpx; align-items: center; padding-block: 6rpx; }
+.workflow-error { color: var(--td-error-color, #ab382b); font-size: 25rpx; }

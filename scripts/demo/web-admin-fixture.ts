@@ -2,7 +2,7 @@
 const { createHandler, emptyWarehouse, APP_ID } = require('../../cloudfunctions/sencheWarehouse/handler');
 const { randomBytes } = require('node:crypto');
 const fixtureAdmin = 'fixture-admin-openid-0000001';
-async function webFixture(exportService: unknown) {
+async function webFixture(exportService: unknown, workflow?: unknown) {
   let document = { revision: 0, bootstrapOpenId: fixtureAdmin, bootstrapName: '演示管理员', payload: '' };
   const journal = new Map();
   const phoneSecret = randomBytes(32).toString('hex');
@@ -26,6 +26,7 @@ async function webFixture(exportService: unknown) {
     phoneSecret,
     getPhoneNumber: async (code: string) => ({ countryCode: '86', purePhoneNumber: phones[code] }),
     exportService,
+    workflow,
     exportJournal: {
       read: async (k: string) => journal.get(k),
       insert: async (k: string, r: unknown) => {

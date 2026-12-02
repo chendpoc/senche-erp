@@ -150,6 +150,9 @@ const exportDir = join(packageDir, 'export');
 execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.export-package.json'), '--outDir', exportDir,
 ], { stdio: 'inherit' });
+execFileSync(process.execPath, [
+  tsc, '-p', join(root, 'tools', 'tsconfig.workflow-package.json'), '--outDir', packageDir,
+], { stdio: 'inherit' });
 const toolsRequire = createRequire(join(root, 'tools', 'package.json'));
 cpSync(toolsRequire.resolve('exceljs/dist/exceljs.min.js'), join(exportDir, 'exceljs.cjs'));
 cpSync(toolsRequire.resolve('re2js'), join(exportDir, 're2.cjs'));
@@ -158,6 +161,10 @@ for (const library of ['exceljs', 're2js']) {
 }
 const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
 const exportPackage = resolveFromIndex('./export');
+if (typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/service').createWorkflowService !== 'function' ||
+    typeof resolveFromIndex('./utils/form-schema').parseSchema !== 'function') {
+  fail('部署包中缺少工作流或共享表单协议。');
+}
 const exportDependencies = createRequire(join(exportDir, 'index.js'));
 if (typeof exportPackage.run !== 'function' ||
     typeof exportDependencies('./exceljs.cjs').Workbook !== 'function' ||

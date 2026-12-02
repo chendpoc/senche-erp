@@ -18,9 +18,11 @@ function configuredTarget(env = process.env) {
 const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT } = configuredTarget();
 const ADMIN_URL = 'https://senche.space/mini';
 const PHONE_ADMIN_ACTIONS = new Set(['listPhoneAllowlist', 'grantPhoneAccess', 'revokePhoneAccess']);
+const WORKFLOW_ACTIONS = new Set(['workflow.getDraft', 'workflow.saveDraft', 'workflow.publish',
+  'workflow.start', 'workflow.getInstance', 'workflow.getProgress', 'workflow.getRuntime', 'workflow.complete']);
 const WEB_ACTIONS = new Set([...PHONE_ADMIN_ACTIONS, 'webDemoLogin', 'webLogin', 'webLogout', 'getMembershipAdmin', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'addUser', 'getSnapshot', 'getSample', 'saveSample', 'deleteSample',
-  'getCreateRequestResult', 'sealCreateRequest', 'previewSampleExport', 'exportSamplesXlsx']);
+  'getCreateRequestResult', 'sealCreateRequest', 'previewSampleExport', 'exportSamplesXlsx', ...WORKFLOW_ACTIONS]);
 const webDenied = () => ({ ok: false, code: 'WEB_SESSION', message: '网页登录已失效，请在小程序成员管理重新领取登录码' });
 const CREATE_READ = 'getCreateRequestResult';
 const CREATE_SEAL = 'sealCreateRequest';
@@ -372,7 +374,7 @@ function actualTarget(context) {
 
 function createHandler({ read, commit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
   imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
-  tracking = null, http = null, quotaStore = null, exportService = null, exportJournal = null,
+  tracking = null, http = null, quotaStore = null, exportService = null, exportJournal = null, workflow = null,
   report = () => {}, target = actualTarget, env = process.env }) {
   if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
   const workspaceId = demoRelease
@@ -504,7 +506,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     }
     if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
     const stagingPhoto = action === PHOTO_RESERVE || action === PHOTO_FINALIZE;
-    if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action)
+    if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action) && !WORKFLOW_ACTIONS.has(action)
       && !(web && (demoLogin || ['webLogin', 'webLogout'].includes(action) || PHONE_ADMIN_ACTIONS.has(action))) && !(webEnabled && action === 'issueWebLogin' && !web)
       && action !== 'uploadImage' && action !== 'uploadSampleSheet' && !stagingPhoto) || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
@@ -529,7 +531,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库，请联系管理员' };
         }
         // 引导账号也不能借新 action 隐式初始化：未配置就是 SETUP，不建 payload、不推 revision
-        if (initial && (action === CREATE_READ || action === CREATE_SEAL || action === CREATE_REVIEW)) {
+        if (initial && (action === CREATE_READ || action === CREATE_SEAL || action === CREATE_REVIEW || WORKFLOW_ACTIONS.has(action))) {
           return { ok: false, code: 'SETUP', message: '仓库尚未配置，请联系管理员' };
         }
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
@@ -607,6 +609,20 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         if (denied) return denied;
         data.state.userId = userId;
         validateState(data.state);
+        if (WORKFLOW_ACTIONS.has(action)) {
+          const isAdmin = member?.role === 'admin';
+          const isProgress = action === 'workflow.getProgress' || action === 'workflow.getRuntime';
+          const design = action === 'workflow.getDraft' || action === 'workflow.saveDraft' || action === 'workflow.publish';
+          if (design && !web) return { ok: false, code: 'WORKFLOW_ACCESS', message: '请在 Web 工作台设计和发布流程。' };
+          if (demo || (!isAdmin && !isProgress)) return { ok: false, code: 'WORKFLOW_ACCESS', message: '当前成员没有流程办理权限。' };
+          if (!workflow) return { ok: false, code: 'WORKFLOW_SETUP', message: '流程服务尚未开通。' };
+          if (args.length > 1) return { ok: false, code: 'ACTION', message: '流程参数无效。' };
+          return workflow(action, args[0], {
+            workspaceId, actorId: userId, isAdmin,
+            sampleIds: new Set(data.state.samples.filter(sample => !sample.deleted && (isAdmin || sample.submitterId === userId))
+              .map(sample => sample.id)),
+          });
+        }
         if (web && PHONE_ADMIN_ACTIONS.has(action)) {
           const service = web.phoneAllowlist;
           if (action === 'listPhoneAllowlist') return { ok: true, data: service.listPhoneAllowlist(data) };

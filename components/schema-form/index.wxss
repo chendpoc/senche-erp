@@ -1,0 +1,13 @@
+.schema-form { background: var(--td-bg-color-container, #fff); border: 1px solid #d8e4dd; border-radius: 16rpx; padding: 28rpx; color: var(--td-text-color-primary, #202633); }
+.schema-title { font-size: 36rpx; font-weight: 700; margin-bottom: 12rpx; }
+.schema-description { font-size: 26rpx; color: #506b60; margin-bottom: 20rpx; }
+.schema-field { margin-top: 24rpx; }
+.schema-label { font-size: 28rpx; font-weight: 600; margin-bottom: 10rpx; }
+.schema-control { display: block; border: 1px solid var(--td-component-border, #dcdfe6); border-radius: 10rpx; overflow: hidden; }
+.schema-error, .schema-required { color: #9e4233; }
+.schema-error { margin-top: 10rpx; font-size: 24rpx; }
+.schema-file, .schema-row-head { display: flex; align-items: center; gap: 10rpx; }
+.schema-filename { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 24rpx; }
+.schema-row { border: 1px solid #d8e4dd; border-radius: 10rpx; padding: 16rpx; margin-bottom: 12rpx; }
+.schema-row-head { justify-content: space-between; color: #46685b; font-size: 24rpx; }
+.schema-submit { display: block; margin-top: 28rpx; }

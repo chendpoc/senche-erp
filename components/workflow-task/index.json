@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "usingComponents": {
+    "schema-form": "/components/schema-form/index",
+    "t-button": "tdesign-miniprogram/button/button",
+    "t-cell": "tdesign-miniprogram/cell/cell",
+    "t-textarea": "tdesign-miniprogram/textarea/textarea"
+  }
+}

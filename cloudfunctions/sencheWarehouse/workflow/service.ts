@@ -1,0 +1,259 @@
+import { createHash } from 'node:crypto';
+import { chooseRoute, collectValues, id, nodeActions, nodeForm, object, parseDefinition, requireThat, runtimeValues, text, validatePublished, WorkflowError } from './definition.ts';
+import type { Definition } from './definition.ts';
+import type { BusinessValues } from '../../../utils/form-schema.ts';
+
+const api = ['getDraft', 'saveDraft', 'publish', 'getInstance', 'getRuntime', 'getProgress', 'start', 'complete'] as const;
+type Operation = typeof api[number];
+type Receipt = { requestId: string; digest: string; revision: number };
+type Template = {
+  draft: Definition | null;
+  published: { version: number; definition: Definition; actorId: string; at: string } | null;
+};
+type Instance = {
+  sampleId: string;
+  definition: Definition;
+  templateVersion: number;
+  currentNodeId: string;
+  status: 'active' | 'finished';
+  completed: Record<string, string[]>;
+  sampleFields: Record<string, string>;
+  events: {
+    actorId: string; at: string; nodeId: string; target: string; taskId?: string;
+    transitionId?: string; reason?: string; reopened?: string[]; action?: string;
+    fields: BusinessValues; writes: Record<string, string>;
+  }[];
+};
+type Entry<T> = { revision: number; state: T; receipts: Receipt[] };
+export type Document = Entry<Template | Instance>;
+export interface WorkflowStore {
+  read(key: string): Promise<Document | null>;
+  insert(key: string, record: Document): Promise<boolean>;
+  update(key: string, expectedRevision: number, record: Document): Promise<boolean>;
+}
+export type Context = { workspaceId: string; actorId: string; isAdmin: boolean; sampleIds: ReadonlySet<string> };
+
+const blankTemplate = (): Template => ({ draft: null, published: null });
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const keyFor = (context: Context, sampleId?: string) =>
+  digest(JSON.stringify([context.workspaceId, sampleId === undefined ? 'template' : 'instance', sampleId ?? '']));
+const stamp = () => new Date().toISOString();
+
+function ordered(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(ordered);
+  if (value && typeof value === 'object') {
+    const input = object(value);
+    return Object.fromEntries(Object.keys(input).sort().map(key => [key, ordered(input[key])]));
+  }
+  return value;
+}
+
+function revision(value: unknown) {
+  requireThat(typeof value === 'number' && Number.isSafeInteger(value) && value >= 0, '缺少预期版本。');
+  return value;
+}
+
+function currentState<T extends Template | Instance>(existing: Document | null): Entry<T> | null {
+  if (!existing) return null;
+  return existing as Entry<T>;
+}
+
+async function commit<T extends Template | Instance>(store: WorkflowStore, key: string, record: Entry<T> | null,
+  state: T, operation: Receipt) {
+  const next = { revision: operation.revision, state, receipts: [...(record?.receipts ?? []), operation] };
+  requireThat(Buffer.byteLength(JSON.stringify(next)) <= 240 * 1024, '工作流记录达到容量限制。', 'WORKFLOW_CAPACITY');
+  const ok = record ? await store.update(key, record.revision, next) : await store.insert(key, next);
+  if (!ok) {
+    const current = await store.read(key);
+    const replay = findReceipt(current, operation.requestId, operation.digest);
+    requireThat(replay, '流程已更新，请刷新后重试。', 'WORKFLOW_CONFLICT');
+    return { revision: replay.revision, replayed: true };
+  }
+  return { revision: next.revision, replayed: false };
+}
+
+function findReceipt(record: Document | null, requestId: string, fingerprint: string) {
+  const replay = record?.receipts.find(item => item.requestId === requestId);
+  requireThat(!replay || replay.digest === fingerprint, '操作编号已被其他内容使用。', 'WORKFLOW_CONFLICT');
+  return replay;
+}
+
+function templateView(record: Entry<Template> | null) {
+  return { revision: record?.revision ?? 0, draft: record?.state.draft ?? null, publishedVersion: record?.state.published?.version ?? 0 };
+}
+
+function instanceView(record: Entry<Instance>) {
+  const { state, revision } = record;
+  const nodes = state.definition.nodes;
+  const current = nodes.find(node => node.id === state.currentNodeId);
+  const taskIds = nodes.filter(node => node.parentId === current?.id).map(node => node.id);
+  const done = state.completed[state.currentNodeId] ?? [];
+  return {
+    revision, sampleId: state.sampleId, templateVersion: state.templateVersion, status: state.status,
+    definition: state.definition, currentNodeId: state.currentNodeId, pendingTasks: taskIds.filter(task => !done.includes(task)),
+    sampleFields: state.sampleFields, events: state.events,
+  };
+}
+
+function progressView(state: Instance) {
+  const attended = new Set(state.events.map((event) => event.nodeId));
+  const taken = new Set(state.events.flatMap((event) => event.transitionId ? [event.transitionId] : []));
+  const nodes = state.definition.nodes.map((node) => {
+    const current = state.currentNodeId === (node.parentId || node.id);
+    const visited = node.parentId ? (state.completed[node.parentId] ?? []).includes(node.id)
+      : attended.has(node.id) || (current && state.status === 'finished');
+    const status = current && state.status === 'active' && (!node.parentId || !visited) ? 'active'
+      : visited ? 'done' : state.status === 'finished' ? 'skipped' : 'waiting';
+    let at = '';
+    if (status === 'done') {
+      for (let index = state.events.length - 1; index >= 0; index -= 1) {
+        const event = state.events[index];
+        if (node.parentId ? event.taskId === node.id : (event.nodeId === node.id && event.target !== node.id)
+          || (current && state.status === 'finished' && event.target === node.id)) {
+          at = event.at;
+          break;
+        }
+      }
+    }
+    return { id: node.id, title: node.title, kind: node.kind, parentId: node.parentId ?? '', status,
+      at };
+  });
+  return { templateVersion: state.templateVersion, nodes, transitions: state.definition.transitions.map((transition) => ({
+    from: transition.from, to: transition.to, rework: Boolean(transition.rework), taken: taken.has(transition.id),
+  })) };
+}
+
+function runtimeView(instance: Entry<Instance>, isAdmin: boolean) {
+  const { state, revision } = instance;
+  const progress = progressView(state);
+  const node = state.definition.nodes.find(item => item.id === state.currentNodeId);
+  const tasks = node && isAdmin && state.status === 'active' ? (node.kind === 'group'
+    ? state.definition.nodes.filter(item => item.parentId === node.id && !state.completed[node.id]?.includes(item.id))
+    : [node]) : [];
+  const actions = (node ? nodeActions(state.definition, node.id) : []).map(({ edge, value }) => {
+    const reopenTasks = edge.rework
+      ? state.definition.nodes.filter(item => item.parentId === edge.to && state.completed[edge.to]?.includes(item.id))
+        .map(item => ({ id: item.id, title: item.title }))
+      : [];
+    return { value, title: edge.title, rework: Boolean(edge.rework), reopenTasks };
+  });
+  return { ...progress, revision, status: state.status, currentNodeId: state.currentNodeId,
+    tasks: tasks.map(task => ({ id: task.id, title: task.title,
+      ...(task.parentId ? { taskId: task.id } : {}), form: nodeForm(state.definition, task), actions })) };
+}
+
+function complete(state: Instance, input: Record<string, unknown>, actorId: string) {
+  requireThat(state.status === 'active', '该流程已结束。', 'WORKFLOW_CONFLICT');
+  const node = state.definition.nodes.find(entry => entry.id === state.currentNodeId);
+  requireThat(node && id(input.nodeId) === node.id, '当前节点已变化。', 'WORKFLOW_CONFLICT');
+  const isGroup = node.kind === 'group';
+  const taskId = isGroup ? id(input.taskId) : undefined;
+  requireThat(isGroup || input.taskId === undefined, '当前节点没有并行任务。');
+  const task = isGroup ? state.definition.nodes.find(entry => entry.id === taskId && entry.parentId === node.id) : node;
+  requireThat(task, '无法办理该并行任务。');
+  const siblings = state.definition.nodes.filter(entry => entry.parentId === node.id);
+  const previous = state.completed[node.id] ?? [];
+  requireThat(!taskId || !previous.includes(taskId), '任务已办结。', 'WORKFLOW_CONFLICT');
+  const collected = collectValues(state.definition, task, input.runtime === true ? runtimeValues(state.definition, task, input) : input.values ?? {});
+  const done = taskId ? [...previous, taskId] : [];
+  const waiting = isGroup && siblings.some(sibling => !done.includes(sibling.id));
+  const route = waiting ? null : chooseRoute(state.definition, node.id, collected.values);
+  requireThat(waiting || route, '没有可匹配的分支。');
+  const target = route ? state.definition.nodes.find(item => item.id === route.to) : node;
+  requireThat(target, '分支目标节点不存在。');
+  const completed = { ...state.completed };
+  if (isGroup) completed[node.id] = done;
+  let reopened: string[] | undefined;
+  const reason = route?.rework ? text(input.reason, 240) : undefined;
+  if (target.kind === 'group' && route) {
+    if (route.rework) {
+      requireThat(Array.isArray(input.reopenTaskIds) && input.reopenTaskIds.length > 0 && input.reopenTaskIds.length <= 24, '请选择需要退回的子任务。');
+      reopened = input.reopenTaskIds.map(id);
+      const old = completed[target.id] ?? [];
+      requireThat(new Set(reopened).size === reopened.length && reopened.every(entry => old.includes(entry)), '只能退回已完成的对应子任务。');
+      completed[target.id] = old.filter(entry => !reopened?.includes(entry));
+    } else completed[target.id] = [];
+  }
+  const event: Instance['events'][number] = {
+    actorId, at: stamp(), nodeId: node.id, target: target.id,
+    ...(taskId ? { taskId } : {}),
+    ...(route ? { transitionId: route.id } : {}),
+    ...(reason ? { reason } : {}),
+    ...(reopened ? { reopened } : {}),
+    ...(collected.values.action ? { action: collected.values.action } : {}),
+    fields: collected.records, writes: collected.writes,
+  };
+  return {
+    ...state, completed, currentNodeId: target.id, status: target.kind === 'end' ? 'finished' as const : 'active' as const,
+    sampleFields: { ...state.sampleFields, ...collected.writes }, events: [...state.events, event],
+  };
+}
+
+export function createWorkflowService(store: WorkflowStore) {
+  return async (name: string, argument: unknown, context: Context) => {
+    try {
+      requireThat(name.startsWith('workflow.'), '未知流程操作。');
+      const action = api.find(item => item === name.slice('workflow.'.length)) as Operation | undefined;
+      requireThat(action, '未知流程操作。');
+      requireThat(action === 'getProgress' || action === 'getRuntime' || context.isAdmin, '当前成员没有流程办理权限。', 'WORKFLOW_ACCESS');
+      const input = object(argument ?? {});
+      const isTemplate = action === 'getDraft' || action === 'saveDraft' || action === 'publish';
+      const sampleId = isTemplate ? undefined : id(input.sampleId);
+      requireThat(!sampleId || context.sampleIds.has(sampleId), '样品不存在、已归档或无访问权限。', 'WORKFLOW_ACCESS');
+      const key = keyFor(context, sampleId);
+      const record = await store.read(key);
+      const template = isTemplate ? currentState<Template>(record) : null;
+      const instance = isTemplate ? null : currentState<Instance>(record);
+      if (action === 'getDraft') return { ok: true, data: templateView(template) };
+      if (action === 'getProgress') return { ok: true, data: instance ? progressView(instance.state) : null };
+      if (action === 'getRuntime') return { ok: true, data: instance ? runtimeView(instance, context.isAdmin) : null };
+      if (action === 'getInstance') return { ok: true, data: instance ? instanceView(instance) : null };
+
+      const requestId = id(input.requestId);
+      requireThat(requestId.length >= 16, '操作编号无效。');
+      const fingerprint = digest(JSON.stringify(ordered([context.actorId, action, input])));
+      const replay = findReceipt(record, requestId, fingerprint);
+      if (replay) return { ok: true, data: { revision: replay.revision, replayed: true } };
+      const previousRevision = record?.revision ?? 0;
+      requireThat(action === 'start' ? !record : revision(input.expectedRevision) === previousRevision, '流程已更新，请刷新后重试。', 'WORKFLOW_CONFLICT');
+      const receipt = { requestId, digest: fingerprint, revision: previousRevision + 1 };
+
+      if (action === 'saveDraft') {
+        const state = { ...(template?.state ?? blankTemplate()), draft: parseDefinition(input.draft) };
+        return { ok: true, data: await commit(store, key, template, state, receipt) };
+      }
+      if (action === 'publish') {
+        const current = template?.state;
+        const definition = input.definition === undefined ? current?.draft : parseDefinition(input.definition);
+        requireThat(definition, '请先保存草稿。');
+        validatePublished(definition);
+        const version = (current?.published?.version ?? 0) + 1;
+        const state = { ...(current ?? blankTemplate()), published: {
+          version, definition, actorId: context.actorId, at: stamp(),
+        } };
+        const saved = await commit(store, key, template, state, receipt);
+        return { ok: true, data: { ...saved, publishedVersion: version } };
+      }
+      if (action === 'start') {
+        const published = currentState<Template>(await store.read(keyFor(context)))?.state.published;
+        requireThat(published && sampleId, '请先发布流程模板。');
+        requireThat(input.templateVersion === published.version, '流程模板已更新，请刷新后重试。', 'WORKFLOW_CONFLICT');
+        const start = published.definition.nodes.find(node => node.kind === 'start');
+        requireThat(start, '发布模板缺少开始节点。');
+        const state: Instance = {
+          sampleId, definition: published.definition, templateVersion: published.version, currentNodeId: start.id,
+          status: 'active', completed: {}, sampleFields: {}, events: [
+            { actorId: context.actorId, at: stamp(), nodeId: start.id, target: start.id, fields: {}, writes: {} },
+          ],
+        };
+        return { ok: true, data: await commit(store, key, null, state, receipt) };
+      }
+      requireThat(instance, '该样品还没有启动流程。');
+      const next = complete(instance.state, input, context.actorId);
+      return { ok: true, data: await commit(store, key, instance, next, receipt) };
+    } catch (error) {
+      if (error instanceof WorkflowError) return { ok: false, code: error.code, message: error.message };
+      return { ok: false, code: 'WORKFLOW_STORAGE', message: '暂时无法访问流程存储，请稍后重试。' };
+    }
+  };
+}

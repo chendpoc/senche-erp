@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.tracking-package.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "rootDir": "..",
+    "outDir": "../build/tracking-function"
+  },
+  "include": ["../cloudfunctions/sencheWarehouse/workflow/**/*.ts"]
+}

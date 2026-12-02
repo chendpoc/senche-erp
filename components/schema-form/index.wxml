@@ -1,0 +1,198 @@
+<template name="control">
+  <view class="schema-field">
+    <view class="schema-label">{{field.label}}<text
+        wx:if="{{field.required}}"
+        class="schema-required"
+      > *</text></view>
+    <t-textarea
+      wx:if="{{field.type === 'textarea'}}"
+      class="schema-control"
+      disabled="{{disabled}}"
+      value="{{field.value}}"
+      placeholder="{{field.placeholder || '请输入'}}"
+      maxlength="{{-1}}"
+      autosize
+      bordered
+      indicator="{{false}}"
+      data-index="{{field.index}}"
+      data-row-index="{{field.rowIndex}}"
+      data-column-index="{{field.columnIndex}}"
+      bind:change="changeValue"
+    />
+    <t-input
+      wx:elif="{{field.type === 'text' || field.type === 'number'}}"
+      class="schema-control"
+      disabled="{{disabled}}"
+      type="{{field.keyboard}}"
+      value="{{field.value}}"
+      placeholder="{{field.placeholder || '请输入'}}"
+      maxlength="{{-1}}"
+      borderless
+      data-index="{{field.index}}"
+      data-row-index="{{field.rowIndex}}"
+      data-column-index="{{field.columnIndex}}"
+      bind:change="changeValue"
+    />
+    <picker
+      wx:elif="{{field.type === 'select' || field.type === 'date'}}"
+      mode="{{field.type === 'date' ? 'date' : 'selector'}}"
+      disabled="{{disabled}}"
+      range="{{field.choices}}"
+      range-key="label"
+      value="{{field.type === 'date' ? (field.value || '') : field.pickerIndex}}"
+      data-index="{{field.index}}"
+      data-row-index="{{field.rowIndex}}"
+      data-column-index="{{field.columnIndex}}"
+      bindchange="changeValue"
+    >
+      <t-cell
+        class="schema-control"
+        title="{{(field.type === 'date' ? field.value : field.pickerLabel) || field.placeholder || '请选择'}}"
+        bordered="{{false}}"
+        arrow
+      />
+    </picker>
+    <t-radio-group
+      wx:elif="{{field.type === 'radio'}}"
+      class="schema-control"
+      disabled="{{disabled}}"
+      value="{{field.value}}"
+      options="{{field.options}}"
+      borderless
+      data-index="{{field.index}}"
+      data-row-index="{{field.rowIndex}}"
+      data-column-index="{{field.columnIndex}}"
+      bind:change="changeValue"
+    />
+    <t-checkbox-group
+      wx:elif="{{field.type === 'checkbox'}}"
+      class="schema-control"
+      disabled="{{disabled}}"
+      value="{{field.value}}"
+      options="{{field.options}}"
+      borderless
+      data-index="{{field.index}}"
+      data-row-index="{{field.rowIndex}}"
+      data-column-index="{{field.columnIndex}}"
+      bind:change="changeValue"
+    />
+    <view
+      wx:elif="{{field.type === 'file'}}"
+      class="schema-file"
+    >
+      <t-button
+        size="small"
+        variant="outline"
+        theme="primary"
+        data-index="{{field.index}}"
+        data-row-index="{{field.rowIndex}}"
+        data-column-index="{{field.columnIndex}}"
+        bind:tap="chooseFile"
+      >{{field.value ? '更换' : '选择文件'}}</t-button>
+      <text
+        wx:if="{{field.value}}"
+        class="schema-filename"
+      >{{field.value.name}}</text>
+      <t-button
+        wx:if="{{field.value}}"
+        size="small"
+        variant="text"
+        data-index="{{field.index}}"
+        data-row-index="{{field.rowIndex}}"
+        data-column-index="{{field.columnIndex}}"
+        bind:tap="clearFile"
+      >移除</t-button>
+    </view>
+    <view
+      wx:if="{{field.error}}"
+      class="schema-error"
+    >{{field.error}}</view>
+  </view>
+</template>
+
+<view
+  wx:if="{{title}}"
+  class="schema-form"
+>
+  <view class="schema-title">{{title}}</view>
+  <view
+    wx:if="{{description}}"
+    class="schema-description"
+  >{{description}}</view>
+  <block
+    wx:for="{{fields}}"
+    wx:key="id"
+    wx:for-item="field"
+  >
+    <template
+      wx:if="{{field.type !== 'repeat'}}"
+      is="control"
+      data="{{field: field, disabled: disabled}}"
+    />
+    <view
+      wx:else
+      class="schema-field schema-repeat"
+    >
+      <view class="schema-label">{{field.label}}<text
+          wx:if="{{field.required}}"
+          class="schema-required"
+        > *</text></view>
+      <view
+        wx:for="{{field.rows}}"
+        wx:for-item="row"
+        wx:for-index="rowIndex"
+        wx:key="id"
+        class="schema-row"
+      >
+        <view class="schema-row-head"><text>第 {{rowIndex + 1}} 行</text>
+          <t-button
+            size="small"
+            variant="outline"
+            theme="primary"
+            data-index="{{field.index}}"
+            data-row-index="{{rowIndex}}"
+            bind:tap="removeRow"
+          >移除</t-button></view>
+        <template
+          wx:for="{{row.fields}}"
+          wx:for-item="column"
+          wx:key="id"
+          is="control"
+          data="{{field: column, disabled: disabled}}"
+        />
+      </view>
+      <t-button
+        size="small"
+        variant="outline"
+        theme="primary"
+        data-index="{{field.index}}"
+        disabled="{{disabled || field.rows.length >= 20}}"
+        bind:tap="addRow"
+      >添加一行</t-button>
+      <view
+        wx:if="{{field.error}}"
+        class="schema-error"
+      >{{field.error}}</view>
+    </view>
+  </block>
+  <view
+    wx:if="{{error}}"
+    class="schema-error"
+  >{{error}}</view>
+  <t-button
+    wx:if="{{fields.length}}"
+    class="schema-submit"
+    block
+    theme="primary"
+    disabled="{{disabled}}"
+    bind:tap="submit"
+  >{{submitLabel}}</t-button>
+  <view
+    wx:else
+    class="schema-description"
+  >表单暂无字段。</view>
+</view>
+<view
+  wx:elif="{{error}}"
+  class="schema-error"
+>{{error}}</view>
