@@ -3,5 +3,5 @@
   "version": "1.0.0",
   "private": true,
   "main": "index.js",
-  "dependencies": { "wx-server-sdk": "3.0.2" }
+  "dependencies": { "cos-nodejs-sdk-v5": "2.15.4", "wx-server-sdk": "3.0.2" }
 }
