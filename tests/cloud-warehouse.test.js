@@ -83,6 +83,22 @@ async function seed(quantity = 5, requestId = 'create-receipt-0001') {
   return { h, sample };
 }
 
+test('warehouse presentation mode defaults off and only administrators can change it for all members', async () => {
+  const { h } = await seed();
+  const readMode = async () => (await h.run(buyer, 'getSnapshot')).presentationMode;
+  assert.equal(await readMode(), false);
+  assert.equal((await h.raw(buyer, 'setPresentationMode', [true])).ok, false);
+  assert.equal((await h.raw(admin, 'setPresentationMode', ['true'])).ok, false);
+  assert.equal(await readMode(), false);
+  await h.run(admin, 'setPresentationMode', true);
+  await h.run(admin, 'setPresentationMode', true);
+  assert.equal(await readMode(), true);
+  assert.equal((await h.raw(buyer, 'setPresentationMode', [false])).ok, false);
+  assert.equal(await readMode(), true);
+  await h.run(admin, 'setPresentationMode', false);
+  assert.equal(await readMode(), false);
+});
+
 test('cloud bootstrap, native identity, shared receipt and membership revocation', async () => {
   const h = harness();
   assert.equal((await h.raw(unknown, 'getSnapshot')).code, 'PHONE_REQUIRED');

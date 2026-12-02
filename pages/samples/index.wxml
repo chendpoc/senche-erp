@@ -74,6 +74,10 @@
     >重新连接</t-button>
   </view>
   <block wx:else>
+    <view
+      wx:if="{{presentationMode}}"
+      class="hint"
+    >演示模式已开启</view>
     <block wx:if="{{tab === 'library'}}">
       <view
         wx:if="{{user.role === 'admin'}}"
@@ -516,6 +520,18 @@
           name="chevron-right"
           size="24"
         />
+      </view>
+      <view
+        wx:if="{{user.role === 'admin'}}"
+        class="panel menu-row"
+      >
+        <text class="grow">演示模式</text>
+        <button
+          size="mini"
+          disabled="{{savingPresentationMode}}"
+          loading="{{savingPresentationMode}}"
+          bind:tap="togglePresentationMode"
+        >{{presentationMode ? '关闭演示模式' : '开启演示模式'}}</button>
       </view>
       <view class="section-title">日常管理</view>
       <view class="panel">

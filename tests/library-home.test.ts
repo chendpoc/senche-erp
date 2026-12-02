@@ -58,7 +58,7 @@ require('../pages/samples/index.ts');
 
 function screen(role: string, tab = 'library') {
   return visibleTags(home, {
-    ...definition.data, user: { id: 'user', name: '测试员', role }, tab, loading: false,
+    ...definition.data, user: { id: 'user', name: '测试员', role }, tab, loading: false, isCloud: true,
     filtered: [sample], styleRows: [{ id: 'type', count: 1 }], expandedType: 'type', expandedBatches: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
   });
 }
@@ -82,6 +82,7 @@ for (const role of ['admin', 'buyer']) {
     for (const action of ['receive', 'showLogs', 'toggleHistory']) assert.equal(bound(tags, action), role === 'admin', action);
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.ok(!bound(tags, action), action);
     assert.ok(!bound(tags, 'findCode'), 'inventory overview must stay off the library home');
+    assert.equal(bound(screen(role, 'profile'), 'togglePresentationMode'), role === 'admin');
     const workbench = screen(role, 'workbench');
     assert.ok(bound(workbench, 'findCode'), 'inventory overview is reachable in the workbench');
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.equal(bound(workbench, action), role === 'admin', action);
