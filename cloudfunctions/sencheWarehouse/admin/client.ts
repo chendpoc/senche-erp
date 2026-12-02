@@ -120,6 +120,11 @@ const statusNames = [
   { id: 'pending', name: '待寄出' },
   { id: 'transit', name: '运输中' },
   { id: 'stored', name: '核收结算' },
+  { id: 'onsiteAll', name: '全部现场批次' },
+  { id: 'awaitingReceipt', name: '待管理员收样' },
+  { id: 'awaitingStock', name: '已收样，未入库' },
+  { id: 'needsReview', name: '待核对' },
+  { id: 'stocked', name: '现场已入库' },
 ];
 const roles = [
   { id: 'buyer', name: '买手' },
@@ -141,9 +146,14 @@ let revision = 0,
 type ReleaseNode = { id: string; title: string; kind: string; formId: string };
 type ReleaseFile = { version: number; nodes: ReleaseNode[]; portableForms?: { nodeId: string; schema: unknown }[] };
 type ReleaseHead = { revision: number; publishedVersion: number };
+type OnsiteDraft = { draftId: string; draftVersionId: string; nodeCount: number; actionCount: number };
+type OnsiteCatalog = { revision: number; activeReleaseId: string; releases: { releaseId: string; releaseTag: string; publishedAt: string }[] };
 let releaseHead: ReleaseHead | undefined;
 let releaseFile: ReleaseFile | undefined;
 let releaseAttempt: { fingerprint: string; requestId: string } | undefined;
+let onsiteDraft: OnsiteDraft | undefined;
+let onsitePublishAttempt: { fingerprint: string; requestId: string } | undefined;
+let onsiteActivationAttempt: { fingerprint: string; requestId: string } | undefined;
 let confirmedQuery: Record<string, unknown> | null = null;
 const notice = (msg: string) => {
   el('notice').textContent = msg;
@@ -154,6 +164,9 @@ function clearDesk() {
   releaseHead = undefined;
   releaseFile = undefined;
   releaseAttempt = undefined;
+  onsiteDraft = undefined;
+  onsitePublishAttempt = undefined;
+  onsiteActivationAttempt = undefined;
   preview = null;
   confirmedQuery = null;
   editing = undefined;
@@ -182,7 +195,7 @@ async function api<T>(action: string, args: unknown[] = [], rev?: number): Promi
   const result = await response.json();
   if (!result.ok) {
     if (response.status === 401 && action !== 'webLogin' && action !== 'webDemoLogin') clearDesk();
-    throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status });
+    throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status, code: result.code });
   }
   return result.data as T;
 }
@@ -286,9 +299,24 @@ function releaseStatus() {
 }
 
 async function workflowReleasePage() {
-  releaseHead = await api<ReleaseHead>('workflow.getDraft');
-  el('workspace').innerHTML = '<h1>流程发布</h1><section class="panel"><h2>发布配置</h2>' +
-    '<p>当前版本 ' + (releaseHead.publishedVersion || '未发布') + '</p>' +
+  const catalog = await api<OnsiteCatalog>('onsite.listReleases').catch(error => {
+    if (error.code === 'ONSITE_SETUP') return undefined;
+    throw error;
+  });
+  releaseHead = await api<ReleaseHead>('workflow.getDraft').catch(error => {
+    if (catalog && error.code === 'WORKFLOW_SETUP') return undefined;
+    throw error;
+  });
+  const onsitePanel = catalog ? '<section class="panel"><h2>现场流程发布</h2>' +
+    '<label>现场流程 JSON<input type="file" id="onsiteFile" accept=".json,application/json"></label>' +
+    '<p id="onsiteDraftStatus"></p><form id="publishOnsite"><label>版本标签<input name="releaseTag" maxlength="64" required></label>' +
+    '<button type="submit" id="publishOnsiteButton">发布版本</button></form>' +
+    '<p>当前生效版本 ' + escapeText(catalog.releases.find(item => item.releaseId === catalog.activeReleaseId)?.releaseTag || '未启用') + '</p>' +
+    '<form id="activateOnsite" data-revision="' + catalog.revision + '">' +
+    select('releaseId', catalog.releases.map(item => ({ id: item.releaseId, name: item.releaseTag })), '选择发布版本') +
+    '<button type="submit"' + (catalog.releases.length ? '' : ' disabled') + '>用于新建现场批次</button></form></section>' : '';
+  el('workspace').innerHTML = '<h1>流程发布</h1>' + onsitePanel + (releaseHead ?
+    '<section class="panel"><h2>已有流程版本</h2><p>当前版本 ' + (releaseHead.publishedVersion || '未发布') + '</p>' +
     '<label>流程 JSON<input type="file" id="workflowFile" accept=".json,application/json"></label><p id="workflowSource"></p>' +
     '<form id="bindPublishedForm"><label>节点<select id="bindingNode" name="nodeId" required></select></label>' +
     '<label>表单 JSON<input type="file" id="publishedFormFile" accept=".json,application/json" required></label>' +
@@ -296,18 +324,76 @@ async function workflowReleasePage() {
     '<button id="publishWorkflow" type="button" class="primary" data-action="publishWorkflow">发布版本</button></section>' +
     '<section class="panel"><h2>给样品启动流程</h2><form id="startPublishedFlow">' +
     select('sampleId', state!.samples.filter(sample => !sample.deleted).map(sample => ({id: sample.id, name: sample.code + ' · ' + sample.name})), '请选择样品') +
-    '<button type="submit"' + (releaseHead.publishedVersion ? '' : ' disabled') + '>启动当前版本</button></form></section>';
-  el<HTMLInputElement>('workflowFile').addEventListener('change', () => void task(async () => {
-    const raw = await readConfigFile(el<HTMLInputElement>('workflowFile').files?.[0]) as ReleaseFile;
+    '<button type="submit"' + (releaseHead.publishedVersion ? '' : ' disabled') + '>启动当前版本</button></form></section>' : '');
+  if (catalog) {
+    el<HTMLInputElement>('onsiteFile').addEventListener('change', () => {
+      onsiteDraft = undefined;
+      onsitePublishAttempt = undefined;
+      onsiteDraftStatus();
+      void task(async () => {
+        const picker = el<HTMLInputElement>('onsiteFile');
+        const file = picker.files?.[0];
+        const definition = await readConfigFile(file);
+        const draft = await api<OnsiteDraft>('onsite.saveDraft', [{ definition }]);
+        if (picker.files?.[0] === file && picker.isConnected) {
+          onsiteDraft = draft;
+          onsiteDraftStatus();
+        }
+      });
+    });
+    onsiteDraftStatus();
+  }
+  if (!releaseHead) return;
+  el<HTMLInputElement>('workflowFile').addEventListener('change', () => {
+    releaseFile = undefined;
+    releaseAttempt = undefined;
+    releaseStatus();
+    void task(async () => {
+      const picker = el<HTMLInputElement>('workflowFile');
+      const file = picker.files?.[0];
+      const raw = await readConfigFile(file) as ReleaseFile;
     if (raw?.version !== 1 || !Array.isArray(raw.nodes) || raw.nodes.length > 60
       || !raw.nodes.every(node => node && typeof node.id === 'string' && typeof node.title === 'string' && typeof node.kind === 'string')
       || (raw.portableForms !== undefined && (!Array.isArray(raw.portableForms) || raw.portableForms.some(binding =>
         !binding || typeof binding.nodeId !== 'string' || !binding.schema)))) throw new Error('请选择有效的流程 JSON。');
-    releaseFile = raw;
-    releaseAttempt = undefined;
-    releaseStatus();
-  }));
+      if (picker.files?.[0] === file && picker.isConnected) {
+        releaseFile = raw;
+        releaseStatus();
+      }
+    });
+  });
   releaseStatus();
+}
+
+function onsiteDraftStatus() {
+  el('onsiteDraftStatus').textContent = onsiteDraft ? `已核对 ${onsiteDraft.nodeCount} 个节点、${onsiteDraft.actionCount} 个办理动作` : '选择从流程设计导出的现场流程 JSON';
+  el<HTMLButtonElement>('publishOnsiteButton').disabled = !onsiteDraft;
+}
+
+async function publishOnsiteRelease(form: HTMLFormElement) {
+  if (!onsiteDraft) return;
+  const releaseTag = formData(form).releaseTag.trim();
+  if (!confirm(`确认发布 ${releaseTag}？发布后可单独启用。`)) return;
+  const { draftId, draftVersionId } = onsiteDraft;
+  const fingerprint = JSON.stringify([draftId, draftVersionId, releaseTag]);
+  if (onsitePublishAttempt?.fingerprint !== fingerprint) onsitePublishAttempt = { fingerprint, requestId: 'publish-' + crypto.randomUUID() };
+  await api('onsite.publish', [{ draftId, draftVersionId, releaseTag, requestId: onsitePublishAttempt.requestId }]);
+  onsitePublishAttempt = undefined;
+  onsiteDraft = undefined;
+  await workflowReleasePage();
+  notice(`已发布 ${releaseTag}`);
+}
+
+async function activateOnsiteRelease(form: HTMLFormElement) {
+  const { releaseId } = formData(form);
+  if (!releaseId || !confirm('确认把此版本用于后续新建的现场批次？')) return;
+  const expectedRevision = Number(form.dataset.revision);
+  const fingerprint = JSON.stringify([releaseId, expectedRevision]);
+  if (onsiteActivationAttempt?.fingerprint !== fingerprint) onsiteActivationAttempt = { fingerprint, requestId: 'activate-' + crypto.randomUUID() };
+  await api('onsite.activate', [{ releaseId, expectedRevision, requestId: onsiteActivationAttempt.requestId }]);
+  onsiteActivationAttempt = undefined;
+  await workflowReleasePage();
+  notice('已更新新建现场批次使用的版本');
 }
 
 async function readConfigFile(file?: File): Promise<unknown> {
@@ -688,6 +774,8 @@ document.addEventListener('submit', (e) => {
     }
     if (form.id === 'bindPublishedForm') return bindPublishedForm(form);
     if (form.id === 'startPublishedFlow') return startPublishedFlow(form);
+    if (form.id === 'publishOnsite') return publishOnsiteRelease(form);
+    if (form.id === 'activateOnsite') return activateOnsiteRelease(form);
     if (form.id === 'sampleForm') await save();
     if (form.id === 'exportForm') await previewExport();
     if (form.id === 'phoneGrant') {

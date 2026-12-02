@@ -1,7 +1,8 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
-const { mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult } = require('./warehouse');
+const { mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, stripSensitiveResult, onsiteOperationId, onsitePhase } = require('./warehouse');
 const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone, enrollDemoBuyer } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
+const { handleOnsite, bindOnsite, boundCreateResult } = require('./onsite-runtime.ts');
 
 const APP_ID = 'wxdbd4937796c689f8';
 const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
@@ -20,10 +21,12 @@ const ADMIN_URL = 'https://senche.space/mini';
 const PHONE_ADMIN_ACTIONS = new Set(['listPhoneAllowlist', 'grantPhoneAccess', 'revokePhoneAccess']);
 const WORKFLOW_ACTIONS = new Set(['workflow.getDraft', 'workflow.saveDraft', 'workflow.publish',
   'workflow.start', 'workflow.getInstance', 'workflow.getProgress', 'workflow.getRuntime', 'workflow.complete']);
+const ONSITE_ACTIONS = new Set(['onsite.getRuntime', 'onsite.apply', 'onsite.getResult']);
+const ONSITE_MANAGEMENT = new Set(['onsite.listReleases', 'onsite.saveDraft', 'onsite.publish', 'onsite.activate']);
 const WEB_ACTIONS = new Set([...PHONE_ADMIN_ACTIONS, 'webDemoLogin', 'webLogin', 'webLogout', 'getMembershipAdmin', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'addUser', 'getSnapshot', 'getSample', 'saveSample', 'deleteSample',
   'maintainCategory', 'maintainShelf', 'getCreateRequestResult', 'sealCreateRequest', 'previewSampleExport', 'exportSamplesXlsx',
-  ...WORKFLOW_ACTIONS]);
+  ...WORKFLOW_ACTIONS, ...ONSITE_MANAGEMENT]);
 const webDenied = () => ({ ok: false, code: 'WEB_SESSION', message: '网页登录已失效，请在小程序成员管理重新领取登录码' });
 const CREATE_READ = 'getCreateRequestResult';
 const CREATE_SEAL = 'sealCreateRequest';
@@ -376,7 +379,8 @@ function actualTarget(context) {
 
 function createHandler({ read, commit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
   imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
-  tracking = null, http = null, quotaStore = null, exportService = null, exportJournal = null, workflow = null,
+  tracking = null, http = null, quotaStore = null, exportService = null, exportJournal = null, workflow = null, onsite = null,
+  publishOnsite = null,
   report = () => {}, target = actualTarget, env = process.env }) {
   if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
   const workspaceId = demoRelease
@@ -509,6 +513,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     if (action === 'identity' && allowLegacyEnrollment) return { ok: true, data: OPENID };
     const stagingPhoto = action === PHOTO_RESERVE || action === PHOTO_FINALIZE;
     if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action) && !WORKFLOW_ACTIONS.has(action)
+      && !ONSITE_ACTIONS.has(action) && !(web && ONSITE_MANAGEMENT.has(action))
       && !(web && (demoLogin || ['webLogin', 'webLogout'].includes(action) || PHONE_ADMIN_ACTIONS.has(action))) && !(webEnabled && action === 'issueWebLogin' && !web)
       && action !== 'uploadImage' && action !== 'uploadSampleSheet' && !stagingPhoto) || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
@@ -533,7 +538,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           return { ok: false, code: 'MEMBERSHIP', message: '当前微信未加入仓库，请联系管理员' };
         }
         // 引导账号也不能借新 action 隐式初始化：未配置就是 SETUP，不建 payload、不推 revision
-        if (initial && (action === CREATE_READ || action === CREATE_SEAL || action === CREATE_REVIEW || WORKFLOW_ACTIONS.has(action))) {
+        if (initial && (action === CREATE_READ || action === CREATE_SEAL || action === CREATE_REVIEW ||
+            WORKFLOW_ACTIONS.has(action) || ONSITE_ACTIONS.has(action))) {
           return { ok: false, code: 'SETUP', message: '仓库尚未配置，请联系管理员' };
         }
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
@@ -611,12 +617,33 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         if (denied) return denied;
         data.state.userId = userId;
         validateState(data.state);
+        const writeScope = () => memberKey(JSON.stringify([target(context), APPID, identity, userId]));
+        if (ONSITE_MANAGEMENT.has(action)) {
+          if (!web || demo || member?.role !== 'admin') return webDenied();
+          if (!publishOnsite) return { ok: false, code: 'ONSITE_SETUP', message: '现场流程发布尚未配置。' };
+          if (args.length > 1) return { ok: false, code: 'ACTION', message: '发布参数无效。' };
+          return await publishOnsite({ action, input: args[0], credential: web.credential, sourceSha: demoRelease?.sourceSha });
+        }
+        if (ONSITE_ACTIONS.has(action)) {
+          if (args.length !== 1) return { ok: false, code: 'ACTION', message: '现场办理参数无效。' };
+          const scope = writeScope();
+          if (action !== 'onsite.getRuntime' && args[0]?.scope !== scope) return SCOPE_ERROR;
+          const warehouse = createWarehouseApi(() => data.state, (next) => { data.state = next; });
+          const result = await handleOnsite({ action, input: args[0], onsite, workspaceId, data, member, warehouse,
+            operationFor: onsiteOperationId, phaseFor: onsitePhase,
+            scope, revision: doc.revision, commit });
+          if (result === null) continue;
+          return result;
+        }
         if (WORKFLOW_ACTIONS.has(action)) {
           const isAdmin = member?.role === 'admin';
           const isProgress = action === 'workflow.getProgress' || action === 'workflow.getRuntime';
           const design = action === 'workflow.getDraft' || action === 'workflow.saveDraft' || action === 'workflow.publish';
           if (design && !web) return { ok: false, code: 'WORKFLOW_ACCESS', message: '请在 Web 工作台设计和发布流程。' };
           if (demo || (!isAdmin && !isProgress)) return { ok: false, code: 'WORKFLOW_ACCESS', message: '当前成员没有流程办理权限。' };
+          if (!design && data.state.samples.some(sample => sample.id === args[0]?.sampleId && sample.onsiteWorkflow)) {
+            return isProgress ? { ok: true, data: null } : { ok: false, code: 'WORKFLOW_ACCESS', message: '该批次使用已绑定的现场流程。' };
+          }
           if (!workflow) return { ok: false, code: 'WORKFLOW_SETUP', message: '流程服务尚未开通。' };
           if (args.length > 1) return { ok: false, code: 'ACTION', message: '流程参数无效。' };
           return workflow(action, args[0], {
@@ -712,14 +739,15 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         if (action === CREATE_READ) {
           const mismatch = scopeMismatch(readScope(args[1]));
           if (mismatch) return mismatch;
-          return { ok: true, data: { ...createRequestState(data, userId, args[0]), scope, createProtocol: CREATE_PROTOCOL } };
+          const terminal = createRequestState(data, userId, args[0]);
+          return { ok: true, data: { ...boundCreateResult(data, terminal, terminal.canOpen), scope, createProtocol: CREATE_PROTOCOL } };
         }
         if (action === CREATE_SEAL) {
           const mismatch = scopeMismatch(readScope(args[1]));
           if (mismatch) return mismatch;
           const terminal = createRequestState(data, userId, args[0]);
           if (terminal.status !== 'pending' || terminal.reason === 'unverifiable') {
-            return { ok: true, data: { ...terminal, scope, createProtocol: CREATE_PROTOCOL } };
+            return { ok: true, data: { ...boundCreateResult(data, terminal, terminal.canOpen), scope, createProtocol: CREATE_PROTOCOL } };
           }
           const sealedKey = `${userId}:${args[0]}`;
           const limit = sealQuota(data, userId, sealedKey);
@@ -921,7 +949,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             if (!intent && creating) return { ok: false, code: 'CONFLICT', message: '这次建档请求已用于其他内容' };
             return { ok: true, data: { ...SEALED_STATE, scope, createProtocol: CREATE_PROTOCOL } };
           }
-          if (pre.terminal) return { ok: true, data: { ...pre.terminal, scope, createProtocol: CREATE_PROTOCOL } };
+          if (pre.terminal) return { ok: true, data: { ...boundCreateResult(data, pre.terminal,
+            sampleOpenable(data, userId, pre.terminal.id)), scope, createProtocol: CREATE_PROTOCOL } };
           // 停写闸门只挡写入与预核：回滚窗口内旧客户端与已打开的新页面都不得再建档，终态与查询照常
           if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员后再提交' };
           try { checkSheetUpload(); } catch (error) { return errorResult(error); }
@@ -939,7 +968,6 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (pre.review) return { ok: true, data: { ...pre.review, scope, createProtocol: CREATE_PROTOCOL } };
           digest = pre.digest;
         }
-        const writeScope = () => memberKey(JSON.stringify([target(context), APPID, identity, userId]));
         const arity = DETAIL_WRITE_ARITY.get(action);
         const detailOperationId = arity === undefined ? undefined : args[arity];
         if (action === 'addSampleNote' && (detailOperationId === undefined || args[arity + 1] !== writeScope())) {
@@ -1009,6 +1037,17 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           result = { operationId: detailOperationId };
         }
         if (creating) {
+          if (data.onsiteRelease?.releaseId && result.deliveryMode === 'onsite') {
+            if (!onsite) return { ok: false, code: 'ONSITE_SETUP', message: '现场流程版本暂不可用。' };
+            try {
+              const release = await onsite.loadRelease(workspaceId, data.onsiteRelease.releaseId);
+              bindOnsite(data.state.samples.find(sample => sample.id === result.id), release);
+              validateState(data.state);
+              result = boundCreateResult(data, result, true);
+            } catch {
+              return { ok: false, code: 'ONSITE_SETUP', message: '现场流程版本暂不可用，请保留草稿后重试。' };
+            }
+          }
           data.createRequests = data.createRequests || {};
           data.createRequests[`${userId}:${requestId}`] = intent
             ? { status: 'committed', digestVersion: 2, digest, id: result.id }
