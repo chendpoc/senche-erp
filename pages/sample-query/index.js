@@ -1,5 +1,5 @@
 const warehouse = require('../../services/warehouse-api');
-const { sampleThumbnail, cameraAttempt, recordResolvedScan, isAdmissionDenied } = require('../../services/page-utils');
+const { sampleThumbnail, cameraAttempt, recordResolvedScan, resumableScan, withScanIntent, isAdmissionDenied } = require('../../services/page-utils');
 
 const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
 const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
@@ -9,6 +9,7 @@ const STATUS_OPTIONS = [
   { value: 'pending', label: '待寄出' },
   { value: 'transit', label: '运输中' },
   { value: 'stored', label: '核收结算' },
+  { value: 'onsite', label: '现场提报 · 未入库' },
 ];
 
 const emptyFilters = () => ({ keyword: '', status: '', shelf: '', owner: '', type: '' });
@@ -119,6 +120,17 @@ Page({
     this._scope = null;
     this.setData({ state: 'loading', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
       typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
+  },
+
+  interruptedCamera() {
+    const camera = this._camera;
+    return camera && resumableScan(camera.reply?.result, camera.attempt.memberId, camera.attempt);
+  },
+  onAdmissionLost(error) {
+    this.onHide();
+    this._filters = emptyFilters();
+    this._scanScope = this._identity = this._camera = null;
+    this.setData(errorView(error));
   },
 
   onUnload() {
@@ -282,15 +294,16 @@ Page({
     }
     const isSampleQr = SAMPLE_QR_NAMESPACE.test(code);
     const revision = ++this._scanRevision;
+    const withIntent = run => withScanIntent(this, code, attempt, this._scope.user.id, () => revision === this._scanRevision, run);
     this.setData({ scanPending: true });
     try {
-      const result = isSampleQr && !SAMPLE_QR_FORMAT.test(code) ? null : await warehouse.resolveCode(code);
+      const result = isSampleQr && !SAMPLE_QR_FORMAT.test(code) ? null : await withIntent(() => warehouse.resolveCode(code));
       if (revision !== this._scanRevision) return;
       if (result?.kind === 'deletedShelf') { wx.showToast({ title: '货架已删除', icon: 'none' }); return; }
       const open = this.destinationFor(result, isSampleQr);
       if (!open) { wx.showToast({ title: '未找到可查看的记录', icon: 'none' }); return; }
       if (attempt) {
-        try { await recordResolvedScan(warehouse, attempt, result); }
+        try { await withIntent(() => recordResolvedScan(warehouse, attempt, result)); }
         catch (error) {
           if (revision === this._scanRevision) wx.showToast({title: '扫码记录未确认，请重新扫码', icon: 'none'});
           return;

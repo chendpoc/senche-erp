@@ -45,13 +45,13 @@ Page(guardPage({
       timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐',
         text: `${receipt.receiver} · 实收 ${receipt.quantity} 件 · ${receipt.shelfName || sample.shelfName} · ${total}`, time: receipt.receivedAt });
     }
-    if (sample.status !== 'pending') {
+    if (sample.status !== 'pending' && sample.deliveryMode !== 'onsite') {
       if (!sample.receipt) timeline.push(sample.settled
         ? { title: '核收已结清', text: `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件`, time: '' }
         : { title: '运输中', text: `仍待管理员核收 ${sample.remainingQuantity} 件`, time: '' });
       timeline.push({ title: '已寄出', text: '已在仓库确认寄出', time: sample.shippedAt });
     }
-    timeline.push({ title: '待寄出', text: sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息', time: sample.createdAt });
+    timeline.push({ title: sample.deliveryMode === 'onsite' ? '现场提报 · 未入库' : '待寄出', text: sample.deliveryMode === 'onsite' ? `${sample.submitterName || ''}已登记本批样品` : (sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息'), time: sample.createdAt });
     // 清掉不属于当次运单的旧回包后再渲染，避免旧轨迹跟新运单同屏
     this.settleTracking(sample);
     const stockShelves = [...new Set(result.units.filter((unit) => unit.status === 'stored').map((unit) => unit.shelfName).filter(Boolean))];
@@ -71,6 +71,10 @@ Page(guardPage({
       this.showCreatedQr = false;
       await this.openCode();
     }
+  },
+  onAdmissionLost(error) {
+    this.clearDetail();
+    this.setData({ error: error.message });
   },
   clearDetail() {
     this.refreshRevision = (this.refreshRevision || 0) + 1;

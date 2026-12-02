@@ -80,6 +80,17 @@ Page(guardPage({
     this.snapshotToken = (this.snapshotToken || 0) + 1;
     this.setData({ loading: true, allowed: false });
   },
+  onAdmissionLost(error) {
+    this.verifyToken += 1;
+    this.snapshotToken = (this.snapshotToken || 0) + 1;
+    this.receivingMember = this.commandId = this.writeLock = this.shelfTargetId = '';
+    this.conflictSeen = false;
+    this.guardUnload(false);
+    this.setData({ loading: false, allowed: false, entries: [], shelves: [], pending: null, receiver: '',
+      saving: false, phase: 'edit', dialogVisible: false, shelfVisible: false, shelfChoice: '', shelfTargetIndex: -1,
+      selectedCount: 0, allSelected: false, receiptOrder: {}, parcelQuery: '', notice: '', conflictMessage: '',
+      partial: false, receivedCount: 0, error: error?.message || '' });
+  },
   async onShow() {
     const token = this.snapshotToken = (this.snapshotToken || 0) + 1;
     this.setData({ loading: true, allowed: false });
@@ -91,7 +102,9 @@ Page(guardPage({
       return;
     }
     if (this.unloaded || token !== this.snapshotToken) return;
-    if (state.user.role !== 'admin') { this.setData({ allowed: false, loading: false }); return; }
+    if (state.user.role !== 'admin') { this.onAdmissionLost(); return; }
+    if (this.receivingMember && this.receivingMember !== state.user.id) this.onAdmissionLost();
+    this.receivingMember = state.user.id;
     const candidates = state.samples.concat(state.archivedSamples || []).filter((s) => s.status === 'transit' && (!this.sampleId || s.id === this.sampleId));
     const previous = this.data.entries;
     const stale = [];
@@ -186,10 +199,10 @@ Page(guardPage({
     this.setData({ saving: true, phase: 'submitting', error: '' });
     try {
       const result = await api.receiveSamples(pending.rows.map((row) => ({ id: row.id, quantity: row.quantity, shelfId: row.shelfId, note: row.note })), pending.commandId);
-      this.complete(result);
+      if (!this.unloaded && this.data.pending === pending) this.complete(result);
     } catch (error) {
-      await this.recover(error);
-    } finally { this.setData({ saving: false }); }
+      if (!this.unloaded && this.data.pending === pending) await this.recover(error);
+    } finally { if (!this.unloaded && (!this.data.pending || this.data.pending === pending)) this.setData({ saving: false }); }
   },
   // 完成态只描述服务端结果：冲突恢复时落账的是原提交，用被驳回的本地编辑判断待收会误报
   complete(result) {

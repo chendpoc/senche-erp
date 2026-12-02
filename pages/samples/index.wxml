@@ -93,7 +93,7 @@
         <t-search
           t-class-input="library-search-input"
           value="{{keyword}}"
-          placeholder="{{user.role === 'admin' ? '搜索名称、编号、厂家或快递单号' : '搜索样品名称或编号'}}"
+          placeholder="{{user.role === 'admin' ? '搜索款名、款号、规格、批号或运单' : '搜索款名、款号、规格或批号'}}"
           bind:change="search"
           clearable
         />
@@ -123,17 +123,14 @@
               />
             </view>
           </picker>
-          <button
-            class="buyer-button buyer-filter buyer-mine {{onlyMine ? 'link' : ''}}"
-            bindtap="toggleMine"
-            aria-label="{{onlyMine ? '仅看我的，已选中' : '仅看我的，未选中'}}"
+          <picker
+            range="{{relations}}"
+            value="{{relationIndex}}"
+            bindchange="pickRelation"
+            aria-label="按提报人或负责人筛选"
           >
-            <text>仅看我的</text>
-            <t-icon
-              name="{{onlyMine ? 'check-rectangle-filled' : 'rectangle'}}"
-              size="16"
-            />
-          </button>
+            <view class="buyer-filter">{{relations[relationIndex]}}</view>
+          </picker>
         </view>
       </view>
       <view class="buyer-results {{!filtered.length ? 'buyer-results-empty' : ''}}">
@@ -141,6 +138,10 @@
           wx:if="{{user.role === 'admin'}}"
           class="admin-library-actions"
         >
+          <button
+            class="buyer-button link"
+            bindtap="toggleHistory"
+          >{{includeArchived ? '隐藏归档' : '含归档查询'}}</button>
           <navigator
             url="/pages/categories/index"
             class="link"
@@ -161,7 +162,7 @@
               name="add"
               size="16"
             />
-            <text>新增样品</text>
+            <text>新款首批提报</text>
           </button>
         </view>
         <navigator
@@ -174,14 +175,49 @@
           class="row between buyer-applied"
         >
           <text wx:if="{{shelfId}}">货架：{{shelfLabel}}</text>
-          <text wx:else>共 {{filtered.length}} 件</text>
+          <text wx:else>{{styleRows.length}} 款 · {{filtered.length}} 条匹配批次</text>
           <button
             class="buyer-button link"
             bindtap="resetFilters"
           >清除筛选</button>
         </view>
+        <block
+          wx:for="{{styleRows}}"
+          wx:key="id"
+        >
+          <t-cell
+            title="{{item.name}}"
+            description="{{item.code}} · {{item.spec || '规格未登记'}}"
+            note="{{item.count}} 个批次"
+            right-icon="{{expandedType === item.id ? 'chevron-up' : 'chevron-down'}}"
+            data-id="{{item.id}}"
+            bind:click="toggleStyle"
+          />
+          <block wx:if="{{expandedType === item.id}}">
+            <t-button
+              wx:if="{{item.selectable}}"
+              variant="outline"
+              size="small"
+              data-id="{{item.id}}"
+              bind:tap="appendBatch"
+            >在此款下新增批次</t-button>
+            <sample-card
+              wx:for="{{expandedBatches}}"
+              wx:for-item="batch"
+              wx:key="id"
+              compact
+              admin-view="{{user.role === 'admin'}}"
+              sample="{{batch}}"
+              bind:open="openLibrarySample"
+            />
+          </block>
+        </block>
+        <view
+          wx:if="{{individualBatches.length}}"
+          class="buyer-applied"
+        >按批次查看</view>
         <sample-card
-          wx:for="{{filtered}}"
+          wx:for="{{individualBatches}}"
           wx:key="id"
           compact
           admin-view="{{user.role === 'admin'}}"
@@ -234,7 +270,7 @@
             name="add"
             size="20"
           />
-          <text>新增样品</text>
+          <text>新款首批提报</text>
         </button>
       </view>
     </block>

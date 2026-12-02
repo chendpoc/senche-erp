@@ -22,7 +22,8 @@ const WORKFLOW_ACTIONS = new Set(['workflow.getDraft', 'workflow.saveDraft', 'wo
   'workflow.start', 'workflow.getInstance', 'workflow.getProgress', 'workflow.getRuntime', 'workflow.complete']);
 const WEB_ACTIONS = new Set([...PHONE_ADMIN_ACTIONS, 'webDemoLogin', 'webLogin', 'webLogout', 'getMembershipAdmin', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'addUser', 'getSnapshot', 'getSample', 'saveSample', 'deleteSample',
-  'getCreateRequestResult', 'sealCreateRequest', 'previewSampleExport', 'exportSamplesXlsx', ...WORKFLOW_ACTIONS]);
+  'maintainCategory', 'maintainShelf', 'getCreateRequestResult', 'sealCreateRequest', 'previewSampleExport', 'exportSamplesXlsx',
+  ...WORKFLOW_ACTIONS]);
 const webDenied = () => ({ ok: false, code: 'WEB_SESSION', message: '网页登录已失效，请在小程序成员管理重新领取登录码' });
 const CREATE_READ = 'getCreateRequestResult';
 const CREATE_SEAL = 'sealCreateRequest';
@@ -211,6 +212,7 @@ function canonicalCreate(fields, intent, admin) {
       normalized[field] = flatList(source[field]);
     } else normalized[field] = flatText(source[field]);
   }
+  if (source.deliveryMode && source.deliveryMode !== 'courier') normalized.deliveryMode = source.deliveryMode;
   if (source.categoryId) normalized.categoryId = source.categoryId;
   // 只对实际图片的分组签名；无分组时保留既有请求的原始摘要。
   if (Array.isArray(source.photoKinds) && source.photoKinds.some(Boolean)) {
@@ -580,7 +582,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (!await commit(doc.revision, payload)) continue;
           return { ok: true, data: action === 'webLogout' ? {} : { token, expires } };
         }
-        if (web && (action === 'deleteSample' || (action === 'saveSample' && args[1])) && web.revision !== doc.revision) {
+        if (web && (['maintainCategory', 'maintainShelf', 'deleteSample'].includes(action) || (action === 'saveSample' && args[1])) && web.revision !== doc.revision) {
           return { ok: false, code: 'STALE', message: '仓库已更新，请重新打开记录并核对后保存' };
         }
         if (action === 'joinStatus') {

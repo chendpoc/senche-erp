@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const runtime = globalThis as unknown as Record<string, unknown>;
 
-function fixture(t) {
+function fixture(t, role = 'buyer') {
   const config = require('../config/cloudbase');
   t.mock.method(require('../services/cloudbase'), 'initialize', () => ({ state: 'initialized' }));
   const routes = [];
@@ -10,6 +10,7 @@ function fixture(t) {
   const calls = [];
   let activePage;
   let state = 'PHONE_REQUIRED';
+  let memberId = role;
   let binding = async code => {
     if (code !== 'allowed-code') return { ok: false, code: 'PHONE_NOT_ALLOWED', message: '请联系管理员核对名单' };
     state = 'active';
@@ -22,7 +23,8 @@ function fixture(t) {
         if (action === 'loginPhone') return { result: await binding(args[0]) };
         if (action === 'checkRelease') return { result: { ok: true, data: { ...config } } };
         if (state !== 'active') return { result: { ok: false, code: state, message: '访问待核对' } };
-        return { result: { ok: true, data: { user: { id: 'buyer', role: 'buyer' }, categories: [], shelves: [],
+        if (action === 'resolveCode') return { result: { ok: true, data: { kind: 'sample', sampleId: 'batch-2' } } };
+        return { result: { ok: true, data: { user: { id: memberId, role }, categories: [], shelves: [],
           samples: [{ id: 'sample-1', name: '测试样品', category: [] }] } } };
       },
     },
@@ -46,11 +48,11 @@ function fixture(t) {
     delete require.cache[homePath];
   });
   return { home, routes, opened, calls, api: require('../services/warehouse-api'),
-    setPage(page) { activePage = page; }, setState(value) { state = value; }, setBinding(next) { binding = next; } };
+    setPage(page) { activePage = page; }, setMember(id) { memberId = id; }, setState(value) { state = value; }, setBinding(next) { binding = next; } };
 }
 
-test('direct sample entry requires a WeChat phone code, retains the target through refusal, and rechecks access before resuming', async t => {
-  const f = fixture(t);
+for (const role of ['buyer', 'admin']) test(role + ' direct sample entry retains the target through refusal and rechecks access before resuming', async t => {
+  const f = fixture(t, role);
   const id = 'sample/1?x=y';
   const unitId = 'unit&1';
   const query = 'id=sample%2F1%3Fx%3Dy&unitId=unit%261';
@@ -73,7 +75,7 @@ test('direct sample entry requires a WeChat phone code, retains the target throu
 
   await f.home.authorizePhone({ detail: { code: 'allowed-code', phoneNumber: 'client-value-ignored' } });
   assert.deepEqual(f.calls.slice(-2), [{ action: 'loginPhone', args: ['allowed-code'] }, { action: 'getSnapshot', args: [{ thumbnails: true }] }]);
-  assert.equal(f.home.data.user.id, 'buyer');
+  assert.equal(f.home.data.user.role, role);
   assert.deepEqual(f.opened, ['/pages/sample-detail/index?' + query]);
   await f.home.onShow();
   assert.equal(f.opened.length, 1);
@@ -141,4 +143,79 @@ test('native failures before consent show a specific next action and never send 
     assert.equal(f.home.data.canAuthorizePhone, true);
   }
   assert.equal(f.calls.filter(c => c.action === 'loginPhone').length, 0);
+});
+
+
+for (const entry of ['home', 'query']) test(entry + ' sample-label lookup interrupted by login resumes once for the original member', async t => {
+  const f = fixture(t);
+  f.setState('active');
+  await f.home.onShow();
+  const code = 'SENCHE:SQ1:' + 'a'.repeat(32);
+  const attempt = { memberId: 'buyer', id: 'scan-phone-entry-001' };
+  f.setState('PHONE_REQUIRED');
+  if (entry === 'home') {
+    await f.home.resolveInput(code, f.home.beginLookup(), attempt);
+  } else {
+    let definition;
+    runtime.Page = page => { definition = page; };
+    const path = require.resolve('../pages/sample-query/index');
+    delete require.cache[path];
+    require(path);
+    t.after(() => { delete require.cache[path]; });
+    const page = { ...definition, data: structuredClone(definition.data), route: 'pages/sample-query/index', setData: f.home.setData };
+    f.setPage(page);
+    page.onLoad();
+    page._scope = { user: { id: 'buyer' } };
+    await page.resolveAndOpen(code, attempt);
+    assert.equal(page._scope, null);
+    assert.equal(page.data.state, 'access');
+    const route = new URL(f.routes[0], 'https://test.invalid');
+    f.setPage(f.home);
+    f.home.onLoad(Object.fromEntries(route.searchParams));
+    await f.home.onShow();
+  }
+  assert.deepEqual(f.opened, []);
+  await f.home.authorizePhone({ detail: { code: 'allowed-code' } });
+  await f.home.onShow();
+  assert.deepEqual(f.opened, ['/pages/sample-detail/index?id=batch-2']);
+  assert.deepEqual(f.calls.filter(c => c.action === 'recordCameraScan').map(c => c.args),
+    [['sample', 'batch-2', 'buyer', attempt.id]]);
+});
+
+test('a denied attachment clears the displayed detail even if WeChat fails to navigate', async t => {
+  const f = fixture(t);
+  let definition;
+  runtime.Page = page => { definition = page; };
+  const path = require.resolve('../pages/sample-detail/index');
+  delete require.cache[path];
+  require(path);
+  t.after(() => { delete require.cache[path]; });
+  const page = { ...definition, route: 'pages/sample-detail/index', options: { id: 'batch' },
+    data: { ...definition.data, sample: { id: 'batch' }, logs: [{}], qrPayload: 'old', retryWrite: true }, setData: f.home.setData };
+  f.setPage(page);
+  globalThis.wx.reLaunch = ({ fail }) => fail();
+  f.setState('MEMBERSHIP');
+  await assert.rejects(f.api.getSampleSheet('batch'), { code: 'MEMBERSHIP' });
+  assert.equal(page.data.sample, null);
+  assert.deepEqual(page.data.logs, []);
+  assert.equal(page.data.qrPayload, '');
+  assert.equal(page.data.retryWrite, false);
+  assert.equal(page.admissionRedirecting, false);
+});
+
+
+test('a camera result waiting for foreground authorization never follows a different member into the warehouse', async t => {
+  const f = fixture(t);
+  f.setState('active');
+  await f.home.onShow();
+  const attempt = { memberId: 'buyer', id: 'scan-before-foreground' };
+  f.home.pendingCamera = { lookup: f.home.beginLookup(), attempt, result: 'SENCHE:SQ1:' + 'b'.repeat(32) };
+  f.setState('PHONE_REQUIRED');
+  await f.home.onShow();
+  assert.equal(f.home.returnScan.attempt, attempt);
+  f.setMember('different-buyer');
+  await f.home.authorizePhone({ detail: { code: 'allowed-code' } });
+  assert.deepEqual(f.opened, []);
+  assert.equal(f.home.returnScan, null);
+  assert.equal(f.calls.some(c => c.action === 'resolveCode' || c.action === 'recordCameraScan'), false);
 });

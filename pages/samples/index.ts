@@ -1,5 +1,5 @@
 const api = require('../../services/warehouse-api');
-const { phoneAuthorizationMessage, cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, detailQuery } = require('../../services/page-utils');
+const { phoneAuthorizationMessage, cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, resumableScan, withScanIntent, takeRedirectedScan, detailQuery } = require('../../services/page-utils');
 
 type PickerEvent = { detail: { value: string | number } };
 type CategoryTap = { currentTarget: { dataset: { index: number } } };
@@ -27,36 +27,43 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 Page(guardPage({
   data: {
     accessDenied: false, canAuthorizePhone: false, authorizingPhone: false, error: '',
-    tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], shelves: [], logs: [],
-    keyword: '', status: '', onlyMine: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
+    tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
+    keyword: '', status: '', relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], includeArchived: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
     sensitivePolicy: null, numberPrefixes: null, scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
-    statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }],
+    statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }, { value: 'onsite', label: '现场提报 · 未入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
-  onLoad(options: { id?: string; unitId?: string } = {}) {
+  onLoad(options: { id?: string; unitId?: string; resumeScan?: string } = {}) {
+    this.returnScan = takeRedirectedScan(options.resumeScan);
     this.returnDetail = detailQuery(options.id, options.unitId);
   },
   onHide() {
     this.libraryHidden = true;
+    this.previousStyle = { id: this.data.expandedType, member: this.data.user.id };
     this.closeQuickSample();
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     // Keep the active camera lookup while the native scanner is in the foreground.
-    this.setData({ loading: true, scanVisible: false, categoryVisible: false, sensitivePolicy: null, samples: [], filtered: [], archivedSamples: [],
+    this.setData({ loading: true, scanVisible: false, categoryVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
       pendingReceive: [], myTransit: [], logs: [], logsVisible: false, archiveVisible: false });
   },
   async onShow() { this.libraryHidden = false; await this.refresh(); },
   onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   clearWarehouse(failure) {
+    this.previousStyle = null;
     this.refreshRevision = (this.refreshRevision || 0) + 1;
+    const camera = this.pendingCamera;
+    if (failure.code === 'PHONE_REQUIRED' && camera && this.activeLookup === camera.lookup) {
+      this.returnScan = resumableScan(camera.result, camera.attempt.memberId, camera.attempt);
+    } else if (isAdmissionDenied(failure.code) && failure.code !== 'PHONE_REQUIRED') this.returnScan = null;
     this.closeQuickSample();
     this.activeLookup = null;
     this.pendingCamera = null;
-    this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], samples: [], filtered: [], tasks: [], logs: [], archivedSamples: [],
+    this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
       counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
       scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false, tab: 'library',
-      keyword: '', onlyMine: false, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
+      keyword: '', relationIndex: 0, includeArchived: false, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
       categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }],
       loading: false, accessDenied: isAdmissionDenied(failure.code), canAuthorizePhone: failure.code === 'PHONE_REQUIRED',
       error: failure.code === 'PHONE_REQUIRED' ? '请授权微信手机号，以核对仓库访问白名单。' : (failure.message || '无法连接云仓库') });
@@ -99,12 +106,16 @@ Page(guardPage({
     const matchCategory = (index: number) => categoryOptions.findIndex(option => option.id === this.data.categoryOptions[index]?.id);
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
-    this.setData({ ...state, sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    this.setData({ ...state, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);
       this.setData({ shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
       if (!shelf) toast('货架已删除');
+    }
+    if (this.previousStyle) {
+      this.setData({ expandedType: this.previousStyle.member === state.user.id ? this.previousStyle.id : '' });
+      this.previousStyle = null;
     }
     this.applyFilters();
     if (this.returnDetail) {
@@ -115,23 +126,49 @@ Page(guardPage({
         toast('未能打开样品详情，请刷新重试');
       } });
     }
+    const scan = this.returnScan;
+    this.returnScan = null;
+    if (scan && scan.memberId === state.user.id) await this.resolveInput(scan.code, this.beginLookup(), scan.attempt);
     await this.finishCamera();
   },
   applyFilters() {
-    const { samples, keyword, status, categoryOptions, categoryIndex, onlyMine, user, shelfId } = this.data;
+    const { samples, keyword, status, categoryOptions, categoryIndex, relationIndex, user, shelfId } = this.data;
     const query = keyword.trim().toLowerCase();
     const category = (categoryOptions[categoryIndex] || categoryOptions[0]).path;
-    const source = shelfId && user.role === 'admin' ? samples.concat(this.data.archivedSamples || []) : samples;
-    const filtered = source.filter((s) => {
-      const text = [s.name, s.code, s.brand, s.supplier, s.ownerName, s.trackingNo, s.typeCode].join(' ').toLowerCase();
-      return (!query || text.includes(query)) && (!status || s.status === status) && (!onlyMine || s.ownerId === user.id) && category.every((c, i) => s.category[i] === c) && (!shelfId || (s.units || []).some((u) => u.status === 'stored' && u.shelfId === shelfId));
-    });
+    const includeHistory = user.role === 'admin' && (this.data.includeArchived || shelfId);
+    const source = includeHistory ? samples.concat(this.data.archivedSamples || []) : samples;
+    const eligible = source.filter(s => (!status || s.status === status) &&
+      (relationIndex !== 1 || s.submitterId === user.id) && (relationIndex !== 2 || s.ownerId === user.id) &&
+      category.every((c, i) => s.category[i] === c) &&
+      (!shelfId || (s.units || []).some(u => u.status === 'stored' && u.shelfId === shelfId)));
+    const batches = new Map(eligible.map(sample => [sample.id, sample] as const));
+    const types = new Map(this.data.types.map(type => [type.id, type] as const));
+    const matches = fields => !query || fields.join(' ').toLowerCase().includes(query);
+    const matchesBatch = s => matches([s.name, s.code, s.brand, s.supplier, s.ownerName, s.trackingNo]);
+    const groupedIds = new Set();
+    const matchingIds = new Set();
+    const styleRows = [];
+    let expandedBatches = [];
+    for (const group of this.data.batchGroups) {
+      const type = types.get(group.typeId);
+      if (!type) continue;
+      const rows = group.batchIds.map(id => batches.get(id)).filter(Boolean);
+      for (const row of rows) groupedIds.add(row.id);
+      const hits = matches([type.name, type.code, type.spec]) ? rows : rows.filter(matchesBatch);
+      if (!hits.length) continue;
+      for (const hit of hits) matchingIds.add(hit.id);
+      styleRows.push({ id: type.id, name: type.name, code: type.code, spec: type.spec, selectable: type.selectable === true, count: rows.length });
+      if (type.id === this.data.expandedType) expandedBatches = rows;
+    }
+    const individualBatches = eligible.filter(s => !groupedIds.has(s.id) && matchesBatch(s));
+    for (const sample of individualBatches) matchingIds.add(sample.id);
+    const filtered = eligible.filter(s => matchingIds.has(s.id));
     const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
     const filters = [category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
-      onlyMine && '仅看我的', shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
+      relationIndex && this.data.relations[relationIndex], this.data.includeArchived && '含归档', shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
     const emptySummary = [filters.join('、'), query ? '未找到匹配「' + keyword.trim() + '」的样品记录（共 0 条）' : '共 0 条样品记录'].filter(Boolean).join('，');
     const categoryLabel = category.length ? '分类：' + category[category.length - 1] : '全部分类';
-    this.setData({ filtered, statusIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
+    this.setData({ filtered, styleRows, individualBatches, expandedType: expandedBatches.length ? this.data.expandedType : '', expandedBatches, statusIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
   },
   changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
   setTab(tab: 'library' | 'workbench' | 'profile') {
@@ -157,8 +194,16 @@ Page(guardPage({
     this.setData({ categoryVisible: false, categoryIndex: this.data.draftCategoryIndex });
     this.applyFilters();
   },
-  toggleMine() { this.setData({ onlyMine: !this.data.onlyMine }); this.applyFilters(); },
-  resetFilters() { this.setData({ keyword: '', status: '', onlyMine: false, categoryIndex: 0, shelfId: '', shelfLabel: '' }); this.applyFilters(); },
+  pickRelation(e: PickerEvent) { this.setData({ relationIndex: Number(e.detail.value) }); this.applyFilters(); },
+  toggleHistory() {
+    if (this.data.user.role !== 'admin') return;
+    this.setData({ includeArchived: !this.data.includeArchived }); this.applyFilters();
+  },
+  toggleStyle(e) {
+    const id = e.currentTarget.dataset.id;
+    this.setData({ expandedType: this.data.expandedType === id ? '' : id }); this.applyFilters();
+  },
+  resetFilters() { this.setData({ keyword: '', status: '', relationIndex: 0, includeArchived: false, categoryIndex: 0, shelfId: '', shelfLabel: '' }); this.applyFilters(); },
   openLibrarySample(e) {
     if (this.data.user.role !== 'admin') return this.openSample(e);
     return this.loadQuickSample(e.detail?.id || e.currentTarget.dataset.id);
@@ -196,10 +241,16 @@ Page(guardPage({
     if (this.data.quickId) this.setData({ quickId: '', quickSample: null, quickError: '' });
   },
   openSample(e) { detail(e.detail?.id || e.currentTarget.dataset.id); },
-  addSample() { wx.navigateTo({ url: '/pages/sample-form/index' }); },
+  addSample() { wx.navigateTo({ url: '/pages/sample-form/index?first=1' }); },
+  appendBatch(e) {
+    const id = e.currentTarget.dataset.id;
+    if (this.data.expandedType === id && this.data.styleRows.some(row => row.id === id && row.selectable)) {
+      wx.navigateTo({ url: '/pages/sample-form/index?typeId=' + encodeURIComponent(id) });
+    }
+  },
   receive() { wx.navigateTo({ url: '/pages/sample-receive/index' }); },
   showStatus(e) { this.resetFilters(); this.setData({ status: e.currentTarget.dataset.status }); this.applyFilters(); this.setTab('library'); },
-  showMine() { this.resetFilters(); this.setData({ onlyMine: true }); this.applyFilters(); this.setTab('library'); },
+  showMine() { this.resetFilters(); this.setData({ relationIndex: 2 }); this.applyFilters(); this.setTab('library'); },
   openShelf(e) {
     const shelf = this.data.shelves.find((s) => s.id === e.currentTarget.dataset.id);
     if (!shelf) return;
@@ -330,14 +381,15 @@ Page(guardPage({
     if (code && this.activeLookup === lookup) await this.resolveInput(code, lookup);
   },
   async resolveInput(code, lookup = this.beginLookup(), attempt = null) {
+    const withIntent = run => withScanIntent(this, code, attempt, this.data.user.id, () => this.activeLookup === lookup, run);
     let result;
-    try { result = await api.resolveCode(code); }
+    try { result = await withIntent(() => api.resolveCode(code)); }
     catch (error) { if (this.activeLookup === lookup) throw error; return; }
     if (this.activeLookup !== lookup) return;
     if (!result) { toast('未找到对应编号'); return; }
     if (result.kind === 'deletedShelf') { toast('货架已删除'); return; }
     if (attempt) {
-      try { await recordResolvedScan(api, attempt, result); }
+      try { await withIntent(() => recordResolvedScan(api, attempt, result)); }
       catch (error) { if (this.activeLookup === lookup) toast('扫码记录未确认，请重新扫码'); return; }
       if (this.activeLookup !== lookup) return;
     }

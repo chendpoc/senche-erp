@@ -79,7 +79,7 @@
   height: 5rpx; left: 50%; position: absolute; transform: translateX(-50%); width: 52rpx;
 }
 .admin-library-actions {
-  align-items: center; display: flex; gap: 20rpx; justify-content: flex-end; margin: -12rpx 0 14rpx;
+  align-items: center; display: flex; flex-wrap: wrap; column-gap: 20rpx; justify-content: flex-end; margin: -12rpx 0 14rpx;
 }
 .admin-library-actions .link,
 .admin-library-actions .admin-add-sample {

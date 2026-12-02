@@ -12,6 +12,13 @@ test('warehouse progress counts physical receipts and renders no unpublished nod
   assert.equal(partial.current[0].label, '部分入库');
 });
 
+test('onsite samples await administrator receipt in the warehouse timeline', () => {
+  const progress = sampleProgress({ status: 'onsite', deliveryMode: 'onsite', receivedQuantity: 0, settled: false });
+  assert.equal(progress.warehouse[1].label, '待管理员收样');
+  assert.deepEqual(progress.current.map(node => node.id), ['receipt']);
+  assert.deepEqual(progress.business, []);
+});
+
 test('published nodes preserve parallel and branch state without synthesizing completed nodes', () => {
   const projection = {
     nodes: [

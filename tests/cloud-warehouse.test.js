@@ -96,11 +96,21 @@ test('cloud bootstrap, native identity, shared receipt and membership revocation
   const sample = await create(h, buyer, fields, 'create-cloud-test-01');
   await h.run(buyer, 'shipSample', sample.id);
   const entries = [{ id: sample.id, quantity: 2, shelfId: 'shelf-a' }];
-  assert.equal((await h.raw(buyer, 'receiveSamples', [entries, 'bad'])).code, 'REJECTED');
+  const before = h.doc().revision;
+  assert.equal((await h.raw(buyer, 'receiveSamples', [entries, C('buyer-denied')])).code, 'REJECTED');
+  assert.equal(h.doc().revision, before);
+  const { payload } = await h.run(buyer, 'getOrCreateSampleQr', sample.id);
+  assert.equal((await h.run(buyer, 'resolveCode', payload)).sampleId, sample.id);
   await h.run(admin, 'receiveSamples', entries, C('valid'));
   assert.equal((await h.run(buyer, 'getSample', sample.id)).sample.stockQuantity, 2);
   await h.run(admin, 'handoverUser', member.id, 'admin');
   assert.equal((await h.raw(buyer, 'getSample', [sample.id])).code, 'MEMBERSHIP');
+  assert.equal((await h.raw(buyer, 'resolveCode', [payload])).code, 'MEMBERSHIP');
+  await h.run(admin, 'saveSample', { description: '管理员补充说明' }, sample.id);
+  const updated = await h.run(admin, 'getSample', sample.id);
+  assert.equal(updated.sample.submitterId, member.id);
+  assert.equal(updated.sample.ownerId, 'admin');
+  assert.equal(updated.logs[0].actorId, 'admin');
 });
 
 test('deployment target keeps defaults, supports isolated overrides and is admin-only read-only', async () => {

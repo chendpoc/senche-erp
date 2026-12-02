@@ -90,11 +90,12 @@ async function checkDemoRelease() {
 
 async function call(action, args = [], beforeSend) {
   const page = activePage();
+  const lookup = page?.scanIntent;
   await checkDemoRelease();
   try {
     return await invoke(action, args, beforeSend);
   } catch (error) {
-    showAdmission(page, action, error);
+    showAdmission(page, action, error, lookup);
     throw error;
   }
 }
@@ -187,8 +188,11 @@ async function draftOwner(expected) {
       throw Object.assign(new Error('当前账号或工作区已变化，请重新打开填报页'), { code: 'SCOPE' });
     }
   }
+  return { key: draftKey(user.id, expected?.draftTypeId), user };
+}
+function draftKey(userId, typeId) {
   const scope = config.sourceSha ? [config.envId, config.functionName, config.document].join('.') : config.envId;
-  return { key: 'senche.cloud.draft.' + scope + '.' + user.id, user };
+  return 'senche.cloud.draft.' + scope + '.' + userId + (typeId ? '.batch.' + encodeURIComponent(typeId) : '');
 }
 function allowedDraft(form, user) {
   if (!form || (user.role === 'admin' && user.sensitiveView === true)) return form;
@@ -206,6 +210,12 @@ api.getDraft = async (expected) => {
   const projected = allowedDraft(original, user);
   if (original && JSON.stringify(original) !== JSON.stringify(projected)) wx.setStorageSync(key, projected);
   return projected;
+};
+// Retain unsent input even when the next network check fails. Reading it again
+// still requires draftOwner to verify the current warehouse member.
+api.cacheBatchDraft = (form, expected) => {
+  if (!expected.user?.id || expected.workspace?.memberId !== expected.user.id) throw new Error('请重新确认提报身份');
+  wx.setStorageSync(draftKey(expected.user.id, expected.draftTypeId), allowedDraft(form, expected.user));
 };
 api.saveDraft = async (form, expected) => {
   const { key, user } = await draftOwner(expected);
@@ -263,7 +273,7 @@ function pendingEntry(entry, expected) {
     (entry.review === undefined || entry.review === '' || PENDING_DIGEST.test(entry.review)) &&
     entry.scope && typeof entry.scope === 'object' && sameScope(entry.scope, expected);
   return {
-    v: entry.v, requestId: entry.requestId, fields: entry.fields || {}, scope: entry.scope || null,
+    draftTypeId: entry.draftTypeId || '', v: entry.v, requestId: entry.requestId, fields: entry.fields || {}, scope: entry.scope || null,
     intent: entry.intent || '', review: entry.review || '',
     submittedAsBuyer: entry.submittedAsBuyer === true,
     attempts: Number.isSafeInteger(entry.attempts) ? entry.attempts : 0,
@@ -286,7 +296,7 @@ api.readPendingCreate = (workspace) => {
   return pendingEntry(entry, scope);
 };
 // 写槽只记录「即将发出」：内容与意图一旦带未知结果发出就不能在此处改写
-api.savePendingCreate = ({ workspace, requestId, intent, review, fields, submittedAsBuyer }) => {
+api.savePendingCreate = ({ draftTypeId, workspace, requestId, intent, review, fields, submittedAsBuyer }) => {
   const scope = pendingScope(workspace);
   if (!scope) throw new Error('无法确认当前工作区，请重新进入页面后再提交');
   const key = pendingKey(scope);
@@ -300,7 +310,7 @@ api.savePendingCreate = ({ workspace, requestId, intent, review, fields, submitt
   // 原号一旦发出就冻结原参数：改内容、改意图或换核对令牌都必须先在服务端结束原号
   if (existing && !sameContent) throw new Error('原编号已发出但结果未知，修改前请先按原编号核对');
   const entry = {
-    v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
+    draftTypeId: draftTypeId || '', v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
     // 同一内容的重发累加次数：内容、意图与令牌都不变才算同一次重发，便于看出该号被发送过几次
     submittedAsBuyer: existing ? existing.submittedAsBuyer : submittedAsBuyer === true,
     attempts: sameContent ? existing.attempts + 1 : 1,

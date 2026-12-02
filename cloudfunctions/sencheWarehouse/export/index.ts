@@ -169,7 +169,7 @@ function normalize(value: unknown, s: Snapshot): Query {
     scope: short(v.scope, 10),
     sampleId: short(v.sampleId, 128),
     categoryId: short(v.categoryId, 512),
-    statuses: multiple(v.statuses, new Set(['pending', 'transit', 'stored'])),
+    statuses: multiple(v.statuses, new Set(['pending', 'transit', 'stored', 'onsite'])),
     ownerIds: multiple(v.ownerIds, new Set(s.users.map((u) => u.id))),
     shelfIds: multiple(v.shelfIds, new Set(s.shelves.map((v) => v.id))),
     from: day(short(v.from, 10)),
@@ -242,7 +242,7 @@ function filterSamples(s: Snapshot, q: Query, engine: Engine) {
   );
 }
 function labels(s: Snapshot, q: Query) {
-  const statuses: Record<string, string> = { pending: '待寄出', transit: '运输中', stored: '核收结算' };
+  const statuses: Record<string, string> = { onsite: '现场提报 · 未入库', pending: '待寄出', transit: '运输中', stored: '核收结算' };
   const fields: Record<string, string> = { name: '样品名称', code: '样品编号', supplier: '厂家' };
   const entries: [string, string][] = [
     ['范围', q.scope === 'single' ? '单条样品' : q.scope === 'all' ? '全部活动样品' : '组合筛选'],

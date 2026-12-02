@@ -415,7 +415,10 @@
           class="muted"
         >尚未实际收货</text>
       </view>
-      <view class="progress">
+      <view
+        wx:if="{{sample.deliveryMode !== 'onsite'}}"
+        class="progress"
+      >
         <view class="progress-step done">
           <view class="step-dot">1</view>
           <text>待寄出</text>

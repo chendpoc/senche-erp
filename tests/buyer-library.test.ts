@@ -25,7 +25,7 @@ type BuyerPage = {
   closeCategories(): void;
   applyCategory(): void;
   pickStatus(event: ReturnType<typeof statusEvent>): void;
-  toggleMine(): void;
+  pickRelation(event: ReturnType<typeof statusEvent>): void;
   search(event: { detail: { value: string } }): void;
   resetFilters(): void;
   changeTab(event: { currentTarget: { dataset: { tab: string } } }): void;
@@ -84,12 +84,12 @@ test('buyer category draft, status, search and ownership combine and can be clea
   page.applyCategory();
   assert.deepEqual(ids(), ['sample-1', 'sample-8']);
   page.pickStatus(statusEvent(3));
-  page.toggleMine();
+  page.pickRelation(statusEvent(2));
   page.search({ detail: { value: ' 山野造物 ' } });
   assert.deepEqual(ids(), ['sample-8']);
   page.search({ detail: { value: ' 不存在的杯子 ' } });
   assert.deepEqual(ids(), []);
-  assert.equal(page.data.emptySummary, '分类「家居生活 / 杯壶器皿」、状态「已入库」、仅看我的，未找到匹配「不存在的杯子」的样品记录（共 0 条）');
+  assert.equal(page.data.emptySummary, '分类「家居生活 / 杯壶器皿」、状态「已入库」、我负责的，未找到匹配「不存在的杯子」的样品记录（共 0 条）');
   page.resetFilters();
   page.search({ detail: { value: 'SF1438926057836' } });
   assert.deepEqual(ids(), []);

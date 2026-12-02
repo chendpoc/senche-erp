@@ -1,7 +1,7 @@
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const { catalogOptions } = require('../../services/page-utils');
-const defaults = () => ({ typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
+const defaults = () => ({ deliveryMode: 'courier', typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
 const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, isAdmissionDenied } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
@@ -15,7 +15,7 @@ function canReplay(slot, user) {
 }
 function renderPending(slot) {
   if (!slot) return null;
-  return { requestId: slot.requestId, scope: slot.scope, verifiable: slot.verifiable };
+  return { draftTypeId: slot.draftTypeId || '', requestId: slot.requestId, scope: slot.scope, verifiable: slot.verifiable };
 }
 function blankPrivate(form) {
   const safe = { ...form };
@@ -47,8 +47,8 @@ const UNLOADED_REPLY = '本页已退出，回包不再落地';
 // 等待回包或快照期间页面可能已退出：此后不再写本机槽、不再发请求，也不再导航
 const UNLOADED_STOP = '本页已退出，本次操作不再继续';
 const hasSampleId = (id) => typeof id === 'string' && id.length > 0;
-// 首次保存成功的寄样本体只可能是这三种状态：与只读核实的 pending 区分，其余状态一律不算落地
-const SAVED_STATUSES = ['pending', 'transit', 'stored'];
+// 保存成功的批次本体须有已知业务状态：与只读核实的 pending 区分，其余状态一律不算落地
+const SAVED_STATUSES = ['pending', 'transit', 'stored', 'onsite'];
 // 回包终态按动作限定形状：committed 必须带可用样品编号，needsReview 只能由保存类回包给出
 // kind 区分三类回包：save（正式保存、冻结重放）其余状态是寄样本体；read（核实、封存）只认三种状态；
 // preflight（预核）只有明确的「无候选」回包才算通过，未知状态不得被当成通过
@@ -76,7 +76,7 @@ function readTerminal(data, kind) {
       : null;
   }
   if (kind === 'save') {
-    // 白名单：首次保存的寄样本体（待寄出／运输中／核收结算）必须带样品编号；未知状态保持原号冻结，等人工核对
+    // 白名单：保存成功的批次本体必须带样品编号；未知状态保持原号冻结，等人工核对
     return SAVED_STATUSES.includes(data.status) && id ? { status: 'committed', id, canOpen: true } : null;
   }
   return null;
@@ -226,13 +226,13 @@ function finishPending(page, round) {
   return true;
 }
 
-async function openSaved(page, id, wasNew) {
+async function openSaved(page, id, wasNew, draftTypeId = page.data.draftTypeId) {
   // 页面已退出就不再跳转：迟到的回包不得把用户带到别处
   if (!pageAlive(page)) return;
   // 跳转只认可用编号：回包缺编号时留在原页，不带 id=undefined 进详情
   if (!hasSampleId(id)) { pageToast(page, '服务端回包缺少样品编号，请按原编号核实'); return; }
   if (wasNew) {
-    try { await api.clearDraft(page.data); }
+    try { await api.clearDraft({ ...page.data, draftTypeId }); }
     catch (error) {
       if (!pageAlive(page)) return;
       // 只有已核对同一归属后的本机删除失败，才可继续打开新样品。
@@ -258,12 +258,13 @@ async function landCommitted(page, terminal, round) {
   // 页面已退出就既不清槽也不跳转：重进后按原编号仍能取回这笔已登记的寄样
   if (!pageAlive(page)) return;
   // 只清发出这一轮的原号：页面已换到另一笔待核实提交时不动它，也不把用户带走
+  const draftTypeId = page.data.pending?.draftTypeId ?? page.data.draftTypeId;
   if (!finishPending(page, round)) { pageToast(page, '原寄样已登记，但本机记录已变化，请按原编号核对'); return; }
   if (!terminal.canOpen) {
     await confirm('原寄样已登记', '原寄样已登记但当前不可见，请联系样品间核对', '知道了');
     return;
   }
-  await openSaved(page, terminal.id, true);
+  await openSaved(page, terminal.id, true, draftTypeId);
 }
 
 // 原号只读核实：先验槽形状与归属，再按服务端终态处理；一次零写入回包不足以证明旧调用已终止
@@ -436,7 +437,7 @@ async function send(page, fields) {
     if (blocked) { pageError(page, blocked); return; }
     if (typeof api.savePendingCreate === 'function') {
       // 同步落盘再发：槽里写的已经是「已发出、结果未知」；写盘失败直接抛出，没有本机原号就不发送
-      const stored = api.savePendingCreate({ workspace: page.data.workspace, requestId, intent, review, fields, submittedAsBuyer: currentUser?.role === 'buyer' });
+      const stored = api.savePendingCreate({ draftTypeId: page.data.draftTypeId, workspace: page.data.workspace, requestId, intent, review, fields, submittedAsBuyer: currentUser?.role === 'buyer' });
       page.setData({ pending: renderPending(stored) });
     }
     // 落盘之后再捕获本轮：回包消费与清槽都绑到这条原号
@@ -535,7 +536,7 @@ Page(guardPage({
       state = await api.getSnapshot();
       if (!current()) return;
       if (options.id) existing = await api.getSample(options.id);
-      else draft = await api.getDraft(state);
+      else draft = await api.getDraft({ ...state, draftTypeId: options.typeId });
     } catch (error) {
       if (!current()) return;
       if (isAdmissionDenied(error.code)) { this.denyFormAccess(); return; }
@@ -550,13 +551,16 @@ Page(guardPage({
     }
     if (!current()) return;
     let form = defaults();
+    if (!options.id && (options.first || options.typeId)) Object.assign(form, { deliveryMode: 'onsite', carrier: '' });
+    const target = options.typeId && state.types?.find(type => type.id === options.typeId && type.selectable === true);
+    if (options.typeId && (!target || options.id)) { this.denyFormAccess(); return; }
     if (options.id) {
       if (!existing || !existing.sample.canEdit) { this.denyFormAccess(); return; }
       if (existing.user?.id && existing.user.id !== state.user.id) { this.denyFormAccess(); return; }
       form = { ...form, ...existing.sample, quantity: String(existing.sample.quantity) };
       wx.setNavigationBarTitle({ title: '编辑样品' });
     } else if (draft && await confirm('发现未提交的草稿', '是否继续上次填写的样品资料？', '继续填写')) {
-      form = { ...form, ...draft };
+      form = { ...defaults(), ...draft };
     }
     if (!current()) return;
     const user = existing && !maySeePrivate(existing.user) ? existing.user : state.user;
@@ -568,6 +572,12 @@ Page(guardPage({
       if (ownUpload) form.sheetChange = ownUpload;
     }
     const nodes = catalogOptions(state);
+    if (target) {
+      const category = nodes.find(node => node.id === target.categoryId || node.label === target.category);
+      Object.assign(form, { typeId: target.id, name: target.name, spec: target.spec || '' });
+      if (category) Object.assign(form, { categoryId: category.id, category: category.path });
+    }
+    if (form.deliveryMode === 'onsite') Object.assign(form, { carrier: '', trackingNo: '' });
     const selected = form.categoryId ? nodes.find(node => node.id === form.categoryId)
       : nodes.find(node => JSON.stringify(node.path) === JSON.stringify(form.category));
     const lostSelection = !selected && Boolean(form.categoryId || form.category?.length);
@@ -578,17 +588,21 @@ Page(guardPage({
     const label = (type) => `${type.name} · ${type.spec || '规格未登记'} · ${type.code}${type.archived ? '（已归档）' : ''}`;
     const types = [{ id: '', name: PLACEHOLDER }]
       .concat(usable.map((type) => ({ id: type.id, name: label(type) })), [{ id: NEW_TYPE, name: '＋ 新建规格档案' }]);
-    const typeIndex = Math.max(0, types.findIndex((type) => type.id === (form.typeId || '')));
+    const typeIndex = Math.max(0, types.findIndex((type) => type.id === (form.typeId || (options.first ? NEW_TYPE : ''))));
     // 身份与协议已确认：只有匹配本次范围的槽才能展示与操作；其他范围的槽只报告存在
     // 建档槽只属于「新增样品」：编辑既有寄样时既不读取也不自动按原号核实，避免接管另一笔待核实提交
     const slot = !options.id && typeof api.readPendingCreate === 'function' ? api.readPendingCreate(state.workspace) : null;
+    if (options.typeId && slot && slot.fields?.typeId !== options.typeId) {
+      this.setData({ loading: false, offline: true, error: '其他款还有待核实的提交，请先从首页提报入口核对原编号。' });
+      return;
+    }
     const otherScope = !options.id && Boolean(marker.exists) && !slot;
     let pendingHint = '';
     if (otherScope) pendingHint = OTHER_SCOPE_HINT;
     else if (options.id && marker.exists) pendingHint = EDIT_PENDING_HINT;
     this.setData({
-      user, unavailable: false, checkingAccess: false, types, typeIndex, typeLabel: types[typeIndex].name, intent: form.typeId ? 'useExisting' : '',
-      locked: Boolean(options.id && form.status !== 'pending'), form, photoPreviews: form.imageUrls || form.images,
+      user, unavailable: false, checkingAccess: false, types, typeIndex, typeLabel: types[typeIndex].name, draftTypeId: options.typeId || '', firstBatch: Boolean(options.first), intent: form.typeId ? 'useExisting' : (options.first ? 'createNew' : ''),
+      locked: Boolean(options.id && !['onsite', 'pending'].includes(form.status)), form, photoPreviews: form.imageUrls || form.images,
       photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
       pending: renderPending(slot), pendingHint, createPaused: Boolean(state.createPaused), stale: false,
@@ -612,6 +626,7 @@ Page(guardPage({
     this.fileWaitingForShow?.(); this.fileWaitingForShow = null;
   },
   typeChange(e) {
+    if (this.data.draftTypeId || this.data.id) return;
     const typeIndex = Number(e.detail.value);
     const option = this.data.types[typeIndex];
     const intent = option.id === NEW_TYPE ? 'createNew' : (option.id ? 'useExisting' : '');
@@ -656,7 +671,9 @@ Page(guardPage({
       if (this.dirty && !this.formDenied) this.markDirty();
     } finally { waiting?.(); }
   },
+  onAdmissionLost() { this.denyFormAccess(); },
   denyFormAccess() {
+    this.formRevision = (this.formRevision || 0) + 1;
     this.formDenied = true; this.dirty = false; wx.disableAlertBeforeUnload();
     this.suspendedDraft = null;
     this.formLoaded = false;
@@ -690,7 +707,13 @@ Page(guardPage({
         form.sheetChange = kept.change;
       }
       const slot = !this.data.id && api.readPendingCreate ? api.readPendingCreate(state.workspace) : null;
+      if (this.data.draftTypeId && slot && slot.fields?.typeId !== this.data.draftTypeId) {
+        this.denyFormAccess(); return;
+      }
       this.suspendedDraft = null;
+      if (this.data.draftTypeId && !state.types.some(type => type.id === this.data.draftTypeId && type.selectable)) {
+        this.denyFormAccess(); return;
+      }
       this.setData({ user, form, pending: renderPending(slot), checkingAccess: false,
         loading: false, offline: false, error: '', createPaused: Boolean(state.createPaused) });
       if (!slot) updateDraftCategory(this, state);
@@ -712,6 +735,12 @@ Page(guardPage({
         this.markDirty();
       } },
     });
+  },
+  deliveryChange(e) {
+    if (this.data.id || this.data.saving) return;
+    const onsite = Number(e.detail.value) === 0;
+    this.setData({ 'form.deliveryMode': onsite ? 'onsite' : 'courier', 'form.carrier': onsite ? '' : this.data.carriers[0], 'form.trackingNo': '' });
+    this.markDirty();
   },
   carrierChange(e) { this.setData({ 'form.carrier': this.data.carriers[Number(e.detail.value)] }); this.markDirty(); },
   stepQuantity(event) {
@@ -808,7 +837,7 @@ Page(guardPage({
         try {
           const images = await Promise.all(tempFiles.map((file) => new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({ tempFilePath: file.tempFilePath, success: (result) => resolve(result.savedFilePath), fail: reject }))));
           // 图片落盘期间页面可能已退出：不再写已卸载的页面，也不改下一个页面的离开提示
-          if (this.unloaded) return;
+          if (this.unloaded || this.formDenied) return;
           const kinds = this.data.form.images.map((_, index) => this.data.form.imageKinds?.[index] || '');
           kinds.push(...images.map(() => kind));
           this.updatePhotos(this.data.form.images.concat(images), kinds, this.data.photoPreviews.concat(images));
@@ -856,7 +885,7 @@ Page(guardPage({
     // 新建规格档案必须有可辨认规格：否则同名档案无法由人核对
     if (!this.data.id && this.data.intent === 'createNew' && !form.spec.trim()) return '请填写可辨认规格（如容量、尺寸或型号）';
     if (!form.supplier.trim()) return '请填写厂家名称';
-    if (!form.trackingNo.trim()) return '请填写快递单号';
+    if (form.deliveryMode !== 'onsite' && !form.trackingNo.trim()) return '请填写快递单号';
     if (form.cost && (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0)) return '成本应为不小于 0 的金额';
     return '';
   },
@@ -874,6 +903,9 @@ Page(guardPage({
       }
       this.setData({ saving: true, error: '', failureDiagnostic: '' });
       try {
+        if (creating && !this.data.pending && (this.data.firstBatch || this.data.draftTypeId)) {
+          await api.cacheBatchDraft(this.data.form, this.data);
+        }
         if (creating) {
           // 逐个动作确认归属与协议：换账号、换仓、云函数回滚或停写都能在发送前发现
           const blocked = await confirmScope(this, { writing: true });
