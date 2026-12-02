@@ -320,12 +320,6 @@ export function collectValues(definition: Definition, node: Node, input: unknown
 
 export function chooseRoute(definition: Definition, nodeId: string, values: Record<string, string>) {
   const outgoing = definition.transitions.filter(edge => edge.from === nodeId);
-  const manual = outgoing.filter(edge => edge.condition?.fieldId === 'action');
-  if (manual.length > 0) {
-    if (!values.action) return undefined;
-    const selected = manual.filter(edge => edge.condition?.value === values.action);
-    return selected.length === 1 ? selected[0] : undefined;
-  }
   return outgoing.find(edge => {
     if (edge.fallback) return false;
     if (!edge.condition) return true;

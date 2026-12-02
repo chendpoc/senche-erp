@@ -59,20 +59,21 @@ test('实收与入库输入以服务端表单和有效货位校验', () => {
   assert.throws(() => parseOnsiteActionValues(stock, { stockQuantity: 3, shelfId: 'warehouse-shelves' }, shelves), /有效选项/);
 });
 
-test('旧流程发布拒绝混用按钮与表单分支，运行时已选按钮不会被旧分支顺序覆盖', () => {
+test('新发布拒绝含歧义的旧流程，已绑定定义保留原分支顺序', () => {
   const draft = seedDraft();
   draft.transitions.push({
     id: 'manual-keep', from: 'meeting', to: 'keep', port: 'top', title: '留样按钮',
     condition: { fieldId: 'action', operator: 'equals', value: 'manual-keep' },
   });
   assert.throws(() => validatePublished(draft), /每条出口/);
-  assert.equal(chooseRoute(draft, 'meeting', { action: 'manual-keep', decision: 'go' })?.to, 'keep');
+  assert.equal(chooseRoute(draft, 'meeting', { action: 'manual-keep', decision: 'go' })?.to, 'work');
+  assert.equal(chooseRoute(draft, 'meeting', { action: 'manual-keep' })?.to, 'keep');
 
   const duplicate = seedDraft();
   const approve = duplicate.transitions.find(edge => edge.id === 'approve')!;
   approve.condition!.value = 'revise';
   assert.throws(() => validatePublished(duplicate), /不能留空或重复/);
-  assert.equal(chooseRoute(duplicate, 'review', { action: 'revise' }), undefined);
+  assert.equal(chooseRoute(duplicate, 'review', { action: 'revise' })?.id, 'rework');
   approve.condition!.value = '';
   assert.throws(() => validatePublished(duplicate), /不能留空或重复/);
   assert.equal(chooseRoute(duplicate, 'review', { action: '' }), undefined);
