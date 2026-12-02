@@ -180,6 +180,36 @@ test('XLSX contains every matched row with stable order, safe strings, native qu
   await assert.rejects(f.download(other, (await f.preview(other)).previewToken), { code: 'EXPORT_CONFLICT' });
 });
 
+test('onsite XLSX uses authoritative phase, unknown receipt and cumulative stock separately from available stock', async () => {
+  const f = fixture(3);
+  const stock = Object.assign(f.snapshot.samples[0], {
+    deliveryMode: 'onsite', status: 'stored', units: [],
+    onsiteProgress: { phase: 'stocked', label: '已入库', receivedQuantity: 3, stockedQuantity: 3, currentStockQuantity: 0 },
+  });
+  const unknown = Object.assign(f.snapshot.samples[1], {
+    deliveryMode: 'onsite', status: 'onsite', units: [],
+    onsiteProgress: { phase: 'needsReview', label: '待核对', receivedQuantity: null, stockedQuantity: 0, currentStockQuantity: 0 },
+  });
+  const q = filtered({ statuses: ['onsiteAll'] });
+  const preview = await f.preview(q);
+  assert.equal(preview.total, 2);
+  assert.deepEqual(preview.preview.map(({ status }) => status), ['已入库', '待核对']);
+  assert.equal((await f.preview(filtered({ statuses: ['stocked'] }))).total, 1);
+  assert.equal((await f.preview(filtered({ statuses: ['needsReview'] }))).total, 1);
+  const result = await f.download(q, preview.previewToken);
+  const workbook = new excel.Workbook();
+  await workbook.xlsx.load(Buffer.from(result.base64, 'base64'));
+  const sheet = workbook.getWorksheet('样品明细');
+  assert.equal(sheet.getCell('P1').value, '累计入库');
+  assert.equal(sheet.getCell('A2').value, stock.code);
+  assert.equal(sheet.getCell('K2').value, 3);
+  assert.equal(sheet.getCell('O2').value, 0);
+  assert.equal(sheet.getCell('P2').value, 3);
+  assert.equal(sheet.getCell('A3').value, unknown.code);
+  assert.equal(sheet.getCell('K3').value, null);
+  assert.equal(sheet.getCell('P3').value, 0);
+});
+
 test('data, permissions, token lifetime, request collisions and row/byte caps fail closed', async () => {
   const f = fixture();
   const trial = await f.preview();
