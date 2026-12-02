@@ -12,7 +12,8 @@ type DetailPage = {
   data: {
     sample: { onsiteProgress: { phase: string } };
     onsiteRuntime: { releaseTag: string; actions: unknown[]; phase: string; scope: string };
-    onsiteActionId: string; onsiteBusy: boolean; onsiteRetry: boolean; flowBusy: boolean;
+    onsiteActionId: string; onsiteShelfIndex: number; onsiteViewGeneration: number;
+    onsiteBusy: boolean; onsiteRetry: boolean; flowBusy: boolean;
   };
   onLoad(options: { id: string }): void;
   onShow(): Promise<void>;
@@ -20,6 +21,7 @@ type DetailPage = {
   refresh(): Promise<void>;
   changeTab(event: unknown): void;
   selectOnsiteAction(event: unknown): void;
+  selectOnsiteShelf(event: unknown): void;
   submitOnsiteAction(event: unknown): Promise<void>;
   retryOnsiteAction(): Promise<void>;
   submitWorkflowTask(event: unknown): Promise<void>;
@@ -207,4 +209,37 @@ test('legacy workflow submit releases its busy lock after a detail refresh', asy
   response.resolve({ replayed: false });
   await submit;
   assert.equal(page.data.flowBusy, false);
+});
+
+test('all authorised shelves are selectable and a refresh clears an old shelf selection and its events', async () => {
+  const h = harness();
+  const shelves = Array.from({ length: 32 }, (_, index) => ({ label: '库位说明'.repeat(32) + index, value: `shelf-${index}` }));
+  const stocking = { ...stock, shelfOptions: shelves };
+  h.state.actions = [stocking];
+  h.state.phase = 'awaitingStock';
+  const submitted: Operation[] = [];
+  h.api.applyOnsiteAction = async (command) => {
+    submitted.push(command);
+    return { operationId: command.operationId, status: 'applied' };
+  };
+  const page = h.makePage();
+  await page.onShow();
+  const currentAction = page.data.onsiteRuntime.actions[0] as typeof stocking;
+  assert.deepEqual(currentAction.shelfOptions.slice(1), shelves);
+  await page.submitOnsiteAction(h.event(stocking, { stockQuantity: 3 }));
+  assert.equal(submitted.length, 0);
+  const pickLastShelf = (viewGeneration: number) => ({
+    currentTarget: { dataset: { id: stock.id, viewGeneration } }, detail: { value: '32' },
+  });
+  const oldSelection = pickLastShelf(page.data.onsiteViewGeneration);
+  page.selectOnsiteShelf(oldSelection);
+  assert.equal(page.data.onsiteShelfIndex, 32);
+  await page.refresh();
+  page.selectOnsiteShelf(oldSelection);
+  assert.equal(page.data.onsiteShelfIndex, 0);
+  await page.submitOnsiteAction(h.event(stocking, { stockQuantity: 3 }));
+  assert.equal(submitted.length, 0);
+  page.selectOnsiteShelf(pickLastShelf(page.data.onsiteViewGeneration));
+  await page.submitOnsiteAction(h.event(stocking, { stockQuantity: 3, shelfId: 'forged' }));
+  assert.deepEqual(submitted[0].values, { stockQuantity: 3, shelfId: 'shelf-31' });
 });

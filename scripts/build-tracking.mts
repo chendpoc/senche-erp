@@ -219,4 +219,4 @@ console.log(`compiled modules ${modules.length}`);
 console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
 console.log(`rewritten require .ts -> .js ${rewritten}`);
 console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量/坏记录均拒绝）`);
-console.log('note 部署前仍需在函数目录安装依赖（wx-server-sdk），并按 docs/logistics-tracking-adapter.md 的未验项核对真实联调。');
+console.log('note 部署前仍需在函数目录安装依赖，并核对物流及现场发布的真实环境接线。');

@@ -576,14 +576,34 @@
             wx:for="{{onsiteRuntime.actions}}"
             wx:key="id"
           >
-            <schema-form
-              wx:if="{{onsiteActionId === item.id}}"
-              schema="{{item.form}}"
-              submit-label="{{onsiteBusy ? '办理中…' : item.title}}"
-              disabled="{{busy || onsiteBusy}}"
-              data-id="{{item.id}}"
-              bind:submit="submitOnsiteAction"
-            />
+            <block wx:if="{{onsiteActionId === item.id}}">
+              <picker
+                wx:if="{{item.shelfOptions.length}}"
+                range="{{item.shelfOptions}}"
+                range-key="label"
+                value="{{onsiteShelfIndex}}"
+                disabled="{{busy || onsiteBusy}}"
+                data-id="{{item.id}}"
+                data-view-generation="{{onsiteViewGeneration}}"
+                bind:change="selectOnsiteShelf"
+              >
+                <view class="panel onsite-shelf-picker">
+                  <text>入库货位</text>
+                  <text class="onsite-shelf-label">{{item.shelfOptions[onsiteShelfIndex].label}}</text>
+                  <t-icon
+                    name="chevron-right"
+                    size="16"
+                  />
+                </view>
+              </picker>
+              <schema-form
+                schema="{{item.form}}"
+                submit-label="{{onsiteBusy ? '办理中…' : item.title}}"
+                disabled="{{busy || onsiteBusy}}"
+                data-id="{{item.id}}"
+                bind:submit="submitOnsiteAction"
+              />
+            </block>
           </block>
         </block>
         <template

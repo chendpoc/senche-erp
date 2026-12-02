@@ -82,8 +82,12 @@ export async function handleOnsite({ action, input, onsite, workspaceId, warehou
       return ok({ ...progress, phase, label: progress?.label || node.title, stateTitle: node.title, releaseId: release.releaseId, releaseTag: release.releaseTag,
         currentNodeId: node.id, revision: workflow.revision, scope,
         remainingQuantity: phase === 'awaitingStock' ? Math.max(0, (progress?.receivedQuantity ?? 0) - (progress?.stockedQuantity ?? 0)) : 0,
-        actions: eligible.map(candidate => ({ id: candidate.id, title: candidate.title,
-          operationId: operationFor(sample.id, candidate.command), form: onsite.formForShelves(candidate, shelves) })) });
+        actions: eligible.map(candidate => {
+          const choosingShelf = candidate.command === 'confirmOnsiteStock';
+          return { id: candidate.id, title: candidate.title, operationId: operationFor(sample.id, candidate.command),
+            form: choosingShelf ? { ...candidate.form, fields: candidate.form.fields.filter(field => field.key !== 'shelfId') } : candidate.form,
+            ...(choosingShelf ? { shelfOptions: shelves } : {}) };
+        }) });
     }
     const selected = eligible.find(candidate => candidate.id === actionId);
     if (!selected || expectedRevision !== workflow.revision || operationId !== operationFor(sample.id, selected.command) || typeof requestId !== 'string') return conflict;

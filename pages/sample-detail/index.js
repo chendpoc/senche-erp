@@ -5,7 +5,7 @@ const onsiteSlotKey = (scope, sampleId) => 'senche.onsite.v1:' + scope + ':' + s
 const { prompt, choose, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
   data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'progress', label: '流程进度' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }],
-    onsiteRuntime: null, onsiteActionId: '', onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
+    onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
   onUnload() { this.unloaded = true; },
   onLoad(options) {
     this.id = options.id;
@@ -90,7 +90,7 @@ Page(guardPage({
     this.pendingDetail = null;
     this.setData({ loading: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], exceptions: [], shelves: [],
       logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', exceptionDraft: null, stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
-      onsiteRuntime: null, onsiteActionId: '', onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
+      onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
   // 并递增代次让在途请求作废，旧回包无论成功还是失败都不得落到新票或已失权的页面上
@@ -201,17 +201,18 @@ Page(guardPage({
     const request = this.onsiteRead = (this.onsiteRead || 0) + 1;
     const active = () => !this.unloaded && !this.detailHidden && revision === this.refreshRevision && request === this.onsiteRead;
     const canLoad = !sample.deleted && typeof api.getOnsiteRuntime === 'function';
-    this.setData({ onsiteRuntime: null, onsiteLoading: canLoad, onsiteLoadError: '', onsiteRetry: Boolean(pending),
+    this.setData({ onsiteRuntime: null, onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: canLoad, onsiteLoadError: '', onsiteRetry: Boolean(pending),
       onsiteBusy: Boolean(this.onsiteSubmission?.scope === scope && this.onsiteSubmission?.sampleId === sample.id) });
     if (!canLoad) { this.setData({ onsiteActionId: '' }); return; }
     try {
       const runtime = await api.getOnsiteRuntime(sample.id);
       if (!active()) return;
       if (!runtime || runtime.scope !== scope) throw new Error('无法读取此批次的办理信息，请刷新后重试。');
-      const actions = Array.isArray(runtime.actions) ? runtime.actions : [];
+      const actions = (Array.isArray(runtime.actions) ? runtime.actions : []).map((action) => Array.isArray(action.shelfOptions)
+        ? { ...action, shelfOptions: [{ label: '请选择入库货位', value: '' }, ...action.shelfOptions] } : action);
       const current = this.data.onsiteActionId;
       const onsiteActionId = actions.some((action) => action.id === current) ? current : (actions.length === 1 ? actions[0].id : '');
-      this.setData({ onsiteRuntime: { ...runtime, actions }, onsiteActionId });
+      this.setData({ onsiteRuntime: { ...runtime, actions }, onsiteActionId, onsiteViewGeneration: request });
     } catch (error) {
       if (active()) this.setData({ onsiteActionId: '', onsiteLoadError: error.message || '暂时无法读取办理信息。' });
     } finally {
@@ -221,7 +222,17 @@ Page(guardPage({
   selectOnsiteAction(event) {
     if (this.data.onsiteBusy || this.data.onsiteRetry) return;
     const id = event.currentTarget.dataset.id;
-    if (this.data.onsiteRuntime?.actions?.some((action) => action.id === id)) this.setData({ onsiteActionId: id, onsiteError: '' });
+    if (id !== this.data.onsiteActionId && this.data.onsiteRuntime?.actions?.some((action) => action.id === id)) {
+      this.setData({ onsiteActionId: id, onsiteShelfIndex: 0, onsiteError: '' });
+    }
+  },
+  selectOnsiteShelf(event) {
+    const { id, viewGeneration } = event.currentTarget.dataset;
+    if (this.data.onsiteBusy || this.data.onsiteRetry || id !== this.data.onsiteActionId ||
+      Number(viewGeneration) !== this.data.onsiteViewGeneration) return;
+    const action = this.data.onsiteRuntime?.actions?.find((item) => item.id === this.data.onsiteActionId);
+    const index = Number(event.detail.value);
+    if (Number.isSafeInteger(index) && action?.shelfOptions?.[index]) this.setData({ onsiteShelfIndex: index, onsiteError: '' });
   },
   readOnsiteOperation() {
     if (!this.detailScope || !this.id) return null;
@@ -235,10 +246,12 @@ Page(guardPage({
     if (this.readOnsiteOperation()) { this.setData({ onsiteRetry: true }); return; }
     const action = onsiteRuntime.actions?.find((item) => item.id === onsiteActionId);
     if (!action?.form || action.form.id !== event.detail.formId || action.id !== event.currentTarget.dataset.id || event.detail.attachments?.length) return;
+    const shelfId = action.shelfOptions?.[this.data.onsiteShelfIndex]?.value;
+    if (action.shelfOptions && !shelfId) { this.setData({ onsiteError: '请选择入库货位。' }); return; }
     const operation = {
       sampleId: sample.id, actionId: action.id, operationId: action.operationId, expectedRevision: onsiteRuntime.revision,
       requestId: 'onsite-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12),
-      values: event.detail.values, scope: this.detailScope,
+      values: action.shelfOptions ? { ...event.detail.values, shelfId } : event.detail.values, scope: this.detailScope,
     };
     try {
       wx.setStorageSync(onsiteSlotKey(operation.scope, operation.sampleId), operation);
