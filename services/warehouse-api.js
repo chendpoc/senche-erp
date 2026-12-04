@@ -102,7 +102,7 @@ async function call(action, args = [], beforeSend) {
 
 const api = { isCloud: true };
 [
-  'issueWebLogin', 'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'setSensitiveLock', 'applyMembership', 'createInvite', 'revokeInvite',
+  'issueWebLogin', 'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'setPresentationMode', 'setSensitiveLock', 'applyMembership', 'createInvite', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote', 'addSampleNote',
   'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'maintainCategory', 'maintainShelf', 'getOrCreateSampleQr', 'queryTracking',

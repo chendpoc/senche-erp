@@ -43,7 +43,7 @@ const READS = new Set([EXPORT_READ, EXPORT_FILE, 'getSampleSheet', 'getSnapshot'
 const WRITES = new Set([
   'saveSample', 'deleteSample', 'shipSample', 'receiveSamples', 'disposeUnits',
   'openException', 'addExceptionNote', 'addSampleNote', 'resolveException', 'openUnclaimedParcel',
-  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'updateType', 'setSensitiveLock', 'setNumberPrefix', 'maintainCategory', 'maintainShelf', CREATE_SEAL, SAMPLE_QR, TRACKING_QUERY,
+  'linkParcelException', 'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'updateType', 'setPresentationMode', 'setSensitiveLock', 'setNumberPrefix', 'maintainCategory', 'maintainShelf', CREATE_SEAL, SAMPLE_QR, TRACKING_QUERY,
 ]);
 const DETAIL_WRITE_ARITY = new Map([
   ['addSampleNote', 2], ['disposeUnits', 5], ['openException', 2], ['addExceptionNote', 2], ['resolveException', 2],
