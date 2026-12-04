@@ -20,7 +20,7 @@ type Instance = {
   sampleFields: Record<string, string>;
   events: {
     actorId: string; at: string; nodeId: string; target: string; taskId?: string;
-    transitionId?: string; reason?: string; reopened?: string[]; action?: string;
+    transitionId?: string; reason?: string; reopened?: string[]; action?: string; approverName?: string;
     fields: BusinessValues; writes: Record<string, string>;
   }[];
 };
@@ -30,8 +30,18 @@ export interface WorkflowStore {
   read(key: string): Promise<Document | null>;
   insert(key: string, record: Document): Promise<boolean>;
   update(key: string, expectedRevision: number, record: Document): Promise<boolean>;
+  updateApproval?(key: string, expectedRevision: number, record: Document, expectedWarehouseRevision: number): Promise<boolean>;
 }
-export type Context = { workspaceId: string; actorId: string; isAdmin: boolean; sampleIds: ReadonlySet<string> };
+export type Context = {
+  workspaceId: string;
+  actorId: string;
+  isAdmin: boolean;
+  sampleIds: ReadonlySet<string>;
+  actorName?: string;
+  approvalSampleIds?: ReadonlySet<string>;
+  approvalCandidates?: ReadonlySet<string>;
+  warehouseRevision?: number;
+};
 
 const blankTemplate = (): Template => ({ draft: null, published: null });
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -59,10 +69,16 @@ function currentState<T extends Template | Instance>(existing: Document | null):
 }
 
 async function commit<T extends Template | Instance>(store: WorkflowStore, key: string, record: Entry<T> | null,
-  state: T, operation: Receipt) {
+  state: T, operation: Receipt, expectedWarehouseRevision?: number) {
   const next = { revision: operation.revision, state, receipts: [...(record?.receipts ?? []), operation] };
   requireThat(Buffer.byteLength(JSON.stringify(next)) <= 240 * 1024, '工作流记录达到容量限制。', 'WORKFLOW_CAPACITY');
-  const ok = record ? await store.update(key, record.revision, next) : await store.insert(key, next);
+  let ok;
+  if (expectedWarehouseRevision === undefined) {
+    ok = record ? await store.update(key, record.revision, next) : await store.insert(key, next);
+  } else {
+    requireThat(record && store.updateApproval, '审核需要仓库权限与流程的原子校验。', 'WORKFLOW_SETUP');
+    ok = await store.updateApproval(key, record.revision, next, revision(expectedWarehouseRevision));
+  }
   if (!ok) {
     const current = await store.read(key);
     const replay = findReceipt(current, operation.requestId, operation.digest);
@@ -95,40 +111,59 @@ function instanceView(record: Entry<Instance>) {
   };
 }
 
-function progressView(state: Instance) {
+function progressView(state: Instance, visibleNodes?: ReadonlySet<string>) {
   const attended = new Set(state.events.map((event) => event.nodeId));
   const taken = new Set(state.events.flatMap((event) => event.transitionId ? [event.transitionId] : []));
-  const nodes = state.definition.nodes.map((node) => {
+  const nodes = state.definition.nodes.filter(node => !visibleNodes || visibleNodes.has(node.id)).map((node) => {
     const current = state.currentNodeId === (node.parentId || node.id);
     const visited = node.parentId ? (state.completed[node.parentId] ?? []).includes(node.id)
       : attended.has(node.id) || (current && state.status === 'finished');
     const status = current && state.status === 'active' && (!node.parentId || !visited) ? 'active'
       : visited ? 'done' : state.status === 'finished' ? 'skipped' : 'waiting';
     let at = '';
+    let approverName: string | undefined;
     if (status === 'done') {
       for (let index = state.events.length - 1; index >= 0; index -= 1) {
         const event = state.events[index];
         if (node.parentId ? event.taskId === node.id : (event.nodeId === node.id && event.target !== node.id)
           || (current && state.status === 'finished' && event.target === node.id)) {
           at = event.at;
+          if (node.kind === 'approval') approverName = event.approverName;
           break;
         }
       }
     }
     return { id: node.id, title: node.title, kind: node.kind, parentId: node.parentId ?? '', status,
-      at };
+      at, ...(approverName ? { approverName } : {}) };
   });
-  return { templateVersion: state.templateVersion, nodes, transitions: state.definition.transitions.map((transition) => ({
+  const transitions = state.definition.transitions.filter(transition => !visibleNodes ||
+    (visibleNodes.has(transition.from) && visibleNodes.has(transition.to))).map(transition => ({
     id: transition.id, title: transition.title, from: transition.from, to: transition.to,
     rework: Boolean(transition.rework), taken: taken.has(transition.id),
-  })) };
+  }));
+  return { templateVersion: state.templateVersion, nodes, transitions };
 }
 
-function runtimeView(instance: Entry<Instance>, isAdmin: boolean) {
+function currentNode(state: Instance) {
+  return state.definition.nodes.find(node => node.id === state.currentNodeId);
+}
+
+function canComplete(node: Definition['nodes'][number], context: Context, sampleId: string) {
+  if (node.kind !== 'approval') return context.isAdmin;
+  return (context.approvalSampleIds ?? context.sampleIds).has(sampleId) && node.candidateIds?.includes(context.actorId) === true;
+}
+
+function approvalNodesVisibleTo(state: Instance, context: Context) {
+  const approved = new Set(state.events.filter(event => event.approverName).map(event => event.nodeId));
+  return new Set(state.definition.nodes.filter(node => node.kind === 'approval' && canComplete(node, context, state.sampleId) &&
+    (approved.has(node.id) || (state.status === 'active' && node.id === state.currentNodeId))).map(node => node.id));
+}
+
+function runtimeView(instance: Entry<Instance>, context: Context, visibleNodes?: ReadonlySet<string>) {
   const { state, revision } = instance;
-  const progress = progressView(state);
-  const node = state.definition.nodes.find(item => item.id === state.currentNodeId);
-  const tasks = node && isAdmin && state.status === 'active' ? (node.kind === 'group'
+  const progress = progressView(state, visibleNodes);
+  const node = currentNode(state);
+  const tasks = node && (!visibleNodes || visibleNodes.has(node.id)) && canComplete(node, context, state.sampleId) && state.status === 'active' ? (node.kind === 'group'
     ? state.definition.nodes.filter(item => item.parentId === node.id && !state.completed[node.id]?.includes(item.id))
     : [node]) : [];
   const actions = (node ? nodeActions(state.definition, node.id) : []).map(({ edge, value }) => {
@@ -138,15 +173,24 @@ function runtimeView(instance: Entry<Instance>, isAdmin: boolean) {
       : [];
     return { value, title: edge.title, rework: Boolean(edge.rework), reopenTasks };
   });
-  return { ...progress, revision, status: state.status, currentNodeId: state.currentNodeId,
+  const currentNodeId = !visibleNodes || visibleNodes.has(state.currentNodeId) ? state.currentNodeId : '';
+  return { ...progress, revision, status: state.status, currentNodeId,
     tasks: tasks.map(task => ({ id: task.id, title: task.title,
-      ...(task.parentId ? { taskId: task.id } : {}), form: nodeForm(state.definition, task), actions })) };
+      ...(task.parentId ? { taskId: task.id } : {}), ...(task.kind === 'approval' ? { kind: 'approval' as const } : {}),
+      form: nodeForm(state.definition, task), actions })) };
 }
 
-function complete(state: Instance, input: Record<string, unknown>, actorId: string) {
+function complete(state: Instance, input: Record<string, unknown>, context: Context) {
   requireThat(state.status === 'active', '该流程已结束。', 'WORKFLOW_CONFLICT');
-  const node = state.definition.nodes.find(entry => entry.id === state.currentNodeId);
+  const node = currentNode(state);
   requireThat(node && id(input.nodeId) === node.id, '当前节点已变化。', 'WORKFLOW_CONFLICT');
+  requireThat(canComplete(node, context, state.sampleId), '当前成员没有此节点的办理权限。', 'WORKFLOW_ACCESS');
+  let approverName: string | undefined;
+  if (node.kind === 'approval') {
+    requireThat(!Object.keys(object(input.values ?? {})).length && input.selectedAction === undefined && (input.formId ?? '') === '',
+      '审核通过无需填写表单或选择分支。');
+    approverName = text(context.actorName);
+  }
   const isGroup = node.kind === 'group';
   const taskId = isGroup ? id(input.taskId) : undefined;
   requireThat(isGroup || input.taskId === undefined, '当前节点没有并行任务。');
@@ -176,7 +220,8 @@ function complete(state: Instance, input: Record<string, unknown>, actorId: stri
     } else completed[target.id] = [];
   }
   const event: Instance['events'][number] = {
-    actorId, at: stamp(), nodeId: node.id, target: target.id,
+    actorId: context.actorId, at: stamp(), nodeId: node.id, target: target.id,
+    ...(approverName ? { approverName } : {}),
     ...(taskId ? { taskId } : {}),
     ...(route ? { transitionId: route.id } : {}),
     ...(reason ? { reason } : {}),
@@ -196,18 +241,27 @@ export function createWorkflowService(store: WorkflowStore) {
       requireThat(name.startsWith('workflow.'), '未知流程操作。');
       const action = api.find(item => item === name.slice('workflow.'.length)) as Operation | undefined;
       requireThat(action, '未知流程操作。');
-      requireThat(action === 'getProgress' || action === 'getRuntime' || context.isAdmin, '当前成员没有流程办理权限。', 'WORKFLOW_ACCESS');
+      const participantAction = action === 'getProgress' || action === 'getRuntime' || action === 'complete';
+      requireThat(participantAction || context.isAdmin, '当前成员没有流程办理权限。', 'WORKFLOW_ACCESS');
       const input = object(argument ?? {});
       const isTemplate = action === 'getDraft' || action === 'saveDraft' || action === 'publish';
       const sampleId = isTemplate ? undefined : id(input.sampleId);
-      requireThat(!sampleId || context.sampleIds.has(sampleId), '样品不存在、已归档或无访问权限。', 'WORKFLOW_ACCESS');
+      const inSampleScope = !sampleId || context.sampleIds.has(sampleId);
+      requireThat(inSampleScope || (sampleId && participantAction && context.approvalSampleIds?.has(sampleId)),
+        '样品不存在、已归档或无访问权限。', 'WORKFLOW_ACCESS');
       const key = keyFor(context, sampleId);
       const record = await store.read(key);
       const template = isTemplate ? currentState<Template>(record) : null;
       const instance = isTemplate ? null : currentState<Instance>(record);
+      let visibleNodes: ReadonlySet<string> | undefined;
+      if (!inSampleScope || (action === 'complete' && !context.isAdmin)) {
+        const approvalNodes = instance ? approvalNodesVisibleTo(instance.state, context) : undefined;
+        requireThat(approvalNodes?.size, '当前成员没有流程办理权限。', 'WORKFLOW_ACCESS');
+        if (!inSampleScope) visibleNodes = approvalNodes;
+      }
       if (action === 'getDraft') return { ok: true, data: templateView(template) };
-      if (action === 'getProgress') return { ok: true, data: instance ? progressView(instance.state) : null };
-      if (action === 'getRuntime') return { ok: true, data: instance ? runtimeView(instance, context.isAdmin) : null };
+      if (action === 'getProgress') return { ok: true, data: instance ? progressView(instance.state, visibleNodes) : null };
+      if (action === 'getRuntime') return { ok: true, data: instance ? runtimeView(instance, context, visibleNodes) : null };
       if (action === 'getInstance') return { ok: true, data: instance ? instanceView(instance) : null };
 
       const requestId = id(input.requestId);
@@ -228,6 +282,12 @@ export function createWorkflowService(store: WorkflowStore) {
         const definition = input.definition === undefined ? current?.draft : parseDefinition(input.definition);
         requireThat(definition, '请先保存草稿。');
         validatePublished(definition);
+        for (const node of definition.nodes) {
+          if (node.kind === 'approval') {
+            requireThat(node.candidateIds?.every(candidate => !/^mock-/i.test(candidate) && context.approvalCandidates?.has(candidate)),
+              `「${node.title}」的候选人须为当前启用的仓库成员，示例成员仅供试办。`);
+          }
+        }
         const version = (current?.published?.version ?? 0) + 1;
         const state = { ...(current ?? blankTemplate()), published: {
           version, definition, actorId: context.actorId, at: stamp(),
@@ -250,8 +310,9 @@ export function createWorkflowService(store: WorkflowStore) {
         return { ok: true, data: await commit(store, key, null, state, receipt) };
       }
       requireThat(instance, '该样品还没有启动流程。');
-      const next = complete(instance.state, input, context.actorId);
-      return { ok: true, data: await commit(store, key, instance, next, receipt) };
+      const warehouseRevision = currentNode(instance.state)?.kind === 'approval' ? context.warehouseRevision : undefined;
+      const next = complete(instance.state, input, context);
+      return { ok: true, data: await commit(store, key, instance, next, receipt, warehouseRevision) };
     } catch (error) {
       if (error instanceof WorkflowError) return { ok: false, code: error.code, message: error.message };
       return { ok: false, code: 'WORKFLOW_STORAGE', message: '暂时无法访问流程存储，请稍后重试。' };

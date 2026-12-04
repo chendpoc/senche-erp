@@ -61,6 +61,7 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
     ['--experimental-strip-types', 'scripts/root-release.mts', ...args], { cwd: root, encoding: 'utf8' });
   write('scripts/root-release.mts', source('scripts/root-release.mts'));
   write('scripts/root-release-hooks.mts', source('scripts/root-release-hooks.mts'));
+  write('scripts/release-ci.mts', source('scripts/release-ci.mts'));
   write('config/demo-target.json', JSON.stringify(demo));
   write('project.config.json', JSON.stringify({ appid: demo.appId }));
   write('.gitignore', 'build/\n/config/generated/\n');
@@ -80,6 +81,11 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   assert.notEqual(command('verify-simulator', 'demo').status, 0);
   write('config/generated/cloud-release.js', 'module.exports = null;\n');
   assert.equal(command('verify-simulator', 'demo').status, 0);
+  write('untracked-app.js', 'local simulator input');
+  assert.equal(command('verify-simulator', 'demo').status, 0);
+  assert.notEqual(command('verify', 'demo').status, 0);
+  assert.notEqual(command('prepare', 'demo', head).status, 0);
+  rmSync(join(root, 'untracked-app.js'));
   assert.notEqual(command('verify-simulator', 'production').status, 0);
   assert.notEqual(command('verify', 'demo').status, 0);
   assert.notEqual(command('verify', 'production').status, 0);
@@ -97,6 +103,9 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   assert.equal(prepared.status, 0, prepared.stderr);
   assert.equal(command('verify', 'demo').status, 0);
   assert.equal(command('verify-simulator', 'demo').status, 0);
+  write('untracked-app.js', 'unreleased online simulator input');
+  assert.notEqual(command('verify-simulator', 'demo').status, 0);
+  rmSync(join(root, 'untracked-app.js'));
   assert.notEqual(command('verify', 'production').status, 0);
   assert.equal(JSON.parse(readFileSync(fn, 'utf8')).sourceSha, head);
   assert.equal(git('ls-files', '--others', '--exclude-standard', '-z'), design + '\0');
@@ -106,6 +115,8 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   assert.equal(readFileSync(client, 'utf8'), before);
   assert.equal(JSON.parse(readFileSync(fn, 'utf8')).sourceSha, head);
   assert.equal(command('prepare', 'production', git('rev-parse', 'HEAD')).status, 0);
-  assert.equal(command('verify', 'production').status, 0);
+  const unverified = command('verify', 'production');
+  assert.notEqual(unverified.status, 0);
+  assert.match(unverified.stderr, /未配置正式仓库的 GitHub origin/);
   assert.notEqual(command('verify', 'demo').status, 0);
 });

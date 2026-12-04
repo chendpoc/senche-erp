@@ -153,6 +153,11 @@ execFileSync(process.execPath, [
 execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.workflow-package.json'), '--outDir', packageDir,
 ], { stdio: 'inherit' });
+for (const file of ['onsite-platform.js', 'onsite-release.js', 'onsite-runtime.js']) {
+  cpSync(join(packageDir, 'cloudfunctions/sencheWarehouse', file), join(packageDir, file));
+}
+modules.length = 0;
+rewrite(packageDir);
 const toolsRequire = createRequire(join(root, 'tools', 'package.json'));
 cpSync(toolsRequire.resolve('exceljs/dist/exceljs.min.js'), join(exportDir, 'exceljs.cjs'));
 cpSync(toolsRequire.resolve('re2js'), join(exportDir, 're2.cjs'));
@@ -161,8 +166,11 @@ for (const library of ['exceljs', 're2js']) {
 }
 const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
 const exportPackage = resolveFromIndex('./export');
-if (typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/service').createWorkflowService !== 'function' ||
-    typeof resolveFromIndex('./utils/form-schema').parseSchema !== 'function') {
+if (typeof resolveFromIndex('./handler').createHandler !== 'function' ||
+    typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/service').createWorkflowService !== 'function' ||
+    typeof resolveFromIndex('./utils/form-schema').parseSchema !== 'function' ||
+    typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/onsite-definition').parseOnsiteRelease !== 'function' ||
+    typeof resolveFromIndex('./onsite-platform').createOnsitePlatform !== 'function') {
   fail('部署包中缺少工作流或共享表单协议。');
 }
 const exportDependencies = createRequire(join(exportDir, 'index.js'));
@@ -211,4 +219,4 @@ console.log(`compiled modules ${modules.length}`);
 console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
 console.log(`rewritten require .ts -> .js ${rewritten}`);
 console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量/坏记录均拒绝）`);
-console.log('note 部署前仍需在函数目录安装依赖（wx-server-sdk），并按 docs/logistics-tracking-adapter.md 的未验项核对真实联调。');
+console.log('note 部署前仍需在函数目录安装依赖，并核对物流及现场发布的真实环境接线。');

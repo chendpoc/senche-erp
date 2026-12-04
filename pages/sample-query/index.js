@@ -10,6 +10,11 @@ const STATUS_OPTIONS = [
   { value: 'transit', label: '运输中' },
   { value: 'stored', label: '核收结算' },
   { value: 'onsite', label: '现场提报 · 未入库' },
+  { value: 'onsiteAll', label: '全部现场批次' },
+  { value: 'awaitingReceipt', label: '待管理员收样' },
+  { value: 'awaitingStock', label: '已收样，未入库' },
+  { value: 'needsReview', label: '待核对' },
+  { value: 'stocked', label: '现场已入库' },
 ];
 
 const emptyFilters = () => ({ keyword: '', status: '', shelf: '', owner: '', type: '' });
@@ -20,8 +25,15 @@ const exactMatch = (sample, keyword) => Boolean(keyword) && (
   normalize(sample.code) === keyword || unitsOf(sample).some((unit) => normalize(unit.code) === keyword)
 );
 
+function matchesStatus(sample, status) {
+  if (!status) return true;
+  if (status === 'onsiteAll') return sample.deliveryMode === 'onsite' || Boolean(sample.onsiteProgress) || sample.status === 'onsite';
+  if (status === 'awaitingReceipt') return sample.onsiteProgress ? sample.onsiteProgress.phase === status : sample.status === 'onsite';
+  return sample.status === status || sample.onsiteProgress?.phase === status;
+}
+
 function matches(sample, filters, keyword, trackingVisible) {
-  if (filters.status && sample.status !== filters.status) return false;
+  if (!matchesStatus(sample, filters.status)) return false;
   if (filters.owner && sample.ownerId !== filters.owner) return false;
   if (filters.type && sample.typeId !== filters.type) return false;
   if (filters.shelf && !unitsOf(sample).some((unit) => storedAt(unit, filters.shelf))) return false;
@@ -51,14 +63,16 @@ function projectCard(sample, shelf, shelfNames) {
   for (const unit of storedUnits) {
     locations.set(unit.shelfId, unit.shelfName || shelfNames.get(unit.shelfId) || '未命名货架');
   }
+  const progress = sample.onsiteProgress;
   return {
     id: sample.id,
     name: sample.name || '未命名样品',
     code: sample.code || '—',
     owner: sample.ownerName || '—',
     status: sample.status,
-    statusLabel: sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
-    stock: shelf ? storedUnits.length : (sample.stockQuantity ?? 0),
+    statusLabel: progress?.label || sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
+    stock: shelf ? storedUnits.length : (progress?.currentStockQuantity ?? sample.stockQuantity ?? 0),
+    onsiteQuantities: progress ? `本批实收 ${progress.receivedQuantity == null ? '—' : `${progress.receivedQuantity} 件`} · 累计入库 ${progress.stockedQuantity} 件` : '',
     locations: Array.from(locations.values()).join('、') || '—',
     image: sampleThumbnail(sample),
     archived: sample.archived,

@@ -8,7 +8,7 @@
 
 ## 验证
 
-填写最新提交 SHA、本地命令与结果，以及 Actions 的 `quality` 和 `business-regression` 链接。
+填写最新提交 SHA、本地命令与结果。发布候选需附同一 SHA 的 Actions `quality` 和 `business-regression` 链接。
 按需补充专用测试环境或真机验证结果，并标注尚待验证的项目。
 
 ## 合入前

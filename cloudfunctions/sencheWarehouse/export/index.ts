@@ -20,6 +20,14 @@ type Sample = {
   brand: string;
   createdAt: string;
   deleted?: boolean;
+  deliveryMode?: 'courier' | 'onsite';
+  onsiteProgress?: {
+    phase: 'awaitingReceipt' | 'awaitingStock' | 'needsReview' | 'stocked';
+    label: string;
+    receivedQuantity: number | null;
+    stockedQuantity: number;
+    currentStockQuantity: number;
+  };
   units: { status: string; shelfId: string; shelfName: string }[];
   arrivalSummary: Record<string, number | null>;
 };
@@ -97,10 +105,23 @@ const QUANTITIES = [
   'excessPendingQty',
   'availableQty',
 ];
+const STATUS_LABELS: Record<string, string> = {
+  pending: '待寄出', transit: '运输中', stored: '核收结算', onsite: '现场提报 · 未入库',
+  onsiteAll: '全部现场批次', awaitingReceipt: '待管理员收样', awaitingStock: '已收样，未入库',
+  needsReview: '待核对', stocked: '现场已入库',
+};
+const validStatuses = new Set(Object.keys(STATUS_LABELS));
+function matchesStatus(sample: Sample, status: string) {
+  if (status === 'onsiteAll') return sample.deliveryMode === 'onsite' || Boolean(sample.onsiteProgress) || sample.status === 'onsite';
+  if (status === 'awaitingReceipt') return sample.onsiteProgress ? sample.onsiteProgress.phase === status : sample.status === 'onsite';
+  return sample.status === status || sample.onsiteProgress?.phase === status;
+}
+const sampleStatusLabel = (sample: Sample) => sample.onsiteProgress?.label || sample.statusLabel;
 const LIMIT = 500;
 const BYTES = 512 * 1024;
 const TTL = 5 * 60_000;
 const COLUMN_VERSION = 1;
+const ONSITE_COLUMN_VERSION = 2;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 function fail(code: string, message: string): never {
@@ -169,7 +190,7 @@ function normalize(value: unknown, s: Snapshot): Query {
     scope: short(v.scope, 10),
     sampleId: short(v.sampleId, 128),
     categoryId: short(v.categoryId, 512),
-    statuses: multiple(v.statuses, new Set(['pending', 'transit', 'stored', 'onsite'])),
+    statuses: multiple(v.statuses, validStatuses),
     ownerIds: multiple(v.ownerIds, new Set(s.users.map((u) => u.id))),
     shelfIds: multiple(v.shelfIds, new Set(s.shelves.map((v) => v.id))),
     from: day(short(v.from, 10)),
@@ -226,7 +247,7 @@ function filterSamples(s: Snapshot, q: Query, engine: Engine) {
       !r.deleted &&
       (!q.sampleId || r.id === q.sampleId) &&
       (!path || path.every((p, i) => r.category[i] === p)) &&
-      (!q.statuses.length || q.statuses.includes(r.status)) &&
+      (!q.statuses.length || q.statuses.some(status => matchesStatus(r, status))) &&
       (!q.ownerIds.length || q.ownerIds.includes(r.ownerId)) &&
       (!q.shelfIds.length ||
         r.units.some((unit) => unit.status === 'stored' && q.shelfIds.includes(unit.shelfId))) &&
@@ -242,7 +263,6 @@ function filterSamples(s: Snapshot, q: Query, engine: Engine) {
   );
 }
 function labels(s: Snapshot, q: Query) {
-  const statuses: Record<string, string> = { onsite: '现场提报 · 未入库', pending: '待寄出', transit: '运输中', stored: '核收结算' };
   const fields: Record<string, string> = { name: '样品名称', code: '样品编号', supplier: '厂家' };
   const entries: [string, string][] = [
     ['范围', q.scope === 'single' ? '单条样品' : q.scope === 'all' ? '全部活动样品' : '组合筛选'],
@@ -250,7 +270,7 @@ function labels(s: Snapshot, q: Query) {
   if (q.sampleId) entries.push(['样品编号', s.samples.find((r) => r.id === q.sampleId)?.code || '']);
   if (q.categoryId)
     entries.push(['分类', s.categoryNodes.find((c) => c.id === q.categoryId)!.path.join(' / ')]);
-  if (q.statuses.length) entries.push(['状态', q.statuses.map((v) => statuses[v]).join('、')]);
+  if (q.statuses.length) entries.push(['状态', q.statuses.map((v) => STATUS_LABELS[v]).join('、')]);
   const choices = filterOptions(s);
   if (q.ownerIds.length)
     entries.push([
@@ -286,6 +306,7 @@ async function workbook(
   conditions: [string, string][],
   revision: number,
   at: number,
+  onsiteColumns: boolean,
   warehouseName = '样品仓储'
 ) {
   const w = new excel.Workbook();
@@ -293,7 +314,8 @@ async function workbook(
   w.created = new Date(at);
   w.modified = new Date(at);
   const sheet = w.addWorksheet('样品明细', { views: [{ state: 'frozen', ySplit: 1 }] });
-  sheet.addRow(HEADERS);
+  const headers = onsiteColumns ? [...HEADERS, '累计入库'] : HEADERS;
+  sheet.addRow(headers);
   for (const r of rows) {
     const shelves = [
       ...new Set(
@@ -303,18 +325,26 @@ async function workbook(
           .filter(Boolean)
       ),
     ].sort(cmp);
+    const progress = r.onsiteProgress;
     const nums = QUANTITIES.map((k) => {
-      const n = r.arrivalSummary[k];
+      if (progress && k === 'actualArrivalQty' && progress.receivedQuantity === null) return null;
+      const n = progress && k === 'actualArrivalQty' ? progress.receivedQuantity
+        : progress && k === 'availableQty' ? progress.currentStockQuantity : r.arrivalSummary[k];
       if (n === null && ['closedShortageQty', 'unfilledQty'].includes(k)) return null;
       if (!Number.isSafeInteger(n) || Number(n) < 0) fail('EXPORT_DATA', '样品数量不完整，请核对库存');
       return n;
     });
+    if (onsiteColumns) {
+      const stocked = progress ? progress.stockedQuantity : null;
+      if (stocked !== null && (!Number.isSafeInteger(stocked) || stocked < 0)) fail('EXPORT_DATA', '样品数量不完整，请核对库存');
+      nums.push(stocked);
+    }
     sheet.addRow([
       r.code,
       r.name,
       r.category[0] || '',
       r.category.slice(1).join(' / '),
-      r.statusLabel,
+      sampleStatusLabel(r),
       r.ownerName,
       r.supplier,
       wallDate(r.createdAt),
@@ -322,11 +352,12 @@ async function workbook(
       ...nums,
     ]);
   }
-  sheet.autoFilter = { from: 'A1', to: 'O' + (rows.length + 1) };
+  sheet.autoFilter = { from: 'A1', to: { row: rows.length + 1, column: headers.length } };
   sheet.getColumn(8).numFmt = 'yyyy-mm-dd hh:mm:ss';
   [22, 30, 18, 26, 14, 16, 26, 22, 24, 12, 12, 12, 12, 14, 12].forEach((width, i) => {
     sheet.getColumn(i + 1).width = width;
   });
+  if (onsiteColumns) sheet.getColumn(headers.length).width = 12;
   const params = w.addWorksheet('导出条件');
   params.addRows([
     ['项目', '值'],
@@ -367,19 +398,20 @@ async function run(o: Options) {
   if (!o.secret || !o.journal) fail('EXPORT_SETUP', '导出服务尚未配置');
   const engine = o.engine || require('./re2.cjs').RE2JS;
   const q = normalize(o.args[0], o.snapshot);
-  const digest = hash(JSON.stringify([COLUMN_VERSION, o.scope, o.revision, q]));
+  const rows = filterSamples(o.snapshot, q, engine);
+  const onsiteColumns = rows.some(row => row.onsiteProgress);
+  const digest = hash(JSON.stringify([onsiteColumns ? ONSITE_COLUMN_VERSION : COLUMN_VERSION, o.scope, o.revision, q]));
   const sign = (expires: number) =>
     createHmac('sha256', o.secret)
       .update('warehouse-export-v1:' + digest + ':' + expires)
       .digest('hex');
   const now = o.clock || Date.now;
-  const rows = filterSamples(o.snapshot, q, engine);
   const conditions = labels(o.snapshot, q);
   if (o.action === 'previewSampleExport') {
     const expires = now() + TTL;
     return {
       total: rows.length,
-      preview: rows.slice(0, 10).map((r) => ({ code: r.code, name: r.name, status: r.statusLabel })),
+      preview: rows.slice(0, 10).map((r) => ({ code: r.code, name: r.name, status: sampleStatusLabel(r) })),
       conditions,
       revision: o.revision,
       previewToken: String(expires) + '.' + sign(expires),
@@ -402,7 +434,7 @@ async function run(o: Options) {
   match(prior);
   const excel = o.excel || require('./exceljs.cjs');
   const at = prior?.generatedAt || now();
-  let bytes = await workbook(excel, rows, conditions, o.revision, at, o.warehouseName);
+  let bytes = await workbook(excel, rows, conditions, o.revision, at, onsiteColumns, o.warehouseName);
   const fresh = async () => {
     if (now() >= Number(parsed[1]) || !(await o.current()))
       fail('EXPORT_STALE', '权限、仓库版本或预览已变化，请重新预览');
@@ -423,7 +455,7 @@ async function run(o: Options) {
     }));
   match(record);
   if (record.generatedAt !== at)
-    bytes = await workbook(excel, rows, conditions, o.revision, record.generatedAt, o.warehouseName);
+    bytes = await workbook(excel, rows, conditions, o.revision, record.generatedAt, onsiteColumns, o.warehouseName);
   await fresh();
   return {
     base64: bytes.toString('base64'),

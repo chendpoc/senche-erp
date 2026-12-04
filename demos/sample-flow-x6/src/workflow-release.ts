@@ -36,11 +36,12 @@ export function buildWorkflowRelease(diagram: Diagram, library: TemplateLibrary,
         }
         portableForms.set(node.id, form);
       }
-    } else if (bindings[node.id]) {
+    } else if (node.kind !== 'approval' && bindings[node.id]) {
       throw new Error(`「${title}」的当前类型不能关联发布表单，请取消关联或修改节点类型。`);
     }
     return [{ id: node.id, kind: node.kind, title, owner: canBindWorkflowForm(node.kind) ? '管理员' : '', formId: '',
-      ...(node.parentId ? { parentId: node.parentId } : {}) }];
+      ...(node.parentId ? { parentId: node.parentId } : {}),
+      ...(node.kind === 'approval' ? { candidateIds: node.candidateIds ?? [] } : {}) }];
   });
 
   const transitions = links.flatMap(link => {
@@ -68,18 +69,6 @@ export function buildWorkflowRelease(diagram: Diagram, library: TemplateLibrary,
     portableForms: [...portableForms].map(([nodeId, schema]) => ({ nodeId, schema })),
     layout: Object.fromEntries(nodes.filter(node => node.kind !== 'reference').map(node => [node.id, { x: node.x, y: node.y }])),
   });
-  for (const node of definition.nodes) {
-    const outgoing = definition.transitions.filter(edge => edge.from === node.id);
-    const actions = outgoing.filter(edge => edge.condition?.fieldId === 'action');
-    if (actions.length && actions.length !== outgoing.length) {
-      throw new Error(`「${node.title}」使用办理按钮时，每条出口都要配置为办理按钮。`);
-    }
-    const rules = outgoing.flatMap(edge => edge.condition && edge.condition.fieldId !== 'action' ? [edge.condition] : []);
-    if (new Set(rules.map(rule => rule.fieldId)).size > 1
-      || new Set(rules.map(rule => rule.operator === 'empty' ? '' : rule.value)).size !== rules.length) {
-      throw new Error(`「${node.title}」的表单分支应使用同一个字段，且每个选项只出现一次。`);
-    }
-  }
   validatePublished(definition);
   return definition;
 }
@@ -88,4 +77,13 @@ export function workflowReleaseJson(diagram: Diagram, library: TemplateLibrary, 
   const json = JSON.stringify(buildWorkflowRelease(diagram, library, bindings));
   if (new TextEncoder().encode(json).length > 60_000) throw new Error('流程和表单合计不能超过 60 KB。');
   return json;
+}
+
+export function downloadWorkflowFile(name: string, json: string) {
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

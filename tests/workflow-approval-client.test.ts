@@ -1,0 +1,74 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const globals = globalThis as unknown as Record<string, unknown>;
+const apiPath = require.resolve('../services/warehouse-api');
+const pagePath = require.resolve('../pages/sample-detail/index');
+const pending = { id: 'review', title: '质量审核', kind: 'approval', status: 'active' };
+const active = { revision: 2, currentNodeId: 'review', nodes: [pending], tasks: [{ id: 'review', kind: 'approval' }] };
+const resolved = { revision: 3, currentNodeId: 'end', nodes: [{ ...pending, status: 'done', approverName: '李四' }], tasks: [] };
+
+type DetailPage = {
+  data: {
+    sample: Record<string, unknown>; user: { id: string; role: string }; flowRuntime?: typeof active;
+    flowProgress?: { business: { detail: string }[]; availability: string }; flowBusy?: boolean;
+  };
+  loadFlowProgress(): Promise<void>;
+  submitWorkflowTask(event: { detail: { expectedRevision: number; nodeId: string; values: Record<string, unknown> } }): Promise<void>;
+};
+
+function fixture(typeReadable: boolean, getWorkflowRuntime: (sampleId: string) => Promise<unknown>,
+  completeWorkflow?: (input: Record<string, unknown>) => Promise<unknown>) {
+  const toasts: string[] = [];
+  globals.wx = { showToast: ({ title }: { title: string }) => toasts.push(title) };
+  require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true,
+    exports: { getWorkflowRuntime, completeWorkflow } } as unknown as NodeModule;
+  let definition: DetailPage | undefined;
+  globals.Page = (value: DetailPage) => { definition = value; };
+  delete require.cache[pagePath];
+  require(pagePath);
+  if (!definition) throw new Error('page definition was not registered');
+  const page = { ...definition, data: structuredClone(definition.data),
+    setData(next: Record<string, unknown>) { Object.assign(this.data, next); } };
+  page.data.sample = { id: 'sample-1', status: 'transit', submitterId: 'someone-else', typeReadable };
+  page.data.user = { id: 'buyer-1', role: 'buyer' };
+  return { page, toasts };
+}
+
+test('row visibility lets a candidate request an approval without granting permissions locally', async () => {
+  const { page } = fixture(true, async (sampleId) => {
+    assert.equal(sampleId, 'sample-1');
+    throw Object.assign(new Error('不可查看'), { code: 'WORKFLOW_ACCESS' });
+  });
+  await page.loadFlowProgress();
+  assert.equal(page.data.flowRuntime, null);
+  assert.equal(page.data.flowProgress?.availability, 'private');
+
+  const privateBatch = fixture(false, async () => assert.fail('a private non-submitter batch must not request runtime'));
+  await privateBatch.page.loadFlowProgress();
+  assert.equal(privateBatch.page.data.flowProgress?.availability, 'private');
+});
+
+test('losing an approval race refreshes the timeline and invalidates the old approval command', async () => {
+  let current = active;
+  const submitted: Record<string, unknown>[] = [];
+  const { page, toasts } = fixture(true, async () => current, async (input) => {
+    submitted.push(input);
+    current = resolved;
+    throw Object.assign(new Error('流程已更新'), { code: 'WORKFLOW_CONFLICT' });
+  });
+  await page.loadFlowProgress();
+  assert.deepEqual(page.data.flowRuntime?.tasks, active.tasks);
+  const action = { detail: { expectedRevision: 2, nodeId: 'review', values: {} } };
+  await page.submitWorkflowTask(action);
+  assert.equal(page.data.flowRuntime?.revision, 3);
+  assert.deepEqual(page.data.flowRuntime?.tasks, []);
+  assert.equal(page.data.flowProgress?.business[0]?.detail, '审核通过 · 李四');
+  assert.equal(page.data.flowBusy, false);
+  assert.deepEqual(toasts, ['流程已更新，正在查看最新结果']);
+  await page.submitWorkflowTask(action);
+  const [{ requestId, ...command }] = submitted;
+  assert.equal(submitted.length, 1);
+  assert.match(String(requestId), /^flow-/);
+  assert.deepEqual(command, { expectedRevision: 2, nodeId: 'review', sampleId: 'sample-1', values: {} });
+});

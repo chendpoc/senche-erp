@@ -227,7 +227,10 @@ function businessItems(progress) {
     const outbound = transitions.filter(route => route.from === node.id && byId.has(route.to));
     const branches = outbound.length > 1 || node.kind === 'decision'
       ? outbound.map((route, index) => ({ id: `${node.id}-${index}`, title: byId.get(route.to).title, taken: route.taken, rework: route.rework })) : [];
-    return item(node.id, node.title, node.status, '', node.at, children, branches);
+    const approval = node.kind === 'approval';
+    const detail = approval && node.status === 'done' && node.approverName ? `审核通过 · ${node.approverName}` : '';
+    const label = approval && node.status === 'active' ? '待审核' : undefined;
+    return item(node.id, node.title, node.status, detail, node.at, children, branches, label);
   });
 }
 

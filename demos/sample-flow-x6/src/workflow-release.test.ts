@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseRoute, nodeActions, nodeForm, parseDefinition, validatePublished } from '../../../cloudfunctions/sencheWarehouse/workflow/definition.ts';
+import { mockApprovalMembers, previewApproval } from './approval-preview.ts';
 import { defaultDiagram, editNode, linkProblem, placeNode, readDiagram, setNodeKind, type Diagram } from './diagram.ts';
 import type { FormSchema } from './form-designer/schema.ts';
 import { buildWorkflowRelease, workflowReleaseJson } from './workflow-release.ts';
@@ -73,4 +74,37 @@ test('return lines persist and generate explicit runtime actions while keeping n
   const definition = buildWorkflowRelease(parsed, library, { decision: '' });
   assert.deepEqual(nodeActions(definition, 'decision').filter(action => action.edge.rework).map(action => action.value), ['decision-review']);
   assert.equal(chooseRoute(definition, 'decision', { action: 'decision-review' })?.to, 'review');
+});
+
+test('approval candidate IDs persist and export on a generic workflow node', () => {
+  const candidateIds = mockApprovalMembers.map(member => member.id);
+  const drawing: Diagram = {
+    nodes: [
+      { id: 'created', kind: 'start', x: 0, y: 0 },
+      { id: 'review', kind: 'approval', candidateIds, x: 180, y: 0 },
+      { id: 'confirmed', kind: 'end', x: 360, y: 0 },
+    ],
+    links: [{ from: 'created', to: 'review' }, { from: 'review', to: 'confirmed' }],
+  };
+  const read = readDiagram(JSON.parse(JSON.stringify(drawing)));
+  assert.deepEqual(read.nodes[1].candidateIds, candidateIds);
+  const release = JSON.parse(workflowReleaseJson(read, library, {}));
+  assert.equal(release.nodes[1].kind, 'approval');
+  assert.deepEqual(release.nodes[1].candidateIds, candidateIds);
+  assert.equal(chooseRoute(release, 'review', {})?.to, 'confirmed');
+
+  const incomplete = { ...drawing, nodes: drawing.nodes.map(node => node.kind === 'approval' ? { ...node, candidateIds: [] } : node) };
+  assert.deepEqual(readDiagram(incomplete).nodes[1].candidateIds, []);
+  assert.throws(() => workflowReleaseJson(incomplete, library, {}), /候选/);
+  assert.throws(() => workflowReleaseJson({ ...drawing, links: drawing.links.slice(0, 1) }, library, {}), /出口|去向/);
+  assert.equal(readDiagram(setNodeKind(read, 'review', 'task')).nodes[1].candidateIds, undefined);
+});
+
+test('approval trial records the first eligible mock reviewer and preserves their timeline on repeat', () => {
+  const candidates = ['mock-zhang-san', 'mock-wang-an-shi'];
+  const at = '2026-12-02T01:20:00.000Z';
+  assert.equal(previewApproval(null, candidates, 'mock-li-si', at), null);
+  const result = previewApproval(null, candidates, 'mock-wang-an-shi', at);
+  assert.deepEqual(result, { approver: '王安石', at });
+  assert.equal(previewApproval(result, candidates, 'mock-zhang-san', '2026-12-02T01:21:00.000Z'), result);
 });

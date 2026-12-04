@@ -125,6 +125,40 @@ test('keyword, state, current stored shelf and owner ID combine by intersection'
   assert.deepEqual([page.data.statusIndex, page.data.shelfIndex, page.data.ownerIndex], [0, 0, 0]);
 });
 
+test('quick search filters onsite phases, displays confirmed quantities, and keeps current stock separate', async (t) => {
+  const snapshot = fixture();
+  const first = snapshot.samples[0];
+  const onsite = (id, phase, label, receivedQuantity, stockedQuantity, status = 'onsite') => ({
+    ...first, id, name: id, code: id, deliveryMode: 'onsite', status, units: [], stockQuantity: 0, statusLabel: '旧显示',
+    onsiteProgress: { phase, label, receivedQuantity, stockedQuantity, currentStockQuantity: 0 },
+  });
+  snapshot.samples.push(
+    { ...first, id: '现场旧档', status: 'onsite', units: [] },
+    onsite('现场待收', 'awaitingReceipt', '待管理员收样', null, 0),
+    onsite('现场待入', 'awaitingStock', '已收样，未入库', 3, 0),
+    onsite('现场异常', 'needsReview', '待核对', null, 0),
+    onsite('现场已入', 'stocked', '已入库', 3, 3, 'stored'),
+  );
+  const { page } = harness(t, async () => snapshot);
+  await page.onShow();
+  function status(value) {
+    page.onStatusChange(select(page.data.statusOptions.findIndex(option => option.value === value)));
+  }
+  status('onsiteAll');
+  assert.deepEqual(ids(page), ['现场旧档', '现场待收', '现场待入', '现场异常', '现场已入']);
+  status('awaitingReceipt');
+  assert.deepEqual(ids(page), ['现场旧档', '现场待收']);
+  status('awaitingStock');
+  assert.deepEqual(ids(page), ['现场待入']);
+  status('needsReview');
+  assert.equal(page.data.cards[0].onsiteQuantities, '本批实收 — · 累计入库 0 件');
+  status('stocked');
+  assert.deepEqual(ids(page), ['现场已入']);
+  assert.equal(page.data.cards[0].statusLabel, '已入库');
+  assert.equal(page.data.cards[0].onsiteQuantities, '本批实收 3 件 · 累计入库 3 件');
+  assert.equal(page.data.cards[0].stock, 0);
+});
+
 test('admin can find archived stock by shelf or exact code but not by a broad keyword', async (t) => {
   const { page } = harness(t, async () => fixture());
   await page.onShow();

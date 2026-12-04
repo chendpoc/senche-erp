@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import { seedDraft } from '../demos/workflow-editor/src/model.ts';
@@ -6,6 +7,7 @@ import { workflowReleaseJson } from '../demos/sample-flow-x6/src/workflow-releas
 import { createWorkflowService } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
 import type { Document, WorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
 import { createCloudbaseWorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/cloudbase-store.ts';
+import { createApprovalCommit } from '../cloudfunctions/sencheWarehouse/workflow/approval-commit.ts';
 
 const require = createRequire(import.meta.url);
 const { createHandler, APP_ID } = require('../cloudfunctions/sencheWarehouse/handler.js');
@@ -199,6 +201,139 @@ test('cloud function uses admission and the warehouse role before dispatching a 
   assert.equal((await raw(admin, 'workflow.getDraft')).code, 'WORKFLOW_ACCESS');
   assert.equal((await raw(admin, 'workflow.publish', [{ definition: seedDraft() }])).code, 'WORKFLOW_ACCESS');
   assert.equal((await raw(admin, 'workflow.complete', [{ sampleId: 'missing-1' }])).code, 'WORKFLOW_ACCESS');
+});
+
+test('the warehouse handler validates approval identities and updates only an accessible sample workflow', async () => {
+  const admin = 'openid-approval-admin-0000000';
+  const buyer = 'openid-approval-buyer-0000000';
+  let doc = admittedFixtureDocument(admin);
+  const store = memoryStore();
+  let approvalGate: { entered: () => void; resume: Promise<void> } | undefined;
+  const workflow = createWorkflowService({ ...store, async updateApproval(key, revision, next, warehouseRevision) {
+    if (approvalGate) {
+      const gate = approvalGate;
+      approvalGate = undefined;
+      gate.entered();
+      await gate.resume;
+    }
+    if (doc.revision !== warehouseRevision || !await store.update(key, revision, next)) return false;
+    doc = { ...doc, revision: warehouseRevision + 1 };
+    return true;
+  } });
+  const handler = createHandler({ workflow, allowLegacyEnrollment: true,
+    env: { SENCHE_ADMIN_URL: 'https://senche.space/mini' }, read: async () => ({ ...doc }),
+    commit: async (revision: number, payload: string) => {
+      if (doc.revision !== revision) return false;
+      doc = { revision: revision + 1, payload: admitFixtureMembers(payload) };
+      return true;
+    },
+  });
+  const environment = { APPID: APP_ID, ENV: 'isolated-test-env' };
+  const native = (openid: string, action: string, ...args: unknown[]) => handler({ action, args }, { ...environment, OPENID: openid });
+  const registered = await native(admin, 'addUser', { name: '实际审核员', role: 'buyer', openId: buyer });
+  assert.equal(registered.ok, true, registered.message);
+  const snap = await native(admin, 'getSnapshot');
+  const member = await native(buyer, 'getSnapshot');
+  const fields = { name: '通用审核样品', category: ['家居生活', '杯壶器皿'], spec: '350 mL', supplier: '测试厂家',
+    quantity: 1, deliveryMode: 'onsite', images: [] };
+  const accountId = createHash('sha256').update(admin).digest('hex');
+  const saved = await native(admin, 'saveSample', fields, '', 'approval-handler-create-1', {
+    intent: 'createNew', scope: { id: snap.data.workspace.id, memberId: snap.data.user.id, accountId },
+  });
+  assert.equal(saved.ok, true, saved.message);
+  const { id: sampleId, typeId } = saved.data;
+  const code = await native(admin, 'issueWebLogin');
+  assert.equal(code.ok, true, code.message);
+  const web = (credential: string, action: string, input?: object) => handler({ action, args: input ? [input] : [] }, environment, { credential });
+  const login = await web(code.data.token, 'webLogin');
+  assert.equal(login.ok, true, login.message);
+  const publish = (candidate: string, requestId: string) => web(login.data.token, 'workflow.publish', {
+    expectedRevision: 0, requestId, definition: {
+      version: 1,
+      nodes: [
+        { id: 'start', title: '开始', kind: 'start', formId: '', owner: '' },
+        { id: 'review', title: '样品审核', kind: 'approval', formId: '', owner: '', candidateIds: [candidate] },
+        { id: 'end', title: '完结', kind: 'end', formId: '', owner: '' },
+      ],
+      forms: [], layout: { start: { x: 0, y: 0 }, review: { x: 200, y: 0 }, end: { x: 400, y: 0 } },
+      transitions: [
+        { id: 'start-review', from: 'start', to: 'review', title: '进入审核', port: 'forward' },
+        { id: 'review-end', from: 'review', to: 'end', title: '审核通过', port: 'forward' },
+      ],
+    },
+  });
+  assert.equal((await publish('mock-zhang-san', 'approval-handler-mock')).ok, false);
+  const published = await publish(member.data.user.id, 'approval-handler-publish');
+  assert.equal(published.ok, true, published.message);
+  assert.equal((await native(admin, 'workflow.start', { sampleId, templateVersion: 1, requestId: 'approval-handler-start' })).ok, true);
+  assert.equal((await native(admin, 'workflow.complete', { sampleId, nodeId: 'start', expectedRevision: 1,
+    requestId: 'approval-handler-advance' })).ok, true);
+  const approval = { sampleId, nodeId: 'review', expectedRevision: 2, runtime: true, formId: '', values: {},
+    requestId: 'approval-handler-review', actorName: '伪造姓名' };
+  assert.equal((await native(admin, 'workflow.complete', approval)).code, 'WORKFLOW_ACCESS');
+  assert.equal((await native(admin, 'updateType', typeId, { visibility: 'private' })).ok, true);
+  assert.equal((await native(buyer, 'workflow.getRuntime', { sampleId })).code, 'WORKFLOW_ACCESS');
+  assert.equal((await native(buyer, 'workflow.complete', approval)).code, 'WORKFLOW_ACCESS');
+  assert.equal((await native(admin, 'updateType', typeId, { visibility: 'public' })).ok, true);
+  const runtime = await native(buyer, 'workflow.getRuntime', { sampleId });
+  assert.equal(runtime.data.tasks[0].kind, 'approval');
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  approvalGate = { entered: entered.resolve, resume: resume.promise };
+  const inFlight = native(buyer, 'workflow.complete', approval);
+  await entered.promise;
+  try { assert.equal((await native(admin, 'updateType', typeId, { visibility: 'private' })).ok, true); }
+  finally { resume.resolve(); }
+  assert.equal((await inFlight).code, 'WORKFLOW_CONFLICT');
+  const stillPending = await native(admin, 'workflow.getProgress', { sampleId });
+  assert.equal(stillPending.data.nodes.find((node: { id: string }) => node.id === 'review').status, 'active');
+  assert.equal((await native(admin, 'updateType', typeId, { visibility: 'public' })).ok, true);
+  const result = await native(buyer, 'workflow.complete', approval);
+  assert.equal(result.ok, true, result.message);
+  const progress = await native(admin, 'workflow.getProgress', { sampleId });
+  const review = progress.data.nodes.find((node: { id: string }) => node.id === 'review');
+  assert.equal(review.approverName, '实际审核员');
+  assert.ok(Number.isFinite(Date.parse(review.at)));
+  assert.doesNotMatch(JSON.stringify(progress.data), /candidateIds|伪造姓名/);
+});
+
+test('CloudBase approval transaction compares both revisions and writes both documents or neither', async () => {
+  type Row = { revision: number; payload?: string };
+  let rows = new Map<string, Row>([['warehouse/main', { revision: 7, payload: 'warehouse facts' }],
+    ['flow/instance', { revision: 2, payload: 'previous flow' }]]);
+  let failingWrite = false;
+  let raced = false;
+  const commit = createApprovalCommit({ async runTransaction(callback) {
+    const working = structuredClone(rows);
+    const result = await callback({ collection: name => ({ doc(id) {
+      const path = `${name}/${id}`;
+      return {
+        get: async () => ({ data: working.get(path) ?? null }),
+        async update({ data }) {
+          if (failingWrite && name === 'flow') return { stats: { updated: 0 } };
+          working.set(path, { ...working.get(path), ...data });
+          return { stats: { updated: 1 } };
+        },
+      };
+    } }) });
+    if (raced) throw { code: 'DATABASE_TRANSACTION_CONFLICT' };
+    rows = working;
+    return result;
+  } }, 'warehouse', 'main', 'flow');
+  const next = { revision: 3, payload: 'approved flow' };
+  assert.equal(await commit('instance', 2, next, 6), false);
+  assert.equal(await commit('instance', 1, next, 7), false);
+  failingWrite = true;
+  await assert.rejects(() => commit('instance', 2, next, 7), /Incomplete/);
+  failingWrite = false;
+  raced = true;
+  assert.equal(await commit('instance', 2, next, 7), false);
+  assert.equal(rows.get('warehouse/main')?.revision, 7);
+  assert.equal(rows.get('flow/instance')?.revision, 2);
+  raced = false;
+  assert.equal(await commit('instance', 2, next, 7), true);
+  assert.deepEqual(rows.get('warehouse/main'), { revision: 8, payload: 'warehouse facts' });
+  assert.deepEqual(rows.get('flow/instance'), next);
 });
 
 test('progress projection permits scoped readers and excludes form values and reasons', async () => {

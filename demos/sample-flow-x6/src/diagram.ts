@@ -3,11 +3,13 @@ import { demoSamples, type Sample } from './sample.ts';
 import { nodeBindingStorageKey, parseNodeBindings } from './form-designer/library.ts';
 
 export const workflowKinds = {
-  start: '开始', task: '办理', decision: '决策', group: '并行组', lane: '并行任务', end: '结束', reference: '仅作图示',
+  start: '开始', task: '办理', approval: '任一人审核', decision: '决策', group: '并行组', lane: '并行任务', end: '结束', reference: '仅作图示',
 } as const;
 export type WorkflowKind = keyof typeof workflowKinds;
 export type LinkRoute = 'always' | 'action' | 'choice' | 'empty' | 'fallback' | 'reference';
-export type DiagramNode = { id: string; x: number; y: number; title?: string; subtitle?: string; kind?: WorkflowKind; parentId?: string };
+export type DiagramNode = {
+  id: string; x: number; y: number; title?: string; subtitle?: string; kind?: WorkflowKind; parentId?: string; candidateIds?: string[];
+};
 export type DiagramLink = { from: string; to: string; label?: string; route?: LinkRoute; field?: string; value?: string; rework?: boolean };
 
 const linkRoutes: readonly LinkRoute[] = ['always', 'action', 'choice', 'empty', 'fallback', 'reference'];
@@ -93,7 +95,8 @@ export function editNode(diagram: Diagram, id: string, text: Pick<DiagramNode, '
 
 export function setNodeKind(diagram: Diagram, id: string, kind: WorkflowKind | undefined): Diagram {
   return { ...diagram, nodes: diagram.nodes.map(node => {
-    if (node.id === id) return { ...node, kind, parentId: kind === 'lane' ? node.parentId : undefined };
+    if (node.id === id) return { ...node, kind, parentId: kind === 'lane' ? node.parentId : undefined,
+      candidateIds: kind === 'approval' ? node.candidateIds : undefined };
     return node.parentId === id && kind !== 'group' ? { ...node, parentId: undefined } : node;
   }) };
 }
@@ -143,8 +146,15 @@ function readNode(value: unknown): DiagramNode {
     || (value.parentId !== undefined && (typeof value.parentId !== 'string' || value.kind !== 'lane'))) {
     throw new Error('节点需要有效的位置和名称。');
   }
+  const candidateIds = value.candidateIds;
+  if (candidateIds !== undefined && (value.kind !== 'approval' || !Array.isArray(candidateIds) || candidateIds.length > 100
+    || candidateIds.some(candidate => typeof candidate !== 'string' || !/^[a-z0-9][a-z0-9-]{0,95}$/i.test(candidate)
+      || ['constructor', 'prototype'].includes(candidate)) || new Set(candidateIds).size !== candidateIds.length)) {
+    throw new Error('审核候选人配置无效。');
+  }
   return { id: value.id, x: value.x, y: value.y, title: value.title, subtitle: value.subtitle,
-    ...(value.kind ? { kind: value.kind as WorkflowKind } : {}), ...(value.parentId ? { parentId: value.parentId } : {}) };
+    ...(value.kind ? { kind: value.kind as WorkflowKind } : {}), ...(value.parentId ? { parentId: value.parentId } : {}),
+    ...(candidateIds === undefined ? {} : { candidateIds: [...candidateIds] }) };
 }
 
 export function readDiagram(value: unknown): Diagram {

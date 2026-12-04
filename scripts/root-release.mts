@@ -45,27 +45,36 @@ function manifest(mode: 'demo' | 'production', sourceSha: string) {
   };
 }
 
-function run() {
+async function run() {
   const [command, mode, pin, ...extra] = process.argv.slice(2);
   if ((!['prepare', 'verify', 'verify-simulator'].includes(command) || (command === 'verify-simulator' && mode !== 'demo')) || (mode !== 'demo' && mode !== 'production') ||
     extra.length || (command === 'prepare' ? !completeSha.test(pin ?? '') : pin !== undefined)) {
     throw new Error('用法: node --experimental-strip-types scripts/root-release.mts prepare <demo|production> <完整 HEAD SHA>，或 verify <demo|production>、verify-simulator demo');
   }
+  if (command === 'verify-simulator' && !existsSync(lock) && existsSync(client) && readFileSync(client, 'utf8') === disabledClient) {
+    const sourceSha = git('rev-parse', 'HEAD').trim();
+    manifest(mode, sourceSha);
+    console.log('verified disabled simulator ' + sourceSha);
+    return;
+  }
   const sourceSha = checkTree();
   const release = manifest(mode, sourceSha);
   const clientSource = 'module.exports = ' + JSON.stringify({ ...release, mode }, null, 2) + ';\n';
   const functionSource = JSON.stringify(release, null, 2) + '\n';
-  if (command === 'verify-simulator' && !existsSync(lock) && existsSync(client) && readFileSync(client, 'utf8') === disabledClient) {
-    console.log('verified disabled simulator ' + sourceSha);
-    return;
-  }
   if (command !== 'prepare') {
     if (existsSync(lock) || !existsSync(client) || readFileSync(client, 'utf8') !== clientSource ||
       (mode === 'demo' && (!existsSync(join(demoFunction, 'demo-release.json')) ||
         readFileSync(join(demoFunction, 'demo-release.json'), 'utf8') !== functionSource))) {
       throw new Error(`缺少、过时或不匹配的 ${mode} 清单，请先用完整 HEAD SHA 重新准备。`);
     }
-    console.log(`verified ${mode} ${sourceSha}`);
+    if (mode === 'production') {
+      const { verifyProductionReleaseCi } = await import('./release-ci.mts');
+      const ref = await verifyProductionReleaseCi(root, sourceSha);
+      if (checkTree() !== sourceSha || existsSync(lock) || !existsSync(client) || readFileSync(client, 'utf8') !== clientSource) {
+        throw new Error('检查期间本地提交或发布清单已变化，请重新核对发布版本。');
+      }
+      console.log(`verified production ${sourceSha} ${ref}`);
+    } else console.log(`verified ${mode} ${sourceSha}`);
     return;
   }
   if (pin !== sourceSha) throw new Error('指定 SHA 必须等于当前干净的 HEAD。');
@@ -120,7 +129,7 @@ function run() {
 }
 
 try {
-  run();
+  await run();
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

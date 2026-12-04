@@ -1,14 +1,16 @@
-import { ClipboardCheck, Download, Eye, Pencil, Plus, Save, Undo2 } from 'lucide-react';
+import { ClipboardCheck, Download, Eye, Pencil, Plus, Save, Undo2, Workflow } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
+import { mockApprovalMembers } from './approval-preview';
 import { editNode, edgeId, linkProblem, loadDiagram, makeNode, nodeSubtitle, nodeTitle, placeNode, removeNode,
   saveDiagram, setNodeKind, type Diagram, type DiagramLink } from './diagram';
 import { isFlowNode } from './flow';
 import { readNodeFormLibrary } from './form-designer/nodeBinding';
 import { NodeFormBinding } from './NodeFormBinding';
+import { OnsiteReleaseSettings } from './OnsiteReleaseSettings';
 import { StepPanel } from './StepPanel';
 import type { Actor, Sample } from './sample';
 import { WorkflowLinkSettings, WorkflowNodeSettings } from './WorkflowSettings';
-import { workflowReleaseJson } from './workflow-release';
+import { downloadWorkflowFile, workflowReleaseJson } from './workflow-release';
 
 const FlowCanvas = lazy(() => import('./FlowCanvas').then((module) => ({ default: module.FlowCanvas })));
 
@@ -25,6 +27,7 @@ type Props = {
 
 export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onSelect, onChangeSample, showCode }: Props) {
   const [editing, setEditing] = useState(false);
+  const [onsiteEditing, setOnsiteEditing] = useState(false);
   const [saved, setSaved] = useState(() => JSON.stringify(loadDiagram()));
   const [selectedEdge, setSelectedEdge] = useState<string>();
   const [inlineNode, setInlineNode] = useState<string>();
@@ -42,6 +45,7 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
 
   function mode(edit: boolean) {
     setEditing(edit);
+    setOnsiteEditing(false);
     setSelectedEdge(undefined);
     setInlineNode(undefined);
     setConnectingRework(false);
@@ -83,6 +87,10 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
 
   function addLink(from: string, to: string, rework: boolean) {
     if (rework && !canAuthor) return;
+    if (rework && diagram.nodes.some(node => node.id === from && node.kind === 'approval')) {
+      setNotice({ text: '审核节点通过后进入下一节点，请使用普通连线。', error: true });
+      return;
+    }
     const error = linkProblem(diagram, from, to, rework);
     if (error) {
       setNotice({ text: error, error: true });
@@ -125,13 +133,11 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
     try {
       const { library, bindings } = readNodeFormLibrary(localStorage);
       const json = workflowReleaseJson(diagram, library, bindings);
-      const url = URL.createObjectURL(new Blob([json], { type: 'application/json;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'sample-workflow.json';
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setNotice({ text: '已导出流程和表单。可在管理后台的「流程发布」上传。', error: false });
+      downloadWorkflowFile('sample-workflow.json', json);
+      const hasDemoCandidates = diagram.nodes.some(node => node.kind === 'approval'
+        && mockApprovalMembers.some(member => node.candidateIds?.includes(member.id)));
+      setNotice({ text: hasDemoCandidates ? '已导出演示流程。正式发布前需配置真实审核成员。'
+        : '已导出流程和表单。可在管理后台的「流程发布」上传。', error: false });
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : '暂时无法导出流程。', error: true });
     }
@@ -150,6 +156,8 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
         <button type="button" className="secondary" disabled={Boolean(inlineNode)} onClick={exportRelease}>
           <Download size={15} />导出流程 JSON
         </button>
+        <button type="button" className="secondary" aria-pressed={onsiteEditing} disabled={Boolean(inlineNode)}
+          onClick={() => setOnsiteEditing(current => !current)}><Workflow size={15} />现场办理配置</button>
       </>}
       <button type="button" className="primary" disabled={!dirty || Boolean(inlineNode)} onClick={save}><Save size={15} />保存流程图</button>
     </>}
@@ -164,7 +172,7 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
         onEditText={editText} onCancelText={() => setInlineNode(undefined)} onCommitText={commitText}
         onConnect={addLink} onDeleteNode={deleteNode} onDeleteEdge={deleteLink} />
     </Suspense>
-    {editing ? <aside className="step-panel diagram-inspector" aria-label="画布属性">
+    {editing && onsiteEditing && canAuthor ? <OnsiteReleaseSettings /> : editing ? <aside className="step-panel diagram-inspector" aria-label="画布属性">
       <div className="step-caption"><Pencil size={15} /> 画布属性</div>
       <h2>{edge ? '连线属性' : '节点属性'}</h2>
       <p className="step-description">{dirty ? '未保存的更改' : '本机流程图'}</p>
@@ -179,16 +187,19 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
       </div> : active ? <div className="step-content">
         <div className="step-title"><h2>{nodeTitle(active)}</h2></div>
         {nodeSubtitle(active) && <p className="step-description">{nodeSubtitle(active)}</p>}
-        {canAuthor && <WorkflowNodeSettings node={active} nodes={diagram.nodes} disabled={inlineNode === active.id} setKind={kind => {
+        {canAuthor && <WorkflowNodeSettings node={active} nodes={diagram.nodes} links={diagram.links} disabled={inlineNode === active.id} setKind={kind => {
           onEdit(setNodeKind(diagram, active.id, kind));
           setNotice(undefined);
         }} setParent={parentId => {
           onEdit({ ...diagram, nodes: diagram.nodes.map(node => node.id === active.id ? { ...node, parentId } : node) });
           setNotice(undefined);
+        }} setCandidates={candidateIds => {
+          onEdit({ ...diagram, nodes: diagram.nodes.map(node => node.id === active.id ? { ...node, candidateIds } : node) });
+          setNotice(undefined);
         }} />}
-        <NodeFormBinding key={active.id} node={active.id} nodeLabel={nodeTitle(active)} editable={canAuthor} />
+        {active.kind !== 'approval' && <NodeFormBinding key={active.id} node={active.id} nodeLabel={nodeTitle(active)} editable={canAuthor} />}
       </div> : <p className="step-description">新增节点后即可关联表单。</p>}
-    </aside> : active && sample && isFlowNode(active.id)
+    </aside> : active && sample && active.kind !== 'approval' && isFlowNode(active.id)
       ? <StepPanel sample={sample} selected={active.id} actor={actor} onChange={onChangeSample} onSelect={pick}
           hasNode={id => diagram.nodes.some(node => node.id === id)}
           showCode={showCode} title={active.title?.trim()} summary={active.subtitle} />
@@ -196,8 +207,9 @@ export function DiagramWorkspace({ diagram, onEdit, sample, actor, selected, onS
         <div className="step-caption"><ClipboardCheck size={15} /> 节点详情</div>
         {active ? <div key={active.id} className="step-page">
           <div className="step-title"><h2>{nodeTitle(active)}</h2></div>
-          <p className="step-description">{nodeSubtitle(active) || (sample ? '自定义节点' : '选择样品后可查看节点状态。')}</p>
-          <NodeFormBinding node={active.id} nodeLabel={nodeTitle(active)} editable={actor.role === 'admin'} />
+          <p className="step-description">{nodeSubtitle(active) || (active.kind === 'approval' ? '任一候选人审核通过后流转。'
+            : sample ? '自定义节点' : '选择样品后可查看节点状态。')}</p>
+          {active.kind !== 'approval' && <NodeFormBinding node={active.id} nodeLabel={nodeTitle(active)} editable={actor.role === 'admin'} />}
         </div> : <p className="step-description">画布暂无节点。</p>}
       </aside>}
   </>;

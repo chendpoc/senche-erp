@@ -1,6 +1,8 @@
 import type { Document, WorkflowStore } from './service.ts';
 
 type Row = { _id: string; revision: number; payload: string };
+type PayloadRecord = Omit<Row, '_id'>;
+type UpdateApproval = (key: string, expectedRevision: number, record: PayloadRecord, expectedWarehouseRevision: number) => Promise<boolean>;
 type Collection = {
   where(filter: { _id: string; revision?: number }): {
     limit(count: number): { get(): Promise<{ data: Row[] }> };
@@ -9,7 +11,7 @@ type Collection = {
   add(options: { data: Row }): Promise<unknown>;
 };
 
-export function createCloudbaseWorkflowStore(collection: Collection): WorkflowStore {
+export function createCloudbaseWorkflowStore(collection: Collection, updateApproval?: UpdateApproval): WorkflowStore {
   const read = async (key: string) => {
     const { data: [row] } = await collection.where({ _id: key }).limit(1).get();
     if (!row) return null;
@@ -34,5 +36,9 @@ export function createCloudbaseWorkflowStore(collection: Collection): WorkflowSt
       const { stats } = await collection.where({ _id: key, revision: expectedRevision }).update({ data: payload(record) });
       return stats.updated === 1;
     },
+    ...(updateApproval ? {
+      updateApproval: (key: string, expectedRevision: number, record: Document, expectedWarehouseRevision: number) =>
+        updateApproval(key, expectedRevision, payload(record), expectedWarehouseRevision),
+    } : {}),
   };
 }
