@@ -75,9 +75,10 @@
     wx:if="{{!task.form.fields.length}}"
     theme="primary"
     block
+    disabled="{{busy}}"
     loading="{{busy}}"
     bind:tap="submitEmpty"
-  >提交办理</t-button>
+  >{{task.kind === 'approval' ? '审核通过' : '提交办理'}}</t-button>
   <view
     wx:if="{{localError || error}}"
     class="workflow-error"

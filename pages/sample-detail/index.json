@@ -9,6 +9,7 @@
     "sample-qr": "/components/sample-qr/index",
     "selling-card": "/components/selling-card/index",
     "sample-timeline": "/components/sample-timeline/index",
+    "schema-form": "/components/schema-form/index",
     "workflow-task": "/components/workflow-task/index"
   }
 }

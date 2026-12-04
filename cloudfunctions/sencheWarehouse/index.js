@@ -1,6 +1,9 @@
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
-const { createHandler, configuredTarget } = require('./handler');
+const { createHash } = require('node:crypto');
+const { createHandler, configuredTarget, WORKSPACE_ID } = require('./handler');
+const { createOnsitePlatform } = require('./onsite-platform.ts');
+const { phoneAdmission } = require('./membership');
 const { MAX_PHOTO_BYTES } = require('./photo-upload');
 const demoRelease = require('./demo-release.json');
 const deployment = demoRelease || configuredTarget();
@@ -39,10 +42,14 @@ function createQuotaStore(quotaCollection, documentId) {
 const quotaStore = quotaCollectionName ? createQuotaStore(database.collection(quotaCollectionName), quotaDocumentId) : null;
 const workflowCollection = process.env.SENCHE_WORKFLOW_COLLECTION;
 const allowedWorkflowCollection = demoRelease ? 'senche_demo_workflows' : 'senche_erp_workflows';
-const workflow = workflowCollection === allowedWorkflowCollection
-  ? require('./cloudfunctions/sencheWarehouse/workflow/service').createWorkflowService(
-    require('./cloudfunctions/sencheWarehouse/workflow/cloudbase-store').createCloudbaseWorkflowStore(database.collection(workflowCollection)),
-  ) : null;
+const workflow = workflowCollection === allowedWorkflowCollection ? configuredWorkflow(workflowCollection) : null;
+function configuredWorkflow(name) {
+  const { createWorkflowService } = require('./cloudfunctions/sencheWarehouse/workflow/service');
+  const { createCloudbaseWorkflowStore } = require('./cloudfunctions/sencheWarehouse/workflow/cloudbase-store');
+  const { createApprovalCommit } = require('./cloudfunctions/sencheWarehouse/workflow/approval-commit');
+  const commitApproval = createApprovalCommit(database, deployment.collection, deployment.document, name);
+  return createWorkflowService(createCloudbaseWorkflowStore(database.collection(name), commitApproval));
+}
 function readPhotoUrl(url) {
   return new Promise((resolve, reject) => {
     const request = https.get(url, { timeout: 5000 }, async (response) => {
@@ -122,8 +129,38 @@ const exportJournal = {
     }
   },
 };
+async function readWarehouse() {
+  const { data } = await collection().where({ _id: deployment.document }).limit(1).get();
+  return data[0];
+}
+async function commitWarehouse(revision, payload) {
+  const { stats } = await collection().where({ _id: deployment.document, revision }).update({
+    data: { payload, revision: revision + 1, bootstrapOpenId: database.command.remove() },
+  });
+  return stats.updated === 1;
+}
+const onsite = createOnsitePlatform({ database, deployment, demoRelease, runningFunction, readWarehouse, commitWarehouse, phoneAdmission,
+  contract: require('./cloudfunctions/sencheWarehouse/workflow/onsite-definition'),
+  createCos(credentials) { const COS = require('cos-nodejs-sdk-v5'); return new COS(credentials); } });
+const cloudEnv = (context) => context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE;
+const onsiteTargetMatches = () => onsite && cloudEnv(cloud.getWXContext()) === onsite.envId;
+const workspaceId = demoRelease
+  ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)
+  : WORKSPACE_ID;
+
 const handler = createHandler({
   exportService, exportJournal, workflow,
+  onsite: onsite && { ...onsite, loadRelease(workspace, releaseId) {
+    if (runningFunction !== deployment.functionName || !onsiteTargetMatches()) throw new Error('现场流程目标不一致');
+    return onsite.loadRelease(workspace, releaseId);
+  } },
+  publishOnsite: onsite && (async (event) => {
+    if (runningFunction !== deployment.functionName || !onsiteTargetMatches()) {
+      return { ok: false, code: 'ONSITE_SETUP', message: '现场发布目标不一致。' };
+    }
+    const { result } = await cloud.callFunction({ name: onsite.publisher, data: event });
+    return result && typeof result.ok === 'boolean' ? result : { ok: false, code: 'ONSITE_SETUP', message: '未收到发布函数回执。' };
+  }),
   demoRelease,
   tracking,
   http: sendJson,
@@ -133,16 +170,8 @@ const handler = createHandler({
     if (!demoRelease) return { ...deployment, envId: context.ENV || '' };
     return { ...demoRelease, appId: context.APPID, envId: context.ENV, functionName: runningFunction };
   },
-  async read() {
-    const { data } = await collection().where({ _id: deployment.document }).limit(1).get();
-    return data[0];
-  },
-  async commit(revision, payload) {
-    const { stats } = await collection().where({ _id: deployment.document, revision }).update({
-      data: { payload, revision: revision + 1, bootstrapOpenId: database.command.remove() },
-    });
-    return stats.updated === 1;
-  },
+  read: readWarehouse,
+  commit: commitWarehouse,
   async upload(path, fileContent) {
     return (await cloud.uploadFile({ cloudPath: path, fileContent })).fileID;
   },
@@ -167,7 +196,19 @@ const handler = createHandler({
   filePrefix: process.env.SENCHE_STORAGE_PREFIX,
   report(stage, error) { console.error(stage, error.code || error.errCode || error.name); },
 });
+// The dedicated publisher uses this event entry and its own storage execution role.
+exports.publishOnsite = async (event) => {
+  if (!onsite || runningFunction !== onsite.publisher || !onsiteTargetMatches() ||
+      (demoRelease && event?.sourceSha !== demoRelease.sourceSha)) {
+    return { ok: false, code: 'TARGET', message: '现场发布函数目标不一致。' };
+  }
+  if (event?.action === 'onsite.activate' && process.env.SENCHE_ONSITE_ACTIVATION !== '1') {
+    return { ok: false, code: 'ONSITE_SETUP', message: '此环境尚未启用现场流程。' };
+  }
+  return await onsite.manage(workspaceId, event?.action, event?.input, event?.credential);
+};
 exports.main = (event) => {
+  if (['sencheOnsitePublisher', 'sencheOnsitePublisherDemo'].includes(runningFunction)) return exports.publishOnsite(event);
   if (!demoRelease && (runningFunction === 'sencheWarehouseDemo' || deployment.functionName === 'sencheWarehouseDemo')) {
     return { ok: false, code: 'TARGET', message: '演示云函数缺少固定部署包' };
   }

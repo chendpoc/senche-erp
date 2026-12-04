@@ -102,7 +102,7 @@ async function call(action, args = [], beforeSend) {
 
 const api = { isCloud: true };
 [
-  'issueWebLogin', 'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'setSensitiveLock', 'applyMembership', 'createInvite', 'revokeInvite',
+  'issueWebLogin', 'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'setPresentationMode', 'setSensitiveLock', 'applyMembership', 'createInvite', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
   'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote', 'addSampleNote',
   'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'maintainCategory', 'maintainShelf', 'getOrCreateSampleQr', 'queryTracking',
@@ -112,6 +112,9 @@ const api = { isCloud: true };
 api.getWorkflowRuntime = (sampleId) => call('workflow.getRuntime', [{ sampleId }]);
 api.completeWorkflow = (input) => call('workflow.complete', [input]);
 api.getWorkflowProgress = (sampleId) => call('workflow.getProgress', [{ sampleId }]);
+api.getOnsiteRuntime = (sampleId) => call('onsite.getRuntime', [{ sampleId }]);
+api.applyOnsiteAction = (input) => call('onsite.apply', [input]);
+api.getOnsiteActionResult = (input) => call('onsite.getResult', [input]);
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
 
 async function uploadDirectPhoto(filePath, submission, beforeSend) {

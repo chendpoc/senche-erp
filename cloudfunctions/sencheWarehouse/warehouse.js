@@ -4,6 +4,12 @@ const assert = (v, message) => { if (!v) throw new Error(message); };
 // 编号冲突是唯一需要页面区分处理的业务错误：handler 只透传带此码的错误
 const conflict = (message) => { const error = new Error(message); error.code = 'RECEIPT_CONFLICT'; throw error; };
 const STATUSES = { onsite: '现场提报 · 未入库', pending: '待寄出', transit: '运输中', stored: '核收结算' };
+const ONSITE_COMMANDS = { registerOnsiteReceipt: 'receipt', confirmOnsiteStock: 'stock' };
+const ONSITE_LABELS = { awaitingReceipt: '待管理员收样', awaitingStock: '已收样，未入库', needsReview: '待核对', stocked: '已入库' };
+const ONSITE_REQUEST = /^[a-z0-9-]{16,96}$/i;
+const ONSITE_DIGEST = /^[a-f0-9]{64}$/;
+const ONSITE_NODE = /^[a-z0-9][a-z0-9-]{0,95}$/i;
+const onsiteMatch = (value, pattern) => typeof value === 'string' && pattern.test(value);
 const CATEGORIES = [
   { name: '家居生活', children: ['杯壶器皿', '家纺收纳', '清洁日用'] },
   { name: '食品饮料', children: ['休闲零食', '茶饮冲调'] },
@@ -157,6 +163,123 @@ function mint(s, sample, receipt) {
     mintUnit(s, sample, { shelfId: receipt.shelfId, status: 'stored', receivedAt: receipt.receivedAt });
   }
 }
+function onsiteOperationId(sampleId, command) {
+  return `onsite:${sampleId}:${command}`;
+}
+function onsitePhase(sample) {
+  const workflow = sample?.onsiteWorkflow;
+  if (!workflow) return null;
+  if (workflow.stock) return 'stocked';
+  if (!workflow.receipt) return 'awaitingReceipt';
+  return workflow.receipt.reviewReason ? 'needsReview' : 'awaitingStock';
+}
+function onsiteQuantity(value) {
+  return Number.isSafeInteger(value) && value >= 0 && value <= 10000;
+}
+function validOnsiteWorkflow(sample, state) {
+  const workflow = sample.onsiteWorkflow;
+  if (workflow === undefined) return true;
+  if (!workflow || sample.deliveryMode !== 'onsite' || !onsiteMatch(workflow.releaseId, ONSITE_DIGEST) ||
+      !onsiteMatch(workflow.currentNodeId, ONSITE_NODE) || !Number.isSafeInteger(workflow.revision) || workflow.revision < 1) return false;
+  const { receipt, stock } = workflow;
+  const factValid = fact => fact && text(fact.id) && text(fact.actor) && text(fact.at) &&
+    state.users.some(member => member.id === fact.actorId) && onsiteMatch(fact.requestId, ONSITE_REQUEST) &&
+    onsiteMatch(fact.digest, ONSITE_DIGEST) && Number.isSafeInteger(fact.revision) && fact.revision >= 2 && fact.revision <= workflow.revision;
+  if (receipt !== undefined && (!factValid(receipt) || (receipt.quantity === null ? !receipt.reviewReason : !onsiteQuantity(receipt.quantity)) ||
+      (!receipt.reviewReason && receipt.quantity !== sample.quantity))) return false;
+  return stock === undefined || Boolean(factValid(stock) && receipt && !receipt.reviewReason &&
+    stock.revision > receipt.revision && stock.quantity === receipt.quantity &&
+    state.shelves.some(shelf => shelf.id === stock.shelfId) && text(stock.shelfName));
+}
+function onsiteProgress(sample, currentStockQuantity) {
+  const { receipt, stock } = sample.onsiteWorkflow;
+  const phase = onsitePhase(sample);
+  const history = [];
+  if (receipt) {
+    const { id, quantity, actor, at, reviewReason } = receipt;
+    history.push({ id, command: 'registerOnsiteReceipt', quantity, actor, at, ...(reviewReason ? { reviewReason } : {}) });
+  }
+  if (stock) {
+    const { id, quantity, actor, at, shelfId, shelfName } = stock;
+    history.push({ id, command: 'confirmOnsiteStock', quantity, actor, at, shelfId, shelfName });
+  }
+  return { phase, label: ONSITE_LABELS[phase], receivedQuantity: receipt?.quantity ?? null,
+    stockedQuantity: stock?.quantity ?? 0, currentStockQuantity, history,
+    ...(receipt?.reviewReason ? { reviewReason: receipt.reviewReason } : {}) };
+}
+function onsiteAssert(condition, code, message) {
+  if (!condition) throw Object.assign(new Error(message), { onsiteCode: `ONSITE_${code}` });
+}
+function onsiteAdminSample(state, sampleId) {
+  const member = state.users.find(user => user.id === state.userId && user.active && user.role === 'admin');
+  const sample = state.samples.find(row => row.id === sampleId);
+  onsiteAssert(member && sample?.onsiteWorkflow, 'ACCESS', '当前批次或操作不可访问。');
+  return { member, sample };
+}
+function onsiteResult(fact, slot, status, operationId) {
+  const phase = slot === 'stock' ? 'stocked' : fact.reviewReason ? 'needsReview' : 'awaitingStock';
+  return { status, operationId, factId: fact.id, quantity: fact.quantity, revision: fact.revision, phase };
+}
+function findOnsiteResult(state, input) {
+  const { sample, member } = onsiteAdminSample(state, input.sampleId);
+  const command = Object.keys(ONSITE_COMMANDS).find(name => onsiteOperationId(sample.id, name) === input.operationId);
+  onsiteAssert(command && onsiteMatch(input.requestId, ONSITE_REQUEST) &&
+    (input.digest === undefined || onsiteMatch(input.digest, ONSITE_DIGEST)),
+  'INVALID', '现场办理参数无效。');
+  const target = ONSITE_COMMANDS[command];
+  const workflow = sample.onsiteWorkflow;
+  const previous = [workflow.receipt, workflow.stock].find(fact => fact?.actorId === member.id && fact.requestId === input.requestId);
+  if (previous) {
+    onsiteAssert(previous === workflow[target] && (input.digest === undefined || previous.digest === input.digest),
+      'CONFLICT', '操作编号已用于其他办理内容。');
+    return onsiteResult(previous, target, 'replayed', input.operationId);
+  }
+  return workflow[target] ? onsiteResult(workflow[target], target, 'alreadyApplied', input.operationId) : null;
+}
+function applyOnsiteAction(state, input) {
+  const { sample, member } = onsiteAdminSample(state, input.sampleId);
+  const workflow = sample.onsiteWorkflow;
+  const receiptAction = input.command === 'registerOnsiteReceipt';
+  onsiteAssert(!sample.deleted, 'ACCESS', '已归档批次不可办理。');
+  onsiteAssert(workflow.releaseId === input.releaseId && workflow.currentNodeId === input.nodeId &&
+    workflow.revision === input.expectedRevision && onsitePhase(sample) === (receiptAction ? 'awaitingReceipt' : 'awaitingStock'),
+  'CONFLICT', '批次或可办操作已变化，请刷新后核对。');
+  onsiteAssert(onsiteMatch(input.nextNodeId, ONSITE_NODE) && (!receiptAction || onsiteMatch(input.reviewNodeId, ONSITE_NODE)),
+  'INVALID', '现场办理去向无效。');
+  const values = input.values || {};
+  const note = values.note === undefined ? '' : values.note;
+  onsiteAssert(typeof note === 'string' && note.length <= 500, 'INVALID', '办理备注最多 500 字。');
+  const fields = { actorId: member.id, actor: member.name, at: now(), requestId: input.requestId, digest: input.digest,
+    revision: workflow.revision + 1, ...(note ? { note } : {}) };
+
+  if (receiptAction) {
+    const { receivedQuantity, receiptDecision } = values;
+    onsiteAssert(['verified', 'partial', 'unknown'].includes(receiptDecision), 'INVALID', '请选择收样核对结果。');
+    onsiteAssert(receivedQuantity === undefined ? receiptDecision !== 'verified' : onsiteQuantity(receivedQuantity),
+      'INVALID', '实收数量应为 0 至 10000 的整数。');
+    const quantity = receivedQuantity ?? null;
+    const reviewReason = receiptDecision === 'partial' ? '部分合格' : receiptDecision === 'unknown' ? '数量待核对' :
+      quantity !== sample.quantity ? '实收与申报不符' : '';
+    const fact = { id: key(state, 'onsite-receipt'), quantity, ...fields, ...(reviewReason ? { reviewReason } : {}) };
+    workflow.receipt = fact;
+    workflow.currentNodeId = reviewReason ? input.reviewNodeId : input.nextNodeId;
+    workflow.revision = fact.revision;
+    log(state, sample, '登记现场收样', reviewReason || `实收 ${quantity} 件`);
+    return onsiteResult(fact, 'receipt', 'applied', input.operationId);
+  }
+
+  const { stockQuantity, shelfId } = values;
+  const shelf = state.shelves.find(row => row.id === shelfId && !row.deleted);
+  onsiteAssert(onsiteQuantity(stockQuantity) && stockQuantity === workflow.receipt.quantity && stockQuantity > 0 && shelf,
+    'INVALID', '请按已核对实收量确认，并选择有效货位。');
+  const fact = { id: key(state, 'onsite-stock'), quantity: stockQuantity, shelfId: shelf.id, shelfName: shelf.name, ...fields };
+  mint(state, sample, { quantity: fact.quantity, shelfId: fact.shelfId, receivedAt: workflow.receipt.at });
+  workflow.stock = fact;
+  workflow.currentNodeId = input.nextNodeId;
+  workflow.revision = fact.revision;
+  log(state, sample, '确认现场入库', `入库 ${fact.quantity} 件，货位 ${fact.shelfName}`);
+  return onsiteResult(fact, 'stock', 'applied', input.operationId);
+}
 const unitLabels = { stored: '在库', consumed: '已领用', returned: '已退样', scrapped: '已报废',
   pendingShelf: '待上架', quarantined: '隔离待处置', voided: '已冲销' };
 function validateArrivals(s) {
@@ -199,6 +322,7 @@ function validateState(s) {
     (t.category === undefined || (Array.isArray(t.category) && t.category.every(name => typeof name === 'string')))), '本地规格档案字段无效');
   assert(s.samples.every((v) => text(v.code) && int(v.quantity) && Object.prototype.hasOwnProperty.call(STATUSES, v.status) && typeof v.settled === 'boolean' && has(s.types, v.typeId) && (v.deliveryMode === 'onsite' ? v.status === 'onsite' && !v.parcelId && !v.carrier && !v.trackingNo : v.status !== 'onsite' && has(s.parcels, v.parcelId)) && has(s.users, v.ownerId) && has(s.users, v.submitterId) && Array.isArray(v.category)), '本地样品引用无效');
   assert(new Set(s.samples.map((v) => v.code)).size === s.samples.length, '本地寄样编号重复');
+  assert(s.samples.every(sample => validOnsiteWorkflow(sample, s)), '现场办理记录无效');
   assert(s.receipts.every((r) => int(r.quantity) && has(s.samples, r.sampleId) && has(s.shelves, r.shelfId)), '本地收货引用无效');
   assert(s.units.every((v) => text(v.code) && Object.prototype.hasOwnProperty.call(unitLabels, v.status) && has(s.samples, v.sampleId) && has(s.types, v.typeId) && s.samples.find((r) => r.id === v.sampleId).typeId === v.typeId) && new Set(s.units.map((v) => v.code)).size === s.units.length, '本地单件引用无效');
   assert(s.exceptions.every((e) => ['open', 'resolved'].includes(e.status) && has(s.users, e.assigneeId) && (has(s.parcels, e.parcelId) || (!e.parcelId && s.samples.some(v => v.id === e.sampleId && v.deliveryMode === 'onsite'))) && (!e.sampleId || has(s.samples, e.sampleId))), '本地异常引用无效');
@@ -377,6 +501,7 @@ function changeSheet(sample, change, reviewer) {
 function view(s, v) {
   const u = current(s); const sensitive = mayViewSensitive(s, u); const logistics = own(s, v);
   const copy = clone(v); const t = s.types.find((a) => a.id === v.typeId);
+  delete copy.onsiteWorkflow;
   // 档案标识也是可见字段：无权查阅该档案时，寄样视图不代为透露档案关联 ID 与编号
   if (copy.sheet) {
     if ((u.role === 'admin' && sensitive) || copy.sheet.visibility === 'public') delete copy.sheet.fileId;
@@ -414,12 +539,33 @@ function view(s, v) {
   copy.receipts = copy.receipts.map(stripOperation);
   if (copy.receipt) copy.receipt = stripOperation(copy.receipt);
   copy.nextAction = v.status === 'onsite' ? '待管理员收样' : v.status === 'pending' ? `待 ${copy.ownerName} 寄出` : (v.settled ? '核收已结算' : '待管理员核收');
+  if (v.onsiteWorkflow && (logistics || u.id === v.submitterId)) {
+    const progress = onsiteProgress(v, copy.stockQuantity);
+    copy.onsiteProgress = progress;
+    copy.statusLabel = copy.nextAction = progress.label;
+    copy.receivedQuantity = progress.receivedQuantity ?? 0;
+    copy.historicalGap = v.quantity - copy.receivedQuantity;
+    copy.remainingQuantity = copy.receivableQuantity = progress.phase === 'awaitingReceipt' ? v.quantity : 0;
+    copy.arrivalSummary.actualArrivalQty = progress.receivedQuantity ?? 0;
+    if (progress.phase === 'stocked') {
+      copy.status = 'stored';
+      copy.statusTheme = 'success';
+      copy.settled = true;
+      copy.shelfName = v.onsiteWorkflow.stock.shelfName;
+    }
+  }
   return copy;
 }
 function tasks(s) {
   const all = []; const admins = s.users.filter((v) => v.active && v.role === 'admin'); const receiving = admins[0];
   s.samples.forEach((v) => {
     if (v.deliveryMode === 'onsite' && v.deleted) return;
+    const phase = onsitePhase(v);
+    if (phase) {
+      if (phase !== 'stocked') all.push({ id: `task-${v.id}`, kind: 'onsite', sampleId: v.id, parcelId: '',
+        title: v.name, reason: ONSITE_LABELS[phase], assigneeId: receiving.id, assigneeName: receiving.name });
+      return;
+    }
     if (v.status === 'pending' || !v.settled) {
       const assigned = v.status === 'pending' && !v.deleted && !v.handoverPending ? s.users.find((a) => a.id === v.ownerId) : receiving;
       all.push({ id: `task-${v.id}`, kind: v.status === 'onsite' ? 'onsite' : v.status === 'pending' ? 'ship' : 'receive', sampleId: v.id, parcelId: v.parcelId, title: v.name, reason: (v.deleted ? '归档后由管理员接管 · ' : '') + (v.status === 'onsite' ? '待管理员收样' : v.status === 'pending' ? '待寄出' : `待核收 ${remaining(s, v)} 件`), assigneeId: assigned.id, assigneeName: assigned.name });
@@ -434,7 +580,7 @@ function shelfUsage(state, shelf) {
   const referencedBy = new Set(state.receipts.filter(receipt =>
     receipt.shelfId === shelf.id && activeIds.has(receipt.sampleId)).map(receipt => receipt.sampleId));
   for (const sample of state.samples) {
-    if (!sample.deleted && sample.receipt?.shelfId === shelf.id) referencedBy.add(sample.id);
+    if (!sample.deleted && (sample.receipt?.shelfId === shelf.id || sample.onsiteWorkflow?.stock?.shelfId === shelf.id)) referencedBy.add(sample.id);
   }
   for (const unit of stored) if (activeIds.has(unit.sampleId)) referencedBy.add(unit.sampleId);
   return { ...shelf, count: referencedBy.size, stockQuantity: stored.length };
@@ -493,7 +639,7 @@ function snapshot(s) {
     name: root.name, children: categoryNodes.filter(node => node.parentId === root.id).map(node => node.name),
   }));
   const sensitivePolicy = u.role === 'admin' ? { locked: Boolean(s.sensitiveLocked), canRestore: hasSensitiveGrant(u) } : undefined;
-  return clone({ user: presentedUser(s, u), sensitivePolicy, numberPrefixes: u.role === 'admin' ? numberPrefixes(s) : undefined, users: s.users.map(user => presentedUser(s, user)), categories, categoryNodes, samples, archivedSamples, batchGroups, types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.filter(shelf => !shelf.deleted).map(shelf => shelfUsage(s, shelf)), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: projectLogs(s, s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && !v.handoverPending && v.ownerId === u.id))) });
+  return clone({ user: presentedUser(s, u), presentationMode: s.presentationMode === true, sensitivePolicy, numberPrefixes: u.role === 'admin' ? numberPrefixes(s) : undefined, users: s.users.map(user => presentedUser(s, user)), categories, categoryNodes, samples, archivedSamples, batchGroups, types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.filter(shelf => !shelf.deleted).map(shelf => shelfUsage(s, shelf)), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: projectLogs(s, s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && !v.handoverPending && v.ownerId === u.id))) });
 }
 function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
@@ -540,6 +686,16 @@ function transaction(fn) {
 }
 const api = {
   getSnapshot: async () => snapshot(db()),
+  applyOnsiteAction: async (input) => {
+    onsiteAssert(input && Object.hasOwn(ONSITE_COMMANDS, input.command) &&
+      input.operationId === onsiteOperationId(input.sampleId, input.command) && typeof input.digest === 'string',
+    'INVALID', '现场办理参数无效。');
+    return findOnsiteResult(db(), input) || transaction(state => applyOnsiteAction(state, input));
+  },
+  getOnsiteActionResult: async (input) => {
+    onsiteAssert(input && typeof input.sampleId === 'string', 'INVALID', '现场办理参数无效。');
+    return findOnsiteResult(db(), input);
+  },
   getSampleSheet: async (id) => {
     const s = db(); const user = current(s);
     const sample = s.samples.find((item) => item.id === id && (!item.deleted || user.role === 'admin'));
@@ -593,6 +749,10 @@ const api = {
     if (v && !['pending', 'onsite'].includes(v.status)) {
       assert(Number(merged.quantity) === v.quantity && (!fields.typeId || fields.typeId === v.typeId) && merged.carrier === v.carrier && merged.trackingNo === v.trackingNo, '寄出后不能更改数量、类型或包裹');
     }
+    if (v?.onsiteWorkflow && Number(merged.quantity) !== v.quantity) {
+      onsiteAssert(!v.deleted && !v.onsiteWorkflow.receipt, 'CONFLICT', '登记收样后不能更改申报数量。');
+      v.onsiteWorkflow.revision += 1;
+    }
     const p = mode === 'onsite' ? null : parcel(s, merged.carrier, merged.trackingNo);
     if (!v) {
       let t = fields.typeId ? s.types.find((a) => a.id === fields.typeId) : null; assert(!fields.typeId || t, '样品类型不存在');
@@ -627,6 +787,13 @@ const api = {
   }),
   deleteSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(!v.deleted, '已归档'); v.deleted = true; v.deletedAt = now(); v.deletedBy = current(s).id; log(s, v, '软删除样品', '归档；库存、异常和历史保留'); }),
   // 规格档案的归档与可见范围：归档关闭新寄样选用，既有寄样、编号与库存归属不受影响
+  setPresentationMode: async (enabled) => transaction(state => {
+    admin(state);
+    assert(typeof enabled === 'boolean', '演示模式设置无效');
+    if ((state.presentationMode === true) === enabled) return;
+    state.presentationMode = enabled;
+    log(state, null, '修改演示模式', enabled ? '开启演示模式' : '关闭演示模式');
+  }),
   setSensitiveLock: async (locked, previous) => transaction(state => {
     admin(state);
     assert(typeof locked === 'boolean' && typeof previous === 'boolean', '保密开关值无效');
@@ -821,4 +988,4 @@ const api = {
   return api;
 }
 
-module.exports = { mayViewSensitive, sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory };
+module.exports = { mayViewSensitive, sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, onsiteOperationId, onsitePhase };

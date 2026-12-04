@@ -4,29 +4,35 @@
 
 - 从 `main` 开小分支，一个 PR 聚焦一个议题或可独立验证的改动。PR 关联议题，写清问题、范围、验证命令和结果。业务改动与大规模格式清理分开。
 - 按需说明数据及接口兼容性、云环境或权限影响、回滚方式、真机或专用测试环境证据。每次修改后在最新 SHA 重跑检查，至少一名非作者完成复审，关闭所有评审阻断。检查器或工作流变更也需要独立复审。
-- 最新 `quality` 和 `business-regression` 均通过后，建议由维护者 squash merge。保留 PR 号和议题号，便于从 `main` 定位改动和回滚。回滚通过新的 PR 完成。
+- 本地质量检查、业务回归和独立复审通过后，建议由维护者 squash merge。保留 PR 号和议题号，便于从 `main` 定位改动和回滚。回滚通过新的 PR 完成。
 
 ## 本地与 CI
 
-使用 `.nvmrc` 中的 Node 版本。安装 nvm 后可运行 `nvm install && nvm use`。业务回归只用 Node 内置测试运行器。
-
-```sh
-sh scripts/test-business.sh
-```
-
-`business-regression` 使用相同命令，覆盖云函数、页面、兼容性和 E2E 测试工具的离线回归。真实微信登录、专用云环境和真机 E2E 单独验证并记录目标和证据。上线审批与部署另行执行。
-
-质量检查见 [小程序代码规范](docs/code-style.md)。用提交树复核时，`--base` 使用 PR 目标提交的 SHA，CI 的合并树由 Actions checkout 提供。
+使用 `.nvmrc` 中的 Node 版本。安装 nvm 后可运行 `nvm install && nvm use`。普通开发分支和 PR 记录最终提交的本地检查结果，包括业务回归和[小程序代码规范](docs/code-style.md)的质量检查。
 
 ```sh
 npm --prefix tools ci --ignore-scripts
+sh scripts/test-business.sh
+npm --prefix tools run typecheck
 target_sha=$(git rev-parse origin/main)
 npm --prefix tools run check -- --tree HEAD --base "$target_sha"
 npm --prefix tools run test:quality
 ```
 
-`quality` 另外运行固定版本 actionlint 校验 workflow。CI 使用只读仓库权限。若任一检查缺失或失败，先补齐运行结果再合入。
+`business-regression` 使用相同的离线回归命令，覆盖云函数、页面、兼容性和 E2E 测试工具。`quality` 额外构建云函数检查包体接线，并运行固定版本 actionlint 校验工作流。CI 使用只读仓库权限。真实微信登录、专用云环境和真机 E2E 另行验证并记录目标和证据。
+
+## 发布前 CI
+
+推送 `release/1.0.0` 一类的发布分支或 `v1.0.0` 一类的版本标签会触发 `quality` 和 `business-regression`。本地切换分支或打标签后，将该 ref 推送到 GitHub 才会触发。日常 `main` 推送及 PR 沿用本地验证。
+
+1. 从已同步的 `main` 选定要发布的完整提交 SHA。推送对应的发布分支或版本标签触发检查。
+2. 在 GitHub Actions 核对候选提交的 `quality` 和 `business-regression` 均通过，确认两个检查对应本次发布所用的同一完整 SHA。也可用 `gh run list --commit "$release_sha"` 查询，其中 `release_sha` 为已选定的完整提交 SHA。
+3. 两项检查通过后，使用该 SHA 准备发布包，再按现有流程上传或部署。候选提交变化时，推送新候选并重新核对 CI。
+
+微信正式上传的 `beforeUpload` 会用远端发布引用以及同一提交的两项 GitHub Actions 检查核对发布资格。本地演示预览沿用演示清单校验。
+
+质量检查对比提交树。发布分支快进更新使用推送前的版本作为基线。首次推送发布分支或标签时优先使用可达的较早发布标签，回退到 `main` 的合并基点或候选提交的父提交。
 
 ## main 合入保护
 
-建议禁止直推，要求至少一名非作者审批，推送新提交后重新审批，并要求最新的 `quality` 和 `business-regression` 检查通过。当前私有仓库的分支保护和分支规则查询均返回 HTTP 403，接口提示当前私有仓库未启用相应功能。现阶段逐项执行 PR 人工合入清单。 [GitHub 分支保护说明](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+建议禁止直推，要求至少一名非作者审批，推送新提交后重新审批。按 PR 合入清单核对本地验证。将 `quality` 和 `business-regression` 的通过要求用于发布流程。 [GitHub 分支保护说明](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)

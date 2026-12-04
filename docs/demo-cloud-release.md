@@ -24,13 +24,15 @@ node --experimental-strip-types scripts/root-release.mts verify demo
 
 使用仓库工具链的 Node.js 22.13+ 或 24+。准备只接受干净的当前提交和其完整 SHA。客户端使用根目录的应用源码，编译器将 `config/generated/cloud-release.js` 带入客户端包。专用函数在 `build/demo-functions/sencheWarehouseDemo/`，同一命令写入配套清单、编译物流模块并跑离线冒烟。两个目录均由 Git 忽略。重复准备保留上一份生成函数包。准备和核对命令均在本机执行。
 
-微信开发者工具只导入仓库根。普通「编译」和「预览」使用 `project.config.json` 中启用的预处理命令，检查提交、工作树和两份清单。仅本地模拟器的编译还可载入下面的显式失效标记，显示未准备状态。工具须启用「自定义处理命令」，其 PATH 须可执行上述 Node.js。使用自动化入口或首次打开项目时，先在终端执行 `verify demo`。缺失清单时客户端保持离线，SHA 或目标不同的云端在业务调用前拒绝。旧 `scripts/build-demo-release.cjs` 仅供历史固定提交重建及恢复，现有回退包可继续保留。
+连接专用演示云端时，微信开发者工具导入仓库根。「编译」和「预览」使用 `project.config.json` 的预处理命令，检查提交、工作树和两份清单。仅本地模拟器的编译还可载入下面的显式失效标记，显示未准备状态。工具须启用「自定义处理命令」，其 PATH 须可执行上述 Node.js。使用配套演示的自动化入口或首次打开项目时，先在终端执行 `verify demo`。缺失清单时客户端保持离线，SHA 或目标不同的云端在业务调用前拒绝。旧 `scripts/build-demo-release.cjs` 仅供历史固定提交重建及恢复，现有回退包可继续保留。
+
+查看尚未部署的小程序页面时，可运行 `node --experimental-strip-types scripts/prepare-simulator-preview.mts`，在开发者工具中打开输出的本地模拟目录。副本使用独立项目与样品数据，在「审核演示」样品的「流程进度」中试办。该目录仅供本地验收，演示云端配对及真机预览仍使用仓库根。
 
 在已经授权的环境，从根项目的 `cloudfunctionRoot` 选择唯一的 **`sencheWarehouseDemo`**，确认 Node.js 事件运行时、依赖与手机号 OpenAPI 配置。只为该函数设置 `SENCHE_STORAGE_PREFIX`（同一授权环境经控制面核对的实际默认桶 fileID 前缀，形如 `cloud://<envId>.<bucket>/`，不含对象路径）和 `SENCHE_PHONE_BINDING_SECRET`（专用随机密钥，在云端安全保存；更换会影响已有手机号绑定）。演示构建从已审文件读取数据库位置和图片目录，旧版 `SENCHE_WAREHOUSE_*` 不覆盖它。不要将密钥、OpenID、手机号、登录凭据或临时签名链接写入证据或提交。
 
 客户端入口从同一个根项目预览。核对 AppID，使用已获预览权限的真实微信账号。首个业务调用前客户端做只读 `checkRelease`，要求原生微信身份并返回公共目标及 SHA。函数使用微信上下文和 [腾讯云内置变量 SCF_FUNCTIONNAME](https://cloud.tencent.com/document/product/583/30228) 核对运行态。任一项缺失或不符时返回 `TARGET` 并停止。管理员 `getTarget` 单独核对实际函数目标和 SHA。
 
-需要正式线上发布时，由已有授权的发布流程显式执行 `prepare production <完整 HEAD SHA>` 和 `verify production`，再从根项目上传。正式配置仅在微信 `release` 运行态允许连接共享函数，演示配置拒绝 `release`。准备正式包后恢复开发或演示时，重新运行 `prepare demo <完整 HEAD SHA>`。
+正式线上发布使用 `release/X.Y.Z` 分支或 `vX.Y.Z` 标签触发 GitHub CI。核对同一完整 SHA 的 `quality` 和 `business-regression` 通过。再在已有授权下执行 `prepare production <完整 HEAD SHA>` 和 `verify production`，从根项目上传。微信开发者工具的 `beforeUpload` 会调用 `verify production`。正式配置仅在微信 `release` 运行态允许连接共享函数，演示配置拒绝 `release`。恢复演示时可重新运行 `prepare demo <完整 HEAD SHA>`。 [贡献指南](../CONTRIBUTING.md)
 
 新建规格的候选核对签名需要私密密钥。专用函数优先使用已有专用 `SENCHE_WAREHOUSE_SIGNING_KEY`，没有时从 `SENCHE_PHONE_BINDING_SECRET` 派生用途独立的签名密钥。密钥均缺失时暂停新规格建档。复验应覆盖「新建规格」及「选用已有规格」两条路径；更新部署前先处理未核实的原编号，不从新客户端自动向旧函数重发。
 
@@ -60,6 +62,6 @@ node --experimental-strip-types scripts/root-release.mts verify demo
 
 在仓库根执行 `npm --prefix tools run hooks:install`。安装会核对当前工作树已有清单并报告旧 SHA。Git 后续通过 post-checkout、post-merge、post-commit、post-rewrite 核对触发动作的工作树。清单缺失、已经失效或 SHA 相同时不写文件也不刷新。清单变化时，hook 请求 `wechatide -c Codex simulator_refresh --project <工作树>`。默认安装的脚本保存在 Git 公共目录，切回尚无脚本的旧提交时也可使清单失效。自定义 hook 接入见 [小程序代码规范与提交检查](code-style.md)。
 
-预览、上传和独立 `verify` 均要求对应的完整有效清单。模拟器的 `verify-simulator demo` 也接受明确写出的失效标记，便于重新编译出禁止业务访问的页面。准备与失效操作共享本地短时写锁，以保证并发发布后仍保留新 HEAD 的准备结果。若进程意外退出并留下 `build/.root-client-publish-lock` 或 `build/.root-release-lock`，先确认本工作树的构建和 Git 保护进程已退出，再移除残留空锁目录并重新准备核验。
+预览、上传和独立 `verify` 均要求对应的完整有效清单。模拟器的 `verify-simulator demo` 接受明确写出的失效标记，允许编译当前工作树并显示离线页面。模拟器使用有效清单连接演示云端时同样要求干净的提交树。准备与失效操作共享本地短时写锁，以保证并发发布后仍保留新 HEAD 的准备结果。若进程意外退出并留下 `build/.root-client-publish-lock` 或 `build/.root-release-lock`，先确认本工作树的构建和 Git 保护进程已退出，再移除残留空锁目录并重新准备核验。
 
 未安装 hooks、禁用 hooks 或直接重写引用（如 `git reset`）不会触发相应事件。已经载入旧包的模拟器、真机或预览也无法被 Git 远程撤销。独立 CLI 可能未安装、未连接，或正在运行不支持失效编译的早期提交。此时先退出旧会话，按当前 HEAD 重新 prepare / verify 并重开根项目，回读云端目标及 SHA 后再操作。刷新命令收到回执仅表示已收到请求，需在重启后的实际客户端核验版本。
