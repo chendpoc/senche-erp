@@ -309,7 +309,7 @@ Page(guardPage({
     } finally {
       if (!this.unloaded) {
         await this.refresh();
-        this.setData({ savingPresentationMode: false });
+        if (!this.unloaded) this.setData({ savingPresentationMode: false });
       }
     }
   },

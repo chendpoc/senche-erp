@@ -108,6 +108,19 @@ test('administrator library actions open the receiving page, logs, workbench, an
   }
 });
 
+test('presentation mode refresh does not write to a page unloaded while waiting', async t => {
+  const api = require('../services/warehouse-api');
+  t.mock.method(api, 'setPresentationMode', async () => undefined);
+  const writes: Scope[] = [];
+  const page = { ...definition, unloaded: false,
+    data: { ...definition.data, user: { role: 'admin' }, loading: false },
+    setData(patch: Scope) { writes.push(patch); Object.assign(this.data, patch); },
+    async refresh() { await Promise.resolve(); this.unloaded = true; },
+  };
+  await page.togglePresentationMode();
+  assert.deepEqual(writes, [{ savingPresentationMode: true }]);
+});
+
 test('compact cards distinguish original submitter, quantity and archived physical stock by role', () => {
   function cardText(adminView: boolean, deleted: boolean) {
     const tags = visibleTags(card, { sample: { ...sample, deleted }, compact: true, adminView, imageSrc: '', shelfText: '', compactStatus: '已入库' });
