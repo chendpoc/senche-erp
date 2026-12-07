@@ -12,6 +12,7 @@ import {
 } from '../cloudfunctions/sencheWarehouse/postgres/rbac.mts';
 import type { Actor } from '../cloudfunctions/sencheWarehouse/postgres/rbac.mts';
 import { phoneNumberFields } from '../cloudfunctions/sencheWarehouse/postgres/auth.mts';
+import { grantable } from '../cloudfunctions/sencheWarehouse/postgres/rbac-store.mts';
 const require = createRequire(import.meta.url);
 test(
   'allowlist, governance, and operation-specific PostgreSQL scope checks',
@@ -133,6 +134,44 @@ test(
         ),
         ['a'],
       );
+      const roleManager: Actor = { userId: 'role-admin', clientScope: 'web' };
+      const manageRole = await act('rbac.roles.create', {
+        id: 'roles-manager-all', name: '角色维护', data_scope: 'ALL', menu_ids: ['sys:role:manage'],
+      });
+      await act('rbac.roles.create', {
+        id: 'reader-self', name: '本人只读', data_scope: 'SELF', menu_ids: ['sample:list:view'],
+      });
+      const broadReader = await act('rbac.roles.create', {
+        id: 'reader-all', name: '全库只读', data_scope: 'ALL', menu_ids: ['sample:list:view'],
+      });
+      await act('rbac.users.create', {
+        id: roleManager.userId, name: '角色专员', dept_id: 'dept1', status: 'active',
+        role_ids: ['roles-manager-all', 'reader-self'],
+      });
+      for (const action of ['rbac.menus.list', 'rbac.departments.list']) {
+        await assert.rejects(act(action, {}, roleManager), {status: 403});
+      }
+      const createOptions = await act('rbac.roles.options', {}, roleManager);
+      assert.deepEqual(createOptions.menus.map((m: {id:string}) => m.id).sort(), ['sample:list:view','sys:role:manage']);
+      assert.deepEqual(createOptions.departments, []);
+      assert.deepEqual(createOptions.shelves, []);
+      assert.equal(createOptions.canSetScope, false);
+      const newRole = await act('rbac.roles.create', {
+        id: 'delegated-read', name: '委派只读', data_scope: 'SELF', menu_ids: ['sample:list:view'],
+      }, roleManager);
+      await act('rbac.roles.update', {...rev(newRole), name: '已修改'}, roleManager);
+      assert.deepEqual((await act('rbac.roles.options', {roleId:manageRole.id}, roleManager)).menus.map((m: {id:string}) => m.id), ['sys:role:manage']);
+      await assert.rejects(act('rbac.roles.options', {roleId:broadReader.id}, roleManager), {status:403});
+      await assert.rejects(transaction(pool, tx => grantable(tx, roleManager, [broadReader.id])), {status:403});
+      for (const change of [{name:'绕过'}, {menu_ids:['sample:list:view']}]) {
+        await assert.rejects(act('rbac.roles.update', {...rev(broadReader), ...change}, roleManager), {status:403});
+      }
+      await assert.rejects(act('rbac.roles.update', {
+        ...rev(manageRole), menu_ids: ['sys:role:manage', 'sample:list:view'],
+      }, roleManager), {status:403});
+      await assert.rejects(act('rbac.roles.create', {
+        id:'denied-role', name:'越权角色', data_scope:'SELF', menu_ids:['sys:user:manage'],
+      }, roleManager), {status:403});
       const manager: Actor = { userId: 'manager', clientScope: 'web' };
       await act('rbac.users.create', {
         id: 'manager',

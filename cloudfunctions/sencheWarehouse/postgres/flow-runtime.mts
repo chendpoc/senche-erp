@@ -177,14 +177,13 @@ function node(c: Context, k: string) {
 }
 function selectNode(c: Context, actor: Actor, roles: string[], key?: string) {
   const assigned = c.tasks.filter((t) => ownerTask(t, actor, roles));
-  const blind = assigned.filter((t) => ['N6B_PRICING_BOM', 'N6C_QC_AUDIT'].includes(t.node_id));
-  const candidates = blind.length ? blind : assigned;
-  if (
-    key &&
-    (candidates.length ? !candidates.some((t) => t.node_id === key) : key !== c.instance.current_node_key)
-  )
-    denied();
-  return node(c, key ?? candidates[0]?.node_id ?? c.instance.current_node_key);
+  if (key) {
+    if (assigned.length ? !assigned.some((t) => t.node_id === key) : key !== c.instance.current_node_key)
+      denied();
+    return node(c, key);
+  }
+  const blind = assigned.find((t) => ['N6B_PRICING_BOM', 'N6C_QC_AUDIT'].includes(t.node_id));
+  return node(c, blind?.node_id ?? assigned[0]?.node_id ?? c.instance.current_node_key);
 }
 async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
   const access = await loadAccess(tx, actor.userId, actor.clientScope),
@@ -465,6 +464,7 @@ async function prepare(
     c,
     n,
     task,
+    complete: evaluated.complete,
     values,
     extra,
     diffs,
@@ -491,7 +491,7 @@ export async function executeFlowAction(
   sourceClient: Actor['clientScope'] | 'excel_import' = actor.clientScope,
   bom?: 'food' | 'nonfood',
 ) {
-  const { p, c, n, task, values, extra, diffs, columns, next } = await prepare(
+  const { p, c, n, task, complete, values, extra, diffs, columns, next } = await prepare(
     tx,
     actor,
     input,
@@ -556,11 +556,17 @@ export async function executeFlowAction(
       if (!parallel) state.activeNodes = state.activeNodes.filter((k) => k !== n.node_key);
     }
     await activate(tx, c, next, values, p.actionType === 'reject');
+  } else if (task.status === 'ready' && !complete) {
+    state.completedNodes = state.completedNodes.filter((key) => key !== n.node_key);
+    await tx.query("UPDATE wf_task SET status='active',updated_at=now(),version=version+1 WHERE id=$1", [task.id]);
+    await activate(tx, c, [], values);
   } else if (
+    task.status === 'ready' &&
     c.instance.definition_id === standardDefinitionId &&
     state.activeNodes.some((k) => k.startsWith('N6'))
-  )
+  ) {
     await activate(tx, c, ['SELECTED_JOIN'], values);
+  }
   const binds: unknown[] = [
     p.sampleId,
     p.expectedVersion,
