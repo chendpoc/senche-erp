@@ -649,7 +649,7 @@ test('pending legacy applications still support administrator approval and duty 
     const crypto = require('node:crypto');
     const identity = crypto.createHash('sha256').update(buyer).digest('hex');
     data.people.applications.push({ id, identity, name: '采购甲', status: 'pending', createdAt: '2026-11-24' });
-    const key = crypto.createHmac('sha256', 'offline-test-only-key-not-for-deployment').update('13800000000').digest('hex');
+    const key = crypto.createHmac('sha256', 'offline-test-only-key-not-for-deployment').update('+8613800000000').digest('hex');
     data.people.phoneAllowlist[key] = { active: true };
   });
   await h.run(admin, 'reviewMembership', id, 'approve', 'buyer');

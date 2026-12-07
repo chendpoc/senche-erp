@@ -1,7 +1,27 @@
 # 演示数据包（scripts/demo）
 
-离线生成、校验和守护「当天演示数据」。全部命令默认不联网、不读写云端、不带凭据。
+本目录包括离线演示夹具和专用 PostgreSQL 仓库的运维入口。夹具生成与校验均在本地运行。
 设计与取舍见 `docs/demo-data-package-design.md`。
+
+## 新演示仓的 PostgreSQL 初始化
+
+为专用演示仓准备独立数据库，确认目标后运行迁移。为演示函数配置同一数据库连接和专用的 `SENCHE_PHONE_BINDING_SECRET`。在运维终端通过私密配置提供以下值。
+
+| 变量 | 用途 |
+| --- | --- |
+| `SENCHE_DEMO_DATABASE_URL` | 演示数据库的连接串，所有演示运维命令只从此变量选择数据库 |
+| `SENCHE_DEMO_PHONE_BINDING_SECRET` | 与专用演示函数一致的手机号索引密钥 |
+| `SENCHE_INITIAL_ADMIN_OPENID` | 首次初始化时指定的微信管理员身份 |
+
+```bash
+DATABASE_URL="${SENCHE_DEMO_DATABASE_URL:?}" pnpm db:migrate
+node scripts/demo-phone-bootstrap.mts system-bootstrap < /私有目录/管理员号码
+node scripts/demo-phone-bootstrap.mts system-bootstrap --apply 0 < /私有目录/管理员号码
+```
+
+空库预览返回修订号 0。应用后脚本将数据库绑定至 `config/demo-target.json` 对应的演示工作区，预留管理员身份和手机号，并回读验证。管理员在小程序中授权微信手机号后取得访问权限。后续操作逐次验证数据库工作区绑定。
+
+授予或撤销台账导出权限使用 `node scripts/demo-export-permission.mts grant|revoke <成员ID> <授权单号>` 预览，再附加 `--apply <预览的revision>` 提交。修订号只用于精确匹配预览状态。审批记录和授权同事务写入。演示密码使用 `node scripts/demo/web-password.mts set` 从标准输入读取，`off` 关闭。
 
 ## 命令
 

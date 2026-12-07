@@ -9,11 +9,18 @@ const writeActions = new Set([
 ]);
 const deniedPhone = () => ({ ok: false, code: 'PHONE_NOT_ALLOWED', message: '此手机号暂不能进入仓库，请联系管理员核对手机号白名单' });
 
-function phoneLookupKey(number, secret) {
+function phoneNumberFields(number, secret) {
   assert(typeof secret === 'string' && secret.length >= 32, '手机号验证尚未配置');
-  assert(typeof number === 'string' && /^1[3-9]\d{9}$/.test(number), '目前仅支持中国大陆手机号');
-  return createHmac('sha256', secret).update(number).digest('hex');
+  const digits = typeof number === 'string' && number.length <= 32
+    ? number.replace(/[\s-]/g, '').replace(/^(?:\+86|0086)/, '') : '';
+  assert(/^1[3-9]\d{9}$/.test(digits), '目前仅支持中国大陆手机号');
+  return {
+    phoneHmac: createHmac('sha256', secret).update('+86' + digits).digest('hex'),
+    phoneMasked: digits.slice(0, 3) + '****' + digits.slice(-4),
+  };
 }
+
+function phoneLookupKey(number, secret) { return phoneNumberFields(number, secret).phoneHmac; }
 
 async function verifiedPhoneKey({ code, secret, getPhoneNumber }) {
   assert(typeof code === 'string' && code.length > 0 && code.length <= 1024, '请重新授权微信手机号');
@@ -200,4 +207,4 @@ function membershipAction(data, action, args, identity, member) {
   return { success: true };
 }
 
-module.exports = { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneLookupKey, phoneAdmission, admitPhone, revokePhoneConsent };
+module.exports = { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneLookupKey, phoneNumberFields, phoneAdmission, admitPhone, revokePhoneConsent };

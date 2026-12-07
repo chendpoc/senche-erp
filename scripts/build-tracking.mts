@@ -154,6 +154,17 @@ execFileSync(process.execPath, [
 execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.workflow-package.json'), '--outDir', packageDir,
 ], { stdio: 'inherit' });
+const postgresDir = join(packageDir, 'postgres');
+const postgresBuild = mkdtempSync(join(packageDir, '.postgres-'));
+try {
+  execFileSync(process.execPath, [
+    tsc, '-p', join(root, 'tools', 'tsconfig.postgres-package.json'), '--outDir', postgresBuild,
+  ], { stdio: 'inherit' });
+  cpSync(join(postgresBuild, 'cloudfunctions', 'sencheWarehouse', 'postgres'), postgresDir, { recursive: true });
+} finally {
+  rmSync(postgresBuild, { recursive: true, force: true });
+}
+cpSync(join(functionSourceDir, 'postgres', 'sql'), join(postgresDir, 'sql'), { recursive: true });
 for (const file of ['onsite-platform.js', 'onsite-release.js', 'onsite-runtime.js']) {
   cpSync(join(packageDir, 'cloudfunctions/sencheWarehouse', file), join(packageDir, file));
 }

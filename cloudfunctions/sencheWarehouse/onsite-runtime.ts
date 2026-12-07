@@ -18,7 +18,7 @@ type Warehouse = {
 };
 type RuntimeRequest = { action: string; input: Record<string, unknown> | null; onsite: Runtime | null; workspaceId: string;
   warehouse: Warehouse; operationFor(sampleId: string, command: OnsiteCommand): string; phaseFor(batch: Batch): OnsitePhase | null;
-  data: RuntimeData; scope: string; member: { role: string }; revision: number; commit(revision: number, value: string): Promise<boolean> };
+  data: RuntimeData; warehousePayloadLimit?: number; scope: string; member: { role: string }; revision: number; commit(revision: number, value: string): Promise<boolean> };
 
 const invalid = { ok: false, code: 'ONSITE_INVALID', message: '现场办理参数无效。' };
 const unavailable = { ok: false, code: 'ONSITE_SETUP', message: '该批次的流程版本暂不可用，请稍后核实。' };
@@ -39,7 +39,7 @@ export function boundCreateResult<T extends { id?: string }>(data: RuntimeData, 
 }
 
 export async function handleOnsite({ action, input, onsite, workspaceId, warehouse, operationFor, phaseFor,
-  data, scope, member, revision, commit }: RuntimeRequest) {
+  data, scope, member, revision, commit, warehousePayloadLimit = 384 * 1024 }: RuntimeRequest) {
   if (!input || typeof input.sampleId !== 'string' || !samplePattern.test(input.sampleId)) return invalid;
   const { sampleId, operationId, requestId, expectedRevision, actionId, values: enteredValues } = input;
   const sample = data.state.samples.find(row => row.id === sampleId);
@@ -100,7 +100,7 @@ export async function handleOnsite({ action, input, onsite, workspaceId, warehou
     const resultWithOperation = { ...result, operationId };
     if (result.status !== 'applied') return ok(resultWithOperation);
     const contents = JSON.stringify(data);
-    if (Buffer.byteLength(contents) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限。' };
+    if (Buffer.byteLength(contents) > warehousePayloadLimit) return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限。' };
     return await commit(revision, contents) ? ok(resultWithOperation) : null;
   } catch (error) {
     if (error instanceof Error && 'onsiteCode' in error && typeof error.onsiteCode === 'string')
