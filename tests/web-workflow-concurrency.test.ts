@@ -9,13 +9,16 @@ const client = stripTypeScriptTypes(readFileSync(new URL('../apps/web/src/client
 
 test('returning to the workflow page preserves the editing revision for saves and publishes', async () => {
   const server = { revision: 1, draft: { version: 1, nodes: [], transitions: [], forms: [], layout: {}, title: 'original' } };
+  let currentScope = 'admin-A';
   const writes: [string, number][] = [];
   async function fetch(_url: string, request: { body: string }) {
     const { action, args } = JSON.parse(request.body);
     let data;
     if (action === 'getSnapshot') return { status: 401, json: () => ({ ok: false }) };
-    if (action === 'workflow.getDraft') data = { ...structuredClone(server), publishedVersion: 0 };
+    if (action === 'workflow.getDraft') data = { ...structuredClone(server), publishedVersion: 0, scope: currentScope };
     if (action === 'workflow.saveDraft' || action === 'workflow.publish') {
+      if (args[0].scope !== currentScope)
+        return { status: 409, json: () => ({ ok: false, code: 'SCOPE', message: '管理员已变化。' }) };
       writes.push([action, args[0].expectedRevision]);
       if (args[0].expectedRevision !== server.revision)
         return { status: 409, json: () => ({ ok: false, message: '流程已更新，请刷新后重试。' }) };
@@ -62,6 +65,10 @@ test('returning to the workflow page preserves the editing revision for saves an
   assert.equal(server.revision, 2);
   await second.run('publishWorkflow()');
   await second.save();
+  currentScope = 'admin-B';
+  await assert.rejects(second.run('publishWorkflow()'), /管理员已变化/);
+  assert.equal(second.run('releaseFile'), undefined);
+  assert.equal(server.revision, 4);
   assert.deepEqual(writes, [
     ['workflow.saveDraft', 1], ['workflow.saveDraft', 1], ['workflow.publish', 1],
     ['workflow.publish', 2], ['workflow.saveDraft', 3],

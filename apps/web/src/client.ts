@@ -164,12 +164,13 @@ function bindDataset(graph: ReleaseFile, binding: NodeBinding) {
   }).filter(item => item.nodeId !== binding.nodeId || item.datasetId !== binding.datasetId);
   graph.portableForms = [...others, binding];
 }
-type ReleaseHead = { draft?: ReleaseFile; revision: number; publishedVersion: number };
+type ReleaseHead = { scope: string; draft?: ReleaseFile; revision: number; publishedVersion: number };
 type OnsiteDraft = { draftId: string; draftVersionId: string; nodeCount: number; actionCount: number };
 type OnsiteCatalog = { revision: number; activeReleaseId: string; releases: { releaseId: string; releaseTag: string; publishedAt: string }[] };
 let releaseHead: ReleaseHead | undefined;
 let releaseFile: ReleaseFile | undefined;
 let draftBaseRevision: number | undefined;
+let draftScope: string | undefined;
 let releaseAttempt: { fingerprint: string; requestId: string } | undefined;
 let onsiteDraft: OnsiteDraft | undefined;
 let onsitePublishAttempt: { fingerprint: string; requestId: string } | undefined;
@@ -182,6 +183,7 @@ const formData = (form: HTMLFormElement) => Object.fromEntries(new FormData(form
 function clearDesk() {
   state = null;
   draftBaseRevision = undefined;
+  draftScope = undefined;
   releaseHead = undefined;
   releaseFile = undefined;
   releaseAttempt = undefined;
@@ -215,7 +217,8 @@ async function api<T>(action: string, args: unknown[] = [], rev?: number): Promi
   });
   const result = await response.json();
   if (!result.ok) {
-    if (response.status === 401 && action !== 'webLogin') clearDesk();
+    if ((response.status === 401 && action !== 'webLogin') ||
+      (result.code === 'SCOPE' && ['workflow.saveDraft', 'workflow.publish'].includes(action))) clearDesk();
     throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status, code: result.code });
   }
   return result.data as T;
@@ -383,17 +386,14 @@ function editWorkflow(form: HTMLFormElement) {
 async function readDatasetRows(sampleId: string) {
   const target = el('datasetRows');
   target.replaceChildren();
-  const instance = await api<{ events: { actorId: string; at: string; datasetRows?: {
-    datasetId: string; values: Record<string, unknown>
-  }[] }[] } | null>('workflow.getInstance', [{ sampleId }]);
-  for (const event of instance?.events ?? []) {
-    for (const row of event.datasetRows ?? []) {
-      const item = document.createElement('p');
-      const values = Object.entries(row.values).map(([key, value]) => key + '：' +
-        (typeof value === 'object' ? JSON.stringify(value) : String(value)));
-      item.textContent = [row.datasetId, event.at, event.actorId, ...values].join(' · ');
-      target.append(item);
-    }
+  const rows = await api<{ datasetId: string; actorId: string; at: string; values: Record<string, unknown> }[]>(
+    'workflow.getDatasetRows', [{ sampleId }]);
+  for (const row of rows) {
+    const item = document.createElement('p');
+    const values = Object.entries(row.values).map(([key, value]) => key + '：' +
+      (typeof value === 'object' ? JSON.stringify(value) : String(value)));
+    item.textContent = [row.datasetId, row.at, row.actorId, ...values].join(' · ');
+    target.append(item);
   }
   if (!target.childElementCount) target.textContent = '此样品暂无填报记录';
 }
@@ -439,6 +439,10 @@ async function workflowReleasePage() {
     if (catalog && error.code === 'WORKFLOW_SETUP') return undefined;
     throw error;
   });
+  if (releaseHead && draftScope && draftScope !== releaseHead.scope) {
+    clearDesk();
+    throw new Error('当前管理员已变化，请重新登录后载入草稿。');
+  }
   const onsitePanel = catalog ? '<section class="panel"><h2>现场流程发布</h2>' +
     '<label>现场流程 JSON<input type="file" id="onsiteFile" accept=".json,application/json"></label>' +
     '<p id="onsiteDraftStatus"></p><form id="publishOnsite"><label>版本标签<input name="releaseTag" maxlength="64" required></label>' +
@@ -478,6 +482,7 @@ async function workflowReleasePage() {
   }
   if (!releaseHead) return;
   if (!releaseFile) {
+    draftScope = releaseHead.scope;
     draftBaseRevision = releaseHead.revision;
     releaseFile = releaseHead.draft ? structuredClone(releaseHead.draft) : undefined;
   }
@@ -491,7 +496,7 @@ async function workflowReleasePage() {
   };
   el('saveWorkflowDraft').onclick = () => void task(async () => {
     if (!releaseFile || draftBaseRevision === undefined) throw new Error('请先创建流程。');
-    const result = await api<{ revision: number }>('workflow.saveDraft', [{ draft: releaseFile, expectedRevision: draftBaseRevision, requestId: crypto.randomUUID() }]);
+    const result = await api<{ revision: number }>('workflow.saveDraft', [{ draft: releaseFile, scope: draftScope, expectedRevision: draftBaseRevision, requestId: crypto.randomUUID() }]);
     draftBaseRevision = result.revision;
     notice('流程草稿已保存');
   });
@@ -576,7 +581,7 @@ async function publishWorkflow() {
   if (new TextEncoder().encode(fingerprint).length > 60_000) throw new Error('流程和表单合计不能超过 60 KB。');
   const previous = releaseAttempt?.fingerprint === fingerprint ? releaseAttempt : undefined;
   releaseAttempt = previous ?? { fingerprint, requestId: 'publish-' + crypto.randomUUID() };
-  const result = await api<{ revision: number }>('workflow.publish', [{ definition: releaseFile, expectedRevision: draftBaseRevision, requestId: releaseAttempt.requestId }]);
+  const result = await api<{ revision: number }>('workflow.publish', [{ definition: releaseFile, scope: draftScope, expectedRevision: draftBaseRevision, requestId: releaseAttempt.requestId }]);
   draftBaseRevision = result.revision;
   releaseAttempt = undefined;
   await workflowReleasePage();

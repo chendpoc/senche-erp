@@ -20,7 +20,7 @@ const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT 
 const ADMIN_URL = 'https://senche.space/mini';
 const PHONE_ADMIN_ACTIONS = new Set(['listPhoneAllowlist', 'grantPhoneAccess', 'revokePhoneAccess']);
 const WORKFLOW_ACTIONS = new Set(['workflow.getDraft', 'workflow.saveDraft', 'workflow.publish',
-  'workflow.start', 'workflow.getInstance', 'workflow.getProgress', 'workflow.getRuntime', 'workflow.complete']);
+  'workflow.start', 'workflow.getInstance', 'workflow.getDatasetRows', 'workflow.getProgress', 'workflow.getRuntime', 'workflow.complete']);
 const ONSITE_ACTIONS = new Set(['onsite.getRuntime', 'onsite.apply', 'onsite.getResult']);
 const ONSITE_MANAGEMENT = new Set(['onsite.listReleases', 'onsite.saveDraft', 'onsite.publish', 'onsite.activate']);
 const WEB_ACTIONS = new Set([...PHONE_ADMIN_ACTIONS, 'webDemoLogin', 'webLogin', 'webLogout', 'getMembershipAdmin', 'revokeInvite',
@@ -610,10 +610,12 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const isProgress = action === 'workflow.getProgress' || action === 'workflow.getRuntime';
           const design = action === 'workflow.getDraft' || action === 'workflow.saveDraft' || action === 'workflow.publish';
           if (design && !web) return { ok: false, code: 'WORKFLOW_ACCESS', message: '请在 Web 工作台设计和发布流程。' };
-          if (!isAdmin && !isProgress && action !== 'workflow.complete') {
+          if (!isAdmin && !isProgress && action !== 'workflow.getDatasetRows' && action !== 'workflow.complete') {
             return { ok: false, code: 'WORKFLOW_ACCESS', message: '当前成员没有流程办理权限。' };
           }
+          if (design && action !== 'workflow.getDraft' && args[0]?.scope !== writeScope()) return SCOPE_ERROR;
           if (!design && sampleOpen(data, args[0]?.sampleId, member)?.onsiteWorkflow) {
+            if (action === 'workflow.getDatasetRows') return { ok: true, data: [] };
             return isProgress ? { ok: true, data: null } : { ok: false, code: 'WORKFLOW_ACCESS', message: '该批次使用已绑定的现场流程。' };
           }
           if (!workflow) return { ok: false, code: 'WORKFLOW_SETUP', message: '流程服务尚未开通。' };
@@ -623,10 +625,12 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const approvalCandidates = action === 'workflow.publish' ? new Set(data.state.users.filter(candidate =>
             Object.entries(data.members).some(([account, memberId]) => memberId === candidate.id &&
               !phoneAdmission(data, account, candidate))).map(candidate => candidate.id)) : undefined;
-          return workflow(action, args[0], {
+          const result = await workflow(action, args[0], {
             workspaceId, actorId: userId, actorName: member.name, isAdmin, approvalSampleIds, approvalCandidates, warehouseRevision: doc.revision,
             sampleIds: new Set(sample && (isAdmin || sample.submitterId === userId || (member.role === 'internalBuyer' && batchTypeReadable(data.state, sample, member))) ? [sample.id] : []),
           });
+          return action === 'workflow.getDraft' && result.ok
+            ? { ...result, data: { ...result.data, scope: writeScope() } } : result;
         }
         if (web && PHONE_ADMIN_ACTIONS.has(action)) {
           const service = web.phoneAllowlist;

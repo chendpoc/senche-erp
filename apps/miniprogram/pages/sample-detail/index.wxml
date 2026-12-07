@@ -62,7 +62,7 @@
   </view>
   <block wx:else>
     <view
-      wx:if="{{!sample.canEdit}}"
+      wx:if="{{!sample.canEdit && !sample.canShip}}"
       class="readonly-note"
     >
       <text>正在查看 {{sample.ownerName}} 的样品档案</text>
@@ -636,6 +636,19 @@
         />
       </block>
       <block wx:else>
+        <view class="panel">
+          <t-button
+            variant="outline"
+            size="small"
+            loading="{{datasetRowsPending}}"
+            bind:tap="loadDatasetRows"
+          >查看样品填报记录</t-button>
+          <text wx:if="{{datasetRowsMessage}}">{{datasetRowsMessage}}</text>
+          <view
+            wx:for="{{datasetRows}}"
+            wx:key="index"
+          >{{item.datasetId}} · {{item.at}} · {{item.details}}</view>
+        </view>
         <workflow-task
           id="published-workflow-task"
           wx:if="{{flowRuntime.tasks.length}}"
@@ -761,7 +774,7 @@
       >返回档案</t-button>
     </view>
     <view
-      wx:elif="{{sample.canEdit || sample.canReceive}}"
+      wx:elif="{{sample.canEdit || sample.canShip || sample.canReceive}}"
       class="footer-actions"
     >
       <t-button
@@ -772,7 +785,7 @@
       >编辑资料</t-button>
       <view class="primary">
         <t-button
-          wx:if="{{sample.canEdit && sample.status === 'pending'}}"
+          wx:if="{{sample.canShip}}"
           id="ship-sample"
           theme="primary"
           block

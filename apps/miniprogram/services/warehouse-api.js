@@ -109,6 +109,7 @@ const api = { isCloud: true };
   'getSampleSheet',
   'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate', 'previewSampleExport', 'exportSamplesXlsx',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
+api.getWorkflowDatasetRows = (sampleId) => call('workflow.getDatasetRows', [{ sampleId }]);
 api.getWorkflowRuntime = (sampleId) => call('workflow.getRuntime', [{ sampleId }]);
 api.completeWorkflow = (input) => call('workflow.complete', [input]);
 api.getWorkflowProgress = (sampleId) => call('workflow.getProgress', [{ sampleId }]);

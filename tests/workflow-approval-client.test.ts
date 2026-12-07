@@ -11,18 +11,20 @@ const resolved = { revision: 3, currentNodeId: 'end', nodes: [{ ...pending, stat
 type DetailPage = {
   data: {
     sample: Record<string, unknown>; user: { id: string; role: string }; flowRuntime?: typeof active;
-    flowProgress?: { business: { detail: string }[]; availability: string }; flowBusy?: boolean;
+    flowProgress?: { business: { detail: string }[]; availability: string }; flowBusy?: boolean; datasetRows?: { details: string }[];
   };
   loadFlowProgress(): Promise<void>;
+  loadDatasetRows(): Promise<void>;
+  clearDetail(): void;
   submitWorkflowTask(event: { detail: { expectedRevision: number; nodeId: string; values: Record<string, unknown> } }): Promise<void>;
 };
 
 function fixture(typeReadable: boolean, getWorkflowRuntime: (sampleId: string) => Promise<unknown>,
-  completeWorkflow?: (input: Record<string, unknown>) => Promise<unknown>) {
+  completeWorkflow?: (input: Record<string, unknown>) => Promise<unknown>, getWorkflowDatasetRows?: (sampleId: string) => Promise<unknown>) {
   const toasts: string[] = [];
   globals.wx = { showToast: ({ title }: { title: string }) => toasts.push(title) };
   require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true,
-    exports: { getWorkflowRuntime, completeWorkflow } } as unknown as NodeModule;
+    exports: { getWorkflowRuntime, completeWorkflow, getWorkflowDatasetRows } } as unknown as NodeModule;
   let definition: DetailPage | undefined;
   globals.Page = (value: DetailPage) => { definition = value; };
   delete require.cache[pagePath];
@@ -71,4 +73,23 @@ test('losing an approval race refreshes the timeline and invalidates the old app
   assert.equal(submitted.length, 1);
   assert.match(String(requestId), /^flow-/);
   assert.deepEqual(command, { expectedRevision: 2, nodeId: 'review', sampleId: 'sample-1', values: {} });
+});
+
+
+test('sample detail displays dataset values and discards a response after access is cleared', async () => {
+  let finish: (rows: unknown[]) => void;
+  const { page } = fixture(true, async () => null, undefined, (sampleId) => {
+    assert.equal(sampleId, 'sample-1');
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const rows = [{ datasetId: 'inspection', at: '2026-12-07', values: { quantity: 2 } }];
+  const first = page.loadDatasetRows();
+  finish!(rows);
+  await first;
+  assert.equal(page.data.datasetRows?.[0].details, 'quantity：2');
+  const late = page.loadDatasetRows();
+  page.clearDetail();
+  finish!(rows);
+  await late;
+  assert.deepEqual(page.data.datasetRows, []);
 });
