@@ -9,13 +9,13 @@
  * 生成物只落在 `build/tracking-function/`（已被 .gitignore 的 `build/` 覆盖），
  * 不入库；删除该目录即回到基线。
  *
- *   npm --prefix tools run build:tracking
+ *   pnpm build:function
  *
  * 离线约束：冒烟用注入的替身传输与合成夹具，不发起任何出站请求。
  */
 import { buildWeb } from '../apps/web/build.mts';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,7 @@ function fail(message: string): never {
 }
 
 if (!existsSync(tsc)) {
-  fail('未找到 tools 里锁定的 typescript：先执行 `npm --prefix tools ci --ignore-scripts`。');
+  fail('未找到 tools 里锁定的 typescript：先执行 `pnpm install --frozen-lockfile --ignore-scripts`。');
 }
 
 if (isolatedOutput) {
@@ -165,7 +165,30 @@ cpSync(toolsRequire.resolve('re2js'), join(exportDir, 're2.cjs'));
 for (const library of ['exceljs', 're2js']) {
   cpSync(join(root, 'tools', 'node_modules', library, 'LICENSE'), join(exportDir, library + '-LICENSE'));
 }
+// Install only the production dependency graph from the workspace lock. A hoisted
+// install keeps the deployed function independent of workspace symlinks.
+const dependencyBuild = mkdtempSync(join(packageDir, '.runtime-'));
+try {
+  const importer = join(dependencyBuild, 'cloudfunctions', 'sencheWarehouse');
+  mkdirSync(importer, { recursive: true });
+  for (const file of ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json']) {
+    cpSync(join(root, file), join(dependencyBuild, file));
+  }
+  cpSync(join(functionSourceDir, 'package.json'), join(importer, 'package.json'));
+  const args = ['--filter', 'senche-warehouse', '--config.node-linker=hoisted', 'install',
+    '--prod', '--offline', '--frozen-lockfile', '--ignore-scripts'];
+  const pnpm = process.env.npm_execpath;
+  if (pnpm && /pnpm(?:\.c?js)?$/i.test(pnpm)) {
+    execFileSync(process.execPath, [pnpm, ...args], { cwd: dependencyBuild, stdio: 'inherit' });
+  } else {
+    execFileSync('pnpm', args, { cwd: dependencyBuild, stdio: 'inherit', shell: process.platform === 'win32' });
+  }
+  renameSync(join(dependencyBuild, 'node_modules'), join(packageDir, 'node_modules'));
+} finally {
+  rmSync(dependencyBuild, { recursive: true, force: true });
+}
 const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
+if (typeof resolveFromIndex('./index.js').main !== 'function') fail('部署入口未导出 main 函数。');
 const exportPackage = resolveFromIndex('./export');
 if (typeof resolveFromIndex('./handler').createHandler !== 'function' ||
     typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/service').createWorkflowService !== 'function' ||
@@ -220,4 +243,4 @@ console.log(`compiled modules ${modules.length}`);
 console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
 console.log(`rewritten require .ts -> .js ${rewritten}`);
 console.log(`smoke FOUND ${found.status} ${found.events.length} events · 无效轨迹 UPSTREAM_ERROR/${invalidProviderCode} · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量/坏记录均拒绝）`);
-console.log('note 部署前仍需在函数目录安装依赖，并核对物流及现场发布的真实环境接线。');
+console.log('smoke 已加载含生产依赖的函数入口。真实环境接线须在部署后核对。');
