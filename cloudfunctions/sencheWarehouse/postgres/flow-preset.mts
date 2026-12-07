@@ -69,7 +69,7 @@ export function standardPricing(values: BusinessValues) {
 export function standardJoinReady(completedNodes: readonly string[], values: BusinessValues) {
   const complete = new Set(completedNodes);
   return (
-    ['N6B_PRICING_BOM', 'N6C_QC_AUDIT', 'N6D_DESIGN'].every((k) => complete.has(k)) &&
+    ['N6A_BUYER_DETAIL', 'N6B_PRICING_BOM', 'N6C_QC_AUDIT', 'N6D_DESIGN', 'N6E_LOGISTICS'].every((k) => complete.has(k)) &&
     values.qc_passed === 'yes' &&
     values.design_confirmed === 'yes' &&
     standardPricing(values).pricingComplete
