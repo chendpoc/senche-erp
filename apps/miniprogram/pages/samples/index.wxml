@@ -291,7 +291,7 @@
         wx:if="{{access.export}}"
         class="panel menu-row link"
         url="/pages/sample-export/index"
-      >导出样品台账</navigator>
+      >Excel 模板与台账</navigator>
       <navigator
         wx:if="{{access.tasks}}"
         class="panel menu-row link"

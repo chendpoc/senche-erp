@@ -14,10 +14,12 @@ import { dispatchFlowRuntime } from './flow-runtime.mts';
 import { dispatchFlowDefinition } from './flow-definition.mts';
 import { dispatchFlowInsight } from './flow-insights.mts';
 
+import type { ExcelFiles } from './excel-service.mts';
 type Client = 'web' | 'miniprogram';
 type Command = { action: string; args: unknown[]; access_token?: string };
 type Credentials = {
   client: Client;
+  excelFiles?: ExcelFiles;
   openId?: string;
   unionId?: string;
   accessToken?: string;
@@ -168,6 +170,19 @@ export async function handleBusinessRequest<T>(
         actor: { userId: principal.userId, clientScope: credentials.client },
       };
     };
+    if (action.startsWith('excel.')) {
+      const { dispatchExcel } = await import('./excel-service.mts');
+      return await gateway.system(async (tx) => {
+        const { actor } = await actorFor(tx);
+        const files = credentials.excelFiles ?? {
+          workspaceId: '',
+          secret: '',
+          upload: async () => denied('EXCEL_SETUP', 409),
+          url: async () => denied('EXCEL_SETUP', 409),
+        };
+        return { ok: true, data: await dispatchExcel(tx, actor, action, args[0] ?? {}, files) };
+      });
+    }
     const definition =
       action.startsWith('form.') ||
       ['workflow.list', 'workflow.archive', 'workflow.listVersions', 'workflow.getVersion'].includes(

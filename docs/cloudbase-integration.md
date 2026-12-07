@@ -2,7 +2,7 @@
 
 ## 新系统接入
 
-当前开发版本使用 PostgreSQL 存储仓储、成员权限与流程数据，CloudBase 提供微信身份、云函数及对象存储。新仓应在空库执行迁移和首位管理员预置，步骤见 [PostgreSQL 初始化](../specs/prd-postgresql.md)。
+当前开发版本使用 PostgreSQL 存储仓储、成员权限、流程与批量导入数据，CloudBase 提供微信身份、云函数及对象存储。新仓应在空库执行迁移和首位管理员预置，步骤见 [PostgreSQL 初始化](../specs/prd-postgresql.md)。受保护 Excel 模板需为函数配置服务端签名密钥 `SENCHE_WAREHOUSE_SIGNING_KEY` 和私有文件的上传及临时下载权限。模板绑定导出账号和流程版本，签名密钥轮换后需重新下载。
 
 ## 早期单文档试点记录
 

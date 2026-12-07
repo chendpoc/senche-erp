@@ -5,140 +5,183 @@
   >正在读取导出权限…</view>
   <block wx:elif="{{allowed}}">
     <view
-      wx:if="{{query.scope !== 'single'}}"
-      class="buttons"
-    >
-      <button
-        data-value="filtered"
-        bindtap="scope"
-        class="{{query.scope === 'filtered' ? 'selected' : ''}}"
-      >按条件筛选</button>
-      <button
-        data-value="all"
-        bindtap="scope"
-        class="{{query.scope === 'all' ? 'selected' : ''}}"
-      >全部活动样品</button>
-    </view>
-    <view
-      wx:if="{{query.scope === 'single'}}"
       class="card"
-    >只导出当前样品</view>
-    <view
-      wx:if="{{query.scope === 'filtered'}}"
-      class="card"
+      wx:if="{{templates.length}}"
     >
-      <text class="label">分类</text>
+      <view class="heading">受保护模板</view>
       <picker
-        range="{{categories}}"
+        range="{{templates}}"
         range-key="name"
-        value="{{categoryIndex}}"
-        bindchange="category"
-      ><view class="control">{{categories[categoryIndex].name}} ▾</view></picker>
-      <text class="label">状态</text>
-      <checkbox-group
-        bindchange="multiple"
-        data-key="statuses"
-      ><label
-          wx:for="{{statuses}}"
-          wx:key="id"
-        ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
-      <text class="label">负责人</text>
-      <checkbox-group
-        bindchange="multiple"
-        data-key="ownerIds"
-      ><label
-          wx:for="{{owners}}"
-          wx:key="id"
-        ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
-      <text class="label">在库货架</text>
-      <checkbox-group
-        bindchange="multiple"
-        data-key="shelfIds"
-      ><label
-          wx:for="{{shelves}}"
-          wx:key="id"
-        ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
-      <text class="label">创建日期（北京时间）</text>
-      <view class="buttons">
-        <picker
-          mode="date"
-          value="{{query.from}}"
-          data-key="from"
-          bindchange="date"
-        ><view class="control">{{query.from || '起始日期'}}</view></picker>
-        <picker
-          mode="date"
-          value="{{query.until}}"
-          data-key="until"
-          bindchange="date"
-        ><view class="control">{{query.until || '结束日期'}}</view></picker>
-        <button
-          wx:if="{{query.from || query.until}}"
-          bindtap="clearDates"
-        >清除</button>
-      </view>
-      <text class="label">搜索</text>
-      <view class="buttons">
-        <button
-          data-value="text"
-          bindtap="mode"
-          class="{{query.mode === 'text' ? 'selected' : ''}}"
-        >文字包含</button>
-        <button
-          data-value="pattern"
-          bindtap="mode"
-          class="{{query.mode === 'pattern' ? 'selected' : ''}}"
-        >模式匹配</button>
-      </view>
+        value="{{templateIndex}}"
+        disabled="{{busy}}"
+        bindchange="chooseTemplate"
+      ><view class="control">{{templates[templateIndex].name}} ▾</view></picker>
       <picker
-        wx:if="{{query.mode === 'pattern'}}"
-        range="{{fields}}"
+        wx:if="{{templateNodes.length}}"
+        range="{{templateNodes}}"
         range-key="name"
-        value="{{fieldIndex}}"
-        bindchange="field"
-      ><view class="control">{{fields[fieldIndex].name}} ▾</view></picker>
-      <input
-        value="{{query.search}}"
-        maxlength="128"
-        placeholder="{{query.mode === 'pattern' ? '例如：杯|壶' : '名称、编号、品牌或厂家'}}"
-        bindinput="search"
-      />
-    </view>
-    <button
-      class="preview-action {{preview ? '' : 'primary'}}"
-      bindtap="previewRows"
-      loading="{{busy}}"
-      disabled="{{busy}}"
-    >预览导出结果</button>
-    <view
-      wx:if="{{preview}}"
-      class="card"
-    >
-      <view class="heading">匹配 {{preview.total}} 条</view>
-      <view
-        wx:for="{{preview.conditions}}"
-        wx:key="index"
-        class="hint"
-      >{{item[0]}}：{{item[1]}}</view>
-      <view
-        wx:for="{{preview.preview}}"
-        wx:key="code"
-        class="sample"
-      >{{item.name}} · {{item.code}}<text class="hint">{{item.status}}</text></view>
-      <view
-        wx:if="{{preview.total > 10}}"
-        class="hint"
-      >上方预览前 10 条</view>
-      <view
-        wx:if="{{preview.total > preview.limit}}"
-        class="error"
-      >超过 {{preview.limit}} 行，请缩小筛选范围</view>
+        value="{{templateNodeIndex}}"
+        disabled="{{busy}}"
+        bindchange="chooseTemplateNode"
+      ><view class="control">{{templateNodes[templateNodeIndex].name}} ▾</view></picker>
+      <checkbox-group
+        wx:if="{{query.scope !== 'single' && templates[templateIndex].mode !== 'batch_create'}}"
+        bindchange="chooseTemplateSamples"
+      >
+        <label
+          wx:for="{{templateSamples}}"
+          wx:key="id"
+        ><checkbox
+            value="{{item.id}}"
+            disabled="{{busy}}"
+          />{{item.code}} · {{item.name}}</label>
+      </checkbox-group>
       <button
-        class="primary"
-        bindtap="download"
-        disabled="{{busy || !preview.total || preview.total > preview.limit}}"
-      >导出全部 {{preview.total}} 条 XLSX</button>
+        bindtap="generateTemplate"
+        disabled="{{busy}}"
+      >生成受保护模板</button>
+      <view
+        wx:if="{{templateLink}}"
+        class="buttons"
+      ><button bindtap="copyTemplate">复制下载链接</button><button bindtap="openTemplate">打开模板</button></view>
     </view>
+    <block wx:if="{{ledgerAllowed}}">
+      <view
+        wx:if="{{query.scope !== 'single'}}"
+        class="buttons"
+      >
+        <button
+          data-value="filtered"
+          bindtap="scope"
+          class="{{query.scope === 'filtered' ? 'selected' : ''}}"
+        >按条件筛选</button>
+        <button
+          data-value="all"
+          bindtap="scope"
+          class="{{query.scope === 'all' ? 'selected' : ''}}"
+        >全部活动样品</button>
+      </view>
+      <view
+        wx:if="{{query.scope === 'single'}}"
+        class="card"
+      >只导出当前样品</view>
+      <view
+        wx:if="{{query.scope === 'filtered'}}"
+        class="card"
+      >
+        <text class="label">分类</text>
+        <picker
+          range="{{categories}}"
+          range-key="name"
+          value="{{categoryIndex}}"
+          bindchange="category"
+        ><view class="control">{{categories[categoryIndex].name}} ▾</view></picker>
+        <text class="label">状态</text>
+        <checkbox-group
+          bindchange="multiple"
+          data-key="statuses"
+        ><label
+            wx:for="{{statuses}}"
+            wx:key="id"
+          ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
+        <text class="label">负责人</text>
+        <checkbox-group
+          bindchange="multiple"
+          data-key="ownerIds"
+        ><label
+            wx:for="{{owners}}"
+            wx:key="id"
+          ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
+        <text class="label">在库货架</text>
+        <checkbox-group
+          bindchange="multiple"
+          data-key="shelfIds"
+        ><label
+            wx:for="{{shelves}}"
+            wx:key="id"
+          ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
+        <text class="label">创建日期（北京时间）</text>
+        <view class="buttons">
+          <picker
+            mode="date"
+            value="{{query.from}}"
+            data-key="from"
+            bindchange="date"
+          ><view class="control">{{query.from || '起始日期'}}</view></picker>
+          <picker
+            mode="date"
+            value="{{query.until}}"
+            data-key="until"
+            bindchange="date"
+          ><view class="control">{{query.until || '结束日期'}}</view></picker>
+          <button
+            wx:if="{{query.from || query.until}}"
+            bindtap="clearDates"
+          >清除</button>
+        </view>
+        <text class="label">搜索</text>
+        <view class="buttons">
+          <button
+            data-value="text"
+            bindtap="mode"
+            class="{{query.mode === 'text' ? 'selected' : ''}}"
+          >文字包含</button>
+          <button
+            data-value="pattern"
+            bindtap="mode"
+            class="{{query.mode === 'pattern' ? 'selected' : ''}}"
+          >模式匹配</button>
+        </view>
+        <picker
+          wx:if="{{query.mode === 'pattern'}}"
+          range="{{fields}}"
+          range-key="name"
+          value="{{fieldIndex}}"
+          bindchange="field"
+        ><view class="control">{{fields[fieldIndex].name}} ▾</view></picker>
+        <input
+          value="{{query.search}}"
+          maxlength="128"
+          placeholder="{{query.mode === 'pattern' ? '例如：杯|壶' : '名称、编号、品牌或厂家'}}"
+          bindinput="search"
+        />
+      </view>
+      <button
+        class="preview-action {{preview ? '' : 'primary'}}"
+        bindtap="previewRows"
+        loading="{{busy}}"
+        disabled="{{busy}}"
+      >预览导出结果</button>
+      <view
+        wx:if="{{preview}}"
+        class="card"
+      >
+        <view class="heading">匹配 {{preview.total}} 条</view>
+        <view
+          wx:for="{{preview.conditions}}"
+          wx:key="index"
+          class="hint"
+        >{{item[0]}}：{{item[1]}}</view>
+        <view
+          wx:for="{{preview.preview}}"
+          wx:key="code"
+          class="sample"
+        >{{item.name}} · {{item.code}}<text class="hint">{{item.status}}</text></view>
+        <view
+          wx:if="{{preview.total > 10}}"
+          class="hint"
+        >上方预览前 10 条</view>
+        <view
+          wx:if="{{preview.total > preview.limit}}"
+          class="error"
+        >超过 {{preview.limit}} 行，请缩小筛选范围</view>
+        <button
+          class="primary"
+          bindtap="download"
+          disabled="{{busy || !preview.total || preview.total > preview.limit}}"
+        >导出全部 {{preview.total}} 条 XLSX</button>
+      </view>
+    </block>
   </block>
   <view
     wx:if="{{error}}"

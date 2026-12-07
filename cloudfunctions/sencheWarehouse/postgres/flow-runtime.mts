@@ -1,4 +1,5 @@
 import { uploadFormAttachment } from './flow-attachment.mts';
+import { isDeepStrictEqual } from 'node:util';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from './database.mts';
@@ -408,6 +409,7 @@ async function prepare(
   input: unknown,
   write: boolean,
   partial = false,
+  excelSupplement = false,
 ) {
   const p = parse(operation, input);
   await assertSampleAccess(tx, actor, permission[p.actionType], p.sampleId, write ? 'update' : 'share');
@@ -422,6 +424,7 @@ async function prepare(
   if (p.actionType === 'reject' && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
   const evaluated = evaluateFieldPermissions(n, f, c.values, p.payload, p.actionType, access.roleIds, {
     partial,
+    excelSupplement,
   });
   await validateFlowReferences(tx, f, p.payload);
   for (const field of f.fields.filter(
@@ -485,13 +488,44 @@ export async function executeFlowAction(
   tx: Tx,
   actor: Actor,
   input: unknown,
+  sourceClient: Actor['clientScope'] | 'excel_import' = actor.clientScope,
+  bom?: 'food' | 'nonfood',
 ) {
   const { p, c, n, task, complete, values, extra, diffs, columns, next } = await prepare(
     tx,
     actor,
     input,
     true,
+    false,
+    sourceClient === 'excel_import',
   );
+  if (bom) {
+    if (
+      sourceClient !== 'excel_import' ||
+      c.instance.definition_id !== standardDefinitionId ||
+      values.category_family !== bom
+    )
+      denied();
+    const side =
+      n.node_key === 'N6A_BUYER_DETAIL' ? 'buyer' : n.node_key === 'N6B_PRICING_BOM' ? 'pricing' : denied();
+    const raw = JSON.parse(String(values[side + '_bom_lines'] ?? '{}'));
+    const { recomputeBom } = await import('./excel-layout.mts');
+    const { cells, price, manufacturingQuote } = recomputeBom(bom, side, raw);
+    const quote = side === 'buyer' ? 'buyer_bom_quote' : 'pricing_guidance_price';
+    if (values[quote] !== manufacturingQuote) fail('BOM_PRICE_MISMATCH', '成本计算结果不一致', 409);
+    const field = side + '_bom_totals',
+      summary = {
+        template: bom,
+        calculated_cells: cells,
+        supply_price: price,
+        manufacturing_quote: manufacturingQuote,
+      };
+    const previous = c.sample.extra_data[field] ?? null;
+    if (!isDeepStrictEqual(previous, summary)) {
+      extra[field] = summary;
+      diffs.push({ field_key: field, old_value: previous, new_value: summary });
+    }
+  }
   const state = c.instance.state;
   if (next.length) {
     if (p.actionType === 'reject') {
@@ -562,7 +596,7 @@ export async function executeFlowAction(
       JSON.stringify(diffs),
       p.actionType,
       p.comment ?? null,
-      actor.clientScope,
+      sourceClient,
       p.expectedVersion + 1,
     ],
   );

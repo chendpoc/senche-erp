@@ -451,7 +451,7 @@ export function evaluateFieldPermissions(
   incoming: Values,
   act: ActionType,
   roles: string[] = [],
-  options: { partial?: boolean } = {},
+  options: { partial?: boolean; excelSupplement?: boolean } = {},
 ) {
   if (!n.allowed_actions.includes(act)) fail('ACTION_NOT_ALLOWED', '节点不支持此操作', 403);
   const safe = z.record(key, z.unknown()).safeParse(incoming);
@@ -462,7 +462,8 @@ export function evaluateFieldPermissions(
   for (const [key, next] of Object.entries(incoming)) {
     const f = fields.get(key);
     if (!f) return fail('FIELD_UNKNOWN', '字段不存在', 403);
-    const p = policy(n, f, values, roles).permission;
+    const permission = policy(n, f, values, roles).permission;
+    const p = options.excelSupplement && act === 'supplement' && permission === 'editable' ? 'supplement_only' : permission;
     const old = current[key];
     if (p === 'hidden') fail('FIELD_HIDDEN', '字段不可访问', 403);
     if (isDeepStrictEqual(old ?? null, next ?? null)) continue;

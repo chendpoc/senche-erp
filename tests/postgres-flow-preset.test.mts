@@ -32,7 +32,7 @@ test('business gate waits for submitted BOM, QC, design and complete selected-ro
   assert.equal(pricingCategoryRouter('custom', ['非食品']), 'pricing_nonfood');
 });
 test(
-  'native PG standard flows, QR modes, first receipt history and scopes',
+  'native PG standard flows, QR modes, first receipt history, scopes and four Excel presets',
   { skip: !process.env.PG_TEST_URL },
   async () => {
     const uri = new URL(process.env.PG_TEST_URL!),
@@ -47,6 +47,14 @@ test(
       transaction(db, (tx) => dispatchFlowInsight(tx, { ...actor, userId }, action, args));
     try {
       await migrate(db);
+      assert.equal(
+        (
+          await query(
+            'SELECT count(*)::int AS n FROM biz_excel_template WHERE enabled AND template_code IS NOT NULL',
+          )
+        ).rows[0].n,
+        4,
+      );
       await query("UPDATE sys_user SET status='active' WHERE id='system-bootstrap'");
       await query("INSERT INTO sys_user(id,name,status) VALUES ('clerk','测试员','active')");
       await query("INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('clerk-hr','clerk','hr_reporting')");

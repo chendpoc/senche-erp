@@ -55,7 +55,7 @@ Page(guardPage({
       this.setData({ retryWrite: Boolean(this.pendingDetail) });
     }
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
-    result.canDownloadWorkbook = api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
+    result.canDownloadWorkbook = api.hasPerm?.('excel:template:download', result) || api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
     result.exceptions = result.exceptions || sample.exceptions || [];
     result.receipts = result.receipts || sample.receipts || [];
     const timeline = [];
