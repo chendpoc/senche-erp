@@ -1,5 +1,5 @@
 const { createHash, createHmac, randomBytes } = require('node:crypto');
-const { assert, key, log } = require('./warehouse');
+const { assert, log } = require('./warehouse');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const readActions = new Set(['joinStatus', 'getMembershipAdmin']);
@@ -62,28 +62,18 @@ function admitPhone(data, identity, member, key) {
   const application = people.applications.find(item => item.identity === identity && item.status === 'pending');
   if (!member) {
     const sequence = ++data.state.sequence;
-    member = { id: 'user-' + sequence, role: 'buyer', name: entry.name || application?.name || '买手 ' + sequence, active: true };
+    member = { id: 'user-' + sequence, role: entry.role === 'internalBuyer' ? 'internalBuyer' : 'buyer', name: entry.name || application?.name || '买手 ' + sequence, active: true };
     data.state.users.push(member);
     data.members[identity] = member.id;
     if (application) application.status = 'approved';
   }
+  if (member.role !== 'admin' && entry.role) member.role = entry.role === 'internalBuyer' ? 'internalBuyer' : 'buyer';
   people.phones[member.id] = key;
   people.phoneIdentities ||= {};
   people.phoneIdentities[member.id] = { identity, verified: true };
   data.state.userId = member.id;
   log(data.state, null, '手机号授权登录', member.id);
   return { ok: true, data: { phoneVerified: true } };
-}
-
-function enrollDemoBuyer(data, identity) {
-  const state = data.state;
-  const application = data.people?.applications?.find(item => item.identity === identity && item.status === 'pending');
-  const id = key(state, 'user');
-  state.users.push({ id, name: application?.name || '买手 ' + state.sequence, role: 'buyer', active: true });
-  data.members[identity] = id;
-  state.userId = id;
-  if (application) application.status = 'approved';
-  log(state, null, '微信进入演示仓', id);
 }
 
 function revokePhoneConsent(data, memberId) {
@@ -159,7 +149,7 @@ function membershipAction(data, action, args, identity, member) {
       Object.assign(application, { status: 'rejected', reason });
       audit('关闭加入申请', id);
     } else {
-      assert(decision === 'approve' && ['buyer', 'admin'].includes(value), '请选择有效岗位');
+      assert(decision === 'approve' && ['buyer', 'internalBuyer', 'admin'].includes(value), '请选择有效岗位');
       state.sequence += 1;
       const userId = 'user-' + state.sequence;
       state.users.push({ id: userId, name: application.name, role: value, active: true });
@@ -178,7 +168,7 @@ function membershipAction(data, action, args, identity, member) {
     }
     delete user.sampleExport;
     if (active) {
-      assert(['buyer', 'admin'].includes(role), '请选择恢复后的岗位');
+      assert(['buyer', 'internalBuyer', 'admin'].includes(role), '请选择恢复后的岗位');
       user.role = role;
       delete user.sensitiveView;
     } else {
@@ -208,4 +198,4 @@ function membershipAction(data, action, args, identity, member) {
   return { success: true };
 }
 
-module.exports = { enrollDemoBuyer, membershipAction, readActions, writeActions, verifiedPhoneKey, phoneLookupKey, phoneAdmission, admitPhone, revokePhoneConsent };
+module.exports = { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneLookupKey, phoneAdmission, admitPhone, revokePhoneConsent };

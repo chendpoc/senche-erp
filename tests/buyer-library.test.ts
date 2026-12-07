@@ -57,7 +57,8 @@ test('buyer category draft, status, search and ownership combine and can be clea
 
   await page.refresh();
   assert.equal(page.data.user.role, 'buyer');
-  assert.equal(ids().length, 8);
+  assert.equal(ids().length, 5);
+  assert.ok(!ids().includes('sample-2'));
   page.openCategories();
   const category = page.data.categoryOptions.findIndex((option) => option.label === '家居生活 / 杯壶器皿');
   assert.ok(category > 0);
@@ -75,7 +76,8 @@ test('buyer category draft, status, search and ownership combine and can be clea
   assert.deepEqual(page.data.categoryColumns.map(column => column.active), [category, deep, leaf]);
   page.stageCategory(categoryEvent(category));
   assert.deepEqual(page.data.categoryColumns.map(column => column.parent), [0, parent, category]);
-  assert.equal(ids().length, 8);
+  assert.equal(ids().length, 5);
+  assert.ok(!ids().includes('sample-2'));
   page.closeCategories();
   page.openCategories();
   assert.equal(page.data.draftCategoryIndex, 0);
@@ -96,7 +98,8 @@ test('buyer category draft, status, search and ownership combine and can be clea
   page.search({ detail: { value: 'SF1438926057891' } });
   assert.deepEqual(ids(), ['sample-8']);
   page.resetFilters();
-  assert.equal(ids().length, 8);
+  assert.equal(ids().length, 5);
+  assert.ok(!ids().includes('sample-2'));
   assert.equal(page.data.statusIndex, 0);
   assert.equal(page.data.hasFilters, false);
 

@@ -113,7 +113,7 @@ test('current membership, archives, edits and shelf availability are checked bef
   const before = saves();
   as(buyer.id);
   await assert.rejects(api.applyOnsiteAction(request), { onsiteCode: 'ONSITE_ACCESS' });
-  assert.equal((await api.getSample(first.id)).sample.onsiteProgress, undefined);
+  assert.equal(await api.getSample(first.id), null);
   assert.equal(saves(), before);
   as('admin');
   await api.saveSample({ quantity: 4 }, first.id);

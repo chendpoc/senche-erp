@@ -119,3 +119,5 @@ page { background: #f4f4f5; color: #171a21; }
 .archive-materials { display: flex; flex-direction: column; }
 .public-materials .material-sheet { order: -1; }
 .history-return t-button { flex: 1; }
+
+.presentation-photo { display: block; width: 100%; margin-bottom: 24rpx; }

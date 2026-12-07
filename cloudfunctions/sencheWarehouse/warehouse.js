@@ -311,7 +311,7 @@ function validateState(s) {
   const unique = (rows) => rows.every((v) => v && text(v.id)) && new Set(rows.map((v) => v.id)).size === rows.length;
   assert(['users', 'samples', 'types', 'parcels', 'receipts', 'units', 'exceptions', 'logs', 'shelves'].every((k) => unique(s[k])), '本地数据主键无效或重复');
   assert(Number.isSafeInteger(s.sequence) && Number.isSafeInteger(s.logSequence) && s.commands && typeof s.commands === 'object', '本地序号无效');
-  assert(s.users.every((u) => ['buyer', 'admin'].includes(u.role) && typeof u.active === 'boolean') && s.users.some((u) => u.active && u.role === 'admin') && s.users.some((u) => u.id === s.userId), '本地人员数据无效');
+  assert(s.users.every((u) => ['buyer', 'internalBuyer', 'admin'].includes(u.role) && typeof u.active === 'boolean') && s.users.some((u) => u.active && u.role === 'admin') && s.users.some((u) => u.id === s.userId), '本地人员数据无效');
   const has = (rows, id) => rows.some((v) => v.id === id);
   assert(s.types.every((t) => text(t.code) && Number.isSafeInteger(t.nextUnit) && t.nextUnit >= 0) && new Set(s.types.map((t) => t.code)).size === s.types.length, '本地类型编号无效');
   // 规格档案的归档／可见范围／规格是可选字段：历史档案缺字段仍按公开、未归档、规格未登记处理
@@ -333,8 +333,23 @@ function validateState(s) {
 }
 function current(s) { const u = s.users.find((v) => v.id === s.userId); assert(u && u.active, '当前身份已停用'); return u; }
 function admin(s) { assert(current(s).role === 'admin', '仅管理员可操作'); }
-function row(s, id) { const v = s.samples.find((r) => r.id === id); assert(v, '样品不存在'); assert(!v.deleted || current(s).role === 'admin', '样品已归档'); return v; }
-function editable(s, v) { assert(current(s).role === 'admin' || (!v.handoverPending && v.ownerId === current(s).id), '无样品操作权限'); }
+function canReadSample(sample, viewer) {
+  if (!sample || !viewer?.active) return false;
+  if (viewer.role === 'admin') return true;
+  return !sample.deleted && (viewer.role === 'internalBuyer' || sample.submitterId === viewer.id);
+}
+function scopedReadState(state) {
+  const viewer = current(state);
+  if (viewer.role === 'admin') return state;
+  const samples = state.samples.filter(sample => canReadSample(sample, viewer));
+  const visible = new Set(samples.map(sample => sample.id));
+  const belongs = row => visible.has(row.sampleId);
+  return { ...state, samples, units: state.units.filter(belongs), receipts: state.receipts.filter(belongs),
+    arrivals: (state.arrivals || []).filter(belongs), exceptions: state.exceptions.filter(exception =>
+      belongs(exception) || (viewer.role === 'internalBuyer' && !exception.sampleId && exception.assigneeId === viewer.id)) };
+}
+function row(s, id) { const v = s.samples.find((r) => r.id === id); assert(canReadSample(v, current(s)), '样品不存在或不可访问'); return v; }
+function editable(s, v) { assert(own(s, v), '无样品操作权限'); }
 function log(s, sample, action, detail, parcelId, objectFields) {
   const u = current(s);
   s.logSequence += 1;
@@ -399,21 +414,21 @@ function projectLogs(s, rows) {
 }
 function received(s, v) { return s.receipts.filter((r) => r.sampleId === v.id).reduce((n, r) => n + Number(r.quantity), 0); }
 function remaining(s, v) { return v.settled ? 0 : Math.max(0, v.quantity - received(s, v)); }
-function own(s, v) { return current(s).role === 'admin' || (!v.handoverPending && v.ownerId === current(s).id); }
+function own(s, v) { return current(s).role === 'admin' || (!v.handoverPending && v.ownerId === current(s).id && v.submitterId === current(s).id); }
 // 共享依据只认档案上明确写出的可见范围：历史档案缺 visibility 时不得默认公开
 function typeShared(s, t, user) {
   if (!t) return false;
   const viewer = user || current(s);
   if (viewer.role === 'admin') return true;
   if (t.ownerId === viewer.id) return true;
-  return t.visibility === 'public';
+  return viewer.role === 'internalBuyer' && t.visibility === 'public';
 }
 // 查阅资格在共享依据之外，还包括本人既有寄样所属的档案：历史归属与扫码照常，但不因此获得新选资格
 function typeVisible(s, t, user) {
   if (typeShared(s, t, user)) return true;
   if (!t) return false;
   const viewer = user || current(s);
-  return s.samples.some((v) => v.typeId === t.id && !v.deleted && v.ownerId === viewer.id);
+  return s.samples.some((v) => v.typeId === t.id && canReadSample(v, viewer) && v.submitterId === viewer.id);
 }
 // 归档只关掉「新寄样选用」：原寄样、扫码与库存归属继续按原档案办理
 function typeSelectable(s, t, user) { return typeShared(s, t, user) && !t.archived; }
@@ -421,12 +436,12 @@ function typeSelectable(s, t, user) { return typeShared(s, t, user) && !t.archiv
 function typeCategory(s, t, user) {
   if (Array.isArray(t.category) && t.category.length) return t.category.join(' / ');
   const viewer = user || current(s);
-  const shared = typeShared(s, t, viewer);
+
   const counts = new Map();
   for (const sample of s.samples) {
     if (sample.typeId !== t.id || sample.deleted) continue;
     // 无权查阅他人寄样的成员不能借分类推导看到其资料
-    if (viewer.role !== 'admin' && !shared && sample.ownerId !== viewer.id) continue;
+    if (!canReadSample(sample, viewer)) continue;
     if (Array.isArray(sample.category) && sample.category.length) {
       const label = sample.category.join(' / ');
       counts.set(label, (counts.get(label) || 0) + 1);
@@ -476,7 +491,7 @@ function stripSensitiveResult(value) {
 }
 // 档案标识与带档案编号前缀的单件编号按同一查阅资格脱敏：读出口（寄样视图、货架扫码）共用这一处规则
 function batchTypeReadable(s, sample, viewer) {
-  return Boolean(sample) && (sample.ownerId === viewer.id || typeShared(s, s.types.find(type => type.id === sample.typeId), viewer));
+  return canReadSample(sample, viewer) && (sample.submitterId === viewer.id || typeShared(s, s.types.find(type => type.id === sample.typeId), viewer));
 }
 function sheetName(name) {
   return typeof name === 'string' && name.length <= 100 &&
@@ -514,7 +529,7 @@ function view(s, v) {
   copy.ownerName = v.handoverPending ? '待指派' : s.users.find((a) => a.id === v.ownerId).name;
   copy.submitterName = s.users.find((a) => a.id === v.submitterId).name;
   copy.statusLabel = STATUSES[v.status]; copy.statusTheme = { onsite: 'warning', pending: 'warning', transit: 'primary', stored: 'success' }[v.status];
-  copy.canEdit = u.role === 'admin' || (!v.handoverPending && v.ownerId === u.id); copy.canReceive = u.role === 'admin' && v.status === 'transit' && !v.settled;
+  copy.canEdit = own(s, v); copy.canReceive = u.role === 'admin' && v.status === 'transit' && !v.settled;
   copy.sensitiveVisible = sensitive; copy.logisticsVisible = logistics && v.deliveryMode !== 'onsite';
   copy.receivedQuantity = received(s, v); copy.remainingQuantity = remaining(s, v); copy.receivableQuantity = copy.remainingQuantity; copy.historicalGap = v.quantity - copy.receivedQuantity;
   copy.units = s.units.filter((a) => a.sampleId === v.id).map((a) => ({ ...unitView(s, v, a), ...(typeReadable ? {} : { typeId: '', code: '' }), shelfName: (s.shelves.find((b) => b.id === a.shelfId) || {}).name || '', statusLabel: unitLabels[a.status] }));
@@ -539,7 +554,7 @@ function view(s, v) {
   copy.receipts = copy.receipts.map(stripOperation);
   if (copy.receipt) copy.receipt = stripOperation(copy.receipt);
   copy.nextAction = v.status === 'onsite' ? '待管理员收样' : v.status === 'pending' ? `待 ${copy.ownerName} 寄出` : (v.settled ? '核收已结算' : '待管理员核收');
-  if (v.onsiteWorkflow && (logistics || u.id === v.submitterId)) {
+  if (v.onsiteWorkflow && canReadSample(v, u)) {
     const progress = onsiteProgress(v, copy.stockQuantity);
     copy.onsiteProgress = progress;
     copy.statusLabel = copy.nextAction = progress.label;
@@ -572,7 +587,7 @@ function tasks(s) {
     }
   });
   s.exceptions.filter((e) => e.status === 'open').forEach((e) => { const archived = e.sampleId && s.samples.some((v) => v.id === e.sampleId && v.deleted); const assigned = archived || e.handoverPending ? receiving : s.users.find((a) => a.id === e.assigneeId); all.push({ id: `task-${e.id}`, kind: e.sampleId ? 'exception' : 'unclaimed', sampleId: e.sampleId || '', parcelId: e.parcelId, exceptionId: e.id, title: e.kind === 'unclaimed' ? '待认领包裹' : '样品异常', reason: (archived ? '归档后由管理员接管 · ' : '') + e.note, assigneeId: assigned.id, assigneeName: assigned.name }); });
-  return all.filter((v) => current(s).role === 'admin' || v.assigneeId === current(s).id).map((v) => { if (current(s).role !== 'admin' && v.sampleId && !s.samples.some((r) => r.id === v.sampleId && r.ownerId === current(s).id)) { const copy = { ...v }; delete copy.parcelId; return copy; } return v; });
+  return all.filter((v) => current(s).role === 'admin' || v.assigneeId === current(s).id).map((v) => { if (current(s).role !== 'admin' && v.sampleId && !s.samples.some((r) => r.id === v.sampleId && own(s, r))) { const copy = { ...v }; delete copy.parcelId; return copy; } return v; });
 }
 function shelfUsage(state, shelf) {
   const activeIds = new Set(state.samples.filter(sample => !sample.deleted).map(sample => sample.id));
@@ -623,7 +638,8 @@ function maintainShelf(state, command) {
     objectName: after || before, changes: [{ field: '货架名称', before, after }] });
   return { id: shelf.id };
 }
-function snapshot(s) {
+function snapshot(state) {
+  const s = scopedReadState(state);
   const u = current(s); const samples = s.samples.filter((v) => !v.deleted).map((v) => view(s, v));
   const archivedSamples = u.role === 'admin' ? s.samples.filter(v => v.deleted).map(v => view(s, v)) : [];
   const grouped = new Map();
@@ -633,13 +649,13 @@ function snapshot(s) {
     grouped.get(sample.typeId).push(sample.id);
   }
   const batchGroups = Array.from(grouped, ([typeId, batchIds]) => ({ typeId, batchIds }));
-  const permittedParcels = s.parcels.filter((p) => u.role === 'admin' || s.samples.some((v) => v.parcelId === p.id && v.ownerId === u.id && !v.deleted) || s.exceptions.some((e) => e.kind === 'unclaimed' && e.parcelId === p.id && e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))));
+  const permittedParcels = s.parcels.filter((p) => u.role === 'admin' || s.samples.some((v) => v.parcelId === p.id && own(s, v) && !v.deleted) || s.exceptions.some((e) => e.kind === 'unclaimed' && e.parcelId === p.id && e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))));
   const categoryNodes = categoryChoices(s);
   const categories = categoryNodes.filter(node => !node.parentId).map(root => ({
     name: root.name, children: categoryNodes.filter(node => node.parentId === root.id).map(node => node.name),
   }));
   const sensitivePolicy = u.role === 'admin' ? { locked: Boolean(s.sensitiveLocked), canRestore: hasSensitiveGrant(u) } : undefined;
-  return clone({ user: presentedUser(s, u), presentationMode: s.presentationMode === true, sensitivePolicy, numberPrefixes: u.role === 'admin' ? numberPrefixes(s) : undefined, users: s.users.map(user => presentedUser(s, user)), categories, categoryNodes, samples, archivedSamples, batchGroups, types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && v.ownerId === u.id))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.filter(shelf => !shelf.deleted).map(shelf => shelfUsage(s, shelf)), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: projectLogs(s, s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && !v.handoverPending && v.ownerId === u.id))) });
+  return clone({ user: presentedUser(s, u), presentationMode: s.presentationMode === true, sensitivePolicy, numberPrefixes: u.role === 'admin' ? numberPrefixes(s) : undefined, users: (u.role === 'admin' ? s.users : [u]).map(user => presentedUser(s, user)), categories, categoryNodes, samples, archivedSamples, batchGroups, types: s.types.filter((t) => typeVisible(s, t, u)).map((t) => ({ ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'public' ? 'public' : 'private', shared: typeShared(s, t, u), category: typeCategory(s, t, u), selectable: typeSelectable(s, t, u), stockQuantity: s.units.filter((v) => v.typeId === t.id && v.status === 'stored').length })), parcels: permittedParcels.map((p) => ({ ...p, sampleIds: s.samples.filter((v) => v.parcelId === p.id && (u.role === 'admin' || (!v.deleted && own(s, v)))).map((v) => v.id) })), tasks: tasks(s), unclaimedExceptions: s.exceptions.filter((e) => e.kind === 'unclaimed' && (u.role === 'admin' || (e.assigneeId === u.id && !e.handoverPending && (!e.sampleId || s.samples.some((r) => r.id === e.sampleId && !r.deleted))))).map((e) => exceptionView(s, e)), shelves: s.shelves.filter(shelf => !shelf.deleted).map(shelf => shelfUsage(s, shelf)), counts: { total: samples.length, pending: samples.filter((v) => v.status === 'pending').length, transit: samples.filter((v) => v.status === 'transit').length, stored: samples.filter((v) => v.status === 'stored').length, mine: samples.filter((v) => v.ownerId === u.id).length, stock: s.units.filter((v) => v.status === 'stored').length }, logs: projectLogs(s, s.logs.filter((l) => u.role === 'admin' || s.samples.some((v) => v.id === l.sampleId && !v.deleted && own(s, v)))) });
 }
 function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
@@ -649,7 +665,8 @@ function newException(s, sample, fields, parcelId) {
   const e = { id: key(s, 'exception'), sampleId: sample ? sample.id : '', parcelId: parcelId || sample.parcelId, kind: fields.kind, note: text(fields.note), assigneeId, status: 'open', createdAt: now(), notes: [] };
   s.exceptions.push(e); log(s, sample, '登记异常', e.note, e.parcelId); return e;
 }
-function resolveWarehouseCode(s, code) {
+function resolveWarehouseCode(state, code) {
+  const s = scopedReadState(state);
   current(s); code = text(code).replace(/^SENCHE:(SAMPLE|SHELF|TYPE|UNIT):/, '');
   const v = s.samples.find((a) => a.code === code || a.id === code); const unit = s.units.find((a) => a.code === code || a.id === code);
   if (unit) {
@@ -698,7 +715,7 @@ const api = {
   },
   getSampleSheet: async (id) => {
     const s = db(); const user = current(s);
-    const sample = s.samples.find((item) => item.id === id && (!item.deleted || user.role === 'admin'));
+    const sample = s.samples.find((item) => item.id === id && canReadSample(item, user));
     const sheet = sample && sample.sheet;
     assert(sheet && (mayViewSensitive(s, user) || sheet.visibility === 'public'), '没有可查看的信息表');
     return { name: sheet.name, fileId: sheet.fileId };
@@ -708,9 +725,9 @@ const api = {
   maintainShelf: async command => transaction(s => maintainShelf(s, command)),
   getSample: async (id) => {
     const s = db(); current(s); const raw = s.samples.find((v) => v.id === id);
-    if (!raw || (raw.deleted && current(s).role !== 'admin')) return null;
+    if (!canReadSample(raw, current(s))) return null;
     const sample = view(s, raw);
-    return clone({ sample, units: sample.units, exceptions: sample.exceptions, receipts: sample.receipts, logs: own(s, raw) ? projectLogs(s, s.logs.filter((l) => l.sampleId === id)) : [], shelves: s.shelves.filter(shelf => !shelf.deleted), user: presentedUser(s, current(s)) });
+    return clone({ presentationMode: s.presentationMode === true, sample, units: sample.units, exceptions: sample.exceptions, receipts: sample.receipts, logs: own(s, raw) ? projectLogs(s, s.logs.filter((l) => l.sampleId === id)) : [], shelves: s.shelves.filter(shelf => !shelf.deleted), user: presentedUser(s, current(s)) });
   },
   saveSample: async (fields, id) => transaction((s) => {
     let v = id ? row(s, id) : null; if (v) editable(s, v);
@@ -887,7 +904,7 @@ const api = {
     log(s, v, { consumed: '消耗', returned: '退样', scrapped: '报废' }[action], `${units.map((a) => a.code).join('、')}；${text(reason)}${destination ? `；去向 ${text(destination)}` : ''}`); return view(s, v);
   }),
   openException: async (sampleId, fields) => transaction((s) => { const v = row(s, sampleId); editable(s, v); assert(fields.kind !== 'unclaimed', '无档案包裹请使用待认领入口'); return exceptionView(s, newException(s, v, fields)); }),
-  addExceptionNote: async (id, note) => transaction((s) => { const e = s.exceptions.find((a) => a.id === id); assert(e && e.status === 'open' && (current(s).role === 'admin' || (current(s).id === e.assigneeId && !e.handoverPending)), '无异常跟进权限'); assert(text(note), '请填写跟进说明'); e.notes.push({ note: text(note), actorId: current(s).id, actor: current(s).name, time: now() }); log(s, e.sampleId ? row(s, e.sampleId) : null, '异常跟进', text(note), e.parcelId); return exceptionView(s, e); }),
+  addExceptionNote: async (id, note) => transaction((s) => { const e = s.exceptions.find((a) => a.id === id); assert(e && e.status === 'open' && (current(s).role === 'admin' || (current(s).id === e.assigneeId && !e.handoverPending && (e.sampleId ? canReadSample(s.samples.find(v => v.id === e.sampleId), current(s)) : current(s).role === 'internalBuyer'))), '无异常跟进权限'); assert(text(note), '请填写跟进说明'); e.notes.push({ note: text(note), actorId: current(s).id, actor: current(s).name, time: now() }); log(s, e.sampleId ? row(s, e.sampleId) : null, '异常跟进', text(note), e.parcelId); return exceptionView(s, e); }),
   resolveException: async (id, fields) => transaction((s) => {
     admin(s); const e = s.exceptions.find((a) => a.id === id); assert(e && e.status === 'open' && text(fields.resolution), '请选择未解决异常并填写处理结果'); assert(e.kind !== 'unclaimed' || e.sampleId, '请先关联认领记录');
     const v = e.sampleId ? row(s, e.sampleId) : null;
@@ -963,7 +980,7 @@ const api = {
   }),
   openUnclaimedParcel: async (fields) => transaction((s) => { admin(s); const p = parcel(s, fields.carrier, fields.trackingNo); assert(!s.exceptions.some((e) => e.parcelId === p.id && e.kind === 'unclaimed' && e.status === 'open'), '该包裹已有待认领异常'); const e = newException(s, null, { ...fields, kind: 'unclaimed' }, p.id); return { parcel: p, exception: exceptionView(s, e) }; }),
   linkParcelException: async (id, sampleId) => transaction((s) => { admin(s); const e = s.exceptions.find((a) => a.id === id); const v = row(s, sampleId); assert(e && e.kind === 'unclaimed' && e.status === 'open' && !e.sampleId && v.parcelId === e.parcelId, '请选择该待认领包裹对应的寄样记录'); e.sampleId = v.id; log(s, v, '认领包裹', '关联寄样档案，仍需核收'); return exceptionView(s, e); }),
-  addUser: async (fields) => transaction((s) => { admin(s); assert(text(fields.name) && ['buyer', 'admin'].includes(fields.role), '请填写姓名和有效角色'); const u = { id: key(s, 'user'), name: text(fields.name), role: fields.role, department: text(fields.department), active: true }; s.users.push(u); log(s, null, '新增人员', `${u.name} ${u.role}`); return u; }),
+  addUser: async (fields) => transaction((s) => { admin(s); assert(text(fields.name) && ['buyer', 'internalBuyer', 'admin'].includes(fields.role), '请填写姓名和有效角色'); const u = { id: key(s, 'user'), name: text(fields.name), role: fields.role, department: text(fields.department), active: true }; s.users.push(u); log(s, null, '新增人员', `${u.name} ${u.role}`); return u; }),
   handoverUser: async (sourceId, targetId) => transaction((s) => { admin(s); const source = s.users.find((u) => u.id === sourceId && u.active); const target = s.users.find((u) => u.id === targetId && u.active); assert(source && target && sourceId !== targetId && sourceId !== current(s).id, '请选择有效人员，不能停用当前身份'); assert(source.role !== 'admin' || s.users.filter((u) => u.active && u.role === 'admin').length > 1, '不能停用最后管理员'); s.samples.filter((v) => v.ownerId === sourceId).forEach((v) => { v.ownerId = targetId; }); s.exceptions.filter((e) => e.status === 'open' && e.assigneeId === sourceId).forEach((e) => { e.assigneeId = targetId; }); source.active = false; delete source.sampleExport; log(s, null, '人员停用并交接', `${source.name} → ${target.name}`); return snapshot(s); }),
   resolveCode: async (code) => resolveWarehouseCode(db(), code),
   recordCameraScan: async (kind, objectId, memberId, requestId) => transaction((s) => {
@@ -988,4 +1005,4 @@ const api = {
   return api;
 }
 
-module.exports = { mayViewSensitive, sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, onsiteOperationId, onsitePhase };
+module.exports = { canReadSample, mayViewSensitive, sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, onsiteOperationId, onsitePhase };

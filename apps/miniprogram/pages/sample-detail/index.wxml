@@ -36,6 +36,30 @@
       <t-button bind:tap="goBack">返回样品库</t-button>
     </view>
   </view>
+  <view
+    wx:elif="{{presentationMode}}"
+    class="panel detail-facts"
+  >
+    <image
+      wx:if="{{coverUrl}}"
+      src="{{coverUrl}}"
+      mode="widthFix"
+      class="presentation-photo"
+    />
+    <view class="summary-name">{{sample.name}}</view>
+    <view class="summary-code">{{sample.code}}</view>
+    <view wx:if="{{sample.brand}}">{{sample.brand}}</view>
+    <view wx:if="{{categoryLabel}}">{{categoryLabel}}</view>
+    <view wx:if="{{sample.spec}}">{{sample.spec}}</view>
+    <view
+      wx:if="{{sellingPoints.length}}"
+      class="facts-heading"
+    >样品卖点</view>
+    <view
+      wx:for="{{sellingPoints}}"
+      wx:key="index"
+    >{{item}}</view>
+  </view>
   <block wx:else>
     <view
       wx:if="{{!sample.canEdit}}"

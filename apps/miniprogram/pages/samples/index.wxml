@@ -257,7 +257,7 @@
         </view>
       </view>
       <view
-        wx:if="{{user.role === 'buyer'}}"
+        wx:if="{{user.role === 'buyer' || user.role === 'internalBuyer'}}"
         class="buyer-footer"
       >
         <button
@@ -504,7 +504,7 @@
       <view class="panel profile">
         <view class="avatar">{{user.name}}</view>
         <view class="grow">
-          <view class="profile-name">{{user.name}} <text class="badge">{{user.role === 'admin' ? '管理员' : '买手'}}</text></view>
+          <view class="profile-name">{{user.name}} <text class="badge">{{user.role === 'admin' ? '管理员' : (user.role === 'internalBuyer' ? '内部买手' : '外部买手')}}</text></view>
           <view class="muted">{{user.department}}</view>
         </view>
       </view>
@@ -567,7 +567,7 @@
       <view class="hint"><t-icon
           name="lock-on"
           size="16"
-        /> {{user.role === 'admin' ? '你可以管理全部样品并确认入库。' : '你可以查看全部样品，只能编辑自己负责的样品。'}}{{user.sensitiveView ? '你已获准查看成本和供货联系人。' : ''}}</view>
+        /> {{user.role === 'admin' ? '你可以管理全部样品并确认入库。' : (user.role === 'internalBuyer' ? '你可以查看全部在用样品，只能编辑自己负责的样品。' : '你可以查看自己提交的样品。')}}{{user.sensitiveView ? '你已获准查看成本和供货联系人。' : ''}}</view>
       <block wx:if="{{!isCloud}}">
         <view class="section-title">演示设置</view>
         <view class="panel">
@@ -580,7 +580,7 @@
               size="22"
             />
             <text class="grow">切换演示身份</text>
-            <text class="muted small">{{user.role === 'admin' ? '管理员' : '买手'}}</text>
+            <text class="muted small">{{user.role === 'admin' ? '管理员' : (user.role === 'internalBuyer' ? '内部买手' : '外部买手')}}</text>
             <t-icon
               name="chevron-right"
               size="18"
@@ -606,7 +606,7 @@
       <view class="muted small demo-note">{{isCloud ? "业务数据由云仓库同步" : "交互预览 V1.4 · 业务数据保存在本机"}}</view>
     </view>
     <view
-      wx:if="{{user.role !== 'buyer' || tab !== 'library'}}"
+      wx:if="{{user.role === 'admin' || tab !== 'library'}}"
       class="bottom-nav"
     >
       <view

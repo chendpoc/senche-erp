@@ -1,8 +1,8 @@
 const api = require('../../services/warehouse-api');
 const { confirm, toast, phoneAuthorizationMessage } = require('../../services/page-utils');
 
-const roleOptions = ['采购', '样品间管理员'];
-const roles = ['buyer', 'admin'];
+const roleOptions = ['外部买手', '样品间管理员', '内部买手'];
+const roles = ['buyer', 'admin', 'internalBuyer'];
 
 Page({
   data: { loading: true, busy: false, roleOptions, roleIndex: 0, people: null, error: '' },

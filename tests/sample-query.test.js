@@ -172,9 +172,9 @@ test('admin can find archived stock by shelf or exact code but not by a broad ke
   assert.deepEqual(ids(page), ['4']);
 });
 
-test('buyer sees server-visible summaries without archived results or hidden tracking', async (t) => {
+for (const role of ['buyer', 'internalBuyer']) test(`${role} sees server-visible summaries without archived results or hidden tracking`, async (t) => {
   const snapshot = fixture();
-  snapshot.user = { id: 'lin', role: 'buyer' };
+  snapshot.user = { id: 'lin', role };
   snapshot.samples[1].logisticsVisible = false;
   const { page } = harness(t, async () => snapshot);
   await page.onShow();

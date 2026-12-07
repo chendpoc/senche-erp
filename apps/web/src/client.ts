@@ -26,7 +26,7 @@ interface Sample extends Choice {
 }
 interface Snapshot {
   user: Member;
-  memberDirectory?: Pick<Member, 'name' | 'role' | 'active'>[];
+
   samples: Sample[];
   categoryNodes: (Choice & { path: string[] })[];
   types: (Choice & { spec: string; selectable: boolean })[];
@@ -35,7 +35,7 @@ interface Snapshot {
   revision: number;
   exportFilterOptions?: { owners: Choice[]; shelves: Choice[] };
 }
-interface WhitelistRow { id: string; name: string; maskedPhone: string; active: boolean; }
+interface WhitelistRow { id: string; name: string; maskedPhone: string; active: boolean; role: string; }
 interface Roster {
   users: Member[];
   currentId: string;
@@ -126,11 +126,15 @@ const statusNames = [
   { id: 'needsReview', name: '待核对' },
   { id: 'stocked', name: '现场已入库' },
 ];
+const buyerRoles = [
+  { id: 'buyer', name: '外部买手' },
+  { id: 'internalBuyer', name: '内部买手' },
+];
 const roles = [
-  { id: 'buyer', name: '买手' },
+  ...buyerRoles,
   { id: 'admin', name: '管理员' },
 ];
-const roleName = (r: string) => (r === 'admin' ? '管理员' : '买手');
+const roleName = (r: string) => roles.find(role => role.id === r)?.name ?? '未分配岗位';
 let state: Snapshot | null = null,
   tab = 'samples',
   busy = false,
@@ -194,7 +198,7 @@ async function api<T>(action: string, args: unknown[] = [], rev?: number): Promi
   });
   const result = await response.json();
   if (!result.ok) {
-    if (response.status === 401 && action !== 'webLogin' && action !== 'webDemoLogin') clearDesk();
+    if (response.status === 401 && action !== 'webLogin') clearDesk();
     throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status, code: result.code });
   }
   return result.data as T;
@@ -216,14 +220,15 @@ async function task(operation: () => Promise<void>) {
   }
 }
 async function refresh() {
-  state = await api<Snapshot>('getSnapshot', [{ exportOptions: true, memberDirectory: tab === 'people' }]);
+  state = await api<Snapshot>('getSnapshot', [{ exportOptions: true }]);
   el('login').hidden = true;
   el('desk').hidden = false;
   el('logout').hidden = false;
   const admin = state.user.role === 'admin';
   el('storageTab').hidden = !admin;
   el('releaseTab').hidden = !admin;
-  el('peopleTab').textContent = admin ? '成员与准入' : '微信成员';
+  el('peopleTab').hidden = !admin;
+  el('peopleTab').textContent = '成员与准入';
   el('account').textContent = admin ? state.user.name + ' · 管理员' : state.user.name;
   await render();
 }
@@ -231,21 +236,6 @@ async function render() {
   document
     .querySelectorAll<HTMLElement>('[data-tab]')
     .forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
-  if (tab === 'people' && state!.user.role !== 'admin') {
-    el('workspace').innerHTML = '<h1>微信成员</h1><section class="panel">' +
-      table(['姓名', '岗位', '状态'], (state!.memberDirectory || []).map(member =>
-        tr(escapeText(member.name), escapeText(roleName(member.role)), member.active ? '已启用' : '已停用'))) + '</section>';
-    return;
-  }
-  if (tab === 'exports' && state!.user.role !== 'admin') {
-    el('workspace').innerHTML = '<h1>导出 Excel</h1><section class="panel"><h2>验证管理员身份</h2>' +
-      '<p>用已开通的管理员微信进入小程序，在「成员管理」复制一次性网页登录码。</p></section>';
-    const form = el<HTMLFormElement>('auth').cloneNode(true) as HTMLFormElement;
-    form.id = 'stepUp';
-    form.reset();
-    el('workspace').querySelector('.panel')!.append(form);
-    return;
-  }
   if (tab === 'exports' && !state!.user.sampleExport) {
     el('workspace').innerHTML = '<h1>导出 Excel</h1><section class="panel"><p>当前管理员尚未获得台账导出权限，请联系仓库负责人为此账号开通。</p></section>';
     return;
@@ -601,16 +591,17 @@ async function people() {
   const [r, numbers] = await Promise.all([api<Roster>('getMembershipAdmin'), api<WhitelistRow[]>('listPhoneAllowlist')]);
   const active = r.invites.filter((i) => !i.revoked && i.expires > Date.now());
   el('workspace').innerHTML =
-    '<h1>成员与准入</h1><section class="panel"><h2>手机号白名单</h2><p>演示小程序可直接进入。此名单用于验证网页登录的管理员手机号。</p>' +
+    '<h1>成员与准入</h1><section class="panel"><h2>手机号白名单</h2><p>成员须使用名单内的手机号完成微信授权。外部买手可查看本人提交的样品，内部买手可查看本仓库其他人提交的样品。</p>' +
     '<form id="phoneGrant" class="filters">' +
     input('phone', '中国大陆手机号', '', true, 'tel', 'inputmode="numeric" pattern="1[3-9][0-9]{9}" maxlength="11" autocomplete="off"') +
     input('name', '姓名（选填）', '', false, 'text', 'maxlength="32" autocomplete="off"') +
+    '<label>买手身份<select name="role">' + options(buyerRoles) + '</select></label>' +
     '<button class="primary">添加或恢复准入</button></form>' +
-    table(['手机号', '姓名', '状态', '操作'], numbers.map(n => tr(
-      escapeText(n.maskedPhone), escapeText(n.name || '—'), n.active ? '允许进入' : '已撤销',
+    table(['手机号', '姓名', '买手身份', '状态', '操作'], numbers.map(n => tr(
+      escapeText(n.maskedPhone), escapeText(n.name || '—'), escapeText(roleName(n.role)), n.active ? '允许进入' : '已撤销',
       n.active ? button('revokePhone', '撤销准入', n.id, 'danger') : '重新填写号码可恢复'
     ))) + '</section>' +
-    '<section class="panel"><details><summary>预设微信成员岗位</summary><p>新用户首次进入演示小程序即为买手。可在首次访问前预设岗位。</p><form id="enroll" class="filters">' +
+    '<section class="panel"><details><summary>预设微信成员岗位</summary><p>预设成员完成白名单手机号验证后即可进入。</p><form id="enroll" class="filters">' +
     input('name', '姓名', '', true, 'text', 'maxlength="32"') +
     input('openId', '本小程序 OpenID', '', true, 'text', 'pattern="[A-Za-z0-9_\\-]{20,128}"') +
     '<label>岗位<select name="role">' + options(roles) +
@@ -757,19 +748,11 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target as HTMLFormElement;
   void task(async () => {
-    if (form.id === 'demoAuth') {
-      const { password } = formData(form);
-      await api('webDemoLogin', [password]);
-      form.reset();
-      await refresh();
-    }
-    if (form.id === 'auth' || form.id === 'stepUp') {
-      const destination = form.id === 'stepUp' ? tab : 'samples';
+    if (form.id === 'auth') {
       const { token } = formData(form);
       await api('webLogin', [token.trim()]);
       form.reset();
       clearDesk();
-      tab = destination;
       await refresh();
     }
     if (form.id === 'bindPublishedForm') return bindPublishedForm(form);
@@ -779,18 +762,20 @@ document.addEventListener('submit', (e) => {
     if (form.id === 'sampleForm') await save();
     if (form.id === 'exportForm') await previewExport();
     if (form.id === 'phoneGrant') {
-      const { phone, name } = formData(form);
-      const entry = await api<WhitelistRow>('grantPhoneAccess', [phone.trim(), name.trim()]);
+      const { phone, name, role } = formData(form);
+      const entry = await api<WhitelistRow>('grantPhoneAccess', [phone.trim(), name.trim(), role]);
       form.reset();
       await people();
-      notice(entry.maskedPhone + ' 已加入手机号白名单');
+      notice(entry.role === role
+        ? entry.maskedPhone + ' 已按' + roleName(role) + '准入'
+        : entry.maskedPhone + ' 已按' + roleName(entry.role) + '准入。更改岗位前请先撤销准入。');
     }
     if (form.id === 'enroll') {
       const data = formData(form);
       if (!confirm('确认预录 ' + data.name + ' 为' + roleName(data.role) + '？')) return;
       await api('addUser', [data]);
       await people();
-      notice('岗位已登记，成员可用该微信进入演示小程序');
+      notice('岗位已登记，请核对该成员的手机号准入');
     }
   });
 });
@@ -834,7 +819,7 @@ document.addEventListener('click', (e) => {
     }
     if (a === 'revokePhone') {
       const masked = b.closest('tr')?.cells[0]?.textContent || '该号码';
-      if (!confirm('撤销 ' + masked + ' 的准入？原网页管理凭证将失效。要关闭演示小程序访问，请同时停用成员。')) return;
+      if (!confirm('撤销 ' + masked + ' 的准入？该成员的小程序访问及网页登录凭证将失效。')) return;
       await api('revokePhoneAccess', [id]);
     }
     if (a === 'revoke') {

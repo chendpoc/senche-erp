@@ -113,8 +113,8 @@ function sandbox(env, envId = 'isolated-test-env') {
 async function mount() {
   const h = harness();
   await h.run(admin, 'getSnapshot');
-  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
-  await h.run(admin, 'addUser', { name: '买手二', role: 'buyer', openId: buyer2 });
+  await h.run(admin, 'addUser', { name: '买手', role: 'internalBuyer', openId: buyer });
+  await h.run(admin, 'addUser', { name: '买手二', role: 'internalBuyer', openId: buyer2 });
   return h;
 }
 
@@ -623,7 +623,7 @@ test('the snapshot advertises the create protocol so an old server is detected',
 test('the compatibility switch stops old-client creation without a redeploy', async () => {
   const blockedWorld = sandbox({ SENCHE_LEGACY_CREATE: 'block' });
   await blockedWorld.call(admin, 'getSnapshot');
-  await blockedWorld.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  await blockedWorld.call(admin, 'addUser', { name: '买手', role: 'internalBuyer', openId: buyer });
   const seed = await blockedWorld.call(admin, 'saveSample', fields, '', 'create-switch-000001', { intent: 'createNew', scope: blockedWorld.scopeOf(admin) });
   assert.equal(seed.ok, true, seed.message);
   const blocked = await blockedWorld.call(buyer, 'saveSample', { ...fields, typeId: seed.data.typeId }, '', 'create-switch-000002');
@@ -693,7 +693,7 @@ test('every create action requires the scope confirmed in this round', async () 
 test('without a configured signing key no new archive can be issued outside test environments', async () => {
   const deny = sandbox({}, 'production-env');
   await deny.call(admin, 'getSnapshot');
-  await deny.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  await deny.call(admin, 'addUser', { name: '买手', role: 'internalBuyer', openId: buyer });
   const revision = deny.revision();
   const denied = await deny.call(buyer, 'saveSample', fields, '', 'create-signing-00001', { intent: 'createNew', scope: deny.scopeOf(buyer) });
   assert.equal(denied.code, 'SIGNING');
@@ -703,13 +703,13 @@ test('without a configured signing key no new archive can be issued outside test
   // 隔离／测试环境仍可按派生密钥签发，便于本机与灰度前验证
   const local = sandbox({}, 'isolated-test-env');
   await local.call(admin, 'getSnapshot');
-  await local.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  await local.call(admin, 'addUser', { name: '买手', role: 'internalBuyer', openId: buyer });
   const localOk = await local.call(buyer, 'saveSample', fields, '', 'create-signing-00002', { intent: 'createNew', scope: local.scopeOf(buyer) });
   assert.equal(localOk.ok, true, localOk.message);
   // 显式配置密钥后生产环境也能签发
   const trusted = sandbox({ SENCHE_WAREHOUSE_SIGNING_KEY: 'k'.repeat(48) }, 'production-env');
   await trusted.call(admin, 'getSnapshot');
-  await trusted.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  await trusted.call(admin, 'addUser', { name: '买手', role: 'internalBuyer', openId: buyer });
   const trustedOk = await trusted.call(buyer, 'saveSample', fields, '', 'create-signing-00003', { intent: 'createNew', scope: trusted.scopeOf(buyer) });
   assert.equal(trustedOk.ok, true, trustedOk.message);
 });
@@ -717,7 +717,7 @@ test('without a configured signing key no new archive can be issued outside test
 test('the stop-write gate refuses new and old client creation while queries and sealing keep working', async () => {
   const live = sandbox({});
   await live.call(admin, 'getSnapshot');
-  await live.call(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  await live.call(admin, 'addUser', { name: '买手', role: 'internalBuyer', openId: buyer });
   const seed = await live.call(admin, 'saveSample', fields, '', 'create-pause-0000001', { intent: 'createNew', scope: live.scopeOf(admin) });
   assert.equal(seed.ok, true, seed.message);
   // 同一个仓库换成带停写闸门的部署：存量数据不变，只是拒绝一切建档

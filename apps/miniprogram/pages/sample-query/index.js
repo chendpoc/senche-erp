@@ -176,7 +176,7 @@ Page({
       const snapshot = await warehouse.getSnapshot({ thumbnails: true });
       if (revision !== this._revision) return;
       if (!snapshot?.user?.id) throw Object.assign(new Error('身份缺失'), { code: 'IDENTITY' });
-      if (!['admin', 'buyer'].includes(snapshot.user.role)) throw Object.assign(new Error('没有仓库权限'), { code: 'MEMBERSHIP' });
+      if (!['admin', 'internalBuyer', 'buyer'].includes(snapshot.user.role)) throw Object.assign(new Error('没有仓库权限'), { code: 'MEMBERSHIP' });
       const identity = JSON.stringify([snapshot.user.id, snapshot.user.role]);
       if (identity !== this._identity) this._filters = emptyFilters();
       this._scope = makeScope(snapshot);

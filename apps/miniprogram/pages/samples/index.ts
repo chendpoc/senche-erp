@@ -294,7 +294,7 @@ Page(guardPage({
     }
   },
   async switchRole() {
-    const selected = await choose('演示身份',this.data.users.filter((u) => u.active !== false).map((u) => ({label:u.name + ' · ' + (u.role === 'admin' ? '管理员' : '买手'),id:u.id})));
+    const selected = await choose('演示身份',this.data.users.filter((u) => u.active !== false).map((u) => ({label:u.name + ' · ' + (u.role === 'admin' ? '管理员' : (u.role === 'internalBuyer' ? '内部买手' : '外部买手')),id:u.id})));
     if (!selected) return;
     await api.switchUser(selected.id); this.resetFilters(); await this.refresh(); toast('演示身份已切换');
   },
@@ -355,7 +355,7 @@ Page(guardPage({
     if (!mode) return;
     if (mode.id === 'add') {
       const name = await prompt('人员姓名'); if (!name) return;
-      const role = await choose('角色', [{label:'买手',id:'buyer'},{label:'管理员',id:'admin'}]); if (!role) return;
+      const role = await choose('角色', [{label:'外部买手',id:'buyer'},{label:'内部买手',id:'internalBuyer'},{label:'管理员',id:'admin'}]); if (!role) return;
       await api.addUser({ name, role: role.id, department: '内部人员' });
     } else {
       const users = this.data.users.filter((u) => u.active !== false);

@@ -66,7 +66,7 @@
         wx:key="id"
         class="row"
       >
-        <view>{{item.name}} · {{item.role === 'admin' ? '样品间管理员' : '采购'}}<view class="muted">{{item.id}} · {{item.active ? '已启用' : '已停用'}}</view></view>
+        <view>{{item.name}} · {{item.role === 'admin' ? '样品间管理员' : (item.role === 'internalBuyer' ? '内部买手' : '外部买手')}}<view class="muted">{{item.id}} · {{item.active ? '已启用' : '已停用'}}</view></view>
         <t-button
           wx:if="{{item.id !== people.currentId}}"
           size="small"

@@ -119,7 +119,7 @@ function harness(release, env) {
 async function setup(env) {
   const h = harness(undefined, env);
   await h.run(admin, 'getSnapshot');
-  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  await h.run(admin, 'addUser', { name: '买手', role: 'internalBuyer', openId: buyer });
   await h.run(admin, 'saveSample', fields, '', 'create-seed-00000001', { intent: 'createNew' });
   h.setOpenId(buyer);
   return h;
