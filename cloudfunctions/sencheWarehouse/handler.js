@@ -1039,7 +1039,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (!await commit(doc.revision, payload)) continue;
         }
         if (web && result && ['getSample', 'getSnapshot'].includes(action)) result.revision = doc.revision;
-        if (action === 'getSample' && result) result.detailScope = writeScope();
+        const presentationCard = action === 'getSample' && args[1]?.view === 'detailPage' && result?.presentationMode === true;
+        if (action === 'getSample' && result && !presentationCard) result.detailScope = writeScope();
         // 建档动作的成功回包也带本轮范围：客户端先核对范围再落地、清槽或换号
         if ((creating || reviewing) && result && typeof result === 'object') {
           result.scope = scope;
@@ -1069,6 +1070,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             result.sample.imageUrls = result.sample.images.map(() => '');
           }
         }
+        if (presentationCard) delete result.sample.images;
         return { ok: true, data: mayViewSensitive(data.state, member) ? result : stripSensitiveResult(result) };
       }
       if (sealConflict) return { ok: true, data: { status: 'pending', reason: 'conflict', code: 'CONFLICT' } };

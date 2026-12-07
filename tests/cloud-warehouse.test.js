@@ -211,6 +211,35 @@ test('demo keeps uploaded and previously stored image references inside the auth
   assert.equal((await invoke('saveSample', { ...fields, images: [outside, good] }, created.data.id)).code, 'REJECTED');
 });
 
+test('presentation detail checks sample scope before signing only explicitly tagged sample photos', async () => {
+  const filePrefix = 'cloud://isolated-test-env.bucket/';
+  const image = n => filePrefix + 'senche-warehouse/' + 'a'.repeat(64) + '/' + String(n).padStart(36, '0') + '.jpg';
+  const batches = [];
+  const h = harness({ filePrefix, async temporaryUrls(ids) {
+    batches.push(ids);
+    return ids.map((file) => 'https://example.test/' + file.slice(-5));
+  } });
+  await h.run(admin, 'addUser', { name: '外部买手', role: 'buyer', openId: buyer });
+  const sample = await create(h, admin, { ...fields, brand: '品牌', sellingPoints: '卖点' }, 'presentation-card-0001');
+  h.patch(({ state }) => Object.assign(state.samples[0], {
+    images: [image(1), image(2), image(3)], imageKinds: ['物流面单', '样品实拍'],
+  }));
+  await h.run(admin, 'setPresentationMode', true);
+  const option = { view: 'detailPage' };
+  assert.equal(await h.run(buyer, 'getSample', sample.id, option), null);
+  assert.deepEqual(batches, []);
+  const card = await h.run(admin, 'getSample', sample.id, option);
+  assert.deepEqual(card, { presentationMode: true, sample: {
+    name: fields.name, code: sample.code, spec: fields.spec, brand: '品牌', category: fields.category,
+    sellingPoints: '卖点', imageKinds: ['样品实拍'], imageUrls: ['https://example.test/2.jpg'],
+  } });
+  assert.deepEqual(batches, [[image(2)]]);
+  assert.ok((await h.run(admin, 'getSample', sample.id)).detailScope);
+  await h.run(admin, 'setPresentationMode', false);
+  assert.ok((await h.run(admin, 'getSample', sample.id, option)).detailScope);
+  assert.deepEqual(batches.slice(1), [[image(1), image(2), image(3)], [image(1), image(2), image(3)]]);
+});
+
 test('library signs only visible first images in bounded batches and preserves rows after a failed batch', async () => {
   const filePrefix = 'cloud://isolated-test-env.bucket/';
   const root = filePrefix + 'senche-warehouse/';

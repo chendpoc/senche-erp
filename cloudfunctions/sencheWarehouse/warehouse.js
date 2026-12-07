@@ -723,9 +723,16 @@ const api = {
 
   maintainCategory: async command => transaction(s => maintainCategory(s, command)),
   maintainShelf: async command => transaction(s => maintainShelf(s, command)),
-  getSample: async (id) => {
-    const s = db(); current(s); const raw = s.samples.find((v) => v.id === id);
-    if (!canReadSample(raw, current(s))) return null;
+  getSample: async (id, options) => {
+    const s = db(); const user = current(s);
+    const raw = s.samples.find((v) => v.id === id);
+    if (!canReadSample(raw, user)) return null;
+    if (options?.view === 'detailPage' && s.presentationMode === true) {
+      const { name, code, brand, spec, category, sellingPoints } = raw;
+      const images = (raw.images || []).filter((_, index) => raw.imageKinds?.[index] === '样品实拍');
+      return clone({ presentationMode: true, sample: { name, code, brand, spec, category, sellingPoints,
+        images, imageKinds: images.map(() => '样品实拍') } });
+    }
     const sample = view(s, raw);
     return clone({ presentationMode: s.presentationMode === true, sample, units: sample.units, exceptions: sample.exceptions, receipts: sample.receipts, logs: own(s, raw) ? projectLogs(s, s.logs.filter((l) => l.sampleId === id)) : [], shelves: s.shelves.filter(shelf => !shelf.deleted), user: presentedUser(s, current(s)) });
   },
