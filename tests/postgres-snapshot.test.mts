@@ -1,6 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
 import { readCore, writeCore } from '../cloudfunctions/sencheWarehouse/postgres/snapshot-codec.mts';
@@ -161,3 +165,36 @@ test(
     }
   },
 );
+
+
+test('public snapshot CLI verifies a fixture without initializing the warehouse', {
+  skip: !process.env.PG_TEST_URL,
+}, async () => {
+  const uri = new URL(process.env.PG_TEST_URL!);
+  const control = createPool({ DATABASE_URL: uri.href });
+  const database = 'verify_' + randomUUID().replaceAll('-', '');
+  const dir = await mkdtemp(join(tmpdir(), 'senche-verify-'));
+  try {
+    await control.query('CREATE DATABASE ' + database);
+    uri.pathname = '/' + database;
+    const pool = createPool({ DATABASE_URL: uri.href });
+    try {
+      await migrate(pool);
+      const input = join(dir, 'synthetic.json');
+      await writeFile(input, JSON.stringify(fixture()));
+      const child = spawnSync(process.execPath, ['scripts/postgres-import.mts', '--input', input], {
+        encoding: 'utf8', env: { ...process.env, DATABASE_URL: uri.href },
+      });
+      assert.equal(child.status, 0, child.stderr);
+      assert.equal(JSON.parse(child.stdout).dryRun, true);
+      await transaction(pool, async tx => {
+        assert.equal((await tx.query('SELECT id FROM biz_sample')).rowCount, 0);
+        assert.equal((await tx.query('SELECT workspace_id FROM gateway_workspace')).rowCount, 0);
+      });
+    } finally { await pool.end(); }
+  } finally {
+    await control.query('DROP DATABASE IF EXISTS ' + database);
+    await control.end();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
