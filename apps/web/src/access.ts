@@ -195,10 +195,9 @@ async function renderRoleManager() {
     '</section><section id="iam-edit-panel"></section>';
 }
 async function roleEditor(row?: RoleRow) {
-  const [menus, depts] = await Promise.all([
-    choicesFor("rbac.menus.list"),
-    choicesFor("rbac.departments.list"),
-  ]);
+  const { menus, departments, shelves, canSetScope } = await api<{
+    menus: Choice[]; departments: Choice[]; shelves: Choice[]; canSetScope: boolean;
+  }>("rbac.roles.options", [row ? { roleId: row.id } : {}]);
   const scopes = [
     { id: "ALL", name: "全部" },
     { id: "DEPT_AND_CHILD", name: "本部门及下级" },
@@ -213,16 +212,13 @@ async function roleEditor(row?: RoleRow) {
     (row ? "" : input("id", "角色标识", "", true)) +
     input("name", "名称", row?.name, true) +
     "<label>数据范围" +
-    select("data_scope", scopes, "选择范围", row?.data_scope || "SELF") +
+    (canSetScope
+      ? select("data_scope", scopes, "选择范围", row?.data_scope || "SELF")
+      : escapeText(scopes.find(s => s.id === (row?.data_scope || "SELF"))!.name)) +
     "</label>" +
     checkboxes("menu_ids", "功能权限", menus, row?.menu_ids) +
-    checkboxes("dept_ids", "自定义范围 · 部门", depts, row?.dept_ids) +
-    checkboxes(
-      "shelf_ids",
-      "自定义范围 · 货架",
-      state!.shelves,
-      row?.shelf_ids,
-    ) +
+    (canSetScope ? checkboxes("dept_ids", "自定义范围 · 部门", departments, row?.dept_ids) +
+      checkboxes("shelf_ids", "自定义范围 · 货架", shelves, row?.shelf_ids) : "") +
     '<button class="primary">保存角色</button></form>';
 }
 async function accessAction(action: string, id: string) {
@@ -272,10 +268,12 @@ async function submitAccessForm(form: HTMLFormElement) {
         id: row?.id || values.id,
         ...(row ? { version: row.version } : {}),
         name: values.name,
-        data_scope: values.data_scope,
+        ...(values.data_scope ? {
+          data_scope: values.data_scope,
+          dept_ids: checkedValues(form, "dept_ids"),
+          shelf_ids: checkedValues(form, "shelf_ids"),
+        } : row ? {} : { data_scope: "SELF" }),
         menu_ids: checkedValues(form, "menu_ids"),
-        dept_ids: checkedValues(form, "dept_ids"),
-        shelf_ids: checkedValues(form, "shelf_ids"),
       },
     ]);
     return renderRoleManager();

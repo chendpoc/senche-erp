@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext } from './database.mts';
-import { conflict, denied, invalid, loadAccess, RbacError } from './rbac-access.mts';
+import { conflict, denied, invalid, delegationGrants, delegableMenus, RbacError } from './rbac-access.mts';
 import type { Actor } from './rbac-access.mts';
 
 export const id = z
@@ -163,23 +163,14 @@ export async function grantable(tx: TransactionContext, actor: Actor, roles: str
   await existing(tx, 'sys_role', roles);
   if ((await superUser(tx, actor.userId)) || !roles.length) return;
   if (roles.includes('super_admin')) denied();
-  const web = await loadAccess(tx, actor.userId, 'web');
-  const mp = await loadAccess(tx, actor.userId, 'miniprogram');
-  const held = new Set([...web.roleIds, ...mp.roleIds]);
-  const permissions = new Set([...web.permissions, ...mp.permissions]);
+  const grants = await delegationGrants(tx, actor.userId);
   const { rows } = await tx.query<{ id: string; data_scope: string; menu_id: string | null }>(
     `SELECT r.id,r.data_scope,rm.menu_id FROM sys_role r
     LEFT JOIN sys_role_menu rm ON rm.role_id=r.id AND rm.deleted_at IS NULL WHERE r.id=ANY($1)`,
     [roles],
   );
-  const global = (
-    await tx.query("SELECT 1 FROM sys_role WHERE id=ANY($1) AND data_scope='ALL' AND deleted_at IS NULL", [
-      [...held],
-    ])
-  ).rowCount;
   for (const role of rows) {
-    if (role.menu_id && !permissions.has(role.menu_id)) denied();
-    if (!held.has(role.id) && role.data_scope !== 'SELF' && !global) denied();
+    if (role.menu_id && !delegableMenus(grants, role.data_scope, role.id).has(role.menu_id)) denied();
   }
 }
 export function dbError(error: unknown): never {

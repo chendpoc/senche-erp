@@ -33,6 +33,27 @@ const effective = `FROM sys_user u JOIN sys_user_role ur ON ur.user_id=u.id AND 
  AND (m.id <> 'sample:export:xlsx' OR u.service_fields #> '{attributes,sampleExport}' = 'true'::jsonb
  OR NOT EXISTS (SELECT 1 FROM gateway_workspace gw WHERE gw.singleton AND gw.workspace_id='${approvedDemoWorkspaceId}'))`;
 
+type DelegationGrant = { role_id: string; id: string; name: string; data_scope: Scope };
+export async function delegationGrants(tx: TransactionContext, userId: string) {
+  const grants: DelegationGrant[] = [];
+  for (const client of ['web', 'miniprogram']) {
+    const { rows } = await tx.query<DelegationGrant>(
+      'SELECT r.id AS role_id,m.id,m.name,r.data_scope ' + effective + ' ORDER BY m.id,r.id FOR SHARE OF u,ur,r,rm,m',
+      [userId, client],
+    );
+    grants.push(...rows);
+  }
+  return grants;
+}
+// Relative scopes depend on the recipient. A delegated role can be reused intact;
+// a different scoped role requires ALL for that permission, or SELF for a SELF role.
+export function delegableMenus(grants: DelegationGrant[], scope: string, unchangedRoleId?: string) {
+  return new Map(grants.filter(g => g.data_scope === 'ALL' ||
+    (scope === 'SELF' && g.data_scope === 'SELF') ||
+    (g.role_id === unchangedRoleId && g.data_scope === scope)
+  ).map(g => [g.id, { id: g.id, name: g.name }]));
+}
+
 export async function loadAccess(tx: TransactionContext, userId: string, clientScope: Actor['clientScope']) {
   const result = await tx.query<Menu & { role_id: string }>(
     'SELECT r.id AS role_id,m.id,m.name,m.type,m.parent_id,m.client_scope ' +
