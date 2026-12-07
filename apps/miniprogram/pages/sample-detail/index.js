@@ -357,7 +357,7 @@ Page(guardPage({
       await api.shipSample(this.id);
       if (this.unloaded) return;
       await this.refresh();
-      if (!this.unloaded) this.setData({ tab: 'logistics' });
+      if (!this.unloaded && this.data.tabs?.some(tab => tab.value === 'logistics')) this.setData({ tab: 'logistics' });
       toast('已记录寄出');
     });
   },

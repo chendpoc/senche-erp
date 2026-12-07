@@ -688,6 +688,10 @@ test('another buyer cannot display full logistics even if a prior tab remained s
   assert.equal(p.data.tab,'archive'); assert.ok(!p.data.tabs.some((t) => t.value === 'logistics'));
   assert.equal(p.data.sample.trackingNo,undefined); assert.equal(p.data.sample.cost,undefined);
   assert.deepEqual(p.data.logs,[]);
+  h.api.shipSample = async () => {};
+  p.setData({ sample: { ...p.data.sample, status: 'pending', canShip: true }, actionDialog: 'ship' });
+  await p.confirmAction();
+  assert.ok(p.data.tabs.some(tab => tab.value === p.data.tab));
 });
 
 test('individual disposal changes only the explicitly selected physical units',async () => {
