@@ -84,6 +84,11 @@ module.exports = {
     const detail = await mock.getSample(id);
     return detail ? { ...detail, sample: demoSample(detail.sample) } : null;
   },
+  async getWorkflowDatasetRows(id: string) {
+    if (!(await mock.getSample(id))) throw workflowError('WORKFLOW_ACCESS', '无权查看该样品填报记录');
+    // The simulator approval has no bound datasets.
+    return [];
+  },
   getWorkflowProgress: getWorkflowRuntime,
   getWorkflowRuntime,
   completeWorkflow,

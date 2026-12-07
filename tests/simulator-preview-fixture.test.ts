@@ -40,6 +40,8 @@ test('local simulator fixture opens the sample and records a single approval acr
   assert.equal(snapshot.types.find((type: { id: string }) => type.id === detail.sample.typeId).name, detail.sample.name);
   assert.equal(snapshot.types.filter((type: { name: string }) => type.name.includes('审核演示')).length, 1);
   assert.equal(await api.getWorkflowRuntime('sample-2'), null);
+  assert.deepEqual(await api.getWorkflowDatasetRows(sampleId), []);
+  await assert.rejects(() => api.getWorkflowDatasetRows('missing'));
   const pending = await api.getWorkflowRuntime(sampleId);
   assert.equal(pending.tasks[0].kind, 'approval');
   assert.equal(pending.nodes[0].at, '');
