@@ -1,0 +1,316 @@
+const api = require("../../services/warehouse-api");
+const labels = {
+  supplement: "补录空项",
+  update: "更新信息",
+  submit: "提交进入下一阶段",
+  approve: "通过审批",
+  reject: "退回",
+};
+const empty = (value) =>
+  value === undefined ||
+  value === null ||
+  value === "" ||
+  (Array.isArray(value) && !value.length);
+const canChange = (field, action) => {
+  if (action === "reject") return false;
+  if (action === "approve") action = "submit";
+  if (field.permission === "editable")
+    return action === "update" || action === "submit";
+  return (
+    empty(field.value) &&
+    ((field.permission === "supplement_only" &&
+      ["supplement", "submit"].includes(action)) ||
+      (field.permission === "fill_once" && action === "submit"))
+  );
+};
+Component({
+  properties: { sampleId: String, nodeKey: String, editable: Boolean },
+  data: {
+    runtime: null,
+    fields: [],
+    history: [],
+    actions: [],
+    action: "",
+    comment: "",
+    error: "",
+    busy: false,
+    loaded: false,
+  },
+  observers: {
+    "sampleId,nodeKey"(sampleId) {
+      if (sampleId) this.load();
+    },
+  },
+  lifetimes: {
+    detached() {
+      this.request = null;
+      clearTimeout(this.projectionTimer);
+    },
+  },
+  methods: {
+    async load() {
+      const request = (this.request = {});
+      this.changes = {};
+      this.setData({
+        runtime: null,
+        fields: [],
+        history: [],
+        actions: [],
+        error: "",
+        loaded: false,
+        busy: false,
+        comment: "",
+      });
+      try {
+        const runtime = await api.flowRequest("workflow.currentNode", {
+          sampleId: this.data.sampleId,
+          ...(this.data.nodeKey ? { nodeKey: this.data.nodeKey } : {}),
+        });
+        if (request !== this.request) return;
+        if (!runtime) {
+          this.setData({ loaded: true });
+          return;
+        }
+        this.original = Object.fromEntries(
+          runtime.fields.map((f) => [f.field_key, f.value]),
+        );
+        const actions = runtime.allowedActions.map((id) => ({
+          id,
+          label: labels[id] || id,
+        }));
+        const action = actions[0]?.id || "";
+        this.slot =
+          "senche.node-form.v1/" +
+          JSON.stringify([
+            api.draftOwner(),
+            this.data.sampleId,
+            runtime.instanceId,
+            runtime.nodeKey,
+            runtime.expectedVersion,
+          ]);
+        if (this.data.editable && api.draftOwner()) {
+          const draft = wx.getStorageSync(this.slot);
+          if (draft && typeof draft === "object") this.changes = draft;
+        }
+        const history = runtime.history.map((row) => ({
+          ...row,
+          actionLabel: labels[row.actionType] || row.actionType,
+          sourceLabel:({excel_import:"Excel 导入",web:"Web 后台",miniprogram:"微信小程序"})[row.sourceClient] || "",
+          changes: (row.field_diffs || []).map((diff) => ({
+            key: diff.field_key,
+            text:
+              String(diff.old_value ?? "空") +
+              " → " +
+              String(diff.new_value ?? "空"),
+          })),
+        }));
+        this.setData({ runtime, actions, action, history, loaded: true });
+        this.renderFields();
+        if (Object.keys(this.changes).length) this.scheduleProjection();
+      } catch (e) {
+        if (request === this.request)
+          this.setData({ error: e.message, loaded: true });
+      }
+    },
+    renderFields() {
+      const fields = this.data.runtime.fields
+        .filter((f) => f.permission !== "hidden")
+        .map((f) => {
+          const value = Object.hasOwn(this.changes, f.field_key)
+            ? this.changes[f.field_key]
+            : f.value;
+          const options = (f.options || f.validation?.options || [])
+            .map((o) => (typeof o === "string" ? { label: o, value: o } : o))
+            .map((o) => ({
+              ...o,
+              checked: Array.isArray(value) && value.includes(o.value),
+            }));
+          return {
+            ...f,
+            options,
+            value,
+            display: Array.isArray(value)
+              ? value.join("、")
+              : String(value ?? ""),
+            writable: this.data.editable && canChange(f, this.data.action),
+          };
+        });
+      this.setData({
+        fields,
+        actionLabel: labels[this.data.action] || this.data.action,
+      });
+    },
+    edit(event) {
+      const node = event.currentTarget.dataset.node;
+      wx.navigateTo({
+        url:
+          "/pages/sample-form/index?id=" +
+          encodeURIComponent(this.data.sampleId) +
+          "&nodeKey=" +
+          encodeURIComponent(node),
+      });
+    },
+    choose(event) {
+      this.setData({
+        action: this.data.actions[Number(event.detail.value)]?.id,
+        comment: "",
+      });
+      this.renderFields();
+      this.scheduleProjection();
+    },
+    change(event) {
+      const f = this.data.fields[Number(event.currentTarget.dataset.index)];
+      if (!f?.writable) return;
+      const v = event.detail.value;
+      this.changes[f.field_key] =
+        f.type === "select"
+          ? f.options[Number(v)].value
+          : ["number", "decimal"].includes(f.type) && v !== ""
+            ? Number(v)
+            : v;
+      this.renderFields();
+      this.scheduleProjection();
+    },
+    scheduleProjection() {
+      clearTimeout(this.projectionTimer);
+      const epoch = (this.projectionEpoch = {});
+      const request = this.request;
+      const { runtime, action } = this.data;
+      if (!action || !runtime || !this.data.editable) return;
+      this.projectionTimer = setTimeout(async () => {
+        if (request !== this.request || epoch !== this.projectionEpoch) return;
+        try {
+          const payload = Object.fromEntries(
+            this.data.fields
+              .filter(
+                (f) => f.writable && Object.hasOwn(this.changes, f.field_key),
+              )
+              .map((f) => [f.field_key, this.changes[f.field_key]]),
+          );
+          const res = await api.flowRequest("workflow.previewFields", {
+            sampleId: this.data.sampleId,
+            nodeKey: runtime.nodeKey,
+            expectedVersion: runtime.expectedVersion,
+            actionType: action,
+            payload,
+          });
+          if (request !== this.request || epoch !== this.projectionEpoch)
+            return;
+          const keys = new Set(res.fields.map((f) => f.field_key));
+          for (const key of Object.keys(this.changes))
+            if (!keys.has(key)) delete this.changes[key];
+          const fields = res.fields.map((f) => {
+            if (!Object.hasOwn(this.original, f.field_key))
+              this.original[f.field_key] = f.value;
+            return {
+              ...f,
+              value:
+                f.permission === "readonly"
+                  ? f.value
+                  : this.original[f.field_key],
+            };
+          });
+          this.setData({ runtime: { ...runtime, fields }, error: "" });
+          this.renderFields();
+        } catch (e) {
+          if (request === this.request && epoch === this.projectionEpoch)
+            this.setData({ error: e.message });
+        }
+      }, 250);
+    },
+    async attach(event) {
+      const field = this.data.fields[Number(event.currentTarget.dataset.index)];
+      if (!field?.writable || this.data.busy) return;
+      const owner = api.draftOwner();
+      this.triggerEvent("picker", { active: true });
+      const request = this.request;
+      try {
+        const file = await new Promise<{
+          path: string;
+          name: string;
+          size: number;
+        }>((resolve, reject) =>
+          wx.chooseMessageFile({
+            count: 1,
+            type: field.type === "image" ? "image" : "file",
+            success: (r) => resolve(r.tempFiles[0]),
+            fail: reject,
+          }),
+        );
+        if (!file || file.size > 2 * 1024 * 1024)
+          throw new Error("请选择不超过 2 MiB 的附件");
+        const contentBase64 = await new Promise<string>((resolve, reject) =>
+          wx.getFileSystemManager().readFile({
+            filePath: file.path,
+            encoding: "base64",
+            success: (r) => resolve(r.data),
+            fail: reject,
+          }),
+        );
+        if (!owner || owner !== api.draftOwner())
+          throw new Error("当前账号已变化");
+        const { fileId } = await api.flowRequest("workflow.uploadAttachment", {
+          sampleId: this.data.sampleId,
+          nodeKey: this.data.runtime.nodeKey,
+          fieldKey: field.field_key,
+          expectedVersion: this.data.runtime.expectedVersion,
+          payload: Object.fromEntries(
+            this.data.fields
+              .filter(
+                (f) => f.writable && Object.hasOwn(this.changes, f.field_key),
+              )
+              .map((f) => [f.field_key, this.changes[f.field_key]]),
+          ),
+          fileName: file.name,
+          contentBase64,
+        });
+        if (request === this.request) {
+          this.changes[field.field_key] = fileId;
+          this.renderFields();
+        }
+      } catch (e) {
+        if (request === this.request)
+          this.setData({ error: e.message || "附件选择失败" });
+      } finally {
+        this.triggerEvent("picker", { active: false });
+      }
+    },
+    comment(event) {
+      this.setData({ comment: event.detail.value });
+    },
+    saveDraft() {
+      if (!api.draftOwner() || !this.slot) return;
+      wx.setStorageSync(this.slot, this.changes);
+      wx.showToast({ title: "草稿已存本机", icon: "none" });
+    },
+    async submit() {
+      if (this.data.busy || !this.data.action) return;
+      const request = this.request;
+      const { runtime, action, comment } = this.data;
+      const payload = Object.fromEntries(
+        this.data.fields
+          .filter((f) => f.writable && Object.hasOwn(this.changes, f.field_key))
+          .map((f) => [f.field_key, this.changes[f.field_key]]),
+      );
+      this.setData({ busy: true, error: "" });
+      try {
+        await api.flowRequest("workflow.executeAction", {
+          sampleId: this.data.sampleId,
+          nodeKey: runtime.nodeKey,
+          actionType: action,
+          expectedVersion: runtime.expectedVersion,
+          payload,
+          comment,
+        });
+        if (this.request !== request) return;
+        wx.removeStorageSync(this.slot);
+        wx.showToast({ title: "已保存", icon: "success" });
+        await this.load();
+      } catch (e) {
+        if (request === this.request) this.setData({ error: e.message });
+      } finally {
+        if (request === this.request) this.setData({ busy: false });
+      }
+    },
+  },
+});

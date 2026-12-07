@@ -116,7 +116,7 @@ const sampleSql = `WITH RECURSIVE grants AS (SELECT r.id,r.data_scope,u.dept_id 
  OR (EXISTS(SELECT 1 FROM grants WHERE data_scope='SELF') AND
      (s.owner_id=$1 OR s.extra_data->>'submitterId'=$1 OR EXISTS (
        SELECT 1 FROM wf_instance i JOIN wf_task t ON t.instance_id=i.id
-       WHERE i.sample_id=s.id AND t.assignee_user_id=$1
+       WHERE i.sample_id=s.id AND (t.assignee_user_id=$1 OR (t.assignee_user_id IS NULL AND t.assignee_role_id IN (SELECT id FROM grants WHERE data_scope='SELF')))
        AND t.status IN ('active','pending','open','ready','needs_rework')
        AND i.status IN ('active','in_progress','running') AND i.deleted_at IS NULL AND t.deleted_at IS NULL)))
  OR owner.dept_id IN (SELECT dept_id FROM grants WHERE data_scope='DEPT') OR owner.dept_id IN (SELECT id FROM departments)

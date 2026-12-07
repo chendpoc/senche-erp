@@ -150,6 +150,7 @@ const publishOnsite = async (event) => {
   return handleBusinessRequest(pgGateway,{action:event.action,args:[event.input]},
     {client:'web',accessToken:event.credential},()=>onsite.manage(workspaceId,event.action,event.input,event.credential));
 };
+const uploadAttachment=async(path,bytes)=>(await cloud.uploadFile({cloudPath:path,fileContent:bytes})).fileID;
 const main = (event) => {
   if (['sencheOnsitePublisher', 'sencheOnsitePublisherDemo'].includes(runningFunction)) return publishOnsite(event);
   if (!demoRelease && (runningFunction === 'sencheWarehouseDemo' || deployment.functionName === 'sencheWarehouseDemo')) {
@@ -162,7 +163,7 @@ const main = (event) => {
     const { adminHttp, adminUrl } = require('./admin/http');
     if ((process.env.SENCHE_ADMIN_URL ?? (demoRelease ? adminUrl : '')) !== adminUrl) return { statusCode: 404, body: '' };
     return adminHttp(adminUrl, (command, web) => handleBusinessRequest(pgGateway,command,{
-      client:'web',accessToken:web.credential,refreshToken:web.refreshCredential,rateKey:web.rateKey,
+      client:'web',uploadAttachment,accessToken:web.credential,refreshToken:web.refreshCredential,rateKey:web.rateKey,
       phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
     },()=>handler({...command,sourceSha:demoRelease?.sourceSha},
       {APPID:deployment.appId,ENV:context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE},web)))(event);
@@ -173,7 +174,7 @@ const main = (event) => {
     return {ok:false,status:403,code:'TARGET',message:'演示云函数版本或目标不一致'};
   if (event?.action === 'checkRelease') return handler(event,context);
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},{
-    client:'miniprogram',openId:context.OPENID,unionId:context.UNIONID,accessToken:event?.access_token,
+    client:'miniprogram',uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,accessToken:event?.access_token,
     phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
     getPhoneNumber:async code=>(await cloud.openapi.phonenumber.getPhoneNumber({code})).phoneInfo,
   },()=>handler(event,context));

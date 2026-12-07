@@ -7,6 +7,7 @@ const assets = {
   style: ['style.css', 'text/css'],
   client: ['client.js', 'text/javascript'],
   access: ['access.js', 'text/javascript'],
+  flow: ['flow.js', 'text/javascript'],
 } as const;
 type Event = {
   httpMethod?: string;
@@ -80,7 +81,7 @@ export function adminHttp(base: string, invoke: Invoke, directory = __dirname) {
     if (incoming.origin !== url.origin || incoming['content-type']?.split(';')[0] !== 'application/json')
       return reply(403, { ok: false, message: '请求来源无效' });
     const batchLimit = 1536 * 1024;
-    const uploadLimit = batchLimit;
+    const uploadLimit = 2800000;
     if (
       typeof event.body !== 'string' ||
       event.body.length > (event.isBase64Encoded ? Math.ceil(uploadLimit / 3) * 4 : uploadLimit)
@@ -97,7 +98,7 @@ export function adminHttp(base: string, invoke: Invoke, directory = __dirname) {
     }
     if (!input || typeof input.action !== 'string' || !Array.isArray(input.args))
       return reply(400, { ok: false });
-    if (bytes > 65536 && (input.action !== 'allowlist.batchImport' || bytes > batchLimit)) return reply(413, { ok: false });
+    if (bytes > 65536 && input.action !== 'workflow.uploadAttachment' && (input.action !== 'allowlist.batchImport' || bytes > batchLimit)) return reply(413, { ok: false });
     const login = input.action === 'webLogin';
     const pair = (incoming.cookie || '').match(
       /(?:^|;\s*)senche_admin=([a-f0-9]{64})(?:\.([a-f0-9]{64}))?(?:;|$)/,

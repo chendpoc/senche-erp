@@ -23,6 +23,8 @@ type Fields = Record<string, unknown>;
 const object = (value: unknown) => (value ?? {}) as Fields;
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 type Scope = { sampleId: string; identity: string; webKey?: string };
+import { legacyFlowProjection, startFlowInstance } from './flow-runtime.mts';
+import { standardDefinitionId } from './flow-preset.mts';
 export type GatewayAccess = {
   clientScope: 'web' | 'miniprogram';
   userId: string;
@@ -179,6 +181,7 @@ type RequestState = {
   before?: Awaited<ReturnType<typeof snapshot>>;
   revision?: number;
   action?: string;
+  definitionId?: string;
   sampleId?: string;
   scoped?: boolean;
   authorize?: Authorize;
@@ -236,6 +239,10 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
     const state = request();
     await finish(state);
     state.action = action;
+    state.definitionId =
+      action === 'saveSample' && typeof object(args[0]).workflowDefinitionId === 'string'
+        ? String(object(args[0]).workflowDefinitionId)
+        : undefined;
     state.sampleId =
       typeof sampleId === 'string'
         ? sampleId
@@ -321,6 +328,21 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
       revision,
       payload,
       principal: state.access,
+      projectLegacy:
+        state.access &&
+        ['getSample', 'getSnapshot', 'previewSampleExport', 'exportSamplesXlsx', 'resolveCode'].includes(
+          action ?? '',
+        )
+          ? await legacyFlowProjection(
+              state.tx,
+              {
+                userId: state.access.userId,
+                clientScope: state.access.clientScope,
+              },
+              state.access.roleIds,
+              [...before.core.rows.biz_sample.keys()],
+            )
+          : undefined,
       authorize(identity: string, userId?: string, phone?: string, webKey?: string) {
         state.actor = { identity, userId, phone, webKey };
       },
@@ -415,6 +437,24 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
       } else {
         await writeCore(tx, before.core, payload);
         await writeWarehouseFragments(tx, before.fragments, payload, Boolean(state.access?.scopeIds));
+      }
+      if (state.access) {
+        for (const sample of object(payload.state).samples as Fields[]) {
+          if (!before.core.rows.biz_sample.has(String(sample.id))) {
+            await startFlowInstance(
+              tx,
+              {
+                userId: state.access.userId,
+                clientScope: state.access.clientScope,
+              },
+              {
+                sampleId: sample.id,
+                definitionId: state.definitionId ?? standardDefinitionId,
+              },
+              true,
+            );
+          }
+        }
       }
       return true;
     }, revision);

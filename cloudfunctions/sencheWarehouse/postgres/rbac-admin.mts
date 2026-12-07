@@ -23,7 +23,7 @@ import {
 } from './rbac-store.mts';
 
 const resources = {
-  departments: { table: 'sys_dept', cols: 'e.id,e.version,e.name,e.parent_id' },
+  departments: { table: 'sys_dept', cols: 'e.id,e.version,e.name,e.parent_id,e.head_user_id' },
   roles: {
     table: 'sys_role',
     cols: `e.id,e.version,e.name,e.data_scope,
@@ -187,10 +187,13 @@ export async function admin(
       client_scope: data.client_scope,
     });
   } else if (resource === 'departments') {
-    const data = modify({ name: label, parent_id: id.nullable() });
+    const data = modify({ name: label, parent_id: id.nullable(), head_user_id: id.nullable().optional() });
     await validateParent(tx, table, key.id, data.parent_id);
     if (key.id === 'root' && data.parent_id) invalid();
-    Object.assign(fields, { name: data.name, parent_id: data.parent_id });
+    if (data.head_user_id) {
+      if (!(await tx.query("SELECT id FROM sys_user WHERE id=$1 AND status='active' AND deleted_at IS NULL FOR SHARE",[data.head_user_id])).rowCount) invalid();
+    }
+    Object.assign(fields, { name: data.name, parent_id: data.parent_id, head_user_id:data.head_user_id });
   } else if (resource === 'roles') {
     const data = modify(roleFields);
     menus = data.menu_ids;

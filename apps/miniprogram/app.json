@@ -3,6 +3,8 @@
   "pages": [
     "pages/samples/index",
     "pages/auth-gate/index",
+    "pages/my-tasks/index",
+    "pages/product-card/index",
     "pages/sample-query/index",
     "pages/sample-export/index",
     "pages/sample-detail/index",

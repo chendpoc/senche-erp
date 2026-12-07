@@ -184,6 +184,7 @@ const formData = (form: HTMLFormElement) => Object.fromEntries(new FormData(form
 function clearDesk() {
   state = null;
   window.sencheAccess?.reset();
+  window.flowView?.reset();
   draftBaseRevision = undefined;
   draftScope = undefined;
   releaseHead = undefined;
@@ -263,7 +264,9 @@ async function refresh() {
   const admin = state.user.role === 'admin';
   const can = (code: string) => state!.permissions ? state!.permissions.includes(code) : admin;
   el('samplesTab').hidden = !can('sample:list:view');
+  el('insightsTab').hidden = !['sample:presentation:view','stats:exec:view','stats:hr:view'].some(key => state!.permissions?.includes(key));
   el('storageTab').hidden = !(can('warehouse:category:manage') || can('warehouse:shelf:manage'));
+  el('designTab').hidden = !state.permissions?.includes('workflow:def:manage');
   el('releaseTab').hidden = !can('workflow:def:manage');
   el('peopleTab').hidden = !can('mp:allowlist:view');
   el('rolesTab').hidden = !state.permissions?.includes('sys:role:manage');
@@ -287,6 +290,8 @@ async function render() {
   else if (tab === 'storage' && !el('storageTab').hidden) storagePage();
   else if (tab === 'people' && state!.permissions) await window.sencheAccess.renderAccessList();
   else if (tab === 'people') await people();
+  else if (tab === 'insights' && !el('insightsTab').hidden) await window.flowView.insights();
+  else if (tab === 'design') await window.flowView.render();
   else if (tab === 'roles') await window.sencheAccess.renderRoleManager();
   else if (tab === 'workflow') {
     if (el('releaseTab').hidden) throw new Error('当前账号没有流程管理权限。');
@@ -956,6 +961,9 @@ document.addEventListener('submit', (e) => {
       clearDesk();
       return refresh();
     }
+    if (form.id === 'business-insights') return window.flowView.insights(formData(form).month);
+    if (form.id === 'meeting-card') return window.flowView.productCard(formData(form).code);
+    if (form.id.startsWith('flow3-')) return window.flowView.submit(form);
     if (form.id.startsWith('iam-')) return window.sencheAccess.submitAccessForm(form);
     if (form.id === 'auth') {
       const { token } = formData(form);
@@ -1013,6 +1021,7 @@ document.addEventListener('click', (e) => {
     const a = b.dataset.action,
       id = b.dataset.id || '',
       role = b.closest('tr')?.querySelector('select')?.value || 'buyer';
+    if (a?.startsWith('flow3-')) return window.flowView.click(a, id);
     if (a === 'captcha') return window.sencheAccess.requestCaptcha();
     if (a?.startsWith('iam-')) return window.sencheAccess.accessAction(a, id);
     if (a?.startsWith('category-') || a?.startsWith('shelf-')) return changeStorage(a, id);

@@ -666,7 +666,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           try {
             const projection = await createWarehouseApi(() => data.state, () => {}).getSnapshot();
             const output = await exportService.run({
-              action, args, scope, snapshot: projection, revision: doc.revision, journal: exportJournal,
+              action, args, scope, snapshot: doc.projectLegacy ? doc.projectLegacy(projection,action) : projection, revision: doc.revision, journal: exportJournal,
               warehouseName: demoRelease ? '样品演示仓' : '样品仓储',
               secret: createEnv.SENCHE_WAREHOUSE_SIGNING_KEY || phoneSecret,
               current: async () => {
@@ -1047,6 +1047,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
           if (!await commit(doc.revision, payload)) continue;
         }
+        if(doc.projectLegacy && result) result=doc.projectLegacy(result,action);
         if (web && result && ['getSample', 'getSnapshot'].includes(action)) result.revision = doc.revision;
         const presentationCard = action === 'getSample' && args[1]?.view === 'detailPage' && result?.presentationMode === true;
         if (action === 'getSample' && result && !presentationCard) result.detailScope = writeScope();
@@ -1068,7 +1069,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           result.createPaused = createPaused(env);
           if (args[0]?.thumbnails === true) await addThumbnails(result, context.ENV);
         }
-        if (action === 'getSample' && result && result.sample.images.length) {
+        if (action === 'getSample' && result && result.sample.images?.length) {
           try {
             const allowed = result.sample.images.filter(inImageScope);
             const urls = allowed.length ? await temporaryUrls(allowed) : [];

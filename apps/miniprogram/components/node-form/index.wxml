@@ -1,0 +1,108 @@
+<view class="panel">
+  <view wx:if="{{!loaded}}">正在读取节点表单…</view>
+  <view wx:elif="{{runtime}}">
+    <view class="heading">{{runtime.title || '流程已完成'}}</view>
+    <block wx:if="{{!editable}}">
+      <button
+        wx:for="{{runtime.activeNodes}}"
+        wx:key="nodeKey"
+        data-node="{{item.nodeKey}}"
+        bindtap="edit"
+      >查看节点 · {{item.title}}</button>
+    </block>
+    <picker
+      wx:if="{{editable && actions.length}}"
+      range="{{actions}}"
+      range-key="label"
+      bindchange="choose"
+    >办理动作 · {{actionLabel}}</picker>
+    <view
+      wx:for="{{fields}}"
+      wx:key="field_key"
+      class="field"
+    >
+      <view>{{item.label}}{{item.required ? ' *' : ''}}</view>
+      <view wx:if="{{!item.writable}}">{{item.display || '—'}}</view>
+      <picker
+        wx:elif="{{item.type === 'select'}}"
+        range="{{item.options}}"
+        range-key="label"
+        data-index="{{index}}"
+        bindchange="change"
+      >{{item.display || '请选择'}}</picker>
+      <checkbox-group
+        wx:elif="{{item.type === 'multi_select'}}"
+        data-index="{{index}}"
+        bindchange="change"
+      >
+        <label
+          wx:for="{{item.options}}"
+          wx:for-item="choice"
+          wx:key="value"
+        >
+          <checkbox
+            value="{{choice.value}}"
+            checked="{{choice.checked}}"
+          />{{choice.label}}
+        </label>
+      </checkbox-group>
+      <picker
+        wx:elif="{{item.type === 'date'}}"
+        mode="date"
+        value="{{item.value}}"
+        data-index="{{index}}"
+        bindchange="change"
+      >{{item.display || '选择日期'}}</picker>
+      <button
+        wx:elif="{{item.type === 'image' || item.type === 'file'}}"
+        data-index="{{index}}"
+        bindtap="attach"
+      >{{item.display ? '更换附件' : '选择附件'}}</button>
+      <textarea
+        wx:elif="{{item.type === 'long_text'}}"
+        value="{{item.display}}"
+        data-index="{{index}}"
+        bindinput="change"
+      />
+      <input
+        wx:else
+        type="{{item.type === 'number' || item.type === 'decimal' ? 'digit' : 'text'}}"
+        value="{{item.display}}"
+        data-index="{{index}}"
+        bindinput="change"
+      />
+    </view>
+    <block wx:if="{{editable && actions.length}}">
+      <textarea
+        wx:if="{{action === 'reject'}}"
+        placeholder="填写退回原因"
+        value="{{comment}}"
+        bindinput="comment"
+      />
+      <button bindtap="saveDraft">保存本地草稿</button>
+      <button
+        type="primary"
+        disabled="{{busy}}"
+        bindtap="submit"
+      >{{actionLabel}}</button>
+    </block>
+    <view
+      wx:for="{{history}}"
+      wx:key="id"
+      class="history"
+    >
+      <view>{{item.at}} · {{item.nodeKey}} · {{item.actionLabel}} {{item.sourceLabel}}</view>
+      <text wx:if="{{item.comment}}">{{item.comment}}</text>
+      <view
+        wx:for="{{item.changes}}"
+        wx:for-item="diff"
+        wx:key="key"
+      >{{diff.key}} · {{diff.text}}</view>
+    </view>
+  </view>
+  <view wx:elif="{{!error}}">此样品尚未启动流程。</view>
+  <view wx:if="{{error}}">
+    <text>{{error}}</text>
+    <button bindtap="load">重新读取节点</button>
+  </view>
+</view>

@@ -163,6 +163,14 @@ const api = { isCloud: true, startSession, bindSession: code => signIn(code), ha
   'getSampleSheet',
   'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate', 'previewSampleExport', 'exportSamplesXlsx',
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
+api.flowRequest = (action, input) => call(action, [input]);
+api.scanWarehouseCode = async (code, presentation) => {
+  if (!authEnabled || !/^SENCHE:SQ1:[a-f0-9]{32}$/.test(code)) return api.resolveCode(code);
+  const resolved = await api.flowRequest('qrcode.resolve', {code, mode: presentation ? 'presentation' : 'normal'});
+  if (!resolved.available) return { kind:'blocked', message:resolved.message };
+  return {kind:'sample',sampleId:resolved.sample.id,presentation:Boolean(presentation)};
+};
+api.draftOwner = () => session?.user?.id ? [config.envId, config.functionName, session.user.id].join('/') : '';
 api.getWorkflowDatasetRows = (sampleId) => call('workflow.getDatasetRows', [{ sampleId }]);
 api.getWorkflowRuntime = (sampleId) => call('workflow.getRuntime', [{ sampleId }]);
 api.completeWorkflow = (input) => call('workflow.complete', [input]);

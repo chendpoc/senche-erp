@@ -188,6 +188,15 @@ test(
         { role: 'super_admin', userId: 'system-bootstrap' },
       ]);
       assert.equal(faked.status, 403);
+      await transaction(pool,async tx=>{
+        await tx.query('UPDATE sys_user_role SET role_id=$1 WHERE user_id=$2 AND role_id=$3',['hr_reporting',uid,'internal_buyer']);
+      });
+      assert.equal((await post('getSnapshot',[],cookie)).statusCode,403);
+      const hr = await post('auth.webProfile',[],cookie);
+      assert.equal(hr.statusCode,200,hr.body);
+      assert.deepEqual(JSON.parse(hr.body).data.permissions,['stats:hr:view']);
+      assert.equal((await post('stats.hrMonthlyInbound',[{month:'2026-12'}],cookie)).statusCode,200);
+      assert.equal((await post('getSample',['own'],cookie)).statusCode,403);
       await transaction(pool, (tx) =>
         tx.query("UPDATE sys_mp_allowlist SET active=false,version=version+1 WHERE id='buyer'"),
       );

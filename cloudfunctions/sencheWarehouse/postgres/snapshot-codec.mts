@@ -305,7 +305,7 @@ function decode(rows: Store): Payload {
   }
   state.samples = data('biz_sample').map((r) => {
     const f = r.service_fields;
-    const sample: Fields = { ...object(r.extra_data), id: r.id, code: r.code, name: r.name, status: r.status };
+    const sample: Fields = { ...object(r.extra_data), id: r.id, code: r.code, name: r.name, status: r.warehouse_status ?? r.status };
     for (const [key, column] of Object.entries({
       ownerId: 'owner_id',
       categoryId: 'category_id',
@@ -380,6 +380,7 @@ export async function readCore(tx: TransactionContext, scope?: CoreScope) {
     const fields = Array.from(
       new Set(['id', 'version', 'sort_order', 'service_fields', 'deleted_at', ...columns[table]]),
     );
+    if(table==='biz_sample')fields.push('warehouse_status');
     const sql =
       'SELECT ' +
       fields.join(',') +
