@@ -4,7 +4,7 @@ const OLD_KEY = 'senche.samples.prototype.v1';
 const DRAFT_KEY = 'senche.samples.draft.v1';
 const USERS = [
   { id: 'buyer-lin', name: '林悦', role: 'buyer', department: '家居生活组' },
-  { id: 'buyer-chen', name: '陈嘉', role: 'buyer', department: '食品选品组' },
+  { id: 'buyer-chen', name: '陈嘉', role: 'internalBuyer', department: '食品选品组' },
   { id: 'admin', name: '周宁', role: 'admin', department: '样品间负责人' },
 ];
 // 本地存档与回包都要完整序列化：解析失败时按数据损坏报错，不能静默变成 undefined
@@ -41,9 +41,9 @@ function seedV1() {
   };
 }
 let memory;
-function importV1(old) {
+function importV1(old, freshDemo = false) {
   assert(old && old.version === 1 && Array.isArray(old.samples) && Array.isArray(old.shelves) && Array.isArray(old.logs), '旧数据格式无效，未覆盖原数据');
-  const s = { version: 1.4, sequence: Math.max(Number(old.sequence) || 0, 100), logSequence: Number(old.logSequence) || 0, userId: old.userId, users: USERS.map((u) => ({ ...u, active: true })), shelves: clone(old.shelves), samples: [], types: [], parcels: [], receipts: [], units: [], exceptions: [], logs: clone(old.logs), commands: {} };
+  const s = { version: 1.4, sequence: Math.max(Number(old.sequence) || 0, 100), logSequence: Number(old.logSequence) || 0, userId: old.userId, users: USERS.map((u) => ({ ...u, role: !freshDemo && u.role === 'internalBuyer' ? 'buyer' : u.role, active: true })), shelves: clone(old.shelves), samples: [], types: [], parcels: [], receipts: [], units: [], exceptions: [], logs: clone(old.logs), commands: {} };
   const ids = new Set();
   old.samples.forEach((v) => {
     assert(v && text(v.id) && !ids.has(v.id) && text(v.code) && int(v.quantity) && ['pending', 'transit', 'stored'].includes(v.status) && USERS.some((u) => u.id === v.ownerId) && Array.isArray(v.category), '旧样品数据无效，未覆盖原数据');
@@ -70,13 +70,14 @@ function db() {
       assert(saved.version === 1.4 && ['users', 'samples', 'types', 'parcels', 'receipts', 'units', 'exceptions', 'logs', 'shelves'].every((k) => Array.isArray(saved[k])) && saved.commands, '本地数据格式无效，请保留数据并联系管理员');
       memory = clone(validateState(saved));
     } else {
-      const candidate = importV1(wx.getStorageSync(OLD_KEY) || seedV1());
+      const legacy = wx.getStorageSync(OLD_KEY);
+      const candidate = legacy ? importV1(legacy) : importV1(seedV1(), true);
       validateState(candidate); wx.setStorageSync(STORAGE_KEY, clone(candidate)); memory = candidate;
     }
   }
   return memory;
 }
-const { text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current } = require('../cloudfunctions/sencheWarehouse/warehouse');
+const { text, assert, int, CATEGORIES, createWarehouseApi, canReadSample, validateState, snapshot, parcel, mint, key, current } = require('../cloudfunctions/sencheWarehouse/warehouse');
 const persist = (state) => { wx.setStorageSync(STORAGE_KEY, clone(state)); memory = state; };
 const api = createWarehouseApi(db, persist);
 function localDraftKey(expected) {
@@ -121,10 +122,10 @@ Object.assign(api, {
   queryTracking: async (sampleId) => {
     const state = db(); const user = current(state);
     const sample = state.samples.find((row) => row.id === sampleId);
-    if (!sample || (sample.deleted && user.role !== 'admin')) {
+    if (!canReadSample(sample, user)) {
       throw Object.assign(new Error('样品已归档或不存在'), { code: 'REJECTED' });
     }
-    if (user.role !== 'admin' && (sample.handoverPending || sample.ownerId !== user.id)) {
+    if (user.role !== 'admin' && (sample.handoverPending || sample.ownerId !== user.id || sample.submitterId !== user.id)) {
       throw Object.assign(new Error('仅寄样人或管理员可查询该票物流'), { code: 'REJECTED' });
     }
     if (sample.deliveryMode === 'onsite') throw Object.assign(new Error('现场交样无运单'), { code: 'NO_TRACKING' });
@@ -135,7 +136,7 @@ Object.assign(api, {
   getOrCreateSampleQr: async (sampleId) => {
     const state = db(); const user = current(state);
     const sample = state.samples.find((row) => row.id === sampleId);
-    if (!sample || (sample.deleted && user.role !== 'admin')) throw new Error('样品已归档或不存在');
+    if (!canReadSample(sample, user)) throw new Error('样品已归档或不存在');
     return { payload: 'SENCHE:SQ1:' + localQrToken(sampleId), created: false };
   },
   // 本地原型沿用云端规则：形如新码的输入只按令牌解析，坏码与无权一律查无可见记录，不落回旧编号搜索
@@ -145,12 +146,12 @@ Object.assign(api, {
     if (!/^SENCHE:SQ1:[0-9a-f]{32}$/.test(scanned)) return null;
     const state = db(); const user = current(state);
     const sample = state.samples.find((row) => 'SENCHE:SQ1:' + localQrToken(row.id) === scanned);
-    return sample && (!sample.deleted || user.role === 'admin') ? { kind: 'sample', sampleId: sample.id } : null;
+    return canReadSample(sample, user) ? { kind: 'sample', sampleId: sample.id } : null;
   },
   // 本地原型也下发范围与协议标识：页面在每个建档动作前会确认，缺失时按旧版云函数处理
   getSnapshot: async () => {
     const state = db(); const user = current(state);
-    return { ...snapshot(state), workspace: { id: '0000000000000000', memberId: user.id, accountId: '0'.repeat(64) }, createProtocol: 2, createPaused: false };
+    return { ...snapshot(state), demoPersonas: state.users.filter(person => person.active).map(({ id, name, role }) => ({ id, name, role })), workspace: { id: '0000000000000000', memberId: user.id, accountId: '0'.repeat(64) }, createProtocol: 2, createPaused: false };
   },
   uploadSheet: async (change) => ({ name: change.name, fileId: change.path }),
   switchUser: async (id) => {
@@ -167,7 +168,7 @@ Object.assign(api, {
     catch { throw Object.assign(new Error('无法清理本机草稿'), { code: 'DRAFT_STORAGE' }); }
   },
   // `admin` 不是 warehouse 的导出：这里用同一判定的等价写法，顺手清掉基线条目里记录的 no-undef
-  reset: async () => { const s = db(); assert(current(s).role === 'admin', '仅管理员可操作'); const next = importV1(seedV1()); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
+  reset: async () => { const s = db(); assert(current(s).role === 'admin', '仅管理员可操作'); const next = importV1(seedV1(), true); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
 });
 // 建档写入的回包同样带本轮范围：页面在落地前会核对
 const plainSaveSample = api.saveSample;

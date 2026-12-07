@@ -69,7 +69,7 @@ export function adminHttp(base: string, invoke: Invoke, directory = __dirname) {
     }
     if (!input || typeof input.action !== 'string' || !Array.isArray(input.args))
       return reply(400, { ok: false });
-    const login = input.action === 'webDemoLogin' || input.action === 'webLogin';
+    const login = input.action === 'webLogin';
     const token =
       login
         ? input.args[0]

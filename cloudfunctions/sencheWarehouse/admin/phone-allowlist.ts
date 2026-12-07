@@ -2,6 +2,7 @@ const { randomBytes } = require('node:crypto');
 const { phoneLookupKey, revokePhoneConsent } = require('../membership');
 
 type PhoneEntry = {
+  role?: 'buyer' | 'internalBuyer';
   id: string;
   name: string;
   maskedPhone: string;
@@ -21,8 +22,8 @@ type PhoneWarehouse = {
   state: { logSequence: number; logs: Record<string, unknown>[] };
 };
 
-function publicEntry({ id, name, maskedPhone, active, createdAt, updatedAt }: PhoneEntry) {
-  return { id, name, maskedPhone, active, createdAt, updatedAt };
+function publicEntry({ role = 'buyer', id, name, maskedPhone, active, createdAt, updatedAt }: PhoneEntry) {
+  return { id, role, name, maskedPhone, active, createdAt, updatedAt };
 }
 
 function listPhoneAllowlist(data: PhoneWarehouse) {
@@ -41,10 +42,11 @@ function auditChange(data: PhoneWarehouse, entry: PhoneEntry, actor: PhoneActor,
   });
 }
 
-function grantPhoneAccess(data: PhoneWarehouse, phone: unknown, secret: string, actor: PhoneActor, rawName: unknown = '') {
+function grantPhoneAccess(data: PhoneWarehouse, phone: unknown, secret: string, actor: PhoneActor, rawName: unknown = '', role: unknown = 'buyer') {
   // Only the lookup key and a masked display value survive the request.
   const key: string = phoneLookupKey(phone, secret);
   if (typeof phone !== 'string' || typeof rawName !== 'string') throw new Error('请输入有效的手机号和姓名');
+  if (role !== 'buyer' && role !== 'internalBuyer') throw new Error('请选择有效买手岗位');
   const name = rawName.trim();
   if (name.length > 32 || /[\u0000-\u001f\u007f]|1[3-9]\d{9}/.test(name)) throw new Error('姓名最多 32 字，请勿填写手机号');
   const people = data.people ||= {};
@@ -56,6 +58,7 @@ function grantPhoneAccess(data: PhoneWarehouse, phone: unknown, secret: string, 
     id: randomBytes(12).toString('hex'), name, active: false,
     maskedPhone: phone.slice(0, 3) + '****' + phone.slice(-4), createdAt: now, updatedAt: now,
   };
+  entry.role = role;
   entry.active = true;
   entry.updatedAt = now;
   if (name) entry.name = name;

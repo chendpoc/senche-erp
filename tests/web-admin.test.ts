@@ -35,21 +35,17 @@ async function setup() {
   };
   return { ...f, call, login };
 }
-test('failed administrator exchange keeps demo session, successful exchange unlocks privileged routes', async () => {
+test('shared passwords and retired buyer sessions grant no warehouse access', async () => {
   const f = await setup();
-  const demo = await f.call('webDemoLogin', [f.password]);
-  const cookie = demo.headers['Set-Cookie'].split(';')[0];
-  const failed = await f.call('webLogin', ['invalid'], cookie);
-  assert.equal(failed.statusCode, 401);
-  assert.equal(failed.headers['Set-Cookie'], undefined);
-  assert.equal((await f.call('getSnapshot', [], cookie)).result.data.user.role, 'buyer');
-  assert.equal((await f.call('listPhoneAllowlist', [], cookie)).statusCode, 403);
-  const grant = await f.native('issueWebLogin');
-  const exchange = await f.call('webLogin', [grant.data.token], cookie);
-  assert.equal(exchange.statusCode, 200);
-  const admin = exchange.headers['Set-Cookie'].split(';')[0];
+  const retired = f.seedRetiredSession();
+  const password = await f.call('webDemoLogin', ['previously-configured-password']);
+  assert.equal(password.statusCode, 401);
+  assert.doesNotMatch(password.headers['Set-Cookie'] || '', /senche_admin=[a-f0-9]{64}/);
+  for (const action of ['getSnapshot', 'saveSample', 'previewSampleExport', 'getMembershipAdmin']) {
+    assert.equal((await f.call(action, [], retired)).statusCode, 401, action);
+  }
+  const admin = await f.login();
   assert.equal((await f.call('listPhoneAllowlist', [], admin)).statusCode, 200);
-  assert.equal((await f.call('previewSampleExport', [{scope:'all'}], admin)).statusCode, 200);
 });
 test('web login, whitelist and revocation share native WeChat membership', async () => {
   const f = await setup(),
@@ -97,10 +93,11 @@ test('web login, whitelist and revocation share native WeChat membership', async
   await w('setMemberActive', [member.data.id, true, 'buyer']);
   assert.equal((await f.native('issueWebLogin', [], second)).ok, false);
   assert.equal((await f.call('getSnapshot', [], secondCookie)).statusCode, 401);
-  await w('grantPhoneAccess', ['13800003000', '采购']);
+  const internal = await w('grantPhoneAccess', ['13800003000', '采购', 'internalBuyer']);
+  assert.equal(internal.data.role, 'internalBuyer');
   const buyerId = 'fixture-buyer-openid-0000003';
   assert.equal((await f.native('loginPhone', ['buyer'], buyerId)).ok, true);
-  assert.equal((await f.native('getSnapshot', [], buyerId)).data.user.role, 'buyer');
+  assert.equal((await f.native('getSnapshot', [], buyerId)).data.user.role, 'internalBuyer');
   assert.equal((await f.native('issueWebLogin', [], buyerId)).ok, false);
   await w('webLogout');
   assert.equal((await w('getSnapshot')).ok, false);
@@ -162,92 +159,14 @@ test('expired grants fail closed for both exchange and subsequent API calls', as
   assert.equal((await f.call('createInvite', [], cookie)).statusCode, 401);
 });
 
-test('demo password opens separate buyer sessions, writes own samples, and cannot reach privileged operations', async () => {
-  const f = await setup();
-  assert.equal((await f.call('webDemoLogin', ['incorrect'])).statusCode, 401);
-  const enter = async () => {
-    const r = await f.call('webDemoLogin', [f.password]);
-    assert.equal(r.statusCode, 200, r.body);
-    assert.deepEqual(r.result, { ok: true });
-    return r.headers['Set-Cookie'].split(';')[0];
-  };
-  const first = await enter(),
-    second = await enter();
-  const w = async (action: string, args: unknown[] = [], rev?: number) =>
-    (await f.call(action, args, second, rev)).result;
-  const s = (await w('getSnapshot')).data;
-  assert.equal(s.user.name, '网页演示');
-  assert.equal(s.user.role, 'buyer');
-  assert.equal(s.users, undefined);
-  assert.equal(s.memberDirectory, undefined);
-  const roster = (await w('getSnapshot', [{ memberDirectory: true }])).data.memberDirectory;
-  assert.deepEqual(roster, [{ name: '演示管理员', role: 'admin', active: true }]);
-  const category = s.categoryNodes.at(-1);
-  const fields = {
-    name: '演示杯',
-    supplier: '合成厂',
-    spec: '500ml',
-    categoryId: category.id,
-    category: category.path,
-    quantity: 1,
-    carrier: '测试',
-    trackingNo: 'FIXTURE',
-    images: [],
-  };
-  const write = [fields, '', 'shared-web-test-0001', { intent: 'createNew', scope: s.workspace }];
-  const result = await w('saveSample', write);
-  assert.equal(result.ok, true, result.message);
-  const detail = (await w('getSample', [result.data.id])).data;
-  assert.equal(detail.sample.ownerId, s.user.id);
-  assert.equal((await w('saveSample', [{ name: '更新杯' }, result.data.id], detail.revision)).ok, true);
-  for (const action of [
-    'listPhoneAllowlist',
-    'grantPhoneAccess',
-    'revokePhoneAccess',
-    'getMembershipAdmin',
-    'previewSampleExport',
-    'exportSamplesXlsx',
-    'deleteSample',
-  ]) {
-    assert.equal((await f.call(action, [], second)).statusCode, 403, action);
-  }
-  const adminCookie = await f.login();
-  const admin = (await f.call('getSnapshot', [], adminCookie)).result.data;
-  const other = (
-    await f.call(
-      'saveSample',
-      [
-        { ...fields, name: '管理员样品' },
-        '',
-        'admin-sample-test-0001',
-        { intent: 'createNew', scope: admin.workspace },
-      ],
-      adminCookie,
-    )
-  ).result;
-  assert.equal(other.ok, true, other.message);
-  const latest = (await w('getSnapshot')).data;
-  assert.equal((await w('saveSample', [{ name: '越权' }, other.data.id], latest.revision)).ok, false);
-  await f.call('webLogout', [], first);
-  assert.equal((await f.call('getSnapshot', [], first)).statusCode, 401);
-  assert.equal((await w('getSnapshot')).ok, true);
-  assert.equal((await f.call('setMemberActive', [s.user.id, false], adminCookie)).statusCode, 200);
-  assert.equal((await f.call('setMemberActive', [s.user.id, true, 'buyer'], adminCookie)).statusCode, 200);
-  assert.equal((await f.call('getSnapshot', [], second)).statusCode, 401);
-  const afterRestore = await enter();
-  await f.disableDemo();
-  assert.equal((await f.call('getSnapshot', [], afterRestore)).statusCode, 401);
-  assert.equal((await f.call('getSnapshot', [], adminCookie)).statusCode, 200);
-});
 test('web storage maintenance shares native state and rejects stale or demo writes', async () => {
   const f = await setup();
   const cookie = await f.login();
-  const demo = await f.call('webDemoLogin', [f.password]);
-  const demoCookie = demo.headers['Set-Cookie'].split(';')[0];
+  const demoCookie = f.seedRetiredSession();
   for (const [action, field] of [['maintainShelf', 'shelves'], ['maintainCategory', 'categoryNodes']]) {
     const command = [{ operation: 'add', parentId: '', name: '网页测试' }];
     const { revision } = (await f.call('getSnapshot', [], cookie)).result.data;
-    assert.equal((await f.call(action, command, demoCookie, revision)).statusCode, 403);
+    assert.equal((await f.call(action, command, demoCookie, revision)).statusCode, 401);
     const write = await f.call(action, command, cookie, revision);
     assert.equal(write.result.ok, true, write.result.message);
     assert.equal((await f.call(action, command, cookie, revision)).statusCode, 409);

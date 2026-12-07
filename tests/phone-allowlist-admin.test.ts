@@ -66,3 +66,33 @@ test('invalid phone, name or record ID cannot update the warehouse', () => {
   assert.throws(() => revokePhoneAccess(doc, '0'.repeat(24), adminActor));
   assert.equal(JSON.stringify(doc), before);
 });
+
+test('an internal-buyer grant takes effect only after fresh verified binding', () => {
+  const { admitPhone } = require('../cloudfunctions/sencheWarehouse/membership');
+  const { emptyWarehouse } = require('../cloudfunctions/sencheWarehouse/handler');
+  const doc = emptyWarehouse('test-admin-identity-00000001', '管理员');
+  const identity = 'f'.repeat(64);
+  const key = phoneLookupKey(cell, adminSecret);
+  grantPhoneAccess(doc, cell, adminSecret, adminActor, '采购', 'buyer');
+  assert.equal(admitPhone(doc, identity, null, key).ok, true);
+  const member = doc.state.users.find((user: { id: string }) => user.id === doc.members[identity]);
+  assert.equal(member.role, 'buyer');
+  const existing = grantPhoneAccess(doc, cell, adminSecret, adminActor, '采购', 'internalBuyer');
+  assert.equal(existing.changed, false);
+  assert.equal(member.role, 'buyer');
+  revokePhoneAccess(doc, existing.entry.id, adminActor);
+  grantPhoneAccess(doc, cell, adminSecret, adminActor, '采购', 'internalBuyer');
+  assert.ok(phoneAdmission(doc, identity, member));
+  assert.equal(member.role, 'buyer');
+  assert.equal(admitPhone(doc, identity, member, key).ok, true);
+  assert.equal(member.role, 'internalBuyer');
+  assert.equal(phoneAdmission(doc, identity, member), null);
+  delete doc.people.phoneAllowlist[key].role;
+  assert.equal(phoneAdmission(doc, identity, member)?.code, 'PHONE_REQUIRED');
+  assert.equal(admitPhone(doc, identity, member, key).ok, true);
+  assert.equal(member.role, 'buyer');
+  member.role = 'admin';
+  assert.equal(admitPhone(doc, identity, member, key).ok, true);
+  assert.equal(member.role, 'admin');
+  assert.throws(() => grantPhoneAccess(doc, cell, adminSecret, adminActor, '', 'admin'));
+});

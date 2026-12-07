@@ -5,12 +5,13 @@ const defaults = () => ({ deliveryMode: 'courier', typeId: '', name: '', brand: 
 const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, isAdmissionDenied } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
+const isBuyer = user => user?.role === 'buyer' || user?.role === 'internalBuyer';
 function canReplay(slot, user) {
   if (maySeePrivate(user)) return true;
   const { cost, contact, sheetChange } = slot.fields;
   if ([cost, contact].some(value => value != null && value !== '')) return false;
   if (!sheetChange) return true;
-  return user?.role === 'buyer' && slot.submittedAsBuyer === true && sheetChange.op === 'replace' &&
+  return isBuyer(user) && slot.submittedAsBuyer === true && sheetChange.op === 'replace' &&
     sheetChange.visibility === 'admin' && Boolean(sheetChange.fileId && sheetChange.ticket);
 }
 function renderPending(slot) {
@@ -437,7 +438,7 @@ async function send(page, fields) {
     if (blocked) { pageError(page, blocked); return; }
     if (typeof api.savePendingCreate === 'function') {
       // 同步落盘再发：槽里写的已经是「已发出、结果未知」；写盘失败直接抛出，没有本机原号就不发送
-      const stored = api.savePendingCreate({ draftTypeId: page.data.draftTypeId, workspace: page.data.workspace, requestId, intent, review, fields, submittedAsBuyer: currentUser?.role === 'buyer' });
+      const stored = api.savePendingCreate({ draftTypeId: page.data.draftTypeId, workspace: page.data.workspace, requestId, intent, review, fields, submittedAsBuyer: isBuyer(currentUser) });
       page.setData({ pending: renderPending(stored) });
     }
     // 落盘之后再捕获本轮：回包消费与清槽都绑到这条原号

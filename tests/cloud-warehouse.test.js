@@ -211,6 +211,35 @@ test('demo keeps uploaded and previously stored image references inside the auth
   assert.equal((await invoke('saveSample', { ...fields, images: [outside, good] }, created.data.id)).code, 'REJECTED');
 });
 
+test('presentation detail checks sample scope before signing only explicitly tagged sample photos', async () => {
+  const filePrefix = 'cloud://isolated-test-env.bucket/';
+  const image = n => filePrefix + 'senche-warehouse/' + 'a'.repeat(64) + '/' + String(n).padStart(36, '0') + '.jpg';
+  const batches = [];
+  const h = harness({ filePrefix, async temporaryUrls(ids) {
+    batches.push(ids);
+    return ids.map((file) => 'https://example.test/' + file.slice(-5));
+  } });
+  await h.run(admin, 'addUser', { name: '外部买手', role: 'buyer', openId: buyer });
+  const sample = await create(h, admin, { ...fields, brand: '品牌', sellingPoints: '卖点' }, 'presentation-card-0001');
+  h.patch(({ state }) => Object.assign(state.samples[0], {
+    images: [image(1), image(2), image(3)], imageKinds: ['物流面单', '样品实拍'],
+  }));
+  await h.run(admin, 'setPresentationMode', true);
+  const option = { view: 'detailPage' };
+  assert.equal(await h.run(buyer, 'getSample', sample.id, option), null);
+  assert.deepEqual(batches, []);
+  const card = await h.run(admin, 'getSample', sample.id, option);
+  assert.deepEqual(card, { presentationMode: true, sample: {
+    name: fields.name, code: sample.code, spec: fields.spec, brand: '品牌', category: fields.category,
+    sellingPoints: '卖点', imageKinds: ['样品实拍'], imageUrls: ['https://example.test/2.jpg'],
+  } });
+  assert.deepEqual(batches, [[image(2)]]);
+  assert.ok((await h.run(admin, 'getSample', sample.id)).detailScope);
+  await h.run(admin, 'setPresentationMode', false);
+  assert.ok((await h.run(admin, 'getSample', sample.id, option)).detailScope);
+  assert.deepEqual(batches.slice(1), [[image(1), image(2), image(3)], [image(1), image(2), image(3)]]);
+});
+
 test('library signs only visible first images in bounded batches and preserves rows after a failed batch', async () => {
   const filePrefix = 'cloud://isolated-test-env.bucket/';
   const root = filePrefix + 'senche-warehouse/';
@@ -223,7 +252,7 @@ test('library signs only visible first images in bounded batches and preserves r
     return ids.map(() => 'https://example.test/valid');
   } });
   await h.run(admin, 'getSnapshot');
-  await h.run(admin, 'addUser', { name: '买手', role: 'buyer', openId: buyer });
+  await h.run(admin, 'addUser', { name: '买手', role: 'internalBuyer', openId: buyer });
   await create(h, admin, fields, 'thumbnail-sample-0001');
   h.patch(({ state }) => {
     const base = state.samples[0];
@@ -272,7 +301,7 @@ test('demo direct photos require a live grant and a sealed ID bound to the same 
   const id = 'create-direct-001';
   const otherId = 'create-direct-002';
   const grant = (await invoke(admin, 'reserveSamplePhoto', id, '', scope)).data;
-  assert.equal((await invoke(unknown, 'reserveSamplePhoto', id, '', scope)).code, 'MEMBERSHIP');
+  assert.equal((await invoke(unknown, 'reserveSamplePhoto', id, '', scope)).code, 'PHONE_REQUIRED');
   assert.equal((await invoke(buyer, 'finalizeSamplePhoto', id, '', scope, grant.fileId)).code, 'SCOPE');
   assert.equal((await invoke(buyer, 'finalizeSamplePhoto', id, '', other, grant.fileId)).code, 'IMAGE');
   assert.equal((await invoke(admin, 'finalizeSamplePhoto', otherId, '', scope, grant.fileId)).code, 'IMAGE');
@@ -391,9 +420,9 @@ test('operation metadata is stripped from every read outlet', async () => {
   assert.equal(stored.commandBy, snapshot.user.id);
 });
 
-test('buyer view keeps the note blanking and drops the operation fields', async () => {
+test('internal buyer view keeps the note blanking and drops the operation fields', async () => {
   const { h, sample } = await seed(2);
-  await h.run(admin, 'addUser', { name: '另一买手', role: 'buyer', openId: buyer2 });
+  await h.run(admin, 'addUser', { name: '另一买手', role: 'internalBuyer', openId: buyer2 });
   await h.run(admin, 'receiveSamples', [{ id: sample.id, quantity: 2, shelfId: 'shelf-a', note: '外箱破损' }], C('buyer'));
   const other = (await h.run(buyer2, 'getSample', sample.id)).sample;
   assert.deepEqual(other.receipts, []);
@@ -645,6 +674,32 @@ test('pending legacy applications still support administrator approval and duty 
   const reassigned = (await h.run(admin, 'getSample', shipment.id)).sample;
   assert.equal(reassigned.ownerId, 'admin');
   assert.equal(reassigned.submitterId, snapshot.user.id);
+});
+
+test('an assigned internal buyer ships without editing the original submission and external buyers cannot take unclaimed parcels', async () => {
+  const h = harness();
+  const submitting = await h.run(admin, 'addUser', { name: '提交人', role: 'buyer', openId: buyer });
+  const receiver = await h.run(admin, 'addUser', { name: '交接人', role: 'internalBuyer', openId: buyer2 });
+  const foreign = await create(h, buyer, fields, 'create-handover-0001');
+  const exception = { carrier: '顺丰速运', trackingNo: 'unclaimed-test', note: '待核对', assigneeId: submitting.id };
+  assert.equal((await h.raw(admin, 'openUnclaimedParcel', [exception])).code, 'REJECTED');
+  const accepted = await h.run(admin, 'openUnclaimedParcel', { ...exception, assigneeId: receiver.id });
+  await h.run(buyer2, 'addExceptionNote', accepted.exception.id, '受理');
+  const peer = (await h.run(buyer2, 'getSample', foreign.id)).sample;
+  assert.equal(peer.canShip, false);
+  assert.equal((await h.raw(buyer2, 'shipSample', [foreign.id])).code, 'REJECTED');
+  await h.run(admin, 'setMemberActive', submitting.id, false);
+  await h.run(admin, 'assignMemberDuty', 'sample', foreign.id, receiver.id);
+  const snapshot = await h.run(buyer2, 'getSnapshot');
+  assert.equal(snapshot.demoPersonas, undefined);
+  assert.deepEqual(snapshot.users.map(member => member.id), [receiver.id]);
+  assert.ok(snapshot.tasks.some(task => task.sampleId === foreign.id && task.assigneeId === receiver.id));
+  const sample = (await h.run(buyer2, 'getSample', foreign.id)).sample;
+  assert.equal(sample.canShip, true);
+  assert.equal(sample.canEdit, false);
+  assert.equal(sample.trackingNo, fields.trackingNo);
+  assert.equal((await h.raw(buyer2, 'saveSample', [{ name: '普通改名' }, foreign.id])).code, 'REJECTED');
+  assert.equal((await h.run(buyer2, 'shipSample', foreign.id)).status, 'transit');
 });
 
 test('late arrivals preserve original close, quarantine excess, and correct only the selected physical unit', async () => {
@@ -1064,7 +1119,7 @@ test('pausing sensitive viewing masks existing grants, never grants buyers, and 
 
 test('sample progress notes are scoped, retry-safe, retained on archive and only visible in authorized history', async () => {
   const { h, sample } = await seed(2);
-  await h.run(admin, 'addUser', { name: '同事', role: 'buyer', openId: buyer2 });
+  await h.run(admin, 'addUser', { name: '同事', role: 'internalBuyer', openId: buyer2 });
   const get = who => h.run(who, 'getSample', sample.id);
   const scope = (await get(buyer)).detailScope;
   const key = 'detail-progress-20261125';
@@ -1124,71 +1179,46 @@ test('shelf names and QR references stay stable across maintenance, archived sto
   assert.ok(!(await h.run(admin, 'getSample', sample.id)).shelves.some(shelf => shelf.id === row.id));
 });
 
-test('existing demo members keep their roles and fresh visitors enter as buyers; website admin still needs proof', async () => {
-  let exchanges = 0;
-  const h = harness({ demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
-    legacyEnrollment: false, target: () => release, getPhoneNumber: async () => { exchanges++; } });
-  const invoke = (OPENID, action, args = []) => h.invoke(demoEvent(action, args), { ...demoContext, OPENID });
-  h.patch(data => {
-    delete data.people;
-    const id = 'registered-buyer';
-    data.members[require('node:crypto').createHash('sha256').update(buyer).digest('hex')] = id;
-    data.state.users.push({ id, name: '买手', active: true, role: 'buyer' });
-  });
-  for (const [account, role] of [[admin, 'admin'], [buyer, 'buyer']]) {
-    assert.equal((await invoke(account, 'getSnapshot')).data.user.role, role);
-    assert.deepEqual((await invoke(account, 'joinStatus')).data, { status: 'active', phoneVerified: false });
-  }
-  assert.equal((await invoke(admin, 'getMembershipAdmin')).data.webPhoneRequired, true);
-  assert.equal((await invoke(admin, 'issueWebLogin')).code, 'WEB_SESSION');
-  assert.equal((await invoke(unknown, 'loginPhone', ['ticket'])).code, 'MEMBERSHIP');
-  const newcomer = (await invoke(unknown, 'getSnapshot')).data.user;
-  assert.equal(newcomer.role, 'buyer');
-  assert.notEqual(newcomer.id, 'registered-buyer');
-  assert.deepEqual((await invoke(unknown, 'joinStatus')).data, { status: 'active', phoneVerified: false });
-  assert.equal((await invoke(unknown, 'getMembershipAdmin')).ok, false);
-  assert.equal((await invoke(unknown, 'previewSampleExport')).code, 'EXPORT_ACCESS');
-  assert.equal(exchanges, 0);
-  h.patch(data => { data.state.users.find(u => u.id === 'registered-buyer').active = false; });
-  assert.equal((await invoke(buyer, 'getSample', ['sample-137'])).code, 'MEMBERSHIP');
-});
-
-test('concurrent demo entries persist one buyer and audit per WeChat identity and respect explicit deactivation', async () => {
-  const options = { demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
-    legacyEnrollment: false, target: () => release };
-  const h = harness({ ...options, gated: true });
-  const call = (store, OPENID, action, ...args) => store.invoke(demoEvent(action, args), { ...demoContext, OPENID });
-  const gate = h.gate();
-  const first = call(h, unknown, 'getSnapshot');
-  await gate.reached.promise;
-  const concurrent = await call(h, unknown, 'getSnapshot');
-  gate.release.resolve();
-  const { user } = (await first).data;
-  assert.equal(user.id, concurrent.data.user.id);
-  assert.equal(h.doc().revision, 1);
-  const before = JSON.parse(h.doc().payload);
-  assert.equal(before.state.logs.filter(e => e.action === '微信进入演示仓' && e.actorId === user.id).length, 1);
-  assert.ok(!before.people.phones[user.id]);
-  assert.equal((await call(h, buyer2, 'resolveCode', 'senche://shelf/shelf-a')).ok, true);
-  const secondBuyer = (await call(h, buyer2, 'getSnapshot')).data.user;
-  assert.notEqual(secondBuyer.id, user.id);
-  assert.equal(h.doc().revision, 2);
-  await call(h, admin, 'setMemberActive', secondBuyer.id, false);
-  assert.equal((await call(h, buyer2, 'getSnapshot')).code, 'MEMBERSHIP');
-
-  assert.equal((await call(h, unknown, 'getSnapshot')).data.user.id, user.id);
-});
-
-test('first entry by sample detail opens the original record, and failed enrollment returns no data', async () => {
-  const { h: existing, sample } = await seed();
+test('dedicated demo rejects unlisted native entries, including simultaneous QR and list requests', async () => {
   const h = harness({ demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
     legacyEnrollment: false, target: () => release });
-  h.patch(data => Object.assign(data, JSON.parse(existing.doc().payload)));
-  const detail = () => h.invoke(demoEvent('getSample', [sample.id]), { ...demoContext, OPENID: unknown });
-  h.control.failCommit = true;
-  assert.equal((await detail()).code, 'CONFLICT');
-  assert.equal(h.doc().revision, 0);
-  h.control.failCommit = false;
-  assert.equal((await detail()).data.sample.id, sample.id);
-  assert.equal(h.doc().revision, 1);
+  const invoke = (OPENID, action, ...args) => h.invoke(demoEvent(action, args), { ...demoContext, OPENID });
+  const before = h.doc();
+  const replies = await Promise.all([invoke(unknown, 'getSnapshot'), invoke(unknown, 'getSample', 'sample-1'),
+    invoke(buyer2, 'resolveCode', 'senche://shelf/shelf-a')]);
+  for (const result of replies) assert.equal(result.code, 'PHONE_REQUIRED');
+  assert.deepEqual((await invoke(unknown, 'joinStatus')).data, { status: 'phoneRequired', phoneVerified: false });
+  assert.deepEqual(h.doc(), before);
+  assert.equal((await invoke(admin, 'getSnapshot')).data.user.role, 'admin');
+  h.patch(data => { delete data.people; });
+  assert.equal((await invoke(admin, 'getSnapshot')).code, 'PHONE_REQUIRED');
+  assert.equal((await invoke(admin, 'issueWebLogin')).code, 'WEB_SESSION');
+});
+
+test('warehouse admission and immutable submitter scope cover direct detail, QR, shelf units, counts and contacts', async () => {
+  const { h, sample } = await seed(2);
+  await h.run(admin, 'addUser', { name: '外部买手', role: 'buyer', openId: buyer2 });
+  const staffOpenId = 'openid-internal-000000000000';
+  await h.run(admin, 'addUser', { name: '内部买手', role: 'internalBuyer', openId: staffOpenId });
+  await h.run(admin, 'receiveSamples', [{ id: sample.id, quantity: 2, shelfId: 'shelf-a' }], C('access'));
+  const qr = await h.run(admin, 'getOrCreateSampleQr', sample.id);
+  const staff = await h.run(staffOpenId, 'getSample', sample.id);
+  assert.equal(staff.sample.canEdit, false);
+  assert.equal(staff.presentationMode, false);
+  const other = await h.run(buyer2, 'getSnapshot');
+  h.patch(data => { data.state.samples[0].ownerId = other.user.id; });
+  const restricted = await h.run(buyer2, 'getSnapshot', { thumbnails: true });
+  assert.deepEqual(restricted.samples, []);
+  for (const key of ['logs', 'tasks', 'parcels', 'unclaimedExceptions']) assert.deepEqual(restricted[key], []);
+  assert.equal((await h.run(buyer2, 'getCreateRequestResult', 'create-receipt-0001')).status, 'pending');
+  assert.equal((await h.run(buyer, 'getCreateRequestResult', 'create-receipt-0001')).canOpen, true);
+  assert.deepEqual(restricted.users.map(u => u.id), [other.user.id]);
+  assert.equal(restricted.counts.stock, 0);
+  assert.equal(restricted.shelves.find(s => s.id === 'shelf-a').stockQuantity, 0);
+  for (const code of [sample.id, qr.payload, staff.sample.units[0].code]) assert.equal(await h.run(buyer2, 'resolveCode', code), null);
+  assert.equal(await h.run(buyer2, 'getSample', sample.id), null);
+  assert.equal((await h.raw(buyer2, 'saveSample', [fields, sample.id])).ok, false);
+  assert.equal((await h.run(buyer, 'getSample', sample.id)).sample.id, sample.id);
+  assert.equal((await h.raw(staffOpenId, 'saveSample', [fields, sample.id])).ok, false);
+  assert.ok((await create(h, staffOpenId, fields, 'internal-create-001')).id);
 });

@@ -1,6 +1,6 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
-const { mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, stripSensitiveResult, onsiteOperationId, onsitePhase } = require('./warehouse');
-const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone, enrollDemoBuyer } = require('./membership');
+const { canReadSample, mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, stripSensitiveResult, onsiteOperationId, onsitePhase } = require('./warehouse');
+const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
 const { handleOnsite, bindOnsite, boundCreateResult } = require('./onsite-runtime.ts');
 
@@ -131,7 +131,7 @@ function sampleQrSampleId(data, payload) {
 // 详情、发码与扫码共用同一条档案可见规则：归档只有管理员还能打开
 const sampleOpen = (data, sampleId, member) => {
   const sample = data.state.samples.find((entry) => entry.id === sampleId);
-  return sample && (!sample.deleted || member.role === 'admin') ? sample : null;
+  return canReadSample(sample, member) ? sample : null;
 };
 
 // 本轮确认的范围：工作区、成员与已验证账号三项都要匹配，缺项或坏形状都按不匹配处理
@@ -171,7 +171,7 @@ function storedEntry(store, key) {
 function sampleOpenable(data, userId, id) {
   const sample = data.state.samples.find((entry) => entry.id === id);
   const user = data.state.users.find((entry) => entry.id === userId);
-  return Boolean(sample && user && (!sample.deleted || user.role === 'admin'));
+  return canReadSample(sample, user);
 }
 
 // 只读查询与封存共用同一判定：终态优先，残缺条目报无法核实而不是当成未提交
@@ -245,14 +245,15 @@ function createCandidates(state, fields, viewer) {
   if (!name) return [];
   const selection = selectedCategory(categoryCatalog(state), fields);
   const category = selection ? selection.path.join(' / ') : (Array.isArray(fields.category) ? fields.category.join(' / ') : '');
+  const visibleIds = new Set(state.samples.filter(sample => canReadSample(sample, viewer)).map(sample => sample.id));
   return state.types
     // 只列有共享依据的档案：因历史寄样获得的查阅资格不能变成他人的新选资格
     .filter((type) => typeShared(state, type, viewer) && flatName(type.name) === name)
     .map((type) => ({
       id: type.id, name: type.name, code: type.code, spec: type.spec || '',
-      category: typeCategory(state, type), archived: Boolean(type.archived),
+      category: typeCategory(state, type, viewer), archived: Boolean(type.archived),
       selectable: typeSelectable(state, type, viewer),
-      availableQuantity: state.units.filter((unit) => unit.typeId === type.id && unit.status === 'stored').length,
+      availableQuantity: state.units.filter((unit) => visibleIds.has(unit.sampleId) && unit.typeId === type.id && unit.status === 'stored').length,
     }))
     .filter((row) => !row.category || !category || row.category === category)
     .sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
@@ -449,23 +450,16 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
   // 物流查询的判定：鉴权、可见范围、运单与票标识。出站前判定一次，回包前再用最新文档判定一次，
   // 两处共用同一份规则，避免「前置通过、回包时已失权」这类时序各写一套。
   const dedicatedDemo = demoRelease?.functionName === 'sencheWarehouseDemo';
-  function nativeAdmission(data, identity, member) {
-    if (!dedicatedDemo) return phoneAdmission(data, identity, member);
-    if (member?.active === true && data.members[identity] === member.id &&
-      (member.role === 'admin' || member.role === 'buyer')) return null;
-    return { ok: false, code: 'MEMBERSHIP', message: '此微信尚未登记为启用的演示仓成员，请联系仓库管理员。' };
-  }
-
   function trackingTarget(data, identity, sampleId) {
     const userId = data.members[identity];
     const member = data.state.users.find((entry) => entry.id === userId);
-    const denied = nativeAdmission(data, identity, member);
+    const denied = phoneAdmission(data, identity, member);
     if (denied) return { error: denied };
     // 与详情页同一可见规则：归档件只有管理员还能打开，不存在与无权同一文案
     const sample = sampleOpen(data, sampleId, member);
     if (!sample) return { error: { ok: false, code: 'REJECTED', message: '样品已归档或不存在' } };
     // 寄样物流沿用详情页「寄样物流」标签的判定：只有管理员与寄样人自己看得到运单
-    const visible = member.role === 'admin' || (!sample.handoverPending && sample.ownerId === member.id);
+    const visible = member.role === 'admin' || (!sample.handoverPending && sample.ownerId === member.id && sample.submitterId === member.id);
     if (!visible) return { error: { ok: false, code: 'REJECTED', message: '仅寄样人或管理员可查询该票物流' } };
     const carrier = flatText(sample.carrier);
     const trackingNo = flatText(sample.trackingNo).replace(/\s/g, '').toUpperCase();
@@ -493,11 +487,9 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     }
     const { action, args = [] } = event || {};
     const webEnabled = (env.SENCHE_ADMIN_URL ?? (demoRelease?.functionName === 'sencheWarehouseDemo' ? ADMIN_URL : '')) === ADMIN_URL;
-    const demoLogin = web && action === 'webDemoLogin';
-    const loginDenied = () => ({ ok: false, code: 'WEB_PASSWORD', message: '演示密码不正确或演示登录已关闭' });
-    if (demoLogin && (!web.demoPassword || typeof web.credential !== 'string' || !web.credential.length || web.credential.length > 128)) return loginDenied();
+    if (web && action === 'webDemoLogin') return webDenied();
     if (web && (!webEnabled || !WEB_ACTIONS.has(action) || !Array.isArray(args) ||
-        (!demoLogin && (typeof web.credential !== 'string' || !/^[a-f0-9]{32,64}$/.test(web.credential))))) return webDenied();
+        typeof web.credential !== 'string' || !/^[a-f0-9]{32,64}$/.test(web.credential))) return webDenied();
     if (demoRelease) {
       const actual = target(context);
       if (!validStorage || event?.sourceSha !== demoRelease.sourceSha ||
@@ -514,7 +506,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
     const stagingPhoto = action === PHOTO_RESERVE || action === PHOTO_FINALIZE;
     if ((!READS.has(action) && !WRITES.has(action) && !readActions.has(action) && !writeActions.has(action) && !WORKFLOW_ACTIONS.has(action)
       && !ONSITE_ACTIONS.has(action) && !(web && ONSITE_MANAGEMENT.has(action))
-      && !(web && (demoLogin || ['webLogin', 'webLogout'].includes(action) || PHONE_ADMIN_ACTIONS.has(action))) && !(webEnabled && action === 'issueWebLogin' && !web)
+      && !(web && (['webLogin', 'webLogout'].includes(action) || PHONE_ADMIN_ACTIONS.has(action))) && !(webEnabled && action === 'issueWebLogin' && !web)
       && action !== 'uploadImage' && action !== 'uploadSampleSheet' && !stagingPhoto) || !Array.isArray(args)) {
       return { ok: false, code: 'ACTION', message: '不支持此操作' };
     }
@@ -545,44 +537,22 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
         const webKey = web && memberKey(web.credential);
         const grant = web && data.webAccess?.[webKey];
-        const demoSession = grant?.kind === 'demo';
-        const demo = demoLogin || demoSession;
-        const verifier = data.webDemoVerifier;
-        if (demo && (!web.demoPassword || typeof verifier !== 'string')) return loginDenied();
-        if (demoLogin && !await web.demoPassword.matches(web.credential, verifier)) return loginDenied();
-        if (demoSession && (grant.expires <= Date.now() || grant.version !== memberKey(verifier) || !web.demoPassword.actions.has(action))) {
-          return grant.expires <= Date.now() || grant.version !== memberKey(verifier) ? webDenied() :
-            { ok: false, code: 'WEB_ROLE', message: '此操作需要微信管理员登录' };
-        }
-        if (web && !demo && (!grant || grant.expires <= Date.now() || grant.kind !== (action === 'webLogin' ? 'code' : 'session'))) return webDenied();
-        const identity = demo ? memberKey('web-demo/' + workspaceId) : web ? grant.identity : nativeIdentity;
-        if (dedicatedDemo && !web && !Object.hasOwn(data.members, identity) &&
-            ['getSnapshot', 'getSample', 'resolveCode', 'joinStatus'].includes(action)) {
-          enrollDemoBuyer(data, identity);
-          validateState(data.state);
-          const payload = JSON.stringify(data);
-          if (Buffer.byteLength(payload) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '仓库容量不足，请联系管理员' };
-          if (!await commit(doc.revision, payload)) continue;
-        }
-        const userId = demo ? web.demoPassword.actorId : data.members[identity];
+        if (web && (!grant || grant.expires <= Date.now() || grant.kind !== (action === 'webLogin' ? 'code' : 'session'))) return webDenied();
+        const identity = web ? grant.identity : nativeIdentity;
+        const userId = data.members[identity];
         const member = data.state.users.find(user => user.id === userId);
-        if (demo && (!member?.active || member.role !== 'buyer' || Object.values(data.members).includes(userId))) return loginDenied();
-        const phoneDenied = demo ? null : phoneAdmission(data, identity, member);
-        const denied = web || action === 'issueWebLogin' ? phoneDenied : nativeAdmission(data, identity, member);
-        if (!demo && (web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
-        if (demoLogin || ['issueWebLogin', 'webLogin', 'webLogout'].includes(action)) {
+        const phoneDenied = phoneAdmission(data, identity, member);
+        const denied = phoneDenied;
+        if ((web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
+        if (['issueWebLogin', 'webLogin', 'webLogout'].includes(action)) {
           const kind = action === 'issueWebLogin' ? 'code' : 'session';
           const token = randomBytes(kind === 'code' ? 16 : 32).toString('hex');
           const expires = Date.now() + (kind === 'code' ? 300000 : 3600000);
           data.webAccess ||= {};
           for (const [key, value] of Object.entries(data.webAccess)) {
-            if ((demo ? key === webKey || (value.kind === 'demo' && value.version !== memberKey(verifier)) : value.identity === identity) || value.expires <= Date.now()) delete data.webAccess[key];
+            if (value.identity === identity || value.expires <= Date.now()) delete data.webAccess[key];
           }
-          if (demoLogin && Object.values(data.webAccess).filter(item => item.kind === 'demo').length >= 100) {
-            return { ok: false, code: 'CAPACITY', message: '演示会话已满，请稍后登录' };
-          }
-          if (action !== 'webLogout') data.webAccess[memberKey(token)] = demoLogin
-            ? { kind: 'demo', actorId: userId, version: memberKey(verifier), expires } : { kind, identity, expires };
+          if (action !== 'webLogout') data.webAccess[memberKey(token)] = { kind, identity, expires };
           const payload = JSON.stringify(data);
           if (Buffer.byteLength(payload) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '仓库容量不足' };
           if (!await commit(doc.revision, payload)) continue;
@@ -619,7 +589,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         validateState(data.state);
         const writeScope = () => memberKey(JSON.stringify([target(context), APPID, identity, userId]));
         if (ONSITE_MANAGEMENT.has(action)) {
-          if (!web || demo || member?.role !== 'admin') return webDenied();
+          if (!web || member?.role !== 'admin') return webDenied();
           if (!publishOnsite) return { ok: false, code: 'ONSITE_SETUP', message: '现场流程发布尚未配置。' };
           if (args.length > 1) return { ok: false, code: 'ACTION', message: '发布参数无效。' };
           return await publishOnsite({ action, input: args[0], credential: web.credential, sourceSha: demoRelease?.sourceSha });
@@ -640,10 +610,10 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const isProgress = action === 'workflow.getProgress' || action === 'workflow.getRuntime';
           const design = action === 'workflow.getDraft' || action === 'workflow.saveDraft' || action === 'workflow.publish';
           if (design && !web) return { ok: false, code: 'WORKFLOW_ACCESS', message: '请在 Web 工作台设计和发布流程。' };
-          if (demo || (!isAdmin && !isProgress && action !== 'workflow.complete')) {
+          if (!isAdmin && !isProgress && action !== 'workflow.complete') {
             return { ok: false, code: 'WORKFLOW_ACCESS', message: '当前成员没有流程办理权限。' };
           }
-          if (!design && data.state.samples.some(sample => sample.id === args[0]?.sampleId && sample.onsiteWorkflow)) {
+          if (!design && sampleOpen(data, args[0]?.sampleId, member)?.onsiteWorkflow) {
             return isProgress ? { ok: true, data: null } : { ok: false, code: 'WORKFLOW_ACCESS', message: '该批次使用已绑定的现场流程。' };
           }
           if (!workflow) return { ok: false, code: 'WORKFLOW_SETUP', message: '流程服务尚未开通。' };
@@ -652,10 +622,10 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const approvalSampleIds = new Set(sample && batchTypeReadable(data.state, sample, member) ? [sample.id] : []);
           const approvalCandidates = action === 'workflow.publish' ? new Set(data.state.users.filter(candidate =>
             Object.entries(data.members).some(([account, memberId]) => memberId === candidate.id &&
-              !nativeAdmission(data, account, candidate))).map(candidate => candidate.id)) : undefined;
+              !phoneAdmission(data, account, candidate))).map(candidate => candidate.id)) : undefined;
           return workflow(action, args[0], {
             workspaceId, actorId: userId, actorName: member.name, isAdmin, approvalSampleIds, approvalCandidates, warehouseRevision: doc.revision,
-            sampleIds: new Set(sample && (isAdmin || sample.submitterId === userId) ? [sample.id] : []),
+            sampleIds: new Set(sample && (isAdmin || sample.submitterId === userId || (member.role === 'internalBuyer' && batchTypeReadable(data.state, sample, member))) ? [sample.id] : []),
           });
         }
         if (web && PHONE_ADMIN_ACTIONS.has(action)) {
@@ -663,8 +633,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (action === 'listPhoneAllowlist') return { ok: true, data: service.listPhoneAllowlist(data) };
           let change;
           try {
-            if (action === 'grantPhoneAccess' && (args.length === 1 || args.length === 2)) {
-              change = service.grantPhoneAccess(data, args[0], phoneSecret, member, args[1]);
+            if (action === 'grantPhoneAccess' && (args.length >= 1 && args.length <= 3)) {
+              change = service.grantPhoneAccess(data, args[0], phoneSecret, member, args[1], args[2]);
             } else if (action === 'revokePhoneAccess' && args.length === 1) {
               change = service.revokePhoneAccess(data, args[0], member);
             } else return { ok: false, code: 'ACTION', message: '请核对白名单操作参数' };
@@ -697,7 +667,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
                 const fresh = JSON.parse(latest.payload);
                 const person = fresh.state.users.find((row) => row.id === fresh.members[identity]);
                 if (web && !(fresh.webAccess?.[webKey]?.expires > Date.now())) return false;
-                const currentDenied = web ? phoneAdmission(fresh, identity, person) : nativeAdmission(fresh, identity, person);
+                const currentDenied = phoneAdmission(fresh, identity, person);
                 return !currentDenied && person.id === member.id && person.role === 'admin' && person.sampleExport === true;
               },
             });
@@ -871,7 +841,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             return { ok: false, code: 'REJECTED', message: '商品信息表文件或提交编号无效' };
           }
           if (sampleId && !data.state.samples.some((v) => v.id === sampleId && !v.deleted &&
-            (member.role === 'admin' || (v.ownerId === userId && !v.handoverPending)))) {
+            (member.role === 'admin' || (v.ownerId === userId && v.submitterId === userId && !v.handoverPending)))) {
             return { ok: false, code: 'REJECTED', message: '不能为此样品上传信息表' };
           }
           if (typeof encoded !== 'string' || encoded.length > 699052 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
@@ -1069,7 +1039,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (!await commit(doc.revision, payload)) continue;
         }
         if (web && result && ['getSample', 'getSnapshot'].includes(action)) result.revision = doc.revision;
-        if (action === 'getSample' && result) result.detailScope = writeScope();
+        const presentationCard = action === 'getSample' && args[1]?.view === 'detailPage' && result?.presentationMode === true;
+        if (action === 'getSample' && result && !presentationCard) result.detailScope = writeScope();
         // 建档动作的成功回包也带本轮范围：客户端先核对范围再落地、清槽或换号
         if ((creating || reviewing) && result && typeof result === 'object') {
           result.scope = scope;
@@ -1088,18 +1059,6 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           result.createPaused = createPaused(env);
           if (args[0]?.thumbnails === true) await addThumbnails(result, context.ENV);
         }
-        if (demo && action === 'getSnapshot') {
-          const { user, workspace, revision, samples, categoryNodes, types } = result;
-          result = { user: { id: user.id, name: user.name, role: user.role, active: true }, workspace, revision, categoryNodes, types,
-            samples: samples.map(({ id, name, code, category, categoryId, supplier, quantity, statusLabel, ownerName, canEdit }) =>
-              ({ id, name, code, category, categoryId, supplier, quantity, statusLabel, ownerName, canEdit })) };
-          if (args[0]?.memberDirectory === true) {
-            const wechatMembers = new Set(Object.values(data.members));
-            result.memberDirectory = data.state.users.filter(user => wechatMembers.has(user.id))
-              .map(({ name, role, active }) => ({ name, role, active }));
-          }
-        }
-        if (demo && action === 'getSample' && !result?.sample?.canEdit) return { ok: false, code: 'WEB_ROLE', message: '仅可编辑网页演示登记的样品' };
         if (action === 'getSample' && result && result.sample.images.length) {
           try {
             const allowed = result.sample.images.filter(inImageScope);
@@ -1111,6 +1070,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             result.sample.imageUrls = result.sample.images.map(() => '');
           }
         }
+        if (presentationCard) delete result.sample.images;
         return { ok: true, data: mayViewSensitive(data.state, member) ? result : stripSensitiveResult(result) };
       }
       if (sealConflict) return { ok: true, data: { status: 'pending', reason: 'conflict', code: 'CONFLICT' } };

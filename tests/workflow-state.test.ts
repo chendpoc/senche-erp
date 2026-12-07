@@ -230,7 +230,7 @@ test('the warehouse handler validates approval identities and updates only an ac
   });
   const environment = { APPID: APP_ID, ENV: 'isolated-test-env' };
   const native = (openid: string, action: string, ...args: unknown[]) => handler({ action, args }, { ...environment, OPENID: openid });
-  const registered = await native(admin, 'addUser', { name: '实际审核员', role: 'buyer', openId: buyer });
+  const registered = await native(admin, 'addUser', { name: '实际审核员', role: 'internalBuyer', openId: buyer });
   assert.equal(registered.ok, true, registered.message);
   const snap = await native(admin, 'getSnapshot');
   const member = await native(buyer, 'getSnapshot');

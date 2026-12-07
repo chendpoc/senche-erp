@@ -33,6 +33,20 @@ const event = (index,field,value) => ({currentTarget:{dataset:{index,field}},det
 const tap = (index) => ({currentTarget:{dataset:{index}}});
 const pick = (value) => ({detail:{value}});
 
+test('offline demonstration can switch from the external buyer to internal buyer and administrator', async () => {
+  const h = harness();
+  const page = h.page('samples');
+  await page.refresh();
+  assert.deepEqual(page.data.users.map(user => user.id), ['buyer-lin']);
+  assert.deepEqual(page.data.demoPersonas.map(user => user.role), ['buyer', 'internalBuyer', 'admin']);
+  h.sheets.push(1);
+  await page.switchRole();
+  assert.equal(page.data.user.role, 'internalBuyer');
+  h.sheets.push(2);
+  await page.switchRole();
+  assert.equal(page.data.user.role, 'admin');
+});
+
 test('administrator library card opens the scoped sheet and buyer card keeps the full detail route', async () => {
   const h = harness(); const p = h.page('samples'); const visited = [];
   global.wx.navigateTo = ({url}) => visited.push(url);
@@ -674,6 +688,10 @@ test('another buyer cannot display full logistics even if a prior tab remained s
   assert.equal(p.data.tab,'archive'); assert.ok(!p.data.tabs.some((t) => t.value === 'logistics'));
   assert.equal(p.data.sample.trackingNo,undefined); assert.equal(p.data.sample.cost,undefined);
   assert.deepEqual(p.data.logs,[]);
+  h.api.shipSample = async () => {};
+  p.setData({ sample: { ...p.data.sample, status: 'pending', canShip: true }, actionDialog: 'ship' });
+  await p.confirmAction();
+  assert.ok(p.data.tabs.some(tab => tab.value === p.data.tab));
 });
 
 test('individual disposal changes only the explicitly selected physical units',async () => {
@@ -704,8 +722,8 @@ test('admin shelf drilldown retains archived physical stock while normal library
 
 test('assigned unclaimed parcel task lets buyer append followup without administrator access',async () => {
   const h = harness(); await h.api.getSnapshot(); await h.api.switchUser('admin');
-  const {exception} = await h.api.openUnclaimedParcel({carrier:'顺丰速运',trackingNo:'SF-UNKNOWN-PAGE',note:'包裹待认领',assigneeId:'buyer-lin'});
-  await h.api.switchUser('buyer-lin');
+  const {exception} = await h.api.openUnclaimedParcel({carrier:'顺丰速运',trackingNo:'SF-UNKNOWN-PAGE',note:'包裹待认领',assigneeId:'buyer-chen'});
+  await h.api.switchUser('buyer-chen');
   const p = h.page('samples'); await p.refresh();
   const task = p.data.tasks.find((t) => t.exceptionId === exception.id); assert.ok(task);
   h.modals.push({confirm:true,content:'已联系供应商核对清单'});
@@ -885,12 +903,12 @@ test('only the current camera scan opens a detail after the buyer dismisses and 
   global.wx.scanCode = options => camera.push(options);
   global.wx.navigateTo = ({url}) => opened.push(url);
   const slow = deferred();
-  h.api.resolveCode = code => code === 'old-code' ? slow.promise : Promise.resolve({kind:'sample',sampleId:'sample-2'});
+  h.api.resolveCode = code => code === 'old-code' ? slow.promise : Promise.resolve({kind:'sample',sampleId:'sample-4'});
   p.openScan(); p.realScan();
   const first = camera.shift().success({result:'old-code'}); p.closeScan();
   p.openScan(); p.realScan(); await camera.shift().success({result:'new-code'});
   slow.resolve({sampleId:'sample-1'}); await first;
-  assert.deepEqual(opened,['/pages/sample-detail/index?id=sample-2']);
+  assert.deepEqual(opened,['/pages/sample-detail/index?id=sample-4']);
 });
 
 test('photo viewer opens one group, retaining duplicates and uncategorized legacy photos', () => {
@@ -1128,17 +1146,43 @@ test('the library waits for fresh warehouse access after returning from the nati
   let camera;
   global.wx.scanCode = options => { camera = options; };
   global.wx.navigateTo = ({ url }) => opened.push(url);
-  h.api.resolveCode = async () => ({ kind: 'sample', sampleId: 'sample-2' });
+  h.api.resolveCode = async () => ({ kind: 'sample', sampleId: 'sample-4' });
   p.openScan(); p.realScan(); p.onHide();
   await camera.success({ result: 'sample-qr' });
   assert.deepEqual(opened, []);
   await p.onShow();
-  assert.deepEqual(opened, ['/pages/sample-detail/index?id=sample-2']);
+  assert.deepEqual(opened, ['/pages/sample-detail/index?id=sample-4']);
 
   p.openScan(); p.realScan(); p.onHide();
   await camera.success({ result: 'sample-qr' });
   h.api.getSnapshot = async () => { throw Object.assign(new Error('手机号白名单已停用'), { code: 'PHONE_NOT_ALLOWED' }); };
   await p.onShow();
   assert.equal(p.data.accessDenied, true);
-  assert.deepEqual(opened, ['/pages/sample-detail/index?id=sample-2']);
+  assert.deepEqual(opened, ['/pages/sample-detail/index?id=sample-4']);
+});
+
+test('presentation details respect external ownership and suppress action hints for internal viewers', async () => {
+  const h = harness();
+  await h.api.switchUser('admin');
+  await h.api.setPresentationMode(true);
+  const { payload } = await h.api.getOrCreateSampleQr('sample-2');
+  await h.api.switchUser('buyer-lin');
+  assert.equal(await h.api.resolveCode(payload), null);
+  await assert.rejects(h.api.getOrCreateSampleQr('sample-2'));
+  const p = h.page('sample-detail');
+  p.onLoad({ id: 'sample-2' });
+  await p.refresh();
+  assert.equal(p.data.sample, null);
+  await h.api.switchUser('buyer-chen');
+  for (const hint of [{ action: 'receiptException' }, { saved: 'created' }]) {
+    p.onLoad({ id: 'sample-1', ...hint });
+    await p.refresh();
+    assert.equal(p.data.presentationMode, true);
+    assert.equal(p.data.sample.code, 'YP-202611-0001');
+    assert.equal(p.data.sample.canEdit, undefined);
+    assert.equal(p.data.sample.contact, undefined);
+    assert.equal(p.data.codeVisible, false);
+    assert.deepEqual(p.data.logs, []);
+    assert.deepEqual(p.data.exceptions, []);
+  }
 });

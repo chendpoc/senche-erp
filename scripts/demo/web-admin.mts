@@ -36,5 +36,5 @@ const server = createServer(async (req, res) => {
 });
 server.listen(port, '127.0.0.1', async () => {
   const login = await fixture.native('issueWebLogin');
-  console.log('本地合成仓库 ' + url + '\n本地随机演示密码 ' + fixture.password + '\n一次性登录码 ' + login.data.token + '（重启可重新领取）');
+  console.log('本地合成仓库 ' + url + '\n一次性登录码 ' + login.data.token + '（重启可重新领取）');
 });
