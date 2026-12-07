@@ -37,7 +37,7 @@ const sections = [
   [42, 45],
 ];
 const tax = decimal('1.13');
-function compile(kind: BomKind, side: BomSide, inputs: Record<string, unknown>) {
+function compile(kind: BomKind, side: BomSide, inputs: Record<string, unknown>, buyerReference?: Record<string, unknown>) {
   const base = source[kind];
   const cells: Record<string, Cell> = Object.create(null);
   const amounts = new Map<string, Ratio | null>(),
@@ -46,9 +46,8 @@ function compile(kind: BomKind, side: BomSide, inputs: Record<string, unknown>) 
   for (const [a, label] of Object.entries(labels)) cells[a] = { label };
   function input(a: string, type: Input, owner: BomSide) {
     cells[a] = { ...(cells[a] ?? {}), ...(owner === side ? { input: type } : {}) };
-    if (owner !== side) return;
-    unlocked.add(a);
-    const v = inputs[a];
+    if (owner === side) unlocked.add(a);
+    const v = owner === side ? inputs[a] : owner === 'buyer' ? buyerReference?.[a] : undefined;
     if (v == null || v === '') return;
     if (type === 'number') amounts.set(a, decimal(v));
     else if (typeof v !== 'string' || v.length > 1024 || (type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)))
@@ -276,6 +275,6 @@ export function structuredBomLayout(kind: BomKind, side: BomSide, showBuyerRefer
     }),
   };
 }
-export function recomputeBom(kind: BomKind, side: BomSide, inputs: Record<string, unknown>) {
-  return compile(kind, side, inputs).result;
+export function recomputeBom(kind: BomKind, side: BomSide, inputs: Record<string, unknown>, buyerReference?: Record<string, unknown>) {
+  return compile(kind, side, inputs, buyerReference).result;
 }

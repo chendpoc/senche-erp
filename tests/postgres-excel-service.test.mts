@@ -14,7 +14,7 @@ type TestResult = {
   failed: number;
   passed: number;
   total: number;
-  rows: { errors: string[]; column_key?: string }[];
+  rows: { warnings: string[]; errors: string[]; column_key?: string }[];
 };
 interface TestCell {
   value: unknown;
@@ -312,6 +312,8 @@ test(
               assert.equal(s.getCell('D9').value, 2);
               assert.equal(s.getCell('F9').value, 3.5);
               assert.ok((s.getCell('J9').value as {formula:string}).formula.includes('D9'));
+              const total = s.getCell('J69');
+              total.value = { ...(total.value as {formula:string}), result: 7 };
             }
             s.getCell(qty).value = 2;
             s.getCell(price).value = side === 'buyer' ? 3.5 : 4.5;
@@ -324,6 +326,7 @@ test(
           user,
         );
         assert.equal(preview.passed, 1, JSON.stringify(preview.rows));
+        assert.ok(!preview.rows[0].warnings.includes('FORMULA_CACHE_DIFFERENCE:J69'));
         await call('commitImport', { jobId: preview.jobId, commitMode: 'atomic' }, user);
       }
       const bom = await transaction(pool, (tx) =>

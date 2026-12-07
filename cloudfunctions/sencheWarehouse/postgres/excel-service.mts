@@ -342,6 +342,10 @@ async function dataset(tx: Tx, actor: Actor, t: Template, b: Binding, ids: strin
 type Data = Awaited<ReturnType<typeof dataset>>;
 const bomSide = (b: Binding) =>
   b.node.node_key === 'N6A_BUYER_DETAIL' ? ('buyer' as const) : ('pricing' as const);
+function buyerReferenceValues(row: { visibleKeys: string[]; values: Values }): Values {
+  if (!row.visibleKeys.includes('buyer_bom_lines')) return {};
+  try { return JSON.parse(String(row.values.buyer_bom_lines)) ?? {}; } catch { return {}; }
+}
 function workbook(t: Template, b: Binding, data: Data, actor: Actor, files: ExcelFiles) {
   const side = bomSide(b),
     kind = t.template_code === 'food_bom_form' ? ('food' as const) : ('nonfood' as const);
@@ -379,10 +383,7 @@ function workbook(t: Template, b: Binding, data: Data, actor: Actor, files: Exce
     if (!layout) return r;
     const family = data.valuesById.get(String(r.sampleId))?.category_family;
     if (kind !== family) fail('CATEGORY_TEMPLATE_MISMATCH', '样品品类与 BOM 模板不一致');
-    let buyerReference: Values = {};
-    if (showBuyerReference && r.visibleKeys.includes('buyer_bom_lines')) {
-      try { buyerReference = JSON.parse(String(r.values.buyer_bom_lines)) ?? {}; } catch {}
-    }
+    const buyerReference = showBuyerReference ? buyerReferenceValues(r) : {};
     let raw: Values = {};
     try {
       raw = JSON.parse(String(r.values[side + '_bom_lines'] ?? '{}'));
@@ -572,7 +573,7 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
           stored = JSON.parse(String(actual.values[lineKey] ?? '{}'));
         } catch {}
         for (const [k, v] of Object.entries(row.payload)) stored[k.replace(/^bom_/, '')] = v;
-        const calc = recomputeBom(w.kind, w.side, stored);
+        const calc = recomputeBom(w.kind, w.side, stored, w.side === 'pricing' ? buyerReferenceValues(actual) : undefined);
         for (const [address, value] of Object.entries(r.cachedResults ?? {}))
           if (
             typeof value === 'number' &&
