@@ -58,7 +58,8 @@ require('../apps/miniprogram/pages/samples/index.ts');
 
 function screen(role: string, tab = 'library') {
   return visibleTags(home, {
-    ...definition.data, user: { id: 'user', name: '测试员', role }, tab, loading: false, isCloud: true,
+    ...definition.data, access: { create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin' },
+    user: { id: 'user', name: '测试员', role }, tab, loading: false, isCloud: true,
     filtered: [sample], styleRows: [{ id: 'type', count: 1 }], expandedType: 'type', expandedBatches: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
   });
 }

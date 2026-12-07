@@ -1,0 +1,4 @@
+.gate { padding: 88rpx 48rpx; }
+.title { font-size: 44rpx; font-weight: 600; }
+.message { margin: 32rpx 0 56rpx; line-height: 1.7; }
+.gate button { margin: 20rpx 0; }

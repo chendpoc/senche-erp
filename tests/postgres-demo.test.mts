@@ -43,12 +43,14 @@ test('dedicated demo commands provision and operate the same PG warehouse and re
     assert.equal(await session.isBound(), true);
     assert.equal(JSON.parse(ok('demo-phone-bootstrap', [member], phone)).result, 'already-effective');
 
+    assert.deepEqual(await session.exportAccess(member),{eligible:true,effective:false});
     const args = ['grant', member, 'demo-approval-1'];
     const change = JSON.parse(ok('demo-export-permission', args));
     assert.equal(change.result, 'preview');
     assert.notEqual(cli('demo-export-permission', [...args, '--apply', '1']).status, 0);
     assert.equal(JSON.parse(ok('demo-export-permission', [...args, '--apply', String(change.revision)])).result, 'verified');
     assert.equal(JSON.parse(ok('demo-export-permission', args)).result, 'already-effective');
+    assert.deepEqual(await session.exportAccess(member),{eligible:true,effective:true});
     await session.run(async () => {
       const data = JSON.parse((await session.read()).payload);
       assert.equal(data.state.users.find((u: { id: string }) => u.id === member).sampleExport, true);
@@ -64,6 +66,7 @@ test('dedicated demo commands provision and operate the same PG warehouse and re
     const pending = JSON.parse(ok('demo-export-permission', revoke));
     assert.equal(JSON.parse(ok('demo-export-permission', [...revoke, '--apply', String(pending.revision)])).result, 'verified');
 
+    assert.deepEqual(await session.exportAccess(member),{eligible:true,effective:false});
     // Exercise the operator's wrong-connection case in this disposable database.
     await transaction(pool, tx => tx.query("UPDATE gateway_workspace SET workspace_id='ffffffffffffffff' WHERE singleton"));
     assert.notEqual(cli('demo-phone-bootstrap', [member, '--apply', '0'], phone).status, 0);

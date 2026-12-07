@@ -2,7 +2,7 @@
 
 ## 新系统接入
 
-当前开发版本使用 PostgreSQL 存储仓储与成员数据，CloudBase 提供微信身份、云函数及对象存储。新仓应在空库执行迁移和首位管理员预置，步骤见 [PostgreSQL 初始化](../specs/prd-postgresql.md)。
+当前开发版本使用 PostgreSQL 存储仓储与成员权限数据，CloudBase 提供微信身份、云函数及对象存储。新仓应在空库执行迁移和首位管理员预置，步骤见 [PostgreSQL 初始化](../specs/prd-postgresql.md)。
 
 ## 早期单文档试点记录
 

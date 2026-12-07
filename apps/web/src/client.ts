@@ -25,6 +25,7 @@ interface Sample extends Choice {
   ownerName: string;
 }
 interface Snapshot {
+  permissions?: string[];
   user: Member;
 
   samples: Sample[];
@@ -182,6 +183,7 @@ const notice = (msg: string) => {
 const formData = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
 function clearDesk() {
   state = null;
+  window.sencheAccess?.reset();
   draftBaseRevision = undefined;
   draftScope = undefined;
   releaseHead = undefined;
@@ -207,7 +209,8 @@ function clearDesk() {
   el('desk').hidden = true;
   el('login').hidden = false;
 }
-async function api<T>(action: string, args: unknown[] = [], rev?: number): Promise<T> {
+let renewingWebSession: Promise<void> | undefined;
+async function api<T>(action: string, args: unknown[] = [], rev?: number, retry = true): Promise<T> {
   const response = await fetch('/mini', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -217,6 +220,12 @@ async function api<T>(action: string, args: unknown[] = [], rev?: number): Promi
   });
   const result = await response.json();
   if (!result.ok) {
+    if (retry && response.status === 401 && result.code === 'UNAUTHORIZED' &&
+        !action.startsWith('auth.') && !['webLogin','webLogout'].includes(action)) {
+      renewingWebSession ??= api<void>('auth.refresh', [], undefined, false).finally(() => { renewingWebSession = undefined; });
+      await renewingWebSession;
+      return api<T>(action, args, rev, false);
+    }
     if ((response.status === 401 && action !== 'webLogin') ||
       (result.code === 'SCOPE' && ['workflow.saveDraft', 'workflow.publish'].includes(action))) clearDesk();
     throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status, code: result.code });
@@ -240,31 +249,47 @@ async function task(operation: () => Promise<void>) {
   }
 }
 async function refresh() {
-  state = await api<Snapshot>('getSnapshot', [{ exportOptions: true }]);
+  try {
+    state = await api<Snapshot>('getSnapshot', [{ exportOptions: true }]);
+  } catch (error) {
+    if ((error as {status?:number}).status!==403) throw error;
+    const profile=await api<Pick<Snapshot,'user'|'workspace'|'permissions'>>('auth.webProfile');
+    if (profile.permissions?.includes('sample:list:view')) throw error;
+    state={...profile,samples:[],types:[],shelves:[],categoryNodes:[],revision:0};
+  }
   el('login').hidden = true;
   el('desk').hidden = false;
   el('logout').hidden = false;
   const admin = state.user.role === 'admin';
-  el('storageTab').hidden = !admin;
-  el('releaseTab').hidden = !admin;
-  el('peopleTab').hidden = !admin;
+  const can = (code: string) => state!.permissions ? state!.permissions.includes(code) : admin;
+  el('samplesTab').hidden = !can('sample:list:view');
+  el('storageTab').hidden = !(can('warehouse:category:manage') || can('warehouse:shelf:manage'));
+  el('releaseTab').hidden = !can('workflow:def:manage');
+  el('peopleTab').hidden = !can('mp:allowlist:view');
+  el('rolesTab').hidden = !state.permissions?.includes('sys:role:manage');
+  el('exportsTab').hidden = state.permissions ? !can('sample:export:xlsx') : !state.user.sampleExport;
   el('peopleTab').textContent = '成员与准入';
   el('account').textContent = admin ? state.user.name + ' · 管理员' : state.user.name;
+  const nav=Array.from(document.querySelectorAll<HTMLButtonElement>('nav [data-tab]')).filter(b=>!b.hidden);
+  if (!nav.some(b=>b.dataset.tab===tab)) tab=nav[0]?.dataset.tab??'empty';
   await render();
 }
 async function render() {
   document
     .querySelectorAll<HTMLElement>('[data-tab]')
     .forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
-  if (tab === 'exports' && !state!.user.sampleExport) {
+  if (tab === 'exports' && (state!.permissions ? !state!.permissions.includes('sample:export:xlsx') : !state!.user.sampleExport)) {
     el('workspace').innerHTML = '<h1>导出 Excel</h1><section class="panel"><p>当前管理员尚未获得台账导出权限，请联系仓库负责人为此账号开通。</p></section>';
     return;
   }
-  if (tab === 'samples') samples();
-  else if (tab === 'storage' && state!.user.role === 'admin') storagePage();
+  if (tab==='empty') el('workspace').textContent='此账号尚未获分配工作页面。';
+  else if (tab === 'samples') samples();
+  else if (tab === 'storage' && !el('storageTab').hidden) storagePage();
+  else if (tab === 'people' && state!.permissions) await window.sencheAccess.renderAccessList();
   else if (tab === 'people') await people();
+  else if (tab === 'roles') await window.sencheAccess.renderRoleManager();
   else if (tab === 'workflow') {
-    if (state!.user.role !== 'admin') throw new Error('需要管理员登录。');
+    if (el('releaseTab').hidden) throw new Error('当前账号没有流程管理权限。');
     await workflowReleasePage();
   } else exportsPage();
 }
@@ -275,8 +300,10 @@ function storagePage() {
     table([title, '操作'], items.map(item => tr(escapeText(item.name),
       (kind === 'category' ? button('category-add', '添加子分类', item.id) : '') +
       button(kind + '-rename', '改名', item.id) + button(kind + '-remove', '删除', item.id)))) + '</section>';
-  el('workspace').innerHTML = '<h1>分类与货架</h1>' + section('category', '分类', categories()) +
-    section('shelf', '货架', state!.shelves);
+  const granted = (code: string) => !state!.permissions || state!.permissions.includes(code);
+  el('workspace').innerHTML = '<h1>分类与货架</h1>' +
+    (granted('warehouse:category:manage') ? section('category', '分类', categories()) : '') +
+    (granted('warehouse:shelf:manage') ? section('shelf', '货架', state!.shelves) : '');
 }
 async function changeStorage(action: string, id: string) {
   const [kind, operation] = action.split('-');
@@ -599,7 +626,7 @@ async function startPublishedFlow(form: HTMLFormElement) {
 function samples() {
   el('workspace').innerHTML =
     '<div class="sectionhead"><h1>样品台账</h1>' +
-    button('new', '登记样品', '', 'primary') +
+    (!state!.permissions || state!.permissions.includes('sample:record:create') ? button('new', '登记样品', '', 'primary') : '') +
     '</div><section class="panel"><div class="filters"><input id="search" aria-label="搜索样品" placeholder="搜索名称、编号或厂家" value="' +
     escapeText(listSearch) +
     '">' +
@@ -639,10 +666,10 @@ function rows() {
           escapeText(s.quantity),
           '<span class="status">' + escapeText(s.statusLabel) + '</span>',
           escapeText(s.ownerName),
-          (s.canEdit ? button('edit', '编辑', s.id) : '') +
+          (s.canEdit && (!state!.permissions || state!.permissions.includes('sample:record:update')) ? button('edit', '编辑', s.id) : '') +
             ' ' +
             (state!.user.sampleExport ? button('single', '导出', s.id) + ' ' : '') +
-            (state!.user.role === 'admin' ? button('archive', '归档', s.id, 'danger') : ''),
+            ((state!.permissions ? state!.permissions.includes('sample:record:delete') : state!.user.role === 'admin') ? button('archive', '归档', s.id, 'danger') : ''),
         ),
       ),
     );
@@ -917,6 +944,19 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target as HTMLFormElement;
   void task(async () => {
+    if (form.id === 'passwordAuth') {
+      try {
+        await api('auth.passwordLogin', [{ ...formData(form), challengeId: window.sencheAccess.challenge() }]);
+      } catch (error) {
+        form.querySelector<HTMLInputElement>('[name=answer]')!.value = '';
+        await window.sencheAccess.requestCaptcha();
+        throw error;
+      }
+      form.reset();
+      clearDesk();
+      return refresh();
+    }
+    if (form.id.startsWith('iam-')) return window.sencheAccess.submitAccessForm(form);
     if (form.id === 'auth') {
       const { token } = formData(form);
       await api('webLogin', [token.trim()]);
@@ -973,6 +1013,8 @@ document.addEventListener('click', (e) => {
     const a = b.dataset.action,
       id = b.dataset.id || '',
       role = b.closest('tr')?.querySelector('select')?.value || 'buyer';
+    if (a === 'captcha') return window.sencheAccess.requestCaptcha();
+    if (a?.startsWith('iam-')) return window.sencheAccess.accessAction(a, id);
     if (a?.startsWith('category-') || a?.startsWith('shelf-')) return changeStorage(a, id);
     if (a === 'publishWorkflow') return publishWorkflow();
     if (a === 'new' || a === 'edit') return openForm(id);

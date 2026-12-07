@@ -25,7 +25,7 @@ Page(guardPage({
     try {
       const state = await warehouse.getSnapshot();
       if (this.gone || token !== this.token) return;
-      const admin = state.user.role === 'admin';
+      const admin = (Array.isArray(state.permissions) || warehouse.usesRbac?.() ? warehouse.hasPerm('warehouse:shelf:manage', state) : state.user.role === 'admin');
       const shelves: Shelf[] = state.shelves;
       if (!admin) this.setData({ menu: null, removing: null, edit: '' });
       const shelf = shelves.find(item => item.id === this.shelfId) || null;

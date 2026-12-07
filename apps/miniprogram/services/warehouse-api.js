@@ -4,6 +4,50 @@ const { preparePhoto } = require('./sample-photo');
 const { activePage, showAdmission } = require('./page-utils');
 
 let firstCloudFailure;
+let session;
+let signingIn;
+let authEnabled = false;
+let gateReason = '';
+let authGeneration = 0;
+
+function clearSession(reason) {
+  authGeneration++;
+  session = null;
+  gateReason = reason;
+}
+function openGate(reason) {
+  clearSession(reason);
+  const page = activePage();
+  if (page?.route !== 'pages/auth-gate/index' && !page?.admissionRedirecting) {
+    if (page) page.admissionRedirecting = true;
+    wx.reLaunch({ url: '/pages/auth-gate/index', fail: () => { if (page) page.admissionRedirecting = false; } });
+  }
+}
+async function signIn(code, refreshToken) {
+  const generation = ++authGeneration;
+  let data;
+  if (code) data = await invoke('auth.mpBindPhone', [{ code }]);
+  else if (refreshToken) data = await invoke('auth.refresh', [{ refresh_token: refreshToken }]);
+  else data = await invoke('auth.mpSession', []);
+  if (generation !== authGeneration) throw new Error('登录状态已变化');
+  if (!data?.access_token || !Array.isArray(data.permissions)) throw new Error('登录凭据无效');
+  session = { ...data, expiresAt: Date.now() + Number(data.expires_in) * 1000 };
+  gateReason = '';
+  return data.user;
+}
+function startSession() {
+  authEnabled = true;
+  if (signingIn) return signingIn;
+  signingIn = signIn(undefined, session?.refresh_token).catch(error => {
+    openGate(error.code || 'UNAVAILABLE');
+    throw error;
+  }).finally(() => { signingIn = null; });
+  return signingIn;
+}
+function hasPerm(code, snapshot) {
+  const permissions = snapshot?.permissions ?? session?.permissions;
+  return Array.isArray(permissions) && permissions.includes(code);
+}
 const errorKinds = [
   ['function-not-found', /FUNCTION_NOT_FOUND|FunctionName parameter|function not found|\b404\b/i, 'function not found'],
   ['permission', /permission denied|PERMISSION_DENIED|unauthori[sz]ed|forbidden/i, 'permission denied'],
@@ -41,6 +85,7 @@ async function invoke(action, args, beforeSend) {
   beforeSend?.();
   try {
     const data = { action, args };
+    if (session && !action.startsWith('auth.')) data.access_token = session.access_token;
     if (config.sourceSha) data.sourceSha = config.sourceSha;
     response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data });
   } catch (error) {
@@ -56,6 +101,7 @@ async function invoke(action, args, beforeSend) {
     const rejected = result?.ok === false;
     const error = new Error((result && result.message) || '云仓库返回异常');
     error.code = result && result.code;
+    error.status = result?.status;
     // 限流回包带冷却秒数：页面按它提示还要等多久，不自己估算
     if (Number.isFinite(result?.retryAfterSeconds)) error.retryAfterSeconds = result.retryAfterSeconds;
     error.diagnostic = describeFailure(action, {
@@ -93,14 +139,22 @@ async function call(action, args = [], beforeSend) {
   const lookup = page?.scanIntent;
   await checkDemoRelease();
   try {
+    if (authEnabled && !action.startsWith('auth.')) {
+      if (signingIn) await signingIn;
+      if (!session && !gateReason) await startSession();
+      if (!session) throw Object.assign(new Error('请先完成登录'), { code: gateReason || 'PHONE_REQUIRED' });
+      if (session.expiresAt <= Date.now()) await startSession();
+    }
     return await invoke(action, args, beforeSend);
   } catch (error) {
-    showAdmission(page, action, error, lookup);
+    if (authEnabled && error.status === 401) openGate(error.code || 'PHONE_REQUIRED');
+    else showAdmission(page, action, error, lookup);
     throw error;
   }
 }
 
-const api = { isCloud: true };
+const api = { isCloud: true, startSession, bindSession: code => signIn(code), hasPerm,
+  authReason: () => gateReason, sessionReady: () => Boolean(session), usesRbac: () => authEnabled };
 [
   'issueWebLogin', 'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'setPresentationMode', 'setSensitiveLock', 'applyMembership', 'createInvite', 'revokeInvite',
   'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',

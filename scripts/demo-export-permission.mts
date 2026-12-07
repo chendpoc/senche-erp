@@ -56,14 +56,19 @@ async function main() {
     throw new Error('用法：grant|revoke <成员ID> <负责人授权单号> [--apply <预览的revision>]');
   }
   await withDemoSession(async session => {
+    const before = await session.exportAccess(memberId);
+    if(action==='grant'&&!before.eligible)throw new Error('目标成员角色没有台账导出权限');
     const doc = await session.read();
     const next = planPermission(doc, memberId, action as Permission, reference);
+    if (!next && before.effective !== (action==='grant')) throw new Error('审批记录与 RBAC 权限不一致');
     if (!next || !apply) {
       console.log(JSON.stringify({ result: next ? 'preview' : 'already-effective', memberId, action, revision: doc.revision }));
       return;
     }
     if (Number(expected) !== doc.revision) throw new Error('仓库版本已变，请重新预览');
     await session.commit(doc, next.payload);
+    const authorized = await session.exportAccess(memberId);
+    if(authorized.effective!==(action==='grant'))throw new Error('RBAC 实际授权尚未确认');
     const latest = await session.read();
     if (!permissionEffective(latest, memberId, action as Permission, reference)) throw new Error('回读未确认授权已生效，请重新预览');
     console.log(JSON.stringify({ result: 'verified', memberId, action, revision: latest.revision }));

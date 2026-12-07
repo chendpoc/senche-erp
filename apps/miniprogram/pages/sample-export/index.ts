@@ -24,7 +24,9 @@ const blankQuery = () => ({
   search: '',
 });
 const isAllowed = (state) =>
-  state?.user?.active === true && state.user.role === 'admin' && state.user.sampleExport === true;
+  state?.user?.active === true && (Array.isArray(state.permissions) || warehouse.usesRbac?.()
+    ? warehouse.hasPerm('sample:export:xlsx', state)
+    : state.user.role === 'admin' && state.user.sampleExport === true);
 function scopeKey(scope) {
   const parts = [scope?.id, scope?.memberId, scope?.accountId];
   if (!parts.every((v) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(v)))

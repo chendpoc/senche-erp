@@ -2,6 +2,7 @@
   "darkmode": true,
   "pages": [
     "pages/samples/index",
+    "pages/auth-gate/index",
     "pages/sample-query/index",
     "pages/sample-export/index",
     "pages/sample-detail/index",

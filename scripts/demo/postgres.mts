@@ -5,6 +5,8 @@ import { createPool, transaction } from '../../cloudfunctions/sencheWarehouse/po
 import { createGateway, provisionGatewayAdmin } from '../../cloudfunctions/sencheWarehouse/postgres/gateway.mts';
 import { assertDatabaseWorkspace } from '../../cloudfunctions/sencheWarehouse/postgres/workspace.mts';
 
+import {approvedDemoWorkspaceId,loadPermissions} from '../../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
+
 const require = createRequire(import.meta.url);
 const { phoneNumberFields } = require('../../cloudfunctions/sencheWarehouse/membership.js');
 const approved = {
@@ -25,6 +27,7 @@ export type WarehouseDoc = { _id: string; revision: number; payload: string; boo
 
 export function demoSession(pool: ReturnType<typeof createPool>) {
   checkTarget(JSON.parse(readFileSync(new URL('../../config/demo-target.json', import.meta.url), 'utf8')));
+  if(demoWorkspaceId!==approvedDemoWorkspaceId)throw new Error('专用演示目标和导出审批策略不一致');
   const gateway = createGateway(pool, demoWorkspaceId);
   return {
     run: gateway.run,
@@ -35,6 +38,18 @@ export function demoSession(pool: ReturnType<typeof createPool>) {
     },
     async commit(doc: WarehouseDoc, payload: string) {
       if (!await gateway.commitWarehouse(doc.revision, payload)) throw new Error('仓库版本已变，请重新预览');
+    },
+    async exportAccess(memberId:string) {
+      return transaction(pool,async tx=>{
+        await assertDatabaseWorkspace(tx,demoWorkspaceId);
+        const eligible=await tx.query(`SELECT 1 FROM sys_user u JOIN sys_user_role ur ON ur.user_id=u.id
+          JOIN sys_role r ON r.id=ur.role_id JOIN sys_role_menu rm ON rm.role_id=r.id
+          JOIN sys_menu m ON m.id=rm.menu_id WHERE u.id=$1 AND u.status='active'
+          AND m.id='sample:export:xlsx' AND m.client_scope IN ('both','miniprogram')
+          AND u.deleted_at IS NULL AND ur.deleted_at IS NULL AND r.deleted_at IS NULL
+          AND rm.deleted_at IS NULL AND m.deleted_at IS NULL LIMIT 1`,[memberId]);
+        return {eligible:eligible.rowCount===1,effective:(await loadPermissions(tx,memberId,'miniprogram')).includes('sample:export:xlsx')};
+      });
     },
     async isBound() {
       return transaction(pool, async tx => {

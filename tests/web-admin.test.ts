@@ -173,3 +173,32 @@ test('web storage maintenance shares native state and rejects stale or demo writ
     assert.ok((await f.native('getSnapshot')).data[field].some((row: {name: string}) => row.name === '网页测试'));
   }
 });
+
+test('auth transport stores and rotates the web token pair in a cookie, excludes it from JSON and preserves 401/403', async () => {
+  const access='ab'.repeat(32), refresh='cd'.repeat(32);
+  const credentials: {credential:string;refreshCredential?:string;rateKey?:string}[]=[];
+  const http=adminHttp(adminUrl,async (cmd:{action:string},web:{credential:string;refreshCredential?:string;rateKey?:string})=>{
+    credentials.push(web);
+    if (cmd.action==='denied') return {ok:false,status:403,code:'FORBIDDEN'};
+    if (cmd.action==='expired') return {ok:false,status:401,code:'UNAUTHORIZED'};
+    return {ok:true,data:{access_token:access,refresh_token:refresh,user:{id:'test'},permissions:[],menus:[]}};
+  }, __dirname);
+  const call=(action:string,cookie='',args:unknown[]=[])=>http({
+    path:'/mini',httpMethod:'POST',headers:{origin:'https://senche.space','content-type':'application/json',cookie,'x-forwarded-for':'spoofed'},
+    requestContext:{identity:{sourceIp:'trusted-source'}}, body:JSON.stringify({action,args}),
+  });
+  const login=await call('auth.passwordLogin');
+  assert.equal(login.statusCode,200);
+  assert.doesNotMatch(login.body,/access_token|refresh_token|abababab|cdcdcdcd/);
+  assert.match(login.headers['Set-Cookie'],/HttpOnly; SameSite=Strict; Max-Age=604800; Secure/);
+  const cookie=login.headers['Set-Cookie'].split(';')[0];
+  await call('auth.refresh',cookie);
+  assert.equal(credentials.at(-1)?.refreshCredential,refresh);
+  assert.equal(credentials.at(-1)?.credential,access);
+  assert.equal(credentials.at(-1)?.rateKey,'trusted-source');
+  assert.equal((await call('denied',cookie)).statusCode,403);
+  assert.equal((await call('expired',cookie)).statusCode,401);
+  assert.equal((await call('denied',cookie,['a'.repeat(70000)])).statusCode,413);
+  assert.equal((await call('allowlist.batchImport',cookie,['a'.repeat(70000)])).statusCode,200);
+  assert.equal((await call('allowlist.batchImport',cookie,['a'.repeat(1600000)])).statusCode,413);
+});
