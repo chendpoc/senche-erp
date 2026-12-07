@@ -169,6 +169,7 @@ type OnsiteDraft = { draftId: string; draftVersionId: string; nodeCount: number;
 type OnsiteCatalog = { revision: number; activeReleaseId: string; releases: { releaseId: string; releaseTag: string; publishedAt: string }[] };
 let releaseHead: ReleaseHead | undefined;
 let releaseFile: ReleaseFile | undefined;
+let draftBaseRevision: number | undefined;
 let releaseAttempt: { fingerprint: string; requestId: string } | undefined;
 let onsiteDraft: OnsiteDraft | undefined;
 let onsitePublishAttempt: { fingerprint: string; requestId: string } | undefined;
@@ -180,6 +181,7 @@ const notice = (msg: string) => {
 const formData = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
 function clearDesk() {
   state = null;
+  draftBaseRevision = undefined;
   releaseHead = undefined;
   releaseFile = undefined;
   releaseAttempt = undefined;
@@ -475,7 +477,10 @@ async function workflowReleasePage() {
     onsiteDraftStatus();
   }
   if (!releaseHead) return;
-  releaseFile ??= releaseHead.draft ? structuredClone(releaseHead.draft) : undefined;
+  if (!releaseFile) {
+    draftBaseRevision = releaseHead.revision;
+    releaseFile = releaseHead.draft ? structuredClone(releaseHead.draft) : undefined;
+  }
   appendDesignerField();
   el('addField').onclick = appendDesignerField;
   el('newWorkflow').onclick = () => {
@@ -485,9 +490,9 @@ async function workflowReleasePage() {
     releaseStatus();
   };
   el('saveWorkflowDraft').onclick = () => void task(async () => {
-    if (!releaseFile || !releaseHead) throw new Error('请先创建流程。');
-    const result = await api<{ revision: number }>('workflow.saveDraft', [{ draft: releaseFile, expectedRevision: releaseHead.revision, requestId: crypto.randomUUID() }]);
-    releaseHead.revision = result.revision;
+    if (!releaseFile || draftBaseRevision === undefined) throw new Error('请先创建流程。');
+    const result = await api<{ revision: number }>('workflow.saveDraft', [{ draft: releaseFile, expectedRevision: draftBaseRevision, requestId: crypto.randomUUID() }]);
+    draftBaseRevision = result.revision;
     notice('流程草稿已保存');
   });
   el<HTMLInputElement>('workflowFile').addEventListener('change', () => {
@@ -565,13 +570,14 @@ async function bindPublishedForm(form: HTMLFormElement) {
 }
 
 async function publishWorkflow() {
-  if (!releaseFile || !releaseHead) return;
+  if (!releaseFile || !releaseHead || draftBaseRevision === undefined) return;
   if (!confirm('发布后，新启动的样品将使用此版本。确认发布？')) return;
   const fingerprint = JSON.stringify(releaseFile);
   if (new TextEncoder().encode(fingerprint).length > 60_000) throw new Error('流程和表单合计不能超过 60 KB。');
   const previous = releaseAttempt?.fingerprint === fingerprint ? releaseAttempt : undefined;
   releaseAttempt = previous ?? { fingerprint, requestId: 'publish-' + crypto.randomUUID() };
-  await api('workflow.publish', [{ definition: releaseFile, expectedRevision: releaseHead.revision, requestId: releaseAttempt.requestId }]);
+  const result = await api<{ revision: number }>('workflow.publish', [{ definition: releaseFile, expectedRevision: draftBaseRevision, requestId: releaseAttempt.requestId }]);
+  draftBaseRevision = result.revision;
   releaseAttempt = undefined;
   await workflowReleasePage();
   notice('已发布流程版本 ' + releaseHead.publishedVersion);
