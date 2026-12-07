@@ -34,7 +34,7 @@ export async function dispatchRbac(
   if (domain === 'allowlist' && operation) invalid();
   if (domain === 'rbac' && !['departments', 'users', 'roles', 'menus'].includes(resource)) invalid();
   // Serialize concurrent policy edits (including tree reparenting and role replacements).
-  if (resource !== 'list' && resource !== 'options' && operation !== 'list') {
+  if (resource !== 'list' && resource !== 'options' && operation !== 'list' && operation !== 'options') {
     const lock = await tx.query('SELECT pg_try_advisory_xact_lock(78401103) AS acquired');
     if (!lock.rows[0].acquired) conflict();
   }

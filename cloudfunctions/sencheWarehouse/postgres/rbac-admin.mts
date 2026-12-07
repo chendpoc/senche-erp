@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext } from './database.mts';
 import { hashPassword, revokeUserSessions } from './auth.mts';
-import { denied, invalid, loadAccess } from './rbac-access.mts';
+import { denied, invalid, loadAccess, delegationGrants, delegableMenus } from './rbac-access.mts';
 import type { Actor } from './rbac-access.mts';
 import {
   audit,
@@ -88,6 +88,24 @@ export async function admin(
   input: unknown,
 ) {
   const { table, cols } = resources[resource];
+  if (resource === 'roles' && operation === 'options') {
+    const { roleId } = parse(z.strictObject({ roleId: id.optional() }), input);
+    const root = await superUser(tx, actor.userId);
+    let scope = 'SELF';
+    if (roleId) {
+      if (roleId === 'super_admin') denied();
+      await grantable(tx, actor, [roleId]);
+      scope = (await tx.query('SELECT data_scope FROM sys_role WHERE id=$1', [roleId])).rows[0].data_scope;
+    }
+    if (!root) {
+      const menus = delegableMenus(await delegationGrants(tx, actor.userId), scope, roleId);
+      return { menus: [...menus.values()], departments: [], shelves: [], canSetScope: false };
+    }
+    const choices = async (table: 'sys_menu' | 'sys_dept' | 'biz_shelf') =>
+      (await tx.query('SELECT id,name FROM ' + table + ' WHERE deleted_at IS NULL ORDER BY id')).rows;
+    return { menus: await choices('sys_menu'), departments: await choices('sys_dept'),
+      shelves: await choices('biz_shelf'), canSetScope: true };
+  }
   if (operation === 'list') {
     const { page, pageSize } = parse(z.strictObject(paging), input);
     const { rows } = await tx.query(
@@ -182,11 +200,18 @@ export async function admin(
     departments = data.dept_ids;
     shelves = data.shelf_ids;
     if (!root) {
-      const web = await loadAccess(tx, actor.userId, 'web');
-      const mp = await loadAccess(tx, actor.userId, 'miniprogram');
-      const permitted = new Set([...web.permissions, ...mp.permissions]);
-      if (menus?.some((permission) => !permitted.has(permission))) denied();
-      if ((data.data_scope && data.data_scope !== 'SELF') || departments?.length || shelves?.length) denied();
+      const scope = data.data_scope ?? current?.data_scope;
+      if (data.data_scope && data.data_scope !== 'SELF' && data.data_scope !== current?.data_scope) denied();
+      // A partial update inherits both the scope and any omitted permissions.
+      const effectiveMenus = menus ?? (await tx.query<{ menu_id: string }>(
+        'SELECT menu_id FROM sys_role_menu WHERE role_id=$1 AND deleted_at IS NULL', [key.id],
+      )).rows.map(row => row.menu_id);
+      const allowed = delegableMenus(await delegationGrants(tx, actor.userId), scope,
+        scope === current?.data_scope ? key.id : undefined);
+      if (effectiveMenus.some(permission => !allowed.has(permission))) denied();
+      // Scoped role editors may preserve an existing custom selector, never replace it.
+      if (scope === 'CUSTOM' && (departments || shelves)) denied();
+      if (departments?.length || shelves?.length) denied();
     }
     if (menus) await existing(tx, 'sys_menu', menus);
     if (departments) await existing(tx, 'sys_dept', departments);
