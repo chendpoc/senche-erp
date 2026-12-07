@@ -537,14 +537,14 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const data = initial ? emptyWarehouse(OPENID, doc.bootstrapName || '仓库管理员') : JSON.parse(doc.payload);
         const webKey = web && memberKey(web.credential);
         const grant = web && data.webAccess?.[webKey];
-        if (web && (!grant || grant.expires <= Date.now() || grant.kind !== (action === 'webLogin' ? 'code' : 'session'))) return webDenied();
-        const identity = web ? grant.identity : nativeIdentity;
-        const userId = data.members[identity];
+        if (web && !doc.principal && (!grant || grant.expires <= Date.now() || grant.kind !== (action === 'webLogin' ? 'code' : 'session'))) return webDenied();
+        const identity = doc.principal?.identity || (web ? grant.identity : nativeIdentity);
+        const userId = doc.principal?.userId || data.members[identity];
         const member = data.state.users.find(user => user.id === userId);
         doc.authorize?.(identity, userId, data.people?.phones?.[userId], webKey);
-        const phoneDenied = phoneAdmission(data, identity, member);
+        const phoneDenied = doc.principal ? null : phoneAdmission(data, identity, member);
         const denied = phoneDenied;
-        if ((web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
+        if (!doc.principal && (web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
         if (['issueWebLogin', 'webLogin', 'webLogout'].includes(action)) {
           const kind = action === 'issueWebLogin' ? 'code' : 'session';
           const token = randomBytes(kind === 'code' ? 16 : 32).toString('hex');
@@ -672,6 +672,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
               current: async () => {
                 const latest = await read();
                 if (!latest?.payload || latest.revision !== doc.revision) return false;
+                if (latest.principal) return latest.principal.userId === member.id && latest.principal.permissions.includes('sample:export:xlsx');
                 const fresh = JSON.parse(latest.payload);
                 const person = fresh.state.users.find((row) => row.id === fresh.members[identity]);
                 if (web && !(fresh.webAccess?.[webKey]?.expires > Date.now())) return false;
@@ -1078,12 +1079,22 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             result.sample.imageUrls = result.sample.images.map(() => '');
           }
         }
+        if (doc.principal && result && action === 'getSnapshot') {
+          result.permissions = doc.principal.permissions;
+          result.roleIds = doc.principal.roleIds;
+          if (!result.permissions.includes('sys:user:manage')) result.users = result.users.filter(u => u.id === userId);
+        }
+        if (doc.principal && result?.user) {
+          result.user.role = doc.principal.roleIds.includes('internal_buyer') && !doc.principal.roleIds.includes('super_admin')
+            && !doc.principal.roleIds.includes('warehouse_manager') ? 'internalBuyer' : result.user.role;
+        }
         if (presentationCard) delete result.sample.images;
         return { ok: true, data: mayViewSensitive(data.state, member) ? result : stripSensitiveResult(result) };
       }
       if (sealConflict) return { ok: true, data: { status: 'pending', reason: 'conflict', code: 'CONFLICT' } };
       return { ok: false, code: 'CONFLICT', message: '仓库数据正在更新，请重试' };
     } catch (error) {
+      if (error?.status === 401 || error?.status === 403) throw error;
       report('warehouse', error);
       return { ok: false, code: 'UNAVAILABLE', message: '云仓库暂时不可用，请稍后重试' };
     }

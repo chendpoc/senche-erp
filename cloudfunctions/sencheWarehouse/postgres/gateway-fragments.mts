@@ -86,13 +86,33 @@ export async function writeWarehouseFragments(
   tx: TransactionContext,
   before: Awaited<ReturnType<typeof readWarehouseFragments>>,
   after: ObjectValue,
+  scoped = false,
 ) {
   const next = asRows(after);
   for (const key of new Set([...before.rows.keys(), ...next.keys()])) {
     const old = before.rows.get(key);
     const row = next.get(key);
-    if (old && row && old.position === row.position && isDeepStrictEqual(old.body, row.body))
+    if (old && row && (scoped || old.position === row.position) && isDeepStrictEqual(old.body, row.body))
       continue;
+    if (scoped && row && old && !row.entry && dict(row.body).kind === 'array') {
+      const header = await tx.query(
+        `SELECT body FROM gateway_warehouse_fragment WHERE path=$1 AND entry='' AND version=$2 FOR UPDATE`,
+        [row.path, old.version],
+      );
+      if (!header.rowCount)
+        throw Object.assign(new Error('Warehouse record changed'), { code: 'CONFLICT_VERSION_MISMATCH' });
+      const previous = new Set(dict(old.body).ids as string[]);
+      const current = header.rows[0].body.ids as string[];
+      const desired = dict(row.body).ids as string[];
+      const kept = new Set(desired);
+      row.body = {
+        kind: 'array',
+        ids: [
+          ...current.filter((k) => !previous.has(k) || kept.has(k)),
+          ...desired.filter((k) => !previous.has(k)),
+        ],
+      };
+    }
     let updated;
     if (!row && old) {
       updated = await tx.query(
@@ -155,4 +175,69 @@ export async function readSampleFragments(tx: TransactionContext, scope: SampleS
     else (state[name] as unknown[]).push(row.body);
   }
   return { rows: indexed, payload };
+}
+
+export type WarehouseScope = {
+  sampleIds: string[];
+  typeIds: string[];
+  parcelIds: string[];
+  actorId: string;
+  identity: string;
+};
+// Return the original header version with only the caller's children. Header updates reconcile
+// against the unprojected header under its version lock so other users' rows survive a write.
+export async function readScopedFragments(tx: TransactionContext, scope: WarehouseScope) {
+  const { rows } = await tx.query<Fragment>(
+    `
+    SELECT path,entry,body,position,version FROM gateway_warehouse_fragment f
+    WHERE (entry='' AND path IN ('["state","sequence"]','["state","logSequence"]','["state","version"]',
+      '["state","sensitiveLocked"]','["state","presentationMode"]','["state","categoryNodes"]'))
+      OR (path IN ('["state","numberPrefixes"]','["root","onsiteRelease"]'))
+      OR (path IN ('["state","types"]','["state","parcels"]','["state","receipts"]','["state","arrivals"]',
+        '["state","commands"]','["root","detailReceipts"]','["root","createRequests"]','["root","sampleQrTokens"]')
+        AND (entry='' OR
+          (path='["state","types"]' AND (substring(entry from 2)=ANY($2::text[]) OR body->>'ownerId'=$4 OR body->>'visibility'='public')) OR
+          (path='["state","parcels"]' AND (substring(entry from 2)=ANY($3::text[]) OR entry IN (
+            SELECT '/' || (a.body->>'parcelId') FROM gateway_warehouse_fragment a WHERE
+            a.path='["state","arrivals"]' AND a.entry<>'' AND a.body->>'sampleId'=ANY($1::text[])))) OR
+          (path IN ('["state","arrivals"]','["state","receipts"]') AND body->>'sampleId'=ANY($1::text[])) OR
+          (path='["state","commands"]' AND starts_with(entry,'/' || $4 || ':') AND
+            NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(body->'result')='array' THEN body->'result' ELSE '[]' END) item
+              WHERE NOT coalesce(item->>'id'=ANY($1::text[]),false))) OR
+          (path='["root","createRequests"]' AND starts_with(entry,'/' || $4 || ':') AND (body->>'id' IS NULL OR body->>'id'=ANY($1::text[]))) OR
+          (path='["root","detailReceipts"]' AND starts_with(entry,'/' || $5 || ':')) OR
+          (path='["root","sampleQrTokens"]' AND substring(entry from 2)=ANY($1::text[]))))
+    ORDER BY path,position,entry`,
+    [scope.sampleIds, scope.typeIds, scope.parcelIds, scope.actorId, scope.identity],
+  );
+  const result = new Map<string, Fragment>();
+  const payload: ObjectValue = Object.create(null);
+  for (const item of rows) {
+    const [group, name]: [string, string] = JSON.parse(item.path);
+    const obj = group === 'root' ? payload : dict((payload[group] ??= Object.create(null)));
+    if (!item.entry) {
+      const desc = dict(item.body);
+      if (desc.kind === 'map') obj[name] = Object.create(null);
+      if (desc.kind === 'value') obj[name] = desc.value;
+      if (desc.kind === 'array') {
+        const ids: string[] = [];
+        obj[name] = [];
+        item.body = { kind: 'array', ids };
+      }
+      result.set(id(item.path, item.entry), item);
+    }
+  }
+  for (const item of rows) {
+    if (!item.entry) continue;
+    const [group, name]: [string, string] = JSON.parse(item.path);
+    const obj = group === 'root' ? payload : dict(payload[group]);
+    const key = item.entry.slice(1);
+    if (Array.isArray(obj[name])) {
+      const header = dict(result.get(id(item.path, ''))!.body);
+      (header.ids as string[]).push(key);
+      (obj[name] as unknown[]).push(item.body);
+    } else dict(obj[name])[key] = item.body;
+    result.set(id(item.path, item.entry), item);
+  }
+  return { payload, rows: result };
 }

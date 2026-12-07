@@ -6,6 +6,7 @@ import { createTransactionContext, transaction } from './database.mts';
 import type { TransactionContext } from './database.mts';
 import {
   readSampleFragments,
+  readScopedFragments,
   readWarehouseFragments,
   writeWarehouseFragments,
 } from './gateway-fragments.mts';
@@ -22,8 +23,28 @@ type Fields = Record<string, unknown>;
 const object = (value: unknown) => (value ?? {}) as Fields;
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 type Scope = { sampleId: string; identity: string; webKey?: string };
-async function snapshot(tx: TransactionContext, scope?: Scope) {
-  const core = await readCore(tx, scope);
+export type GatewayAccess = {
+  clientScope: 'web' | 'miniprogram';
+  userId: string;
+  identity: string;
+  roleIds: string[];
+  permissions: string[];
+  scopeIds?: string[];
+};
+type Authorize = (tx: TransactionContext, lock: boolean) => Promise<GatewayAccess>;
+async function snapshot(tx: TransactionContext, scope?: Scope, access?: GatewayAccess) {
+  const core = await readCore(
+    tx,
+    scope
+      ? { ...scope, extraUserIds: access ? [access.userId] : [] }
+      : access?.scopeIds
+        ? {
+            identity: access.identity,
+            sampleIds: access.scopeIds,
+            extraUserIds: [access.userId],
+          }
+        : undefined,
+  );
   const sample = scope && core.rows.biz_sample.get(scope.sampleId);
   const fragments = scope
     ? await readSampleFragments(tx, {
@@ -37,7 +58,20 @@ async function snapshot(tx: TransactionContext, scope?: Scope) {
           ),
         ].filter((id): id is string => typeof id === 'string'),
       })
-    : await readWarehouseFragments(tx);
+    : access?.scopeIds
+      ? await readScopedFragments(tx, {
+          sampleIds: access.scopeIds,
+          actorId: access.userId,
+          identity: access.identity,
+          typeIds: Array.from(core.rows.biz_sample.values(), (s) => String(object(s.extra_data).typeId)),
+          parcelIds: [
+            ...Array.from(core.rows.biz_sample.values(), (s) => String(object(s.extra_data).parcelId)),
+            ...Array.from(core.rows.biz_sample_exception.values(), (r) =>
+              String(object(object(r.service_fields).attributes).parcelId),
+            ),
+          ],
+        })
+      : await readWarehouseFragments(tx);
   const users = object(core.payload.state).users as { id: string }[];
   const people = {
     ...object(fragments.payload.people),
@@ -147,6 +181,8 @@ type RequestState = {
   action?: string;
   sampleId?: string;
   scoped?: boolean;
+  authorize?: Authorize;
+  access?: GatewayAccess;
   actor?: {
     identity: string;
     userId?: string;
@@ -218,7 +254,9 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
     await client.query('SET LOCAL search_path TO senche, pg_catalog');
     state.tx = createTransactionContext(client);
     await assertDatabaseWorkspace(state.tx, workspaceId);
-    if (webKey && bounded) {
+    state.access = state.authorize ? await state.authorize(state.tx, false) : undefined;
+    if (state.access) identity = state.access.identity;
+    if (!state.access && webKey && bounded) {
       const token = await client.query(
         'SELECT body FROM gateway_warehouse_fragment WHERE path=$1 AND entry=$2',
         [JSON.stringify(['root', 'webAccess']), '/' + webKey],
@@ -226,8 +264,12 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
       identity = String(token.rows[0]?.body.identity ?? '');
     }
     const before = bounded
-      ? await snapshot(state.tx, { sampleId: sampleId as string, identity: identity ?? '', webKey })
-      : await snapshot(state.tx);
+      ? await snapshot(
+          state.tx,
+          { sampleId: sampleId as string, identity: identity ?? '', webKey },
+          state.access,
+        )
+      : await snapshot(state.tx, undefined, state.access);
     const sample = typeof sampleId === 'string' ? before.core.rows.biz_sample.get(sampleId) : undefined;
     const fields = object(args[0]);
     const original = object(sample?.extra_data);
@@ -244,7 +286,20 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
     state.scoped = Boolean(bounded);
     state.before = before;
     if (!before.fragments.rows.size) return null;
-    const payload = JSON.stringify(before.payload);
+    const presented = structuredClone(before.payload);
+    if (state.access) {
+      const access = state.access;
+      const users = object(presented.state).users as Fields[];
+      for (const user of users) {
+        if (user.id === access.userId) {
+          // The legacy domain engine evaluates its admin capability inside the dataset already
+          // authorized by SQL for this specific operation. Keep projection flags request-local.
+          user.role = 'admin';
+          user.sampleExport = access.permissions.includes('sample:export:xlsx');
+        } else if (!user.role) user.role = 'buyer';
+      }
+    }
+    const payload = JSON.stringify(presented);
     const detailRevision = state.scoped || action === 'editSampleTransport';
     const revision = Number.parseInt(
       hash(
@@ -265,12 +320,14 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
     return {
       revision,
       payload,
+      principal: state.access,
       authorize(identity: string, userId?: string, phone?: string, webKey?: string) {
         state.actor = { identity, userId, phone, webKey };
       },
     };
   }
   async function guardActor(tx: TransactionContext, state: RequestState) {
+    if (state.authorize) await state.authorize(tx, true);
     if (!state.actor) return;
     const { identity, userId, phone, webKey } = state.actor;
     if (userId) {
@@ -323,6 +380,17 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
     return guardedWrite(async (tx) => {
       const before = state.before!;
       const payload = z.record(z.string(), z.unknown()).parse(JSON.parse(encoded));
+      if (state.access) {
+        const originals = new Map((object(before.payload.state).users as Fields[]).map((u) => [u.id, u]));
+        for (const user of object(payload.state).users as Fields[]) {
+          const original = originals.get(user.id);
+          if (original)
+            for (const key of ['role', 'sampleExport']) {
+              if (Object.hasOwn(original, key)) user[key] = original[key];
+              else delete user[key];
+            }
+        }
+      }
       if (state.scoped && state.action === 'saveSample') {
         const logs = object(payload.state).logs as Fields[];
         // Existing command code allocates a log id from its process-local view.
@@ -346,7 +414,7 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
         if (!result.rowCount) return false;
       } else {
         await writeCore(tx, before.core, payload);
-        await writeWarehouseFragments(tx, before.fragments, payload);
+        await writeWarehouseFragments(tx, before.fragments, payload, Boolean(state.access?.scopeIds));
       }
       return true;
     }, revision);
@@ -442,6 +510,11 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
       transaction(database(), async (tx) => {
         await assertDatabaseWorkspace(tx, workspaceId);
         return fn(tx);
+      }),
+    withAccess: <T,>(authorize: Authorize, operation: () => Promise<T>) =>
+      run(async () => {
+        request().authorize = authorize;
+        return operation();
       }),
     readWarehouse,
     commitWarehouse,

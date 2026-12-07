@@ -54,6 +54,10 @@ Page({
   },
   async refresh(session) {
     if (this.session !== session) return;
+    if (api.usesRbac?.()) {
+      const state = await api.getSnapshot();
+      if (!api.hasPerm('sys:user:manage', state)) throw new Error('当前账号没有成员管理权限');
+    }
     const { users, applications, duties, currentId, webAdminUrl, webPhoneRequired } = await api.getMembershipAdmin();
     if (this.session !== session) return;
     const receivers = users.filter(item => item.active).map(item => ({ ...item, label: item.name + ' · ' + item.id }));

@@ -158,7 +158,7 @@
       </view>
     </view>
     <navigator
-      wx:if="{{tab === 'archive' && user.role === 'admin' && user.sampleExport && !sample.deleted}}"
+      wx:if="{{tab === 'archive' && canDownloadWorkbook && !sample.deleted}}"
       class="panel menu-row link"
       url="/pages/sample-export/index?id={{sample.id}}"
     >导出本条样品</navigator>

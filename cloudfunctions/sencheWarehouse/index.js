@@ -1,7 +1,7 @@
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
 const { createHash } = require('node:crypto');
-const { createHandler, configuredTarget, WORKSPACE_ID } = require('./handler');
+const { createHandler, configuredTarget, WORKSPACE_ID, APP_ID } = require('./handler');
 const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
 const { MAX_PHOTO_BYTES } = require('./photo-upload');
@@ -15,6 +15,7 @@ const workspaceId = demoRelease
 
 const { createPool } = require('./postgres/database.mjs');
 const { createGateway } = require('./postgres/gateway.mjs');
+const { handleBusinessRequest } = require('./postgres/bff.mjs');
 const pgGateway = createGateway(createPool, workspaceId);
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
 const { createWorkflowService } = require('./cloudfunctions/sencheWarehouse/workflow/service');
@@ -144,7 +145,10 @@ const publishOnsite = async (event) => {
   if (event?.action === 'onsite.activate' && process.env.SENCHE_ONSITE_ACTIVATION !== '1') {
     return { ok: false, code: 'ONSITE_SETUP', message: '此环境尚未启用现场流程。' };
   }
-  return await onsite.manage(workspaceId, event?.action, event?.input, event?.credential);
+  if (!['onsite.listReleases','onsite.saveDraft','onsite.publish','onsite.activate'].includes(event?.action))
+    return {ok:false,status:403,code:'FORBIDDEN',message:'没有此操作权限'};
+  return handleBusinessRequest(pgGateway,{action:event.action,args:[event.input]},
+    {client:'web',accessToken:event.credential},()=>onsite.manage(workspaceId,event.action,event.input,event.credential));
 };
 const main = (event) => {
   if (['sencheOnsitePublisher', 'sencheOnsitePublisherDemo'].includes(runningFunction)) return publishOnsite(event);
@@ -153,15 +157,26 @@ const main = (event) => {
   }
   const context = cloud.getWXContext();
   if (event?.httpMethod) {
+    if (context.OPENID || (demoRelease && (context.ENV !== demoRelease.envId || runningFunction !== demoRelease.functionName)))
+      return {statusCode:403,body:''};
     const { adminHttp, adminUrl } = require('./admin/http');
     if ((process.env.SENCHE_ADMIN_URL ?? (demoRelease ? adminUrl : '')) !== adminUrl) return { statusCode: 404, body: '' };
-    return adminHttp(adminUrl, (command, web) => handler(
-      { ...command, sourceSha: demoRelease?.sourceSha }, { APPID: deployment.appId, ENV: context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE }, { ...web, phoneAllowlist: require('./admin/phone-allowlist'),
-        demoPassword: demoRelease?.functionName === 'sencheWarehouseDemo' && demoRelease.collection === 'senche_demo_warehouse' && demoRelease.document === 'demo-20261123'
-          ? require('./admin/demo-password') : null }
-    ))(event);
+    return adminHttp(adminUrl, (command, web) => handleBusinessRequest(pgGateway,command,{
+      client:'web',accessToken:web.credential,refreshToken:web.refreshCredential,rateKey:web.rateKey,
+      phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
+    },()=>handler({...command,sourceSha:demoRelease?.sourceSha},
+      {APPID:deployment.appId,ENV:context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE},web)))(event);
   }
-  return handler(event, context);
+  if (context.APPID !== APP_ID) return {ok:false,status:401,code:'IDENTITY',message:'微信身份校验失败'};
+  if (demoRelease && (context.ENV !== demoRelease.envId || runningFunction !== demoRelease.functionName ||
+      event?.sourceSha !== demoRelease.sourceSha))
+    return {ok:false,status:403,code:'TARGET',message:'演示云函数版本或目标不一致'};
+  if (event?.action === 'checkRelease') return handler(event,context);
+  return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},{
+    client:'miniprogram',openId:context.OPENID,unionId:context.UNIONID,accessToken:event?.access_token,
+    phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
+    getPhoneNumber:async code=>(await cloud.openapi.phonenumber.getPhoneNumber({code})).phoneInfo,
+  },()=>handler(event,context));
 };
 
 exports.publishOnsite = event => pgGateway.run(() => publishOnsite(event));

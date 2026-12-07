@@ -11,7 +11,7 @@ const matches = (value: unknown, pattern: RegExp): value is string => typeof val
 
 type OnsiteErrorCode = 'ONSITE_ACCESS' | 'ONSITE_CONFLICT' | 'ONSITE_INVALID' | 'ONSITE_SETUP' | 'CAPACITY';
 type Input = Record<string, unknown>;
-export type WarehouseDocument = { payload?: string; revision: number; authorize?(identity:string, userId?:string, phone?:string, webKey?:string):void };
+export type WarehouseDocument = { principal?: {userId:string;identity:string;permissions:string[]}; payload?: string; revision: number; authorize?(identity:string, userId?:string, phone?:string, webKey?:string):void };
 type WarehouseMember = { id: string; role: string; active?: boolean };
 type WarehouseData = {
   state: { users: WarehouseMember[] };
@@ -72,6 +72,12 @@ function rootFor(workspaceId: string) {
 function webPublisher(doc: WarehouseDocument | null | undefined, credential: unknown, now: number, phoneAdmission: PhoneAdmission) {
   if (!doc?.payload || !matches(credential, HASH)) fail('ONSITE_ACCESS', '发布需要有效的网页管理员会话。');
   const data = JSON.parse(doc.payload) as WarehouseData;
+  if(doc.principal){
+    const member = data.state.users.find(user=>user.id===doc.principal?.userId);
+    if(!member?.active) fail('ONSITE_ACCESS','发布需要启用的账号');
+    doc.authorize?.(doc.principal.identity,member.id,data.people?.phones?.[member.id]);
+    return {data,member,revision:doc.revision};
+  }
   const grant = data.webAccess?.[sha256(credential)];
   if (grant?.kind !== 'session' || typeof grant.identity !== 'string' || !Number.isSafeInteger(grant.expires) || grant.expires <= now) {
     fail('ONSITE_ACCESS', '当前网页成员没有发布权限。');

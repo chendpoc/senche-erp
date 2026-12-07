@@ -26,6 +26,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 
 Page(guardPage({
   data: {
+    access: { categories: false, shelves: false, members: false, export: false, create: false },
     accessDenied: false, canAuthorizePhone: false, authorizingPhone: false, error: '',
     presentationMode: false, savingPresentationMode: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
@@ -107,7 +108,13 @@ Page(guardPage({
     const matchCategory = (index: number) => categoryOptions.findIndex(option => option.id === this.data.categoryOptions[index]?.id);
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
-    this.setData({ ...state, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    const allowed = (code: string, offline: boolean) => Array.isArray(state.permissions) || api.usesRbac?.()
+      ? api.hasPerm(code, state) : offline;
+    const admin = state.user.role === 'admin';
+    const access = { categories: allowed('warehouse:category:manage', admin), shelves: allowed('warehouse:shelf:manage', admin),
+      members: allowed('sys:user:manage', admin), export: allowed('sample:export:xlsx', admin && state.user.sampleExport),
+      create: allowed('sample:record:create', true) };
+    this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);

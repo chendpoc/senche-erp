@@ -1,0 +1,15 @@
+<view class="gate">
+  <view class="title">样品仓库登录</view>
+  <view class="message">{{message}}</view>
+  <button
+    wx:if="{{canBind}}"
+    type="primary"
+    disabled="{{busy}}"
+    open-type="getPhoneNumber"
+    bindgetphonenumber="bindPhone"
+  >授权手机号</button>
+  <button
+    disabled="{{busy}}"
+    bindtap="retry"
+  >重新检查准入</button>
+</view>

@@ -1,6 +1,8 @@
 const cloudbase = require('./services/cloudbase');
 App({
     onLaunch() {
-        cloudbase.initialize();
+        if (cloudbase.initialize().state === 'initialized') {
+            require('./services/warehouse-api').startSession().catch(() => {});
+        }
     },
 });

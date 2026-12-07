@@ -28,7 +28,7 @@ Page(guardPage({
     try {
       const state = await api.getSnapshot();
       if (this.gone || revision !== this.revision) return;
-      const allowed = this.data.picking || state.user.role === 'admin';
+      const allowed = this.data.picking || (Array.isArray(state.permissions) || api.usesRbac?.() ? api.hasPerm('warehouse:category:manage', state) : state.user.role === 'admin');
       this.nodes = allowed ? catalogOptions(state) : [];
       if (!allowed) this.setData({ menu: null, removing: null, edit: '' });
       this.setData({ allowed, loading: false, error: allowed ? '' : '仅管理员可维护分类' });

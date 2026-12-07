@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>样品仓储 · 管理后台</title>
     <link rel="stylesheet" href="?asset=style" />
+    <script defer src="?asset=access"></script>
     <script defer src="?asset=client"></script>
   </head>
   <body>
@@ -17,15 +18,25 @@
         <h1>管理员登录</h1>
         <p>请在小程序「成员管理」复制一次性网页登录码。</p>
         <form id="auth">
-          <label>一次性登录码<input name="token" type="password" required maxlength="32" autocomplete="one-time-code" /></label>
+          <label>一次性登录码<input name="token" type="password" required maxlength="64" autocomplete="one-time-code" /></label>
           <button class="primary">进入样品仓库</button>
         </form>
+        <details id="passwordLogin"><summary>使用账号密码登录</summary>
+          <form id="passwordAuth">
+            <label>账号或手机号<input name="account" autocomplete="username" required /></label>
+            <label>密码<input name="password" type="password" autocomplete="current-password" required /></label>
+            <img id="captchaImage" alt="图形验证码" hidden />
+            <button type="button" data-action="captcha">换一张验证码</button>
+            <label>验证码<input name="answer" autocomplete="off" required /></label>
+            <button class="primary">登录</button>
+          </form>
+        </details>
       </section>
     </main>
     <div id="desk" hidden>
       <nav aria-label="后台导航">
-        <button data-tab="samples">样品台账</button><button id="storageTab" data-tab="storage" hidden>分类与货架</button><button id="peopleTab" data-tab="people">微信成员</button
-        ><button data-tab="exports">导出 Excel</button>
+        <button id="samplesTab" data-tab="samples">样品台账</button><button id="storageTab" data-tab="storage" hidden>分类与货架</button><button id="peopleTab" data-tab="people">微信成员</button
+        ><button data-tab="roles" id="rolesTab" hidden>角色权限</button><button data-tab="exports" id="exportsTab">导出 Excel</button>
         <button id="releaseTab" data-tab="workflow" hidden>流程发布</button>
       </nav>
       <main id="workspace"></main>
