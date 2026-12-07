@@ -6,17 +6,29 @@
 - 按需说明数据及接口兼容性、云环境或权限影响、回滚方式、真机或专用测试环境证据。每次修改后在最新 SHA 重跑检查，至少一名非作者完成复审，关闭所有评审阻断。检查器或工作流变更也需要独立复审。
 - 本地质量检查、业务回归和独立复审通过后，建议由维护者 squash merge。保留 PR 号和议题号，便于从 `main` 定位改动和回滚。回滚通过新的 PR 完成。
 
+## 工作区入口
+
+使用 Node 24.18.0 和 pnpm 9.15.9。在根目录冻结安装后，运行 `pnpm dev:web` 启动本机隔离仓，使用终端显示的一次性登录码进入网页后台。`pnpm build:web` 单独构建浏览器资源，`pnpm build:function` 生成包含这些资源的函数包。微信开发者工具继续打开仓库根目录，根项目配置指向小程序 workspace。
+
+| 工作区 | 职责 |
+|---|---|
+| `apps/miniprogram` | 原生微信页面和组件 |
+| `apps/web` | 管理后台、节点及表单配置 |
+| `cloudfunctions/sencheWarehouse` | Server、仓库权限、业务动作与流程执行 |
+| `tools` | 类型检查、质量门禁和构建工具 |
+| `demos/sample-flow-x6`、`demos/workflow-editor` | 可独立构建的设计原型 |
+
 ## 本地与 CI
 
 使用 `.nvmrc` 中的 Node 版本。安装 nvm 后可运行 `nvm install && nvm use`。普通开发分支和 PR 记录最终提交的本地检查结果，包括业务回归和[小程序代码规范](docs/code-style.md)的质量检查。
 
 ```sh
-npm --prefix tools ci --ignore-scripts
+pnpm install --frozen-lockfile --ignore-scripts
 sh scripts/test-business.sh
-npm --prefix tools run typecheck
+pnpm typecheck
 target_sha=$(git rev-parse origin/main)
-npm --prefix tools run check -- --tree HEAD --base "$target_sha"
-npm --prefix tools run test:quality
+pnpm --dir tools run check --tree HEAD --base "$target_sha"
+pnpm test:quality
 ```
 
 `business-regression` 使用相同的离线回归命令，覆盖云函数、页面、兼容性和 E2E 测试工具。`quality` 额外构建云函数检查包体接线，并运行固定版本 actionlint 校验工作流。CI 使用只读仓库权限。真实微信登录、专用云环境和真机 E2E 另行验证并记录目标和证据。

@@ -49,13 +49,13 @@ function harness() {
   const servicePath = require.resolve('../services/mock-api');
   delete require.cache[servicePath];
   const api = require('../services/mock-api');
-  const cloudPath = require.resolve('../services/warehouse-api');
+  const cloudPath = require.resolve('../apps/miniprogram/services/warehouse-api');
   require.cache[cloudPath] = { id: cloudPath, filename: cloudPath, loaded: true, exports: api } as unknown as NodeModule;
   const page = (): DetailPage => {
     let definition: DetailPage | undefined;
     scope.Page = (value: DetailPage) => { definition = value; };
-    delete require.cache[require.resolve('../pages/sample-detail/index')];
-    require('../pages/sample-detail/index');
+    delete require.cache[require.resolve('../apps/miniprogram/pages/sample-detail/index')];
+    require('../apps/miniprogram/pages/sample-detail/index');
     const source = definition as DetailPage;
     const instance = Object.assign({}, source) as DetailPage;
     instance.data = structuredClone(source.data);

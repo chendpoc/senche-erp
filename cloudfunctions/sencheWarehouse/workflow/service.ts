@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chooseRoute, collectValues, id, nodeActions, nodeForm, object, parseDefinition, requireThat, runtimeValues, text, validatePublished, WorkflowError } from './definition.ts';
 import type { Definition } from './definition.ts';
-import type { BusinessValues } from '../../../utils/form-schema.ts';
+import type { BusinessValues } from '../../../apps/miniprogram/utils/form-schema.ts';
 
 const api = ['getDraft', 'saveDraft', 'publish', 'getInstance', 'getRuntime', 'getProgress', 'start', 'complete'] as const;
 type Operation = typeof api[number];

@@ -8,8 +8,8 @@ type Scope = Record<string, unknown>;
 type Node = { kind: string; name: string; value: string; attrs: { name: string; value: string }[]; children: Node[] };
 type Tag = { name: string; attrs: Record<string, string>; scope: Scope; content: string };
 const template = (path: string): Node[] => parseTemplate(readFileSync(require.resolve(path), 'utf8'));
-const home = template('../pages/samples/index.wxml');
-const card = template('../components/sample-card/index.wxml');
+const home = template('../apps/miniprogram/pages/samples/index.wxml');
+const card = template('../apps/miniprogram/components/sample-card/index.wxml');
 const expression = (binding: string, scope: Scope) => runInNewContext(binding.slice(2, -2), scope);
 const value = (binding: string, scope: Scope) => binding.startsWith('{{') ? expression(binding, scope) : binding;
 
@@ -54,7 +54,7 @@ type PageDefinition = {
 };
 let definition: PageDefinition;
 runtime.Page = (page: PageDefinition) => { definition = page; };
-require('../pages/samples/index.ts');
+require('../apps/miniprogram/pages/samples/index.ts');
 
 function screen(role: string, tab = 'library') {
   return visibleTags(home, {
@@ -109,7 +109,7 @@ test('administrator library actions open the receiving page, logs, workbench, an
 });
 
 test('presentation mode refresh does not write to a page unloaded while waiting', async t => {
-  const api = require('../services/warehouse-api');
+  const api = require('../apps/miniprogram/services/warehouse-api');
   t.mock.method(api, 'setPresentationMode', async () => undefined);
   const writes: Scope[] = [];
   const page = { ...definition, unloaded: false,
@@ -216,7 +216,7 @@ test('style lookup separates specifications, selects a specific batch and applie
   page.data.user.role = 'admin';
   page.toggleHistory();
   assert.deepEqual(batchIds(), ['a','b','d']);
-  const api = require('../services/warehouse-api');
+  const api = require('../apps/miniprogram/services/warehouse-api');
   t.mock.method(api, 'getSample', async id => ({ sample: archived, user: page.data.user }));
   await page.openLibrarySample({ detail: { id: 'd' } });
   assert.equal(page.data.quickId, 'd');

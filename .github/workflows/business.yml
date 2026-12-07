@@ -16,14 +16,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: tools/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
       # Some business tests load shipped sources through the tools dependencies (the QR decode
       # cases resolve jsqr from tools/), so this same job installs them before running.
-      - name: Install tools dependencies
-        run: npm --prefix tools ci --ignore-scripts
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run offline business tests
         run: sh scripts/test-business.sh

@@ -1,0 +1,7 @@
+packages:
+  - apps/miniprogram
+  - apps/web
+  - cloudfunctions/sencheWarehouse
+  - demos/sample-flow-x6
+  - demos/workflow-editor
+  - tools

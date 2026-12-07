@@ -13,6 +13,7 @@
  *
  * 离线约束：冒烟用注入的替身传输与合成夹具，不发起任何出站请求。
  */
+import { buildWeb } from '../apps/web/build.mts';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -145,7 +146,7 @@ if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE'
 // XLSX 的写入库与有界匹配器只部署在 FaaS，由工具锁文件固定版本。
 const adminDir = join(packageDir, 'admin');
 execFileSync(process.execPath, [tsc, '-p', join(root, 'tools', 'tsconfig.admin-package.json'), '--outDir', adminDir], { stdio: 'inherit' });
-for (const asset of ['index.html', 'style.css']) cpSync(join(functionSourceDir, 'admin', asset), join(adminDir, asset));
+buildWeb(adminDir, tsc);
 const exportDir = join(packageDir, 'export');
 execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.export-package.json'), '--outDir', exportDir,
@@ -168,7 +169,7 @@ const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
 const exportPackage = resolveFromIndex('./export');
 if (typeof resolveFromIndex('./handler').createHandler !== 'function' ||
     typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/service').createWorkflowService !== 'function' ||
-    typeof resolveFromIndex('./utils/form-schema').parseSchema !== 'function' ||
+    typeof resolveFromIndex('./apps/miniprogram/utils/form-schema').parseSchema !== 'function' ||
     typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/onsite-definition').parseOnsiteRelease !== 'function' ||
     typeof resolveFromIndex('./onsite-platform').createOnsitePlatform !== 'function') {
   fail('部署包中缺少工作流或共享表单协议。');

@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 test('sample gallery reads the current visible group and discards results from a hidden session', async () => {
-  const api = require('../services/warehouse-api');
+  const api = require('../apps/miniprogram/services/warehouse-api');
   const savedRead = api.getSample;
   const savedPage = globalThis.Page;
   const savedWx = globalThis.wx;
-  const modulePath = require.resolve('../pages/sample-gallery/index.ts');
+  const modulePath = require.resolve('../apps/miniprogram/pages/sample-gallery/index.ts');
   let definition;
   let pending;
   let zoom;

@@ -9,11 +9,11 @@ test('shelf search filters visible stock by name and code, preserving the full c
     setNavigationBarTitle() {},
   };
   const api = require('../services/mock-api');
-  const client = require.resolve('../services/warehouse-api');
+  const client = require.resolve('../apps/miniprogram/services/warehouse-api');
   require.cache[client] = { id: client, filename: client, loaded: true, exports: api };
   let model;
   global.Page = definition => { model = definition; };
-  require('../pages/shelves/index.ts');
+  require('../apps/miniprogram/pages/shelves/index.ts');
   for (const id of ['buyer-lin', 'admin']) {
     await api.switchUser(id);
     const page = { ...model, data: structuredClone(model.data), setData(patch) { Object.assign(this.data, patch); } };

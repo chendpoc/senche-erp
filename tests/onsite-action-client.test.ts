@@ -63,9 +63,9 @@ function harness() {
       return { scope: state.scope, revision: state.revision, actions: state.actions, phase: state.phase, releaseTag: 'v1' };
     },
   };
-  const apiPath = require.resolve('../services/warehouse-api');
+  const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api');
   require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports: api } as unknown as NodeModule;
-  const pagePath = require.resolve('../pages/sample-detail/index');
+  const pagePath = require.resolve('../apps/miniprogram/pages/sample-detail/index');
   function makePage() {
     let definition: DetailPage | undefined;
     globals.Page = (value: DetailPage) => { definition = value; };

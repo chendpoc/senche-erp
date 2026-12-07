@@ -46,12 +46,12 @@ test('buyer category draft, status, search and ownership combine and can be clea
     setStorageSync: (key: string, value: unknown) => store.set(key, value),
     pageScrollTo() {},
   };
-  const cloudApi = require.resolve('../services/warehouse-api');
+  const cloudApi = require.resolve('../apps/miniprogram/services/warehouse-api');
   const mock = require('../services/mock-api');
   require.cache[cloudApi] = { id: cloudApi, filename: cloudApi, loaded: true, exports: mock } as NodeModule;
   let page!: BuyerPage;
   runtime.Page = (definition: BuyerPage) => { page = definition; };
-  require('../pages/samples/index.ts');
+  require('../apps/miniprogram/pages/samples/index.ts');
   page.setData = (values: Record<string, unknown>) => Object.assign(page.data, values);
   const ids = () => page.data.filtered.map((sample) => sample.id);
 
@@ -109,7 +109,7 @@ test('buyer category draft, status, search and ownership combine and can be clea
 test('compact card labels actual receipt and handles short settlement and multiple shelves', () => {
   let card!: Card;
   runtime.Component = (definition: Card) => { card = definition; };
-  require('../components/sample-card/index.ts');
+  require('../apps/miniprogram/components/sample-card/index.ts');
   card.setData = (values: Record<string, unknown>) => Object.assign(card.data, values);
 
   const stored = {

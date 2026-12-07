@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = 'scripts/simulator-preview/warehouse-api.cts';
 const warehouse = 'cloudfunctions/sencheWarehouse/warehouse.js';
+const nativeRoot = 'apps/miniprogram/';
 const included = ['app.json', 'app.d.ts', 'app.wxss', 'sitemap.json', 'theme.json', 'assets', 'behaviors', 'components',
-  'miniprogram_npm', 'pages', 'services', 'styles', 'utils', 'vendor', warehouse];
+  'miniprogram_npm', 'pages', 'services', 'styles', 'utils', 'vendor', 'demos'];
 const replaced = new Set(['services/cloudbase.js', 'services/warehouse-api.js']);
 const source = (path: string) => join(root, path);
 
@@ -16,11 +17,12 @@ if (!existsSync(source(fixture))) throw new Error('缺少本地审核预览数�
 const workspace = join(root, 'build', 'simulator-preview');
 mkdirSync(workspace, { recursive: true });
 const output = mkdtempSync(join(workspace, 'session-'));
-const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...included],
+const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...included.map((file) => nativeRoot + file), warehouse, 'services/mock-api.js'],
   { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
 for (const path of new Set(files)) {
-  if (replaced.has(path) || !existsSync(source(path)) || !lstatSync(source(path)).isFile()) continue;
-  const target = join(output, path);
+  const runtimePath = path.startsWith(nativeRoot) ? path.slice(nativeRoot.length) : path;
+  if (replaced.has(runtimePath) || !existsSync(source(path)) || !lstatSync(source(path)).isFile()) continue;
+  const target = join(output, runtimePath);
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(source(path), target);
 }
@@ -34,6 +36,7 @@ writeFileSync(join(output, 'app.js'), `App({
 
 const project = JSON.parse(readFileSync(source('project.config.json'), 'utf8'));
 delete project.cloudfunctionRoot;
+delete project.miniprogramRoot;
 // Nightly only opens projects with a registered AppID. Distribution and runtime checks keep this copy offline.
 project.projectname = 'Senche ERP · 本地模拟';
 const blockDistribution = 'node -e "process.stderr.write(\'Local simulator only.\'); process.exit(1)"';

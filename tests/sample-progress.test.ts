@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sampleProgress } = require('../services/page-utils');
+const { sampleProgress } = require('../apps/miniprogram/services/page-utils');
 
 test('warehouse progress counts physical receipts and renders no unpublished nodes', () => {
   const closed = sampleProgress({ status: 'stored', settled: true, receivedQuantity: 0 });

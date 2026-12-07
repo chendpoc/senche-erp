@@ -13,7 +13,7 @@ const releaseSha = 'a'.repeat(40);
 test('root runtime keeps an invalid manifest or a cross-mode build off the cloud', () => {
   function boot(release: unknown, envVersion: string) {
     const configModule = { exports: {} };
-    runInNewContext(source('config/cloudbase.js'), {
+    runInNewContext(source('apps/miniprogram/config/cloudbase.js'), {
       module: configModule,
       require() {
         if (!release) throw new Error('Missing generated module');
@@ -23,7 +23,7 @@ test('root runtime keeps an invalid manifest or a cross-mode build off the cloud
     let calls = 0;
     type Runtime = { initialize(): { state: string; sourceSha?: string; functionName: string } };
     const cloudbase = { exports: {} as Runtime };
-    runInNewContext(source('services/cloudbase.js'), {
+    runInNewContext(source('apps/miniprogram/services/cloudbase.js'), {
       module: cloudbase,
       require: () => configModule.exports,
       wx: {
@@ -63,8 +63,8 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   write('scripts/root-release-hooks.mts', source('scripts/root-release-hooks.mts'));
   write('scripts/release-ci.mts', source('scripts/release-ci.mts'));
   write('config/demo-target.json', JSON.stringify(demo));
-  write('project.config.json', JSON.stringify({ appid: demo.appId }));
-  write('.gitignore', 'build/\n/config/generated/\n');
+  write('project.config.json', JSON.stringify({ appid: demo.appId, miniprogramRoot: 'apps/miniprogram/' }));
+  write('.gitignore', 'build/\n/apps/miniprogram/config/generated/\n');
   write('scripts/build-tracking.mts', `
     import { mkdirSync, writeFileSync } from 'node:fs';
     import { join } from 'node:path';
@@ -75,11 +75,11 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   git('add', '.');
   git('-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'fixture');
   const head = git('rev-parse', 'HEAD');
-  const client = join(root, 'config/generated/cloud-release.js');
+  const client = join(root, 'apps/miniprogram/config/generated/cloud-release.js');
   const fn = join(root, 'build/demo-functions/sencheWarehouseDemo/demo-release.json');
   assert.notEqual(command('verify', 'demo').status, 0);
   assert.notEqual(command('verify-simulator', 'demo').status, 0);
-  write('config/generated/cloud-release.js', 'module.exports = null;\n');
+  write('apps/miniprogram/config/generated/cloud-release.js', 'module.exports = null;\n');
   assert.equal(command('verify-simulator', 'demo').status, 0);
   write('untracked-app.js', 'local simulator input');
   assert.equal(command('verify-simulator', 'demo').status, 0);
@@ -89,12 +89,13 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   assert.notEqual(command('verify-simulator', 'production').status, 0);
   assert.notEqual(command('verify', 'demo').status, 0);
   assert.notEqual(command('verify', 'production').status, 0);
-  write('config/generated/cloud-release.js', 'module.exports = false;\n');
+  write('apps/miniprogram/config/generated/cloud-release.js', 'module.exports = false;\n');
   assert.notEqual(command('verify-simulator', 'demo').status, 0);
   assert.notEqual(command('prepare', 'demo', releaseSha).status, 0);
   const design = '样品仓储_小程序UI演示_V1.pdf';
-  const pack = JSON.parse(source('project.config.json')).packOptions;
-  assert.ok(pack.ignore.some((rule: { type: string; value: string }) => rule.type === 'file' && rule.value === design));
+  const project = JSON.parse(source('project.config.json'));
+  assert.equal(project.miniprogramRoot, 'apps/miniprogram/');
+  assert.ok(!design.startsWith(project.miniprogramRoot));
   write(design, 'local reference');
   write('untracked-app.js', 'app project input');
   assert.notEqual(command('prepare', 'demo', head).status, 0);

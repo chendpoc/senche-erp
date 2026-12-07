@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const api = require('../services/warehouse-api');
-const pagePath = require.resolve('../pages/sample-export/index.ts');
+const api = require('../apps/miniprogram/services/warehouse-api');
+const pagePath = require.resolve('../apps/miniprogram/pages/sample-export/index.ts');
 
 function page(t, start = {}) {
   const files = new Map();

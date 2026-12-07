@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 function page(mode, api, destinations: string[] = []) {
   let definition;
   const wx = { setNavigationBarTitle() {}, reLaunch({ url }) { destinations.push(url); } };
-  const source = readFileSync(require.resolve('../pages/membership/index.ts'), 'utf8');
+  const source = readFileSync(require.resolve('../apps/miniprogram/pages/membership/index.ts'), 'utf8');
   runInNewContext(source, {
     wx, Page: value => { definition = value; },
     require: path => path.endsWith('warehouse-api') ? api : { toast() {}, confirm: async () => true },

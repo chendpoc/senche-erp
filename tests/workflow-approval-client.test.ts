@@ -2,8 +2,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const globals = globalThis as unknown as Record<string, unknown>;
-const apiPath = require.resolve('../services/warehouse-api');
-const pagePath = require.resolve('../pages/sample-detail/index');
+const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api');
+const pagePath = require.resolve('../apps/miniprogram/pages/sample-detail/index');
 const pending = { id: 'review', title: '质量审核', kind: 'approval', status: 'active' };
 const active = { revision: 2, currentNodeId: 'review', nodes: [pending], tasks: [{ id: 'review', kind: 'approval' }] };
 const resolved = { revision: 3, currentNodeId: 'end', nodes: [{ ...pending, status: 'done', approverName: '李四' }], tasks: [] };

@@ -1,4 +1,4 @@
-import { buildFormSubmission, parseSchema, type BusinessValues, type FormSchema } from '../../../utils/form-schema.ts';
+import { buildFormSubmission, parseSchema, type BusinessValues, type FormSchema } from '../../../apps/miniprogram/utils/form-schema.ts';
 
 export type Kind = 'start' | 'task' | 'decision' | 'approval' | 'group' | 'lane' | 'end';
 type Operator = 'equals' | 'notEquals' | 'empty';

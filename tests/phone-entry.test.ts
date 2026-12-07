@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const runtime = globalThis as unknown as Record<string, unknown>;
 
 function fixture(t, role = 'buyer') {
-  const config = require('../config/cloudbase');
-  t.mock.method(require('../services/cloudbase'), 'initialize', () => ({ state: 'initialized' }));
+  const config = require('../apps/miniprogram/config/cloudbase');
+  t.mock.method(require('../apps/miniprogram/services/cloudbase'), 'initialize', () => ({ state: 'initialized' }));
   const routes = [];
   const opened = [];
   const calls = [];
@@ -35,7 +35,7 @@ function fixture(t, role = 'buyer') {
   runtime.getCurrentPages = () => [activePage];
   let definition;
   runtime.Page = value => { definition = value; };
-  const homePath = require.resolve('../pages/samples/index.ts');
+  const homePath = require.resolve('../apps/miniprogram/pages/samples/index.ts');
   delete require.cache[homePath];
   require(homePath);
   const home = { ...definition, route: 'pages/samples/index', data: structuredClone(definition.data),
@@ -47,7 +47,7 @@ function fixture(t, role = 'buyer') {
     delete runtime.getCurrentPages;
     delete require.cache[homePath];
   });
-  return { home, routes, opened, calls, api: require('../services/warehouse-api'),
+  return { home, routes, opened, calls, api: require('../apps/miniprogram/services/warehouse-api'),
     setPage(page) { activePage = page; }, setMember(id) { memberId = id; }, setState(value) { state = value; }, setBinding(next) { binding = next; } };
 }
 
@@ -158,7 +158,7 @@ for (const entry of ['home', 'query']) test(entry + ' sample-label lookup interr
   } else {
     let definition;
     runtime.Page = page => { definition = page; };
-    const path = require.resolve('../pages/sample-query/index');
+    const path = require.resolve('../apps/miniprogram/pages/sample-query/index');
     delete require.cache[path];
     require(path);
     t.after(() => { delete require.cache[path]; });
@@ -186,7 +186,7 @@ test('a denied attachment clears the displayed detail even if WeChat fails to na
   const f = fixture(t);
   let definition;
   runtime.Page = page => { definition = page; };
-  const path = require.resolve('../pages/sample-detail/index');
+  const path = require.resolve('../apps/miniprogram/pages/sample-detail/index');
   delete require.cache[path];
   require(path);
   t.after(() => { delete require.cache[path]; });

@@ -14,11 +14,11 @@ function harness() {
   };
   const servicePath = require.resolve('../services/mock-api'); delete require.cache[servicePath];
   const api = require(servicePath);
-  const cloudPath = require.resolve('../services/warehouse-api');
+  const cloudPath = require.resolve('../apps/miniprogram/services/warehouse-api');
   require.cache[cloudPath] = { id: cloudPath, filename: cloudPath, loaded: true, exports: api };
   function page(name) {
     let definition; global.Page = (v) => { definition = v; };
-    const file = require.resolve(['samples', 'shelves'].includes(name) ? `../pages/${name}/index.ts` : `../pages/${name}/index`); delete require.cache[file]; require(file);
+    const file = require.resolve(['samples', 'shelves'].includes(name) ? `../apps/miniprogram/pages/${name}/index.ts` : `../apps/miniprogram/pages/${name}/index`); delete require.cache[file]; require(file);
     return Object.assign({},definition,{data:structuredClone(definition.data),setData(values) {
       for (const [key,value] of Object.entries(values)) {
         const parts = key.replace(/\[(\d+)\]/g,'.$1').split('.'); let target = this.data;
@@ -894,7 +894,7 @@ test('only the current camera scan opens a detail after the buyer dismisses and 
 });
 
 test('photo viewer opens one group, retaining duplicates and uncategorized legacy photos', () => {
-  const { photoSections, previewPhotoGroup } = require('../services/page-utils');
+  const { photoSections, previewPhotoGroup } = require('../apps/miniprogram/services/page-utils');
   const sections = photoSections(['a','b','c','d'], ['包装','样品实拍','包装'], ['A','B','C','D']);
   const calls = [];
   global.wx = { previewImage: (o) => calls.push(o) };

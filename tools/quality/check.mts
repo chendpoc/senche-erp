@@ -25,6 +25,25 @@ const hash = (source: string) => createHash('sha256').update(source).digest('hex
 const paths = (list: string) => new Set(list.split('\0').filter(Boolean));
 const treePaths = (ref: string) => paths(git(['ls-tree', '--name-only', '-r', '-z', ref]));
 
+// Compare the same native source across the workspace relocation, including older release trees.
+// Only the migrated native paths are mapped. New package files keep their repository paths.
+const nativePrefix = 'apps/miniprogram/';
+function qualityPath(file: string) {
+  if (!file.startsWith(nativePrefix)) return file;
+  const local = file.slice(nativePrefix.length);
+  return /^(?:app\.(?:js|json|d\.ts|wxss)$|sitemap\.json$|theme\.json$|(?:assets|behaviors|components|pages|miniprogram_npm|services|styles|utils|vendor)\/|config\/cloudbase\.js$|demos\/radio\/)/.test(local)
+    ? local : file;
+}
+function pathIndex(files: Set<string>) {
+  const index = new Map<string, string>();
+  for (const file of files) {
+    const key = qualityPath(file);
+    if (index.has(key)) throw new Error('Duplicate native source: ' + key);
+    index.set(key, file);
+  }
+  return index;
+}
+
 function checkScope(
   files: Set<string>, current: ReturnType<typeof sources>, baseFiles: Set<string>, readBase: ReadSource,
   previousScope: Scope, previousBaseline: Baseline | null, changedPaths: () => Set<string>,
@@ -98,18 +117,24 @@ async function check() {
   const { values: { base = 'HEAD', tree, report } } = parseArgs({
     options: { base: { type: 'string' }, tree: { type: 'string' }, report: { type: 'boolean' } },
   });
-  const files = tree ? treePaths(tree) : paths(git(['ls-files', '-z', '--cached', '--others', '--exclude-standard']));
+  const physicalFiles = tree ? treePaths(tree) : paths(git(['ls-files', '-z', '--cached', '--others', '--exclude-standard']));
   if (!tree) {
-    for (const file of files) {
-      if (!existsSync(join(root, file))) files.delete(file);
+    for (const file of physicalFiles) {
+      if (!existsSync(join(root, file))) physicalFiles.delete(file);
     }
   }
-  const read: ReadSource = tree ? (file) => readBlob(tree, file) : (file) => readFileSync(join(root, file), 'utf8');
+  const index = pathIndex(physicalFiles);
+  const files = new Set(index.keys());
+  const read: ReadSource = (file) => {
+    const physical = index.get(file) ?? file;
+    return tree ? readBlob(tree, physical) : readFileSync(join(root, physical), 'utf8');
+  };
   const current = sources(files, read, JSON.parse(read(scopePath)) as Scope);
   const { templates, scripts } = current;
   const baseline: Baseline = report ? {} : JSON.parse(read(baselinePath)) as Baseline;
-  const baseFiles = report ? new Set<string>() : treePaths(base);
-  const readBase: ReadSource = (file) => readBlob(base, file);
+  const baseIndex = pathIndex(report ? new Set<string>() : treePaths(base));
+  const baseFiles = new Set(baseIndex.keys());
+  const readBase: ReadSource = (file) => readBlob(base, baseIndex.get(file) ?? file);
   const previous = baseFiles.has(baselinePath) ? JSON.parse(readBase(baselinePath)) as Baseline : null;
   const problems: string[] = [];
   if (!report) {
@@ -118,7 +143,24 @@ async function check() {
       ? JSON.parse(readBase(scopePath)) as Scope
       : bootstrapScope(treePaths(initialSource), (file) => readBlob(initialSource, file));
     problems.push(...checkScope(files, current, baseFiles, readBase, previousScope, previous,
-      () => changedSourcePaths(base, tree, files, baseFiles)));
+      () => {
+        const changed = changedSourcePaths(base, tree, physicalFiles, new Set(baseIndex.values()));
+        const candidates = new Set([...changed].map(qualityPath));
+        // An unchanged mirror/vendor file relocated with the native root is not a source edit.
+        const checked = new Set([...current.templates, ...current.scripts]);
+        const oldObjects = new Map(git(['ls-tree', '-r', '-z', base]).split('\0').filter(Boolean).map((line) => {
+          const split = line.indexOf('\t');
+          return [line.slice(split + 1), line.slice(0, split).split(' ')[2]];
+        }));
+        for (const file of candidates) {
+          if (!isQualitySource(file) || checked.has(file) || !index.has(file) || !baseIndex.has(file) ||
+              index.get(file) === baseIndex.get(file)) continue;
+          const bytes = Buffer.from(read(file));
+          const blob = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+          if (oldObjects.get(baseIndex.get(file)!) === blob) candidates.delete(file);
+        }
+        return candidates;
+      }));
     const legacy = JSON.parse(read(legacyPath)) as LegacyJavaScript;
     const previousLegacy = baseFiles.has(legacyPath) ? JSON.parse(readBase(legacyPath)) as LegacyJavaScript : null;
     problems.push(...checkLegacyJavaScript(legacy, previousLegacy, files, read));

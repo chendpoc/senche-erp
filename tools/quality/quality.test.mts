@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -18,11 +18,11 @@ const fixtureScope = (): Scope => ({ ...(JSON.parse(read(scopePath)) as Scope), 
 
 test('WXML checks real templates and preserves support for WeChat-specific bindings', async () => {
   for (const file of ['pages/samples/index.wxml', 'components/sample-card/index.wxml']) {
-    assert.deepEqual(await checkTemplate(read(file), file), []);
+    assert.deepEqual(await checkTemplate(read('apps/miniprogram/' + file), file), []);
   }
 
   // The built-in popup has a default slot and is used by the sample library.
-  assert.match(read('miniprogram_npm/tdesign-miniprogram/popup/popup.wxml'), /<slot\b/);
+  assert.match(read('apps/miniprogram/miniprogram_npm/tdesign-miniprogram/popup/popup.wxml'), /<slot\b/);
   const fixture = `<template name="row">
   <view
     wx:if="{{ready}}"
@@ -99,12 +99,15 @@ function isolatedRepository(t: TestContext) {
   git('config', 'user.name', 'Quality test');
   git('config', 'commit.gpgSign', 'false');
   git('config', 'core.hooksPath', '.githooks');
-  write('.gitignore', 'node_modules/\n');
+  write('.gitignore', 'node_modules\n');
 
   function installQualityFiles() {
-    for (const file of ['tools', '.githooks']) {
-      cpSync(join(root, file), join(repo, file), { recursive: true, verbatimSymlinks: true });
+    const dependencies = join(root, 'tools', 'node_modules');
+    for (const file of ['tools', '.githooks', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
+      cpSync(join(root, file), join(repo, file), { recursive: true, filter: (source) => source !== dependencies });
     }
+    // pnpm packages resolve through the original virtual store outside tools/.
+    symlinkSync(dependencies, join(repo, 'tools', 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
     write(scopePath, JSON.stringify(fixtureScope(), null, 2) + '\n');
     // The fixture owns its pre-rule snapshot, like its baseline and scope configuration.
     write('tools/quality/legacy-javascript.json', '{"anchor":"","files":{}}\n');
@@ -406,4 +409,23 @@ test('pre-rule JavaScript is grandfathered by path and content only', { timeout:
   reject('Swap the anchor commit', /锚定提交不得更换/, adopted);
 
   assertExit(checkCommittedTree(base), 0, /Quality OK/);
+});
+
+test('native workspace relocation preserves scope and rejects new JavaScript in its package', (t) => {
+  const { repo, git, write, assertExit, installQualityFiles, commitWithoutHook, checkCommittedTree } = isolatedRepository(t);
+  installQualityFiles();
+  write('tools/quality/baseline.json', '{}\n');
+  write('app.json', '{"pages":["pages/library/index"]}\n');
+  write('pages/library/index.wxml', '<view />\n');
+  write('pages/library/index.js', 'Page({});\n');
+  git('add', '.');
+  const base = commitWithoutHook('Native project at repository root');
+  mkdirSync(join(repo, 'apps/miniprogram'), { recursive: true });
+  git('mv', 'app.json', 'pages', 'apps/miniprogram/');
+  commitWithoutHook('Relocate native package');
+  assertExit(checkCommittedTree(base), 0, /Quality OK/);
+  write('apps/miniprogram/pages/library/new.js', 'module.exports = {};\n');
+  git('add', '.');
+  commitWithoutHook('New native JavaScript');
+  assertExit(checkCommittedTree(base), 1, /pages\/library\/new\.js: 新增自有 JavaScript/);
 });

@@ -2,7 +2,7 @@
 node_modules/
 dist/
 build/
-/config/generated/
+/apps/miniprogram/config/generated/
 coverage/
 *.log
 
