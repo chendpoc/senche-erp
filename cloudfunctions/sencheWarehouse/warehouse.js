@@ -415,6 +415,16 @@ function projectLogs(s, rows) {
 function received(s, v) { return s.receipts.filter((r) => r.sampleId === v.id).reduce((n, r) => n + Number(r.quantity), 0); }
 function remaining(s, v) { return v.settled ? 0 : Math.max(0, v.quantity - received(s, v)); }
 function own(s, v) { return current(s).role === 'admin' || (!v.handoverPending && v.ownerId === current(s).id && v.submitterId === current(s).id); }
+function canShip(s, sample) {
+  const user = current(s);
+  if (sample.status !== 'pending') return false;
+  if (user.role === 'admin') return true;
+  return !sample.deleted && !sample.handoverPending && sample.ownerId === user.id &&
+    (sample.submitterId === user.id || user.role === 'internalBuyer');
+}
+function canTakeDuty(user, sample) {
+  return user?.active && (user.role === 'admin' || user.role === 'internalBuyer' || (sample && canReadSample(sample, user)));
+}
 // 共享依据只认档案上明确写出的可见范围：历史档案缺 visibility 时不得默认公开
 function typeShared(s, t, user) {
   if (!t) return false;
@@ -529,7 +539,7 @@ function view(s, v) {
   copy.ownerName = v.handoverPending ? '待指派' : s.users.find((a) => a.id === v.ownerId).name;
   copy.submitterName = s.users.find((a) => a.id === v.submitterId).name;
   copy.statusLabel = STATUSES[v.status]; copy.statusTheme = { onsite: 'warning', pending: 'warning', transit: 'primary', stored: 'success' }[v.status];
-  copy.canEdit = own(s, v); copy.canReceive = u.role === 'admin' && v.status === 'transit' && !v.settled;
+  copy.canShip = canShip(s, v); copy.canEdit = own(s, v); copy.canReceive = u.role === 'admin' && v.status === 'transit' && !v.settled;
   copy.sensitiveVisible = sensitive; copy.logisticsVisible = logistics && v.deliveryMode !== 'onsite';
   copy.receivedQuantity = received(s, v); copy.remainingQuantity = remaining(s, v); copy.receivableQuantity = copy.remainingQuantity; copy.historicalGap = v.quantity - copy.receivedQuantity;
   copy.units = s.units.filter((a) => a.sampleId === v.id).map((a) => ({ ...unitView(s, v, a), ...(typeReadable ? {} : { typeId: '', code: '' }), shelfName: (s.shelves.find((b) => b.id === a.shelfId) || {}).name || '', statusLabel: unitLabels[a.status] }));
@@ -549,7 +559,7 @@ function view(s, v) {
   copy.icon = { 家居生活: 'shop', 食品饮料: 'gift', 个护美妆: 'heart' }[v.category[0]] || 'image'; copy.color = { 家居生活: 'blue', 食品饮料: 'orange', 个护美妆: 'green' }[v.category[0]] || 'blue';
   if (!sensitive) { delete copy.cost; delete copy.contact; }
   if (copy.logisticsVisible) copy.parcel = clone(s.parcels.find((a) => a.id === v.parcelId));
-  else { delete copy.carrier; delete copy.trackingNo; delete copy.parcelId; copy.receipts = []; if (copy.receipt) copy.receipt = { ...copy.receipt, note: '' }; }
+  else { if (!copy.canShip) { delete copy.carrier; delete copy.trackingNo; } delete copy.parcelId; copy.receipts = []; if (copy.receipt) copy.receipt = { ...copy.receipt, note: '' }; }
   // view() 是唯一读出口，两个分支之后统一剔除，首次返回与 commands 重放返回因此逐字节一致
   copy.receipts = copy.receipts.map(stripOperation);
   if (copy.receipt) copy.receipt = stripOperation(copy.receipt);
@@ -661,7 +671,7 @@ function newException(s, sample, fields, parcelId) {
   assert(['quantity', 'damaged', 'wrong', 'other', 'unclaimed'].includes(fields.kind), '异常类型无效');
   assert(text(fields.note), '请填写异常说明');
   const assigneeId = fields.assigneeId || (sample && sample.ownerId) || current(s).id;
-  assert(s.users.some((u) => u.id === assigneeId && u.active), '请选择有效负责人');
+  assert(canTakeDuty(s.users.find(u => u.id === assigneeId), sample), '请选择可查看此事项的有效负责人');
   const e = { id: key(s, 'exception'), sampleId: sample ? sample.id : '', parcelId: parcelId || sample.parcelId, kind: fields.kind, note: text(fields.note), assigneeId, status: 'open', createdAt: now(), notes: [] };
   s.exceptions.push(e); log(s, sample, '登记异常', e.note, e.parcelId); return e;
 }
@@ -858,7 +868,7 @@ const api = {
     log(s, null, '修改规格档案', `${t.code} ${t.name}；归档 ${t.archived ? '是' : '否'}；范围 ${t.visibility === 'private' ? '私有' : '公开'}`);
     return { ...t, spec: t.spec || '', archived: Boolean(t.archived), visibility: t.visibility === 'private' ? 'private' : 'public' };
   }),
-  shipSample: async (id) => transaction((s) => { const v = row(s, id); editable(s, v); assert(v.status === 'pending', '样品已寄出'); v.status = 'transit'; v.shippedAt = now(); log(s, v, '确认寄出', '包裹已寄出'); return view(s, v); }),
+  shipSample: async (id) => transaction((s) => { const v = row(s, id); assert(v.status === 'pending', '样品已寄出'); assert(canShip(s, v), '无样品操作权限'); v.status = 'transit'; v.shippedAt = now(); log(s, v, '确认寄出', '包裹已寄出'); return view(s, v); }),
   receiveSamples: async (entries, commandId) => transaction((s) => {
     admin(s); assert(text(commandId), '收货请求缺少操作编号');
     const cid = `${current(s).id}:${text(commandId)}`;
@@ -988,7 +998,10 @@ const api = {
   openUnclaimedParcel: async (fields) => transaction((s) => { admin(s); const p = parcel(s, fields.carrier, fields.trackingNo); assert(!s.exceptions.some((e) => e.parcelId === p.id && e.kind === 'unclaimed' && e.status === 'open'), '该包裹已有待认领异常'); const e = newException(s, null, { ...fields, kind: 'unclaimed' }, p.id); return { parcel: p, exception: exceptionView(s, e) }; }),
   linkParcelException: async (id, sampleId) => transaction((s) => { admin(s); const e = s.exceptions.find((a) => a.id === id); const v = row(s, sampleId); assert(e && e.kind === 'unclaimed' && e.status === 'open' && !e.sampleId && v.parcelId === e.parcelId, '请选择该待认领包裹对应的寄样记录'); e.sampleId = v.id; log(s, v, '认领包裹', '关联寄样档案，仍需核收'); return exceptionView(s, e); }),
   addUser: async (fields) => transaction((s) => { admin(s); assert(text(fields.name) && ['buyer', 'internalBuyer', 'admin'].includes(fields.role), '请填写姓名和有效角色'); const u = { id: key(s, 'user'), name: text(fields.name), role: fields.role, department: text(fields.department), active: true }; s.users.push(u); log(s, null, '新增人员', `${u.name} ${u.role}`); return u; }),
-  handoverUser: async (sourceId, targetId) => transaction((s) => { admin(s); const source = s.users.find((u) => u.id === sourceId && u.active); const target = s.users.find((u) => u.id === targetId && u.active); assert(source && target && sourceId !== targetId && sourceId !== current(s).id, '请选择有效人员，不能停用当前身份'); assert(source.role !== 'admin' || s.users.filter((u) => u.active && u.role === 'admin').length > 1, '不能停用最后管理员'); s.samples.filter((v) => v.ownerId === sourceId).forEach((v) => { v.ownerId = targetId; }); s.exceptions.filter((e) => e.status === 'open' && e.assigneeId === sourceId).forEach((e) => { e.assigneeId = targetId; }); source.active = false; delete source.sampleExport; log(s, null, '人员停用并交接', `${source.name} → ${target.name}`); return snapshot(s); }),
+  handoverUser: async (sourceId, targetId) => transaction((s) => { admin(s); const source = s.users.find((u) => u.id === sourceId && u.active); const target = s.users.find((u) => u.id === targetId && u.active); assert(source && target && sourceId !== targetId && sourceId !== current(s).id, '请选择有效人员，不能停用当前身份'); assert(source.role !== 'admin' || s.users.filter((u) => u.active && u.role === 'admin').length > 1, '不能停用最后管理员'); assert(s.samples.filter(v => v.ownerId === sourceId).every(v => canTakeDuty(target, v)) &&
+      s.exceptions.filter(e => e.status === 'open' && e.assigneeId === sourceId).every(e =>
+        canTakeDuty(target, s.samples.find(v => v.id === e.sampleId))), '接手人无权查看待交接事项');
+    s.samples.filter((v) => v.ownerId === sourceId).forEach((v) => { v.ownerId = targetId; }); s.exceptions.filter((e) => e.status === 'open' && e.assigneeId === sourceId).forEach((e) => { e.assigneeId = targetId; }); source.active = false; delete source.sampleExport; log(s, null, '人员停用并交接', `${source.name} → ${target.name}`); return snapshot(s); }),
   resolveCode: async (code) => resolveWarehouseCode(db(), code),
   recordCameraScan: async (kind, objectId, memberId, requestId) => transaction((s) => {
     const u = current(s);
@@ -1012,4 +1025,4 @@ const api = {
   return api;
 }
 
-module.exports = { canReadSample, mayViewSensitive, sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, onsiteOperationId, onsitePhase };
+module.exports = { canTakeDuty, canReadSample, mayViewSensitive, sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, onsiteOperationId, onsitePhase };

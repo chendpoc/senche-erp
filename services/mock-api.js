@@ -151,7 +151,7 @@ Object.assign(api, {
   // 本地原型也下发范围与协议标识：页面在每个建档动作前会确认，缺失时按旧版云函数处理
   getSnapshot: async () => {
     const state = db(); const user = current(state);
-    return { ...snapshot(state), workspace: { id: '0000000000000000', memberId: user.id, accountId: '0'.repeat(64) }, createProtocol: 2, createPaused: false };
+    return { ...snapshot(state), demoPersonas: state.users.filter(person => person.active).map(({ id, name, role }) => ({ id, name, role })), workspace: { id: '0000000000000000', memberId: user.id, accountId: '0'.repeat(64) }, createProtocol: 2, createPaused: false };
   },
   uploadSheet: async (change) => ({ name: change.name, fileId: change.path }),
   switchUser: async (id) => {

@@ -57,7 +57,7 @@ Page({
     const { users, applications, duties, currentId, webAdminUrl, webPhoneRequired } = await api.getMembershipAdmin();
     if (this.session !== session) return;
     const receivers = users.filter(item => item.active).map(item => ({ ...item, label: item.name + ' · ' + item.id }));
-    this.setData({ people: { users, applications, duties, currentId, receivers, webAdminUrl, webPhoneRequired } });
+    this.setData({ people: { users, applications, duties: duties.map(duty => ({ ...duty, receivers: receivers.filter(item => !duty.receiverIds || duty.receiverIds.includes(item.id)) })), currentId, webAdminUrl, webPhoneRequired } });
   },
   setRole(event) { this.setData({ roleIndex: Number(event.detail.value) }); },
   authorizeWebPhone(event) {
@@ -120,7 +120,8 @@ Page({
   },
   assign(event) {
     const { kind, id } = event.currentTarget.dataset;
-    const receiver = this.data.people.receivers[Number(event.detail.value)];
+    const duty = this.data.people.duties.find(item => item.kind === kind && item.id === id);
+    const receiver = duty?.receivers[Number(event.detail.value)];
     if (!receiver) return;
     return this.run(async (current, session) => {
       if (!await confirm('指派接手人', '确认由 ' + receiver.label + ' 接手？')) return;

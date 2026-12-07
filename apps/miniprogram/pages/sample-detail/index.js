@@ -333,7 +333,7 @@ Page(guardPage({
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
   ship() {
-    if (this.data.sample?.canEdit && !this.data.sample.deleted && this.data.sample.status === 'pending' && !this.data.busy && !this.data.retryWrite)
+    if (this.data.sample?.canShip && !this.data.sample.deleted && this.data.sample.status === 'pending' && !this.data.busy && !this.data.retryWrite)
       this.setData({ actionDialog: 'ship' });
   },
   dismissAction(event) {
@@ -344,7 +344,8 @@ Page(guardPage({
   },
   confirmAction() {
     const action = this.data.actionDialog;
-    if (!this.data.sample?.canEdit || this.data.sample.deleted || !['ship', 'archive'].includes(action)) return;
+    const sample = this.data.sample;
+    if (!sample || sample.deleted || !(action === 'ship' ? sample.canShip : action === 'archive' && sample.canEdit)) return;
     if (action === 'ship' && this.data.sample.status !== 'pending') return;
     return this.withWrite(async () => {
       this.setData({ actionDialog: '' });

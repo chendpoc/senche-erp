@@ -1,5 +1,5 @@
 const { createHash, createHmac, randomBytes } = require('node:crypto');
-const { assert, log } = require('./warehouse');
+const { assert, log, canTakeDuty } = require('./warehouse');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const readActions = new Set(['joinStatus', 'getMembershipAdmin']);
@@ -35,7 +35,8 @@ function phoneAdmission(data, identity, member) {
   const entry = data.people.phoneAllowlist?.[key];
   if (entry?.active !== true || (entry.memberId && entry.memberId !== member.id)) return deniedPhone();
   const proof = data.people.phoneIdentities?.[member.id];
-  if (proof?.identity !== identity || proof.verified !== true) {
+  if (proof?.identity !== identity || proof.verified !== true ||
+      (member.role === 'internalBuyer' && entry.role !== 'internalBuyer')) {
     return { ok: false, code: 'PHONE_REQUIRED', message: '请先授权微信手机号登录' };
   }
   return null;
@@ -67,7 +68,7 @@ function admitPhone(data, identity, member, key) {
     data.members[identity] = member.id;
     if (application) application.status = 'approved';
   }
-  if (member.role !== 'admin' && entry.role) member.role = entry.role === 'internalBuyer' ? 'internalBuyer' : 'buyer';
+  if (member.role !== 'admin') member.role = entry.role === 'internalBuyer' ? 'internalBuyer' : 'buyer';
   people.phones[member.id] = key;
   people.phoneIdentities ||= {};
   people.phoneIdentities[member.id] = { identity, verified: true };
@@ -107,11 +108,11 @@ function membershipAction(data, action, args, identity, member) {
   if (action === 'getMembershipAdmin') {
     const duties = [];
     for (const sample of state.samples) {
-      if (sample.handoverPending) duties.push({ kind: 'sample', id: sample.id, title: sample.name, ownerId: sample.ownerId });
+      if (sample.handoverPending) duties.push({ kind: 'sample', id: sample.id, title: sample.name, ownerId: sample.ownerId, receiverIds: state.users.filter(u => canTakeDuty(u, sample)).map(u => u.id) });
     }
     for (const exception of state.exceptions) {
       if (exception.status === 'open' && exception.handoverPending) {
-        duties.push({ kind: 'exception', id: exception.id, title: exception.note, ownerId: exception.assigneeId });
+        duties.push({ kind: 'exception', id: exception.id, title: exception.note, ownerId: exception.assigneeId, receiverIds: state.users.filter(u => canTakeDuty(u, state.samples.find(v => v.id === exception.sampleId))).map(u => u.id) });
       }
     }
     return {
@@ -190,6 +191,7 @@ function membershipAction(data, action, args, identity, member) {
   const exception = kind === 'exception' ? state.exceptions.find(item => item.id === id && item.status === 'open') : null;
   const duty = sample || exception;
   assert(duty?.handoverPending, '事项已处理，请刷新');
+  assert(canTakeDuty(state.users.find(u => u.id === destination), sample || state.samples.find(v => v.id === exception.sampleId)), '接手人无权查看待交接事项');
   const field = sample ? 'ownerId' : 'assigneeId';
   const previous = duty[field];
   duty[field] = destination;

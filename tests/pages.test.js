@@ -33,6 +33,20 @@ const event = (index,field,value) => ({currentTarget:{dataset:{index,field}},det
 const tap = (index) => ({currentTarget:{dataset:{index}}});
 const pick = (value) => ({detail:{value}});
 
+test('offline demonstration can switch from the external buyer to internal buyer and administrator', async () => {
+  const h = harness();
+  const page = h.page('samples');
+  await page.refresh();
+  assert.deepEqual(page.data.users.map(user => user.id), ['buyer-lin']);
+  assert.deepEqual(page.data.demoPersonas.map(user => user.role), ['buyer', 'internalBuyer', 'admin']);
+  h.sheets.push(1);
+  await page.switchRole();
+  assert.equal(page.data.user.role, 'internalBuyer');
+  h.sheets.push(2);
+  await page.switchRole();
+  assert.equal(page.data.user.role, 'admin');
+});
+
 test('administrator library card opens the scoped sheet and buyer card keeps the full detail route', async () => {
   const h = harness(); const p = h.page('samples'); const visited = [];
   global.wx.navigateTo = ({url}) => visited.push(url);

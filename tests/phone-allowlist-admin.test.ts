@@ -87,5 +87,12 @@ test('an internal-buyer grant takes effect only after fresh verified binding', (
   assert.equal(admitPhone(doc, identity, member, key).ok, true);
   assert.equal(member.role, 'internalBuyer');
   assert.equal(phoneAdmission(doc, identity, member), null);
+  delete doc.people.phoneAllowlist[key].role;
+  assert.equal(phoneAdmission(doc, identity, member)?.code, 'PHONE_REQUIRED');
+  assert.equal(admitPhone(doc, identity, member, key).ok, true);
+  assert.equal(member.role, 'buyer');
+  member.role = 'admin';
+  assert.equal(admitPhone(doc, identity, member, key).ok, true);
+  assert.equal(member.role, 'admin');
   assert.throws(() => grantPhoneAccess(doc, cell, adminSecret, adminActor, '', 'admin'));
 });

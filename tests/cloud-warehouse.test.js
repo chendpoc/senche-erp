@@ -676,6 +676,32 @@ test('pending legacy applications still support administrator approval and duty 
   assert.equal(reassigned.submitterId, snapshot.user.id);
 });
 
+test('an assigned internal buyer ships without editing the original submission and external buyers cannot take unclaimed parcels', async () => {
+  const h = harness();
+  const submitting = await h.run(admin, 'addUser', { name: '提交人', role: 'buyer', openId: buyer });
+  const receiver = await h.run(admin, 'addUser', { name: '交接人', role: 'internalBuyer', openId: buyer2 });
+  const foreign = await create(h, buyer, fields, 'create-handover-0001');
+  const exception = { carrier: '顺丰速运', trackingNo: 'unclaimed-test', note: '待核对', assigneeId: submitting.id };
+  assert.equal((await h.raw(admin, 'openUnclaimedParcel', [exception])).code, 'REJECTED');
+  const accepted = await h.run(admin, 'openUnclaimedParcel', { ...exception, assigneeId: receiver.id });
+  await h.run(buyer2, 'addExceptionNote', accepted.exception.id, '受理');
+  const peer = (await h.run(buyer2, 'getSample', foreign.id)).sample;
+  assert.equal(peer.canShip, false);
+  assert.equal((await h.raw(buyer2, 'shipSample', [foreign.id])).code, 'REJECTED');
+  await h.run(admin, 'setMemberActive', submitting.id, false);
+  await h.run(admin, 'assignMemberDuty', 'sample', foreign.id, receiver.id);
+  const snapshot = await h.run(buyer2, 'getSnapshot');
+  assert.equal(snapshot.demoPersonas, undefined);
+  assert.deepEqual(snapshot.users.map(member => member.id), [receiver.id]);
+  assert.ok(snapshot.tasks.some(task => task.sampleId === foreign.id && task.assigneeId === receiver.id));
+  const sample = (await h.run(buyer2, 'getSample', foreign.id)).sample;
+  assert.equal(sample.canShip, true);
+  assert.equal(sample.canEdit, false);
+  assert.equal(sample.trackingNo, fields.trackingNo);
+  assert.equal((await h.raw(buyer2, 'saveSample', [{ name: '普通改名' }, foreign.id])).code, 'REJECTED');
+  assert.equal((await h.run(buyer2, 'shipSample', foreign.id)).status, 'transit');
+});
+
 test('late arrivals preserve original close, quarantine excess, and correct only the selected physical unit', async () => {
   const { h, sample } = await seed();
   await h.run(admin, 'receiveSamples', [{ id: sample.id, quantity: 4, shelfId: 'shelf-a', note: '少一件' }], C('short-close'));
