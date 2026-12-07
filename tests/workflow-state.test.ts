@@ -194,6 +194,9 @@ test('cloud function uses admission and the warehouse role before dispatching a 
   const other = 'openid-second-buyer-000000000';
   assert.equal((await raw(admin, 'addUser', [{ name: '第二买手', role: 'buyer', openId: other }])).ok, true);
   assert.equal((await raw(other, 'workflow.getDatasetRows', lookup)).code, 'WORKFLOW_ACCESS');
+  const internal = 'openid-internal-buyer-000000';
+  assert.equal((await raw(admin, 'addUser', [{ name: '内部买手', role: 'internalBuyer', openId: internal }])).ok, true);
+  assert.deepEqual((await raw(internal, 'workflow.getDatasetRows', lookup)).data, []);
   assert.equal((await raw(buyer, 'workflow.getDraft')).code, 'WORKFLOW_ACCESS');
   assert.equal((await raw(admin, 'workflow.getDraft')).code, 'WORKFLOW_ACCESS');
   assert.equal((await raw(admin, 'workflow.publish', [{ definition: seedDraft() }])).code, 'WORKFLOW_ACCESS');

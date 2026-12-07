@@ -620,14 +620,16 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
           if (!workflow) return { ok: false, code: 'WORKFLOW_SETUP', message: '流程服务尚未开通。' };
           if (args.length > 1) return { ok: false, code: 'ACTION', message: '流程参数无效。' };
-          const sample = data.state.samples.find(row => !row.deleted && row.id === args[0]?.sampleId);
+          const readRows = action === 'workflow.getDatasetRows';
+          const sample = readRows ? sampleOpen(data, args[0]?.sampleId, member)
+            : data.state.samples.find(row => !row.deleted && row.id === args[0]?.sampleId);
           const approvalSampleIds = new Set(sample && batchTypeReadable(data.state, sample, member) ? [sample.id] : []);
           const approvalCandidates = action === 'workflow.publish' ? new Set(data.state.users.filter(candidate =>
             Object.entries(data.members).some(([account, memberId]) => memberId === candidate.id &&
               !phoneAdmission(data, account, candidate))).map(candidate => candidate.id)) : undefined;
           const result = await workflow(action, args[0], {
             workspaceId, actorId: userId, actorName: member.name, isAdmin, approvalSampleIds, approvalCandidates, warehouseRevision: doc.revision,
-            sampleIds: new Set(sample && (isAdmin || sample.submitterId === userId || (member.role === 'internalBuyer' && batchTypeReadable(data.state, sample, member))) ? [sample.id] : []),
+            sampleIds: new Set(sample && (readRows || isAdmin || sample.submitterId === userId || (member.role === 'internalBuyer' && batchTypeReadable(data.state, sample, member))) ? [sample.id] : []),
           });
           return action === 'workflow.getDraft' && result.ok
             ? { ...result, data: { ...result.data, scope: writeScope() } } : result;
