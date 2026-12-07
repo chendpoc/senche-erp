@@ -247,8 +247,9 @@ function compile(kind: BomKind, side: BomSide, inputs: Record<string, unknown>) 
     },
   };
 }
-export function structuredBomLayout(kind: BomKind, side: BomSide) {
+export function structuredBomLayout(kind: BomKind, side: BomSide, showBuyerReference = false) {
   const layout = compile(kind, side, {}).layout;
+  const reference = side === 'pricing' && showBuyerReference ? compile(kind, 'buyer', {}).layout.cells : {};
   const styles = new Map(
     sourceStyles[kind].flatMap((group) =>
       group.addresses.split(' ').map((address) => [address, group.style] as const),
@@ -258,15 +259,18 @@ export function structuredBomLayout(kind: BomKind, side: BomSide) {
   return {
     ...layout,
     cells: Object.entries(layout.cells).map(([address, cell]) => {
+      const referenceInput = reference[address]?.input;
+      const input = cell.input ?? referenceInput;
       const style =
         styles.get(address) ??
         (kind === 'nonfood' ? styles.get((mirror[address[0]] ?? '') + address.slice(1)) : undefined);
       return {
         address,
         ...cell,
+        input,
         style,
-        format: cell.format ?? (cell.input === 'date' ? 'yyyy-mm-dd' : style?.numFmt),
-        field_key: cell.input ? 'bom_' + address : undefined,
+        format: cell.format ?? (input === 'date' ? 'yyyy-mm-dd' : style?.numFmt),
+        field_key: input ? 'bom_' + address : undefined,
         editable: Boolean(cell.input),
       };
     }),

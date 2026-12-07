@@ -308,8 +308,13 @@ test(
             assert.equal(s.getCell(qty).protection?.locked, false);
             assert.notEqual(s.getCell(side === 'buyer' ? 'K9' : 'D9').protection?.locked, false);
             assert.notEqual(s.getCell(side === 'buyer' ? 'J9' : 'O9').protection?.locked, false);
+            if (side === 'pricing') {
+              assert.equal(s.getCell('D9').value, 2);
+              assert.equal(s.getCell('F9').value, 3.5);
+              assert.ok((s.getCell('J9').value as {formula:string}).formula.includes('D9'));
+            }
             s.getCell(qty).value = 2;
-            s.getCell(price).value = 3.5;
+            s.getCell(price).value = side === 'buyer' ? 3.5 : 4.5;
           },
           user,
         );
@@ -327,7 +332,7 @@ test(
       assert.equal(bom.rows[0].extra_data.buyer_bom_totals.calculated_cells.J9, 7);
       assert.equal(bom.rows[0].extra_data.buyer_bom_totals.supply_price, 7);
       assert.equal(bom.rows[0].extra_data.buyer_bom_quote, 7);
-      assert.equal(bom.rows[0].extra_data.pricing_guidance_price, 7);
+      assert.equal(bom.rows[0].extra_data.pricing_guidance_price, 9);
       const forged = await edited(
         'food_bom_form',
         ['bom'],
@@ -342,6 +347,12 @@ test(
         reviewer,
       );
       assert.equal(blocked.rows[0].errors[0], 'READONLY_CELL_TAMPERED');
+      await transaction(pool, tx => tx.query("UPDATE biz_sample SET extra_data=extra_data || jsonb_build_object('buyer_bom_format','file') WHERE id='bom'"));
+      await edited('food_bom_form', ['bom'], sheet => {
+        assert.equal(sheet.getCell('D9').value, null);
+        assert.equal(sheet.getCell('F9').value, null);
+        assert.equal(sheet.getCell('M9').value, 4.5);
+      }, reviewer);
       await assert.rejects(
         call('exportTemplate', { templateId: 'non_food_bom_form', sampleIds: ['bom'] }, reviewer),
         { code: 'CATEGORY_TEMPLATE_MISMATCH' },

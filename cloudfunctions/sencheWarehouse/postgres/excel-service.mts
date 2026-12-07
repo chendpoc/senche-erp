@@ -345,7 +345,8 @@ const bomSide = (b: Binding) =>
 function workbook(t: Template, b: Binding, data: Data, actor: Actor, files: ExcelFiles) {
   const side = bomSide(b),
     kind = t.template_code === 'food_bom_form' ? ('food' as const) : ('nonfood' as const);
-  const layout = t.layout === 'structured_form' ? structuredBomLayout(kind, side) : undefined;
+  const showBuyerReference = side === 'pricing' && [...data.rows.values()].some(r => r.visibleKeys.includes('buyer_bom_lines'));
+  const layout = t.layout === 'structured_form' ? structuredBomLayout(kind, side, showBuyerReference) : undefined;
   const initial =
     b.node.node_key === t.target_node_key
       ? t.columns_json
@@ -378,6 +379,10 @@ function workbook(t: Template, b: Binding, data: Data, actor: Actor, files: Exce
     if (!layout) return r;
     const family = data.valuesById.get(String(r.sampleId))?.category_family;
     if (kind !== family) fail('CATEGORY_TEMPLATE_MISMATCH', '样品品类与 BOM 模板不一致');
+    let buyerReference: Values = {};
+    if (showBuyerReference && r.visibleKeys.includes('buyer_bom_lines')) {
+      try { buyerReference = JSON.parse(String(r.values.buyer_bom_lines)) ?? {}; } catch {}
+    }
     let raw: Values = {};
     try {
       raw = JSON.parse(String(r.values[side + '_bom_lines'] ?? '{}'));
@@ -388,7 +393,7 @@ function workbook(t: Template, b: Binding, data: Data, actor: Actor, files: Exce
     for (const c of layout.cells) {
       if (!c.field_key) continue;
       visibleKeys.push(c.field_key);
-      values[c.field_key] = raw[c.address] ?? null;
+      values[c.field_key] = (c.editable ? raw : buyerReference)[c.address] ?? null;
       if (r.editableKeys.includes(side + '_bom_lines') && c.field_key === 'bom_' + c.address && c.editable)
         editableKeys.push(c.field_key);
     }

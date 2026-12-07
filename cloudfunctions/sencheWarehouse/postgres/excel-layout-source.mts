@@ -352,6 +352,7 @@ export const source = {
     merges: [
       'A1:J1',
       'K1:O1',
+      'Q3:U6',
       'A2:B2',
       'C2:G2',
       'A3:B3',
