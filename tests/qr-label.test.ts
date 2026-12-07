@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 let component;
 global.Component = options => { component = options; };
-const { labelPdf } = require('../components/sample-qr/index.ts');
+const { labelPdf } = require('../apps/miniprogram/components/sample-qr/index.ts');
 
 test('label PDF embeds the unmodified raster and the cross-reference points to each actual object', () => {
   const jpeg = Uint8Array.of(255, 216, 255, 230, 0, 128, 255, 217);

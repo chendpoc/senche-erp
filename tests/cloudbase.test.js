@@ -2,9 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 test('runtime status and warehouse calls use the same AppID, environment and function identity', async (t) => {
-  const configPath = require.resolve('../config/cloudbase');
-  const cloudbasePath = require.resolve('../services/cloudbase');
-  const warehousePath = require.resolve('../services/warehouse-api');
+  const configPath = require.resolve('../apps/miniprogram/config/cloudbase');
+  const cloudbasePath = require.resolve('../apps/miniprogram/services/cloudbase');
+  const warehousePath = require.resolve('../apps/miniprogram/services/warehouse-api');
   const config = require(configPath);
   const original = { ...config };
   delete config.sourceSha;

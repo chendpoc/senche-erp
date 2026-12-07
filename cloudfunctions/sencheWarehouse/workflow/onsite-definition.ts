@@ -1,4 +1,4 @@
-import { buildFormSubmission, parseSchema, type FormSchema, type ScalarField } from '../../../utils/form-schema.ts';
+import { buildFormSubmission, parseSchema, type FormSchema, type ScalarField } from '../../../apps/miniprogram/utils/form-schema.ts';
 import { id, object, requireThat, text, WorkflowError } from './definition.ts';
 
 const phases = ['awaitingReceipt', 'awaitingStock', 'needsReview', 'stocked'] as const;

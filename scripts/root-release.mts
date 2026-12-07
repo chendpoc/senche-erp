@@ -8,7 +8,7 @@ import { disabledClient, invalidate, withClientLock } from './root-release-hooks
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const build = join(root, 'build');
-const generated = join(root, 'config', 'generated');
+const generated = join(root, 'apps', 'miniprogram', 'config', 'generated');
 const client = join(generated, 'cloud-release.js');
 const demoFunction = join(build, 'demo-functions', 'sencheWarehouseDemo');
 const lock = join(build, '.root-release-lock');
@@ -35,7 +35,7 @@ function checkTree() {
 
 function manifest(mode: 'demo' | 'production', sourceSha: string) {
   const project = JSON.parse(readFileSync(join(root, 'project.config.json'), 'utf8'));
-  if (project.appid !== approvedTarget.appId ||
+  if (project.miniprogramRoot !== 'apps/miniprogram/' || project.appid !== approvedTarget.appId ||
     Object.keys(demo).length !== Object.keys(approvedTarget).length ||
     Object.entries(approvedTarget).some(([key, value]) => demo[key] !== value)) {
     throw new Error('项目或演示目标与已核准值不一致。');

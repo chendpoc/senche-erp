@@ -2,7 +2,7 @@ const { admitFixtureMembers, admittedFixtureDocument } = require('../scripts/dem
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
-const config = require('../config/cloudbase');
+const config = require('../apps/miniprogram/config/cloudbase');
 delete config.sourceSha;
 Object.assign(config, { mode: 'production', functionName: 'sencheWarehouse' });
 const accountOf = (openId) => require('node:crypto').createHash('sha256').update(openId).digest('hex');
@@ -64,8 +64,8 @@ function harness(release, env) {
       },
     },
   };
-  ['../services/cloudbase', '../services/warehouse-api'].forEach((name) => { delete require.cache[require.resolve(name)]; });
-  const api = require('../services/warehouse-api');
+  ['../apps/miniprogram/services/cloudbase', '../apps/miniprogram/services/warehouse-api'].forEach((name) => { delete require.cache[require.resolve(name)]; });
+  const api = require('../apps/miniprogram/services/warehouse-api');
   const call = async (who, action, ...args) => {
     // 真实客户端在每个建档动作里都带本轮确认的范围：种子调用同样补上
     const scoped = [...args];
@@ -88,7 +88,7 @@ function harness(release, env) {
   }
   function page(name) {
     let definition; global.Page = (value) => { definition = value; };
-    const file = require.resolve(name === 'samples' ? '../pages/samples/index.ts' : `../pages/${name}/index`);
+    const file = require.resolve(name === 'samples' ? '../apps/miniprogram/pages/samples/index.ts' : `../apps/miniprogram/pages/${name}/index`);
     delete require.cache[file];
     require(file);
     return Object.assign({}, definition, {

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 globalThis.Component = () => {};
-const { layout, options } = require('../components/selling-card/index.ts');
+const { layout, options } = require('../apps/miniprogram/components/selling-card/index.ts');
 
 test('S8 uses only the visible identity, category and entered selling points, wrapping all of them', () => {
   const ctx = { font: '', measureText: (s: string) => ({ width: [...s].length * 13 }) };

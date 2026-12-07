@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createDefaultOnsiteRelease, onsiteFormForShelves, parseOnsiteActionValues, parseOnsiteRelease } from '../cloudfunctions/sencheWarehouse/workflow/onsite-definition.ts';
 import { createOnsiteReleaseService } from '../cloudfunctions/sencheWarehouse/onsite-release.ts';
-import { parseSchema } from '../utils/form-schema.ts';
+import { parseSchema } from '../apps/miniprogram/utils/form-schema.ts';
 
 const require = createRequire(import.meta.url);
 const { APP_ID, WORKSPACE_ID, createHandler } = require('../cloudfunctions/sencheWarehouse/handler.js');

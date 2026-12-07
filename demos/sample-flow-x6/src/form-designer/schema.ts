@@ -1,6 +1,6 @@
 import { fieldError, fieldLabels, hasOptions, maxSchemaBytes, parseSchema,
-  type DesignerField, type DetailField, type FieldType, type FormSchema, type ScalarField, type ScalarType } from '../../../../utils/form-schema.ts';
-export * from '../../../../utils/form-schema.ts';
+  type DesignerField, type DetailField, type FieldType, type FormSchema, type ScalarField, type ScalarType } from '../../../../apps/miniprogram/utils/form-schema.ts';
+export * from '../../../../apps/miniprogram/utils/form-schema.ts';
 
 type Option = { label: string; value: string };
 

@@ -17,7 +17,7 @@ const { buildSeed } = require('./generate.cjs');
 const { verify, resetPreview, parsePayload, rebindMembers } = require('./verify.cjs');
 const { applyPlan, targetFingerprint } = require('./apply.cjs');
 const { IDENTITIES, RUN_ID, SCENARIOS } = require('./manifest.cjs');
-const cloudConfig = require('../../config/cloudbase');
+const cloudConfig = require('../../apps/miniprogram/config/cloudbase');
 
 const OUT_DIR = path.join(path.dirname(module.filename), '.out');
 

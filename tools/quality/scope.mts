@@ -8,6 +8,7 @@ export type ReadSource = (file: string) => string;
 export type Scope = {
   ownUnregisteredTemplates: string[];
   mirrorDirectories: string[];
+  ownScripts?: string[];
 };
 
 type ComponentConfig = {
@@ -110,7 +111,7 @@ export function bootstrapScope(files: Set<string>, read: ReadSource): Scope {
   return { ownUnregisteredTemplates: [], mirrorDirectories: [...mirrorDirectories] };
 }
 
-export function sources(files: Iterable<string>, read: ReadSource, { ownUnregisteredTemplates, mirrorDirectories }: Scope) {
+export function sources(files: Iterable<string>, read: ReadSource, { ownUnregisteredTemplates, mirrorDirectories, ownScripts = [] }: Scope) {
   const templates = reachableTemplates(files, read, ownUnregisteredTemplates);
   const isMirror = (file: string) => inMirror(file, mirrorDirectories);
   const ownStems = new Set([...templates].map((file) => file.slice(0, -'.wxml'.length)));
@@ -121,7 +122,7 @@ export function sources(files: Iterable<string>, read: ReadSource, { ownUnregist
       throw new Error(`WXML 未分类: ${file}。请注册入口或登记自有独立模板。`);
     }
     if (!script.test(file)) continue;
-    if (!isMirror(file) || ownStems.has(file.replace(/\.[^.]+$/, ''))) scripts.push(file);
+    if (ownScripts.includes(file) || !isMirror(file) || ownStems.has(file.replace(/\.[^.]+$/, ''))) scripts.push(file);
   }
   return { templates: [...templates].sort(), scripts: scripts.sort() };
 }

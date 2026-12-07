@@ -1,0 +1,11 @@
+{
+  "name": "@senche/web",
+  "private": true,
+  "scripts": {
+    "build": "node build.mts",
+    "typecheck": "tsc --project tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

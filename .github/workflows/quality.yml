@@ -17,19 +17,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: tools/package-lock.json
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
       - name: Check workflow syntax
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.11
-      - run: npm --prefix tools ci --ignore-scripts
-      - run: npm --prefix tools run typecheck
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm typecheck
       # 物流适配层是 TypeScript，云函数入口仍是 CommonJS：这条把源码编译成临时函数包
       # 并跑合成夹具冒烟，生成物落在 .gitignore 覆盖的 build/ 里，不入库。
       - name: Build the tracking function package
-        run: npm --prefix tools run build:tracking
+        run: pnpm build:function
       - name: Check committed tree
         env:
           RELEASE_BEFORE: ${{ github.event.before }}
@@ -59,5 +60,5 @@ jobs:
           if [[ -z "$base" || "$base" == "$head" ]]; then
             base=$(git rev-parse 'HEAD^')
           fi
-          npm --prefix tools run check -- --tree HEAD --base "$base"
-      - run: npm --prefix tools run test:quality
+          pnpm --dir tools run check --tree HEAD --base "$base"
+      - run: pnpm test:quality

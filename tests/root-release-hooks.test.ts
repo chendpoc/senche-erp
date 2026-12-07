@@ -53,12 +53,12 @@ function repository() {
     return path;
   }
   git('init', '-q', '-b', 'main');
-  write('.gitignore', '/bin/\n/refresh-log\n/config/generated/\n/build/\n');
-  const client = 'config/generated/cloud-release.js';
-  write('config/cloudbase.js', readFileSync(new URL('../config/cloudbase.js', import.meta.url), 'utf8'));
+  write('.gitignore', '/bin/\n/refresh-log\n/apps/miniprogram/config/generated/\n/build/\n');
+  const client = 'apps/miniprogram/config/generated/cloud-release.js';
+  write('apps/miniprogram/config/cloudbase.js', readFileSync(new URL('../apps/miniprogram/config/cloudbase.js', import.meta.url), 'utf8'));
   const demo = JSON.parse(readFileSync(new URL('../config/demo-target.json', import.meta.url), 'utf8'));
   write('config/demo-target.json', JSON.stringify(demo));
-  write('project.config.json', JSON.stringify({ appid: demo.appId }));
+  write('project.config.json', JSON.stringify({ appid: demo.appId, miniprogramRoot: 'apps/miniprogram/' }));
   const pre = write('.githooks/pre-commit', '#!/bin/sh\nexit 0\n');
   chmodSync(pre, 0o755);
   // Hook fixtures test local manifest invalidation. The real CI verifier is tested separately.
@@ -75,7 +75,7 @@ function repository() {
     demo,
     install: () => run(process.execPath, [installer, 'install']),
     mode: () => {
-      const r = run(process.execPath, ['-p', "require('./config/cloudbase').mode"]);
+      const r = run(process.execPath, ['-p', "require('./apps/miniprogram/config/cloudbase').mode"]);
       assert.equal(r.status, 0, r.stderr);
       return r.stdout.trim();
     },
@@ -207,7 +207,9 @@ test('a newer prepare started during invalidation retains its verified client ma
           env: {...process.env, NEWER: '1'}, stdio: 'inherit'
         });
         child.once('exit', (code) => { if (code !== 0) process.exitCode = 1; });
-        const deadline = Date.now() + 3000;
+        // Child startup also reads the Git tree. Allow loaded CI runners time to reach
+        // the intercepted lock; the marker still proves the exact ordering.
+        const deadline = Date.now() + 30_000;
         while (!fs.existsSync('bin/attempted') && Date.now() < deadline) {
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
         }

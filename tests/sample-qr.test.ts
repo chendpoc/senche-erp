@@ -168,7 +168,7 @@ wechat.Component = (options: ComponentOptions) => {
   registered = options;
 };
 wechat.wx = { getSystemInfoSync: () => ({ pixelRatio: 2 }), canvasToTempFilePath: options => options.success({ tempFilePath: 'test-code.png' }) };
-const qr: SampleQrModule = require('../components/sample-qr/index.ts');
+const qr: SampleQrModule = require('../apps/miniprogram/components/sample-qr/index.ts');
 
 // 解码验证依赖 tools 里的 jsQR；没有安装就跳过，不静默通过。
 const toolsRequire = createRequire(require.resolve('../tools/package.json'));
@@ -602,7 +602,7 @@ it('迟到的绘制回调不会把旧码带回来', () => {
 });
 
 it('组件只用文件级 require 引 vendored 编码器', () => {
-  const componentFile = require.resolve('../components/sample-qr/index.ts');
+  const componentFile = require.resolve('../apps/miniprogram/components/sample-qr/index.ts');
   const source: string = fs.readFileSync(componentFile, 'utf8');
   const requests: string[] = [];
   const pattern = /require\('([^']*vendor\/qrcode[^']*)'\)/g;

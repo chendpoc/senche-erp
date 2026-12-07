@@ -1,5 +1,6 @@
 {
   "description": "样品仓储交互原型",
+  "miniprogramRoot": "apps/miniprogram/",
   "cloudfunctionRoot": "build/demo-functions/",
   "scripts": {
     "beforeCompile": "node --experimental-strip-types scripts/root-release.mts verify-simulator demo",
@@ -8,42 +9,8 @@
   },
   "packOptions": {
     "ignore": [
-      {
-        "type": "folder",
-        "value": "docs"
-      },
-      {
-        "type": "folder",
-        "value": "tests"
-      },
-      {
-        "type": "folder",
-        "value": "demos"
-      },
-      { "type": "folder", "value": "build" },
-      { "type": "folder", "value": "dist" },
-      { "type": "folder", "value": "cloudfunctions" },
-      { "type": "folder", "value": "scripts" },
-      { "type": "folder", "value": "tools" },
-      { "type": "folder", "value": ".multica" },
-      { "type": "file", "value": "AGENTS.md" },
-      { "type": "file", "value": "样品仓储_小程序UI演示_V1.pdf" },
-      {
-        "type": "folder",
-        "value": ".cloudbase"
-      },
-      {
-        "type": "file",
-        "value": "cloudbaserc.json"
-      },
-      {
-        "type": "file",
-        "value": "services/mock-api.js"
-      },
-      {
-        "type": "file",
-        "value": "样品线上仓储管理小程序方案.md"
-      }
+      { "type": "file", "value": "package.json" },
+      { "type": "folder", "value": "node_modules" }
     ],
     "include": [
       { "type": "file", "value": "config/generated/cloud-release.js" }

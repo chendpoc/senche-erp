@@ -1,0 +1,16 @@
+{
+  "name": "senche-erp",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": "24.18.0"
+  },
+  "scripts": {
+    "typecheck": "pnpm --filter senche-erp-quality run typecheck && pnpm --filter @senche/web run typecheck",
+    "test:business": "node --test \"tests/**/*.test.{js,ts}\"",
+    "test:quality": "pnpm --filter senche-erp-quality run test:quality",
+    "build:function": "pnpm --filter senche-erp-quality run build:tracking",
+    "build:web": "pnpm --filter @senche/web run build",
+    "dev:web": "pnpm build:function && node scripts/demo/web-admin.mts"
+  }
+}

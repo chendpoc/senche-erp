@@ -4,7 +4,7 @@ test('audit filters combine an object, actor, action and inclusive dates; cancel
   const runtime = globalThis as Record<string, unknown>;
   let component;
   runtime.Component = (options) => { component = options; };
-  require('../components/audit-log/index.ts');
+  require('../apps/miniprogram/components/audit-log/index.ts');
   delete runtime.Component;
   const rows = [
     {id:'1', sampleName:'杯', sampleCode:'SY-15',actor:'林悦',action:'修改样品',time:'2026-11-24 23:59:00'},

@@ -2,7 +2,8 @@
 node_modules/
 dist/
 build/
-/config/generated/
+/config/generated/cloud-release.js
+/apps/miniprogram/config/generated/
 coverage/
 *.log
 

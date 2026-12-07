@@ -9,11 +9,11 @@ test('an administrator builds a category hierarchy and a buyer can pick an inter
     setNavigationBarTitle() {}, showToast() {}, navigateBack() {},
   };
   const api = require('../services/mock-api');
-  const client = require.resolve('../services/warehouse-api');
+  const client = require.resolve('../apps/miniprogram/services/warehouse-api');
   require.cache[client] = { id: client, filename: client, loaded: true, exports: api };
   let model;
   global.Page = definition => { model = definition; };
-  require('../pages/categories/index.ts');
+  require('../apps/miniprogram/pages/categories/index.ts');
   const page = () => ({ ...model, data: structuredClone(model.data), setData(patch) { Object.assign(this.data, patch); } });
   const manage = page();
   manage.onLoad({});

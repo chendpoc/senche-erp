@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const warehouse = require('../services/warehouse-api');
-const queryPath = require.resolve('../pages/sample-query/index');
+const warehouse = require('../apps/miniprogram/services/warehouse-api');
+const queryPath = require.resolve('../apps/miniprogram/pages/sample-query/index');
 const select = (value) => ({ detail: { value } });
 const tap = (id) => ({ currentTarget: { dataset: { id } } });
 const ids = (page) => page.data.cards.map(({ id }) => id);

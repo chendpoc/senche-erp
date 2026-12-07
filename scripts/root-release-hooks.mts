@@ -60,14 +60,19 @@ export function withClientLock<T>(root: string, action: () => T): T {
 }
 
 export function invalidate(root: string) {
-  const dir = join(root, 'config', 'generated');
+  // This hook is installed outside the checkout and also runs when switching to pre-workspace branches.
+  const projectFile = join(root, 'project.config.json');
+  if (!existsSync(projectFile)) return false;
+  const { miniprogramRoot } = JSON.parse(readFileSync(projectFile, 'utf8'));
+  if (miniprogramRoot && miniprogramRoot !== 'apps/miniprogram/') {
+    throw new Error('项目的小程序目录与发布清单不匹配');
+  }
+  const parents = miniprogramRoot ? ['apps', 'apps/miniprogram', 'apps/miniprogram/config'] : ['config'];
+  const dir = join(root, parents[parents.length - 1], 'generated');
   const file = join(dir, 'cloud-release.js');
   if (!existsSync(file)) return false;
-  if (
-    lstatSync(dir).isSymbolicLink() ||
-    lstatSync(join(root, 'config')).isSymbolicLink() ||
-    !lstatSync(file).isFile()
-  ) {
+  if (parents.some((path) => lstatSync(join(root, path)).isSymbolicLink()) ||
+      lstatSync(dir).isSymbolicLink() || !lstatSync(file).isFile()) {
     throw new Error('发布清单不是本工作树的普通文件，请检查 config/generated');
   }
   const original = readFileSync(file, 'utf8');

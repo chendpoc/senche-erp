@@ -10,12 +10,12 @@ const fieldEvent = (index, field, value) => ({
 });
 
 async function receiptPage(role = 'admin') {
-  const warehouse = require.resolve('../services/warehouse-api');
+  const warehouse = require.resolve('../apps/miniprogram/services/warehouse-api');
   const originalWarehouse = require.cache[warehouse];
   const originalPage = globalThis.Page;
   const originalWx = globalThis.wx;
   const received = [];
-  const pagePath = require.resolve('../pages/sample-receive/index');
+  const pagePath = require.resolve('../apps/miniprogram/pages/sample-receive/index');
   let page;
   globalThis.wx = { showToast() {} };
   globalThis.Page = (definition) => {
@@ -72,7 +72,7 @@ function pickShelf(page, index, value) {
 }
 
 test('receipt popup binds visibility, editors, dismissal and confirmation', () => {
-  const source = readFileSync(require.resolve('../pages/sample-receive/index.wxml'), 'utf8');
+  const source = readFileSync(require.resolve('../apps/miniprogram/pages/sample-receive/index.wxml'), 'utf8');
   const [list, sheet] = source.split('<t-popup');
   assert.ok(sheet, 'the receipt popup is missing');
   const popup = sheet.slice(0, sheet.indexOf('>'));
@@ -81,9 +81,9 @@ test('receipt popup binds visibility, editors, dismissal and confirmation', () =
   assert.match(popup, /\bbind:visible-change="receiptVisibilityChange"/);
   assert.doesNotMatch(popup, /\bbind:(?:action|close)=/);
 
-  const config = require('../pages/sample-receive/index.json');
+  const config = require('../apps/miniprogram/pages/sample-receive/index.json');
   assert.equal(config.usingComponents['t-popup'], 'tdesign-miniprogram/popup/popup');
-  const component = readFileSync(require.resolve('../miniprogram_npm/tdesign-miniprogram/popup/popup.js'), 'utf8');
+  const component = readFileSync(require.resolve('../apps/miniprogram/miniprogram_npm/tdesign-miniprogram/popup/popup.js'), 'utf8');
   assert.match(component, /triggerEvent\("visible-change",\s*\{\s*visible:\s*(?:false|!1),\s*trigger:\s*"overlay"/);
 
   assert.match(list, /bind:tap="openReceiptSheet"/);
