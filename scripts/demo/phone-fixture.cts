@@ -5,10 +5,11 @@ const { emptyWarehouse } = require('../../cloudfunctions/sencheWarehouse/handler
 
 type FixtureState = {
   members: Record<string, string>;
+  state: { users: { id: string; role: string }[] };
   people?: {
     phones?: Record<string, string>;
     phoneIdentities?: Record<string, { identity: string; verified: boolean }>;
-    phoneAllowlist?: Record<string, { active: boolean }>;
+    phoneAllowlist?: Record<string, { active: boolean; role?: string }>;
   };
 };
 
@@ -22,7 +23,7 @@ function admitFixtureMembers(payload: string): string {
     const key = createHash('sha256').update('offline-phone-fixture/' + identity).digest('hex');
     phones[id] = key;
     identities[id] = { identity, verified: true };
-    allowlist[key] = { active: true };
+    allowlist[key] = { active: true, role: data.state.users.find(member => member.id === id)?.role === 'internalBuyer' ? 'internalBuyer' : 'buyer' };
   }
   return JSON.stringify(data);
 }

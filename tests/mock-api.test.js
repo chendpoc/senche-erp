@@ -45,7 +45,9 @@ test('all-or-nothing storage failures, duplicate batch, shortclose zero and no e
 });
 test('unclaimed parcel linking never creates stock; identity handover preserves creator and denies disabled user', async () => {
   const h = harness(); await h.api.getSnapshot(); const a = await shipped(h, 'SFMISSING'); await h.api.switchUser('admin');
-  const { exception } = await h.api.openUnclaimedParcel({ carrier: '顺丰速运', trackingNo: 'SFMISSING', note: '待认领', assigneeId: 'buyer-lin' });
+  const parcel = { carrier: '顺丰速运', trackingNo: 'SFMISSING', note: '待认领' };
+  await assert.rejects(h.api.openUnclaimedParcel({ ...parcel, assigneeId: 'buyer-lin' }), /负责人/);
+  const { exception } = await h.api.openUnclaimedParcel({ ...parcel, assigneeId: 'buyer-chen' });
   const b = await shipped(h, 'OTHER'); const before = h.store.get(KEY).units.length;
   await assert.rejects(h.api.linkParcelException(exception.id, b.id));
   await assert.rejects(h.api.resolveException(exception.id, { resolution: '未认领' }));

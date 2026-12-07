@@ -87,7 +87,7 @@
       >
         <view>{{item.kind === 'sample' ? '寄样' : '异常'}} · {{item.title}}</view>
         <picker
-          range="{{people.receivers}}"
+          range="{{item.receivers}}"
           range-key="label"
           data-id="{{item.id}}"
           data-kind="{{item.kind}}"
