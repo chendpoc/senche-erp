@@ -183,8 +183,8 @@ test(
       const preview = await transaction(db, (tx) => previewFlowAction(tx, actor, incoming));
       assert.deepEqual(preview.field_diffs, [{ field_key: 'note', old_value: null, new_value: 'recorded' }]);
       const both = await Promise.allSettled([
-        transaction(db, (tx) => executeFlowAction(tx, actor, incoming)),
-        transaction(db, (tx) => executeFlowAction(tx, actor, incoming)),
+        transaction(db, (tx) => executeFlowAction(tx, actor, incoming, 'excel_import')),
+        transaction(db, (tx) => executeFlowAction(tx, actor, incoming, 'excel_import')),
       ]);
       assert.equal(both.filter((r) => r.status === 'fulfilled').length, 1);
       assert.equal(both.find((r) => r.status === 'rejected')?.reason.code, 'CONFLICT_VERSION_MISMATCH');
@@ -234,7 +234,7 @@ test(
       const stored = await transaction(db, (tx) =>
         tx.query("SELECT source_client,field_diffs FROM wf_form_submission WHERE action_type='supplement'"),
       );
-      assert.equal(stored.rows[0].source_client, 'web');
+      assert.equal(stored.rows[0].source_client, 'excel_import');
       assert.deepEqual(stored.rows[0].field_diffs, preview.field_diffs);
       await transaction(db, async (tx) => {
         await tx.query("INSERT INTO biz_category(id,name) VALUES('fruit','水果'),('toy','玩具')");

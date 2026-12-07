@@ -56,14 +56,16 @@ function compile(kind: BomKind, side: BomSide, inputs: Record<string, unknown>, 
   function ref(a: string) {
     return amounts.get(a) ?? zero;
   }
-  function calc(a: string, formula: string, value: Ratio | null) {
-    cells[a] = { formula };
-    amounts.set(a, value);
-  }
+  const reportable = new Set<string>();
   const sum = (addresses: string[]) => addresses.reduce((v, a) => plus(v, ref(a)), zero);
   const roleResult: Partial<Record<BomSide, string>> = {};
   const nonempty = new Set<BomSide>();
   for (const own of ['buyer', 'pricing'] as const) {
+    function calc(a: string, formula: string, value: Ratio | null) {
+      cells[a] = { formula };
+      if (own === side || (own === 'buyer' && buyerReference !== undefined)) reportable.add(a);
+      amounts.set(a, value);
+    }
     const left = own === 'buyer';
     if (kind === 'food') {
       const amount = left ? 'J' : 'O',
@@ -224,7 +226,7 @@ function compile(kind: BomKind, side: BomSide, inputs: Record<string, unknown>, 
   }
   if (Object.keys(inputs).some((k) => !unlocked.has(k))) throw new Error('READONLY_CELL_TAMPERED');
   const computed: Record<string, number> = Object.create(null);
-  for (const [k, v] of amounts) if (v && cells[k]?.formula) computed[k] = Number(v.n) / Number(v.d);
+  for (const [k, v] of amounts) if (v && reportable.has(k)) computed[k] = Number(v.n) / Number(v.d);
   return {
     layout: {
       name: kind === 'food' ? '食品BOM表' : '非食品BOM表',

@@ -336,6 +336,10 @@ test(
       assert.equal(bom.rows[0].extra_data.buyer_bom_totals.supply_price, 7);
       assert.equal(bom.rows[0].extra_data.buyer_bom_quote, 7);
       assert.equal(bom.rows[0].extra_data.pricing_guidance_price, 9);
+      const foodCells = bom.rows[0].extra_data.pricing_bom_totals.calculated_cells;
+      assert.equal(foodCells.O9, 9);
+      assert.ok(!Object.hasOwn(foodCells, 'J9') && !Object.hasOwn(foodCells, 'J69'));
+      assert.ok(!Object.hasOwn(bom.rows[0].extra_data.buyer_bom_totals.calculated_cells, 'O69'));
       const forged = await edited(
         'food_bom_form',
         ['bom'],
@@ -360,6 +364,29 @@ test(
         call('exportTemplate', { templateId: 'non_food_bom_form', sampleIds: ['bom'] }, reviewer),
         { code: 'CATEGORY_TEMPLATE_MISMATCH' },
       );
+      // A nonfood pricing-only task has persisted buyer inputs outside the projected form.
+      await transaction(pool, async tx => {
+        await tx.query("INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('nonfood/grant','reviewer','pricing_nonfood')");
+        await tx.query("INSERT INTO biz_category(id,name) VALUES('nonfood-test','日用品')");
+        await tx.query("INSERT INTO biz_sample(id,code,name,status,owner_id,category_id,extra_data) VALUES ('nonfood','NX','非食品','N6B_PRICING_BOM','system-bootstrap','nonfood-test',$1)",
+          [JSON.stringify({ buyer_bom_format:'file', buyer_bom_lines:JSON.stringify({ F7:100, H7:1234 }) })]);
+        await tx.query(`INSERT INTO wf_instance(id,sample_id,definition_version_id,status,state,configured_flow,current_node_key)
+          VALUES ('nonfoodInstance','nonfood','standard-sample-v1/1','active','{"activeNodes":["N6B_PRICING_BOM"],"completedNodes":[]}',true,'N6B_PRICING_BOM')`);
+        await tx.query("INSERT INTO wf_task(id,instance_id,node_id,status,assignee_role_id) VALUES ('nonfoodTask','nonfoodInstance','N6B_PRICING_BOM','active','pricing_nonfood')");
+      });
+      const nonfood = await edited('non_food_bom_form',['nonfood'], sheet => {
+        assert.equal(sheet.getCell('H7').value, null);
+        sheet.getCell('M7').value = 100;
+        sheet.getCell('O7').value = 10;
+      }, reviewer);
+      const nonfoodJob = await call('previewImport', {templateId:'non_food_bom_form',contentBase64:nonfood},reviewer);
+      assert.equal(nonfoodJob.passed,1,JSON.stringify(nonfoodJob.rows));
+      await call('commitImport',{jobId:nonfoodJob.jobId,commitMode:'atomic'},reviewer);
+      const saved = (await transaction(pool, tx => tx.query("SELECT extra_data FROM biz_sample WHERE id='nonfood'"))).rows[0].extra_data;
+      assert.equal(saved.pricing_bom_totals.calculated_cells.Q7, 1);
+      assert.ok(!Object.hasOwn(saved.pricing_bom_totals.calculated_cells, 'J7'));
+      assert.ok(!Object.hasOwn(saved.pricing_bom_totals.calculated_cells, 'J58'));
+      assert.equal(JSON.parse(saved.buyer_bom_lines).H7, 1234);
     } finally {
       await pool.end();
       await control.query('DROP DATABASE ' + database );
