@@ -112,7 +112,7 @@ Page(guardPage({
       ? api.hasPerm(code, state) : offline;
     const admin = state.user.role === 'admin';
     const access = { tasks: allowed('workflow:node:submit', false) || allowed('workflow:node:approve', false), categories: allowed('warehouse:category:manage', admin), shelves: allowed('warehouse:shelf:manage', admin),
-      members: allowed('sys:user:manage', admin), export: allowed('sample:export:xlsx', admin && state.user.sampleExport),
+      members: allowed('sys:user:manage', admin), export: allowed('sample:export:xlsx', admin && state.user.sampleExport) || allowed('excel:template:download', false),
       create: allowed('sample:record:create', true) };
     this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });

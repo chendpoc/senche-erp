@@ -124,3 +124,27 @@ test('page keeps a retry id on local open failure and invalidates it on a stale 
   assert.equal(ui.data.preview, null);
   assert.equal(ui.data.requestId, '');
 });
+
+test('RBAC template download binds the selected sample and discards a link returned after leaving the page', async t => {
+  const { ui, snapshot } = page(t, { id:'sample-a' });
+  snapshot.permissions=['excel:template:download'];
+  const calls=[];
+  let finish;
+  t.mock.method(api,'flowRequest',async(action,input)=>{
+    calls.push([action,input]);
+    if(action==='excel.listTemplates')return {rows:[{id:'food',name:'食品 BOM',layout_type:'structured_form',mode:'batch_update'}],hasMore:false};
+    return new Promise(resolve=>{finish=resolve;});
+  });
+  await ui.onShow();
+  assert.equal(ui.data.templates[0].id,'food');
+  assert.equal(ui.data.ledgerAllowed,false);
+  await ui.previewRows();
+  assert.equal(ui.data.preview,null);
+  const pending=ui.generateTemplate();
+  assert.deepEqual(calls.at(-1),['excel.exportTemplate',{templateId:'food',sampleIds:['sample-a']}]);
+  ui.onHide();
+  finish({url:'https://example.invalid/private-sheet.xlsx'});
+  await pending;
+  assert.equal(ui.data.templateLink,'');
+  assert.equal(ui.data.allowed,false);
+});

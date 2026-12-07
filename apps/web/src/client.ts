@@ -185,6 +185,7 @@ function clearDesk() {
   state = null;
   window.sencheAccess?.reset();
   window.flowView?.reset();
+  window.excelView?.reset();
   draftBaseRevision = undefined;
   draftScope = undefined;
   releaseHead = undefined;
@@ -264,6 +265,7 @@ async function refresh() {
   const admin = state.user.role === 'admin';
   const can = (code: string) => state!.permissions ? state!.permissions.includes(code) : admin;
   el('samplesTab').hidden = !can('sample:list:view');
+  el('excelTab').hidden = !['excel:template:download','sample:export:xlsx','sample:import:xlsx','workflow:def:manage'].some(key => state!.permissions?.includes(key));
   el('insightsTab').hidden = !['sample:presentation:view','stats:exec:view','stats:hr:view'].some(key => state!.permissions?.includes(key));
   el('storageTab').hidden = !(can('warehouse:category:manage') || can('warehouse:shelf:manage'));
   el('designTab').hidden = !state.permissions?.includes('workflow:def:manage');
@@ -291,6 +293,7 @@ async function render() {
   else if (tab === 'people' && state!.permissions) await window.sencheAccess.renderAccessList();
   else if (tab === 'people') await people();
   else if (tab === 'insights' && !el('insightsTab').hidden) await window.flowView.insights();
+  else if (tab === 'excel' && !el('excelTab').hidden) await window.excelView.render();
   else if (tab === 'design') await window.flowView.render();
   else if (tab === 'roles') await window.sencheAccess.renderRoleManager();
   else if (tab === 'workflow') {
@@ -631,7 +634,7 @@ async function startPublishedFlow(form: HTMLFormElement) {
 function samples() {
   el('workspace').innerHTML =
     '<div class="sectionhead"><h1>样品台账</h1>' +
-    (!state!.permissions || state!.permissions.includes('sample:record:create') ? button('new', '登记样品', '', 'primary') : '') +
+    (!state!.permissions || state!.permissions.includes('sample:record:create') ? button('new', '登记样品', '', 'primary') : '') + (!el('excelTab').hidden ? button('xlsx-open','下载模板或导入') : '') +
     '</div><section class="panel"><div class="filters"><input id="search" aria-label="搜索样品" placeholder="搜索名称、编号或厂家" value="' +
     escapeText(listSearch) +
     '">' +
@@ -963,6 +966,7 @@ document.addEventListener('submit', (e) => {
     }
     if (form.id === 'business-insights') return window.flowView.insights(formData(form).month);
     if (form.id === 'meeting-card') return window.flowView.productCard(formData(form).code);
+    if (form.id.startsWith('xlsx-')) return window.excelView.submit(form);
     if (form.id.startsWith('flow3-')) return window.flowView.submit(form);
     if (form.id.startsWith('iam-')) return window.sencheAccess.submitAccessForm(form);
     if (form.id === 'auth') {
@@ -1021,6 +1025,9 @@ document.addEventListener('click', (e) => {
     const a = b.dataset.action,
       id = b.dataset.id || '',
       role = b.closest('tr')?.querySelector('select')?.value || 'buyer';
+    if (a === 'xlsx-open') {tab='excel';return render();}
+    if (a==='xlsx-remove-column') {b?.closest('fieldset')?.remove();return;}
+    if (a?.startsWith('xlsx-')) return window.excelView.click(a,id);
     if (a?.startsWith('flow3-')) return window.flowView.click(a, id);
     if (a === 'captcha') return window.sencheAccess.requestCaptcha();
     if (a?.startsWith('iam-')) return window.sencheAccess.accessAction(a, id);
