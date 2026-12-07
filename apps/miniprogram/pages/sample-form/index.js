@@ -521,6 +521,11 @@ Page(guardPage({
     // 退出后回包即失效：卸载标记参与页面有效性判断
     this.unloaded = false; this.formDenied = false;
     this.loadOptions = options;
+    if (options.nodeKey && options.id) {
+      wx.setNavigationBarTitle({ title: '节点表单' });
+      this.setData({ nodeKey: options.nodeKey, nodeSample: options.id, nodeVisible: true });
+      return;
+    }
     return this.loadForm();
   },
   async loadForm() {
@@ -618,6 +623,7 @@ Page(guardPage({
       else await this.loadForm();
     }
   },
+  nodePicker(event) { this.pickingNodeFile = event.detail.active; },
   copyFailureDiagnostic() {
     if (this.data.failureDiagnostic) wx.setClipboardData({ data: this.data.failureDiagnostic });
   },
@@ -647,6 +653,7 @@ Page(guardPage({
     }
     this.setData({ [`form.${key}`]: e.detail.value, error: '' }); this.markDirty(); },
   onHide() {
+    if (this.data.nodeKey) { if (!this.pickingNodeFile) this.setData({ nodeVisible: false }); return; }
     if (this.formDenied) return;
     this.formHidden = true;
     this.formRevision = (this.formRevision || 0) + 1;
@@ -661,6 +668,7 @@ Page(guardPage({
     this.setData({ checkingAccess: true });
   },
   async onShow() {
+    if (this.data.nodeKey) { this.setData({ nodeVisible: true }); return; }
     if (!this.formHidden) return;
     this.formHidden = false;
     const waiting = this.fileWaitingForShow;

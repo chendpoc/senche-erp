@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computeFieldPatches,
+  evaluateFieldPermissions,
+  parseForm,
+  projectFields,
+  readFieldValues,
+} from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.mts';
+import type { Field, NodeConfig, FormSchema } from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.mts';
+
+const f = (k: string, overrides: Partial<Field> = {}): Field => ({
+  field_key: k,
+  label: k,
+  type: 'short_text',
+  storage_target: 'extra:' + k,
+  excel_column_key: k,
+  ...overrides,
+});
+const form = parseForm({
+  fields: [
+    f('name', { storage_target: 'column:name', validation: { required: true } }),
+    f('serial', { validation: { pattern: '^[A-Z]+$' } }),
+    f('tracking'),
+    f('reviewer'),
+    f('has_risk', { type: 'select', validation: { options: ['yes', 'no'] } }),
+    f('reason', {
+      conditional_rules: [
+        { when: { field: 'has_risk', op: 'equals', value: 'yes' }, visible: true, required: true },
+      ],
+    }),
+    f('buyer_contact', { storage_target: 'column:owner_id' }),
+  ],
+});
+const node: NodeConfig = {
+  node_key: 'N6B_PRICING_BOM',
+  title: '核价',
+  stage_code: 'pricing',
+  kind: 'task',
+  assignee_policy: { kind: 'owner' },
+  allowed_actions: ['update', 'supplement', 'submit'],
+  field_permissions: {
+    name: 'editable',
+    serial: 'fill_once',
+    tracking: 'supplement_only',
+    reviewer: 'readonly',
+    has_risk: 'editable',
+    reason: 'editable',
+    buyer_contact: 'readonly',
+  },
+};
+test('five permission modes reject forged input and produce conditional, typed diffs', () => {
+  const before = {
+    name: 'Cup',
+    serial: 'CA',
+    tracking: '',
+    reviewer: 'private',
+    has_risk: 'no',
+    buyer_contact: 'SENSITIVE',
+  };
+  const run = (payload: Record<string, unknown>, action: 'update' | 'supplement' | 'submit') =>
+    evaluateFieldPermissions(node, form, before, payload, action);
+  assert.throws(() => run({ buyer_contact: 'SENSITIVE' }, 'submit'), { code: 'FIELD_HIDDEN' });
+  assert.throws(() => run({ reviewer: 'changed' }, 'update'), { code: 'FIELD_READONLY' });
+  assert.throws(() => run({ serial: 'CB' }, 'update'), { code: 'FIELD_LOCKED_AFTER_FILL' });
+  assert.throws(
+    () => evaluateFieldPermissions(node, form, { ...before, tracking: 'X' }, { tracking: 'Y' }, 'supplement'),
+    { code: 'FIELD_SUPPLEMENT_ONLY' },
+  );
+  assert.throws(() => run({ name: 'New' }, 'supplement'), { code: 'FIELD_ACTION_FORBIDDEN' });
+  assert.throws(() => run({ has_risk: 'yes' }, 'submit'), { code: 'FIELD_REQUIRED' });
+  assert.throws(() => run({ reason: 'hidden' }, 'submit'), { code: 'FIELD_HIDDEN' });
+  assert.throws(() => run({ name: [] }, 'update'), { code: 'FIELD_INVALID' });
+  assert.throws(
+    () => evaluateFieldPermissions(node, form, { ...before, serial: '' }, { serial: '123' }, 'submit'),
+    { code: 'FIELD_INVALID' },
+  );
+  const patch = run({ tracking: 'SF123' }, 'supplement');
+  assert.deepEqual(patch.field_diffs, [{ field_key: 'tracking', old_value: '', new_value: 'SF123' }]);
+  assert.deepEqual(patch.extraDataPatch, { tracking: 'SF123' });
+  assert.deepEqual(run({ name: 'Pot' }, 'update').sampleColumnUpdates, { name: 'Pot' });
+  assert.equal(run({ has_risk: 'yes', reason: 'reviewed' }, 'submit').complete, true);
+  const projected = projectFields(
+    { ...node, role_permissions: { limited: { reviewer: 'hidden' } } },
+    form,
+    before,
+    ['limited'],
+  );
+  assert.ok(!JSON.stringify(projected).includes('SENSITIVE'));
+  assert.ok(!projected.some((f) => ['buyer_contact', 'reviewer', 'reason'].includes(f.field_key)));
+});
+test('cross-form measurements and parallel schedule recalculate from authoritative values', () => {
+  const sourceKeys = [
+    'length_mm',
+    'width_mm',
+    'height_mm',
+    'content_weight_kg',
+    'packaging_weight_kg',
+    'courier_material_weight_kg',
+    'packaging_days',
+    'bulk_sample_days',
+    'production_days',
+    'testing_days',
+  ];
+  const a: FormSchema = {
+    fields: [...sourceKeys.map((k) => f(k, { type: 'decimal' })), f('schedule_start_date', { type: 'date' })],
+  };
+  const b: FormSchema = {
+    fields: (
+      [
+        'gross_weight_kg',
+        'product_total_weight_kg',
+        'product_volume_m3',
+        'estimated_delivery_date',
+        'total_schedule_days',
+      ] as const
+    ).map((k) => f(k, { computed: k, type: k === 'estimated_delivery_date' ? 'date' : 'decimal' })),
+  };
+  const good = readFieldValues([a, b], {
+    extra_data: {
+      length_mm: 100,
+      width_mm: 200,
+      height_mm: 50,
+      content_weight_kg: 1.5,
+      packaging_weight_kg: 0.2,
+      courier_material_weight_kg: 0.3,
+      packaging_days: 2,
+      bulk_sample_days: 3,
+      production_days: 5,
+      testing_days: 1,
+      schedule_start_date: '2028-02-01',
+    },
+  });
+  const { values } = computeFieldPatches([a, b], good);
+  assert.equal(values.product_volume_m3, 0.001);
+  assert.equal(values.product_total_weight_kg, 1.7);
+  assert.equal(values.gross_weight_kg, 2);
+  assert.equal(values.total_schedule_days, 29);
+  assert.equal(values.estimated_delivery_date, '2028-03-01');
+  assert.equal(
+    computeFieldPatches([a, b], { ...values, content_weight_kg: null }).extraDataPatch.gross_weight_kg,
+    null,
+  );
+  assert.throws(() => parseForm({ fields: [f('x', { validation: { pattern: '(?=unsafe)' } })] }), {
+    code: 'FIELD_PATTERN_INVALID',
+  });
+});

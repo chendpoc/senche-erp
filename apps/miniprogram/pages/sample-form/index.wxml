@@ -1,4 +1,16 @@
-<view class="sample-page sample-form {{id ? 'edit-form' : ''}}">
+<block wx:if="{{nodeKey}}">
+  <node-form
+    wx:if="{{nodeVisible}}"
+    sample-id="{{nodeSample}}"
+    node-key="{{nodeKey}}"
+    editable="{{true}}"
+    bind:picker="nodePicker"
+  />
+</block>
+<view
+  wx:else
+  class="sample-page sample-form {{id ? 'edit-form' : ''}}"
+>
   <view
     wx:if="{{loading || checkingAccess}}"
     class="loading"

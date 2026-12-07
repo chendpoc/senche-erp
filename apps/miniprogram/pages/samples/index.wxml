@@ -292,6 +292,11 @@
         class="panel menu-row link"
         url="/pages/sample-export/index"
       >导出样品台账</navigator>
+      <navigator
+        wx:if="{{access.tasks}}"
+        class="panel menu-row link"
+        url="/pages/my-tasks/index"
+      >我的流程待办</navigator>
       <view class="work-actions">
         <view
           class="action-tile"

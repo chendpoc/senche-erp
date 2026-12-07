@@ -1,0 +1,4 @@
+.panel { padding: 28rpx; background: var(--td-bg-color-container, white); }
+.heading { font-size: 34rpx; font-weight: 600; }
+.field,.history { padding: 20rpx 0; border-bottom: 1rpx solid #ccc; }
+.field input,.field textarea { margin-top: 10rpx; padding: 10rpx; background: var(--td-bg-color-secondarycontainer,#f6f7f8); }

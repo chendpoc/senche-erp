@@ -10,6 +10,10 @@ import {
   resolveDataScope,
 } from './rbac.mts';
 
+import { dispatchFlowRuntime } from './flow-runtime.mts';
+import { dispatchFlowDefinition } from './flow-definition.mts';
+import { dispatchFlowInsight } from './flow-insights.mts';
+
 type Client = 'web' | 'miniprogram';
 type Command = { action: string; args: unknown[]; access_token?: string };
 type Credentials = {
@@ -19,6 +23,7 @@ type Credentials = {
   accessToken?: string;
   refreshToken?: string;
   rateKey?: string;
+  uploadAttachment?: (path: string, bytes: Buffer) => Promise<string>;
   phoneSecret?: string;
   getPhoneNumber?: (code: string) => Promise<{ countryCode: string; purePhoneNumber: string }>;
 };
@@ -163,6 +168,39 @@ export async function handleBusinessRequest<T>(
         actor: { userId: principal.userId, clientScope: credentials.client },
       };
     };
+    const definition =
+      action.startsWith('form.') ||
+      ['workflow.list', 'workflow.archive', 'workflow.listVersions', 'workflow.getVersion'].includes(
+        action,
+      ) ||
+      (['workflow.publish', 'workflow.saveDraft'].includes(action) && Boolean(obj(args[0]).definitionId));
+    const runtime = [
+      'workflow.startInstance',
+      'workflow.executeAction',
+      'workflow.currentNode',
+      'workflow.previewFields',
+      'workflow.history',
+      'workflow.listTasks',
+      'workflow.uploadAttachment',
+    ].includes(action);
+    const oldQr = action === 'resolveCode' && /^SENCHE:SQ1:/.test(text(args[0]));
+    if (definition || runtime || oldQr || action === 'qrcode.resolve' || action.startsWith('stats.')) {
+      return await gateway.system(async (tx) => {
+        const { actor } = await actorFor(tx),
+          input = args[0] ?? {};
+        const data = definition
+          ? await dispatchFlowDefinition(tx, actor, action, input)
+          : runtime
+            ? await dispatchFlowRuntime(tx, actor, action, input, credentials.uploadAttachment)
+            : await dispatchFlowInsight(
+                tx,
+                actor,
+                oldQr ? 'qrcode.resolve' : action,
+                oldQr ? { code: args[0], mode: 'normal' } : input,
+              );
+        return { ok: true, data };
+      });
+    }
     if (
       action.startsWith('rbac.') ||
       action.startsWith('allowlist.') ||
@@ -244,6 +282,24 @@ export async function handleBusinessRequest<T>(
         if (match.rows[0].sample_id) ids.push(match.rows[0].sample_id);
       }
       for (const id of new Set(ids)) await assertSampleAccess(tx, actor, permission, id);
+      if (
+        ids.length &&
+        ![
+          'getSample',
+          'getOrCreateSampleQr',
+          'logScan',
+          'recordCameraScan',
+          'deleteSample',
+          'previewSampleExport',
+          'exportSamplesXlsx',
+        ].includes(action)
+      ) {
+        const managed = await tx.query(
+          'SELECT id FROM wf_instance WHERE configured_flow AND deleted_at IS NULL AND sample_id=ANY($1::text[])',
+          [ids],
+        );
+        if (managed.rowCount) denied('WORKFLOW_ACTION_REQUIRED');
+      }
       if (lock) {
         await tx.query('SELECT id FROM sys_user WHERE id=$1 FOR SHARE', [actor.userId]);
         await tx.query(

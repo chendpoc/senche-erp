@@ -519,6 +519,10 @@
       >归档样品档案</view>
     </block>
     <block wx:elif="{{tab === 'progress'}}">
+      <node-form
+        wx:if="{{nodeFlow && sample.id}}"
+        sample-id="{{sample.id}}"
+      />
       <block wx:if="{{sample.onsiteProgress}}">
         <view class="panel detail-facts">
           <view class="facts-heading">{{sample.onsiteProgress.label}}</view>

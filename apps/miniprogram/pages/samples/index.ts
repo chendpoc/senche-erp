@@ -111,7 +111,7 @@ Page(guardPage({
     const allowed = (code: string, offline: boolean) => Array.isArray(state.permissions) || api.usesRbac?.()
       ? api.hasPerm(code, state) : offline;
     const admin = state.user.role === 'admin';
-    const access = { categories: allowed('warehouse:category:manage', admin), shelves: allowed('warehouse:shelf:manage', admin),
+    const access = { tasks: allowed('workflow:node:submit', false) || allowed('workflow:node:approve', false), categories: allowed('warehouse:category:manage', admin), shelves: allowed('warehouse:shelf:manage', admin),
       members: allowed('sys:user:manage', admin), export: allowed('sample:export:xlsx', admin && state.user.sampleExport),
       create: allowed('sample:record:create', true) };
     this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
@@ -403,10 +403,12 @@ Page(guardPage({
   async resolveInput(code, lookup = this.beginLookup(), attempt = null) {
     const withIntent = run => withScanIntent(this, code, attempt, this.data.user.id, () => this.activeLookup === lookup, run);
     let result;
-    try { result = await withIntent(() => api.resolveCode(code)); }
+    try { result = await withIntent(() => api.usesRbac?.() ? api.scanWarehouseCode(code,this.data.presentationMode) : api.resolveCode(code)); }
     catch (error) { if (this.activeLookup === lookup) throw error; return; }
     if (this.activeLookup !== lookup) return;
     if (!result) { toast('未找到对应编号'); return; }
+    if (result.kind === 'blocked') { wx.showModal({title:'样品扫码',content:result.message,showCancel:false}); return; }
+    if (result.presentation) { wx.navigateTo({url:'/pages/product-card/index?code='+encodeURIComponent(code)}); return; }
     if (result.kind === 'deletedShelf') { toast('货架已删除'); return; }
     if (attempt) {
       try { await withIntent(() => recordResolvedScan(api, attempt, result)); }

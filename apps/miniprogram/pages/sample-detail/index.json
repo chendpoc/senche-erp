@@ -4,6 +4,7 @@
   "navigationBarBackgroundColor": "#ffffff",
   "navigationBarTextStyle": "black",
   "usingComponents": {
+    "node-form": "/components/node-form/index",
     "audit-log": "/components/audit-log/index",
     "t-popup": "tdesign-miniprogram/popup/popup",
     "sample-qr": "/components/sample-qr/index",

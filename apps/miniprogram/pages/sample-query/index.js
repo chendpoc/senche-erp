@@ -180,6 +180,7 @@ Page({
       const identity = JSON.stringify([snapshot.user.id, snapshot.user.role]);
       if (identity !== this._identity) this._filters = emptyFilters();
       this._scope = makeScope(snapshot);
+      this._presentation = snapshot.presentationMode === true;
       this._identity = identity;
       this.renderResults();
       await this.finishCamera();
@@ -311,8 +312,10 @@ Page({
     const withIntent = run => withScanIntent(this, code, attempt, this._scope.user.id, () => revision === this._scanRevision, run);
     this.setData({ scanPending: true });
     try {
-      const result = isSampleQr && !SAMPLE_QR_FORMAT.test(code) ? null : await withIntent(() => warehouse.resolveCode(code));
+      const result = isSampleQr && !SAMPLE_QR_FORMAT.test(code) ? null : await withIntent(() => warehouse.usesRbac?.() ? warehouse.scanWarehouseCode(code,this._presentation) : warehouse.resolveCode(code));
       if (revision !== this._scanRevision) return;
+      if (result?.kind === 'blocked') { wx.showModal({title:'样品扫码',content:result.message,showCancel:false}); return; }
+      if (result?.presentation) { wx.navigateTo({url:'/pages/product-card/index?code='+encodeURIComponent(code)}); return; }
       if (result?.kind === 'deletedShelf') { wx.showToast({ title: '货架已删除', icon: 'none' }); return; }
       const open = this.destinationFor(result, isSampleQr);
       if (!open) { wx.showToast({ title: '未找到可查看的记录', icon: 'none' }); return; }

@@ -1,1 +1,1 @@
-{ "navigationStyle": "default", "navigationBarTitleText": "新增样品", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black" }
+{ "usingComponents": { "node-form": "/components/node-form/index" }, "navigationStyle": "default", "navigationBarTitleText": "新增样品", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black" }

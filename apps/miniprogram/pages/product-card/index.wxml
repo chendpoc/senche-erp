@@ -1,0 +1,17 @@
+<view class="panel">
+  <view wx:if="{{loading}}">正在读取产品卡…</view>
+  <view wx:elif="{{error}}">{{error}}</view>
+  <block wx:elif="{{sample}}">
+    <view class="page-title">{{sample.name}}</view>
+    <view>{{sample.code}} · {{progress || sample.stage_code || sample.status}}</view>
+    <view>核价状态 · {{sample.pricing_complete ? '已核价' : '待核价'}}</view>
+    <view>买手报价 · {{sample.buyer_quoted_price != null ? sample.buyer_quoted_price : '—'}}</view>
+    <view>核价指导价 · {{sample.pricing_guidance_price != null ? sample.pricing_guidance_price : '—'}}</view>
+    <view>最终价格 · {{sample.final_price != null ? sample.final_price : '—'}}</view>
+    <view
+      wx:for="{{parameters}}"
+      wx:key="key"
+      class="menu-row"
+    >{{item.key}} · {{item.value}}</view>
+  </block>
+</view>

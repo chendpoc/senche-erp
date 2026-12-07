@@ -1,0 +1,25 @@
+<view class="panel">
+  <picker
+    range="{{buckets}}"
+    range-key="label"
+    value="{{index}}"
+    bindchange="select"
+  >任务状态 · {{buckets[index].label}}</picker>
+  <view
+    wx:for="{{rows}}"
+    wx:key="id"
+    class="menu-row"
+    data-index="{{index}}"
+    bindtap="open"
+  >{{item.title}} · {{item.sampleId}}</view>
+  <view wx:if="{{loading}}">正在读取待办…</view>
+  <button
+    wx:elif="{{error}}"
+    bindtap="retry"
+  >{{error}} · 重试</button>
+  <view wx:elif="{{!rows.length}}">当前没有待办</view>
+  <button
+    wx:elif="{{hasMore}}"
+    bindtap="more"
+  >更多待办</button>
+</view>
