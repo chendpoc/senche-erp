@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { seedDraft } from '../demos/workflow-editor/src/model.ts';
 import { workflowReleaseJson } from '../demos/sample-flow-x6/src/workflow-release.ts';
 import { createWorkflowService } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
-import type { Document, WorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
+import { memoryStore } from '../scripts/demo/workflow-store.mts';
 import { createCloudbaseWorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/cloudbase-store.ts';
 import { createApprovalCommit } from '../cloudfunctions/sencheWarehouse/workflow/approval-commit.ts';
 
@@ -14,22 +14,6 @@ const { createHandler, APP_ID } = require('../cloudfunctions/sencheWarehouse/han
 const { admittedFixtureDocument, admitFixtureMembers } = require('../scripts/demo/phone-fixture.cts');
 const scope = { workspaceId: 'warehouse-a', actorId: 'admin', isAdmin: true, sampleIds: new Set(['sample-1', 'sample-2']) };
 
-function memoryStore(): WorkflowStore {
-  const rows = new Map<string, Document>();
-  return {
-    async read(key) { return structuredClone(rows.get(key) ?? null); },
-    async insert(key, value) {
-      if (rows.has(key)) return false;
-      rows.set(key, structuredClone(value));
-      return true;
-    },
-    async update(key, revision, value) {
-      if (rows.get(key)?.revision !== revision) return false;
-      rows.set(key, structuredClone(value));
-      return true;
-    },
-  };
-}
 
 function fixture() {
   const service = createWorkflowService(memoryStore());
@@ -197,6 +181,22 @@ test('cloud function uses admission and the warehouse role before dispatching a 
     handler({ action, args, role: 'admin', WORKSPACE: 'other' }, { OPENID: openid, APPID: APP_ID, ENV: 'isolated-test-env' });
   assert.equal((await raw(admin, 'getSnapshot')).ok, true);
   assert.equal((await raw(admin, 'addUser', [{ name: '买手', role: 'buyer', openId: buyer }])).ok, true);
+  const buyerSnapshot = (await raw(buyer, 'getSnapshot')).data;
+  const sample = await raw(buyer, 'saveSample', [{ name: '买手样品', category: ['家居生活', '杯壶器皿'], spec: '350 mL',
+    supplier: '测试厂家', quantity: 1, deliveryMode: 'onsite', images: [] }, '', 'buyer-sample-for-rows', {
+    intent: 'createNew', scope: { id: buyerSnapshot.workspace.id, memberId: buyerSnapshot.user.id,
+      accountId: createHash('sha256').update(buyer).digest('hex') },
+  }]);
+  assert.equal(sample.ok, true, sample.message);
+  const lookup = [{ sampleId: sample.data.id }];
+  assert.deepEqual((await raw(buyer, 'workflow.getDatasetRows', lookup)).data, []);
+  assert.equal((await raw(buyer, 'workflow.getInstance', lookup)).code, 'WORKFLOW_ACCESS');
+  const other = 'openid-second-buyer-000000000';
+  assert.equal((await raw(admin, 'addUser', [{ name: '第二买手', role: 'buyer', openId: other }])).ok, true);
+  assert.equal((await raw(other, 'workflow.getDatasetRows', lookup)).code, 'WORKFLOW_ACCESS');
+  const internal = 'openid-internal-buyer-000000';
+  assert.equal((await raw(admin, 'addUser', [{ name: '内部买手', role: 'internalBuyer', openId: internal }])).ok, true);
+  assert.deepEqual((await raw(internal, 'workflow.getDatasetRows', lookup)).data, []);
   assert.equal((await raw(buyer, 'workflow.getDraft')).code, 'WORKFLOW_ACCESS');
   assert.equal((await raw(admin, 'workflow.getDraft')).code, 'WORKFLOW_ACCESS');
   assert.equal((await raw(admin, 'workflow.publish', [{ definition: seedDraft() }])).code, 'WORKFLOW_ACCESS');
@@ -247,8 +247,9 @@ test('the warehouse handler validates approval identities and updates only an ac
   const web = (credential: string, action: string, input?: object) => handler({ action, args: input ? [input] : [] }, environment, { credential });
   const login = await web(code.data.token, 'webLogin');
   assert.equal(login.ok, true, login.message);
+  const draftScope = (await web(login.data.token, 'workflow.getDraft')).data.scope;
   const publish = (candidate: string, requestId: string) => web(login.data.token, 'workflow.publish', {
-    expectedRevision: 0, requestId, definition: {
+    scope: draftScope, expectedRevision: 0, requestId, definition: {
       version: 1,
       nodes: [
         { id: 'start', title: '开始', kind: 'start', formId: '', owner: '' },
@@ -435,7 +436,18 @@ test('trusted Web session publishes JSON while the same native admin cannot', as
   const code = await fixture.native('issueWebLogin');
   const login = await post('webLogin', [code.data.token]);
   const cookie = login.headers['Set-Cookie'].split(';')[0];
-  const published = await post('workflow.publish', [publish], cookie);
+  const draftScope = JSON.parse((await post('workflow.getDraft', [], cookie)).body).data.scope;
+  const second = 'fixture-admin-openid-0000002';
+  assert.equal(JSON.parse((await post('addUser', [{ name: '第二管理员', role: 'admin', openId: second }], cookie)).body).ok, true);
+  assert.equal(JSON.parse((await post('grantPhoneAccess', ['13800002000', '第二管理员'], cookie)).body).ok, true);
+  assert.equal((await fixture.native('loginPhone', ['second'], second)).ok, true);
+  const secondCode = await fixture.native('issueWebLogin', [], second);
+  const secondCookie = (await post('webLogin', [secondCode.data.token])).headers['Set-Cookie'].split(';')[0];
+  for (const action of ['workflow.saveDraft', 'workflow.publish']) {
+    assert.equal(JSON.parse((await post(action, [publish], cookie)).body).code, 'SCOPE');
+    assert.equal(JSON.parse((await post(action, [{ ...publish, scope: draftScope }], secondCookie)).body).code, 'SCOPE');
+  }
+  const published = await post('workflow.publish', [{ ...publish, scope: draftScope }], cookie);
   assert.equal(published.statusCode, 200);
   assert.equal(JSON.parse(published.body).data.publishedVersion, 1);
 });
@@ -455,4 +467,46 @@ test('the runtime encodes old option values and supports an explicit mobile retu
   assert.equal(keep?.tasks[0].actions[0].value, 'return-recall');
   assert.equal((await complete(3, 'keep', { selectedAction: 'return-recall', reason: '需要复议' })).ok, true);
   assert.equal((await call('getRuntime', { sampleId })).data?.currentNodeId, 'meeting');
+});
+
+test('two datasets on a node commit distinct rows atomically and retry only once', async () => {
+  const { call, write } = fixture();
+  const node = (id: string, kind: string) => ({ id, kind, title: id, formId: '', owner: '' });
+  const edge = (from: string, to: string) => ({ id: from + '-' + to, from, to, port: 'forward', title: '继续' });
+  const binding = (datasetId: string, key: string) => ({
+    nodeId: 'receipt', datasetId, schema: { schemaVersion: 1, id: datasetId, title: datasetId, description: '',
+      fields: [{ id: key, key, label: key, type: 'number', width: 'full', required: true }] },
+  });
+  const definition = { version: 1, nodes: [node('start','start'), node('receipt','task'), node('end','end')],
+    transitions: [edge('start','receipt'), edge('receipt','end')], forms: [],
+    layout: { start: {x:0,y:0}, receipt: {x:100,y:0}, end: {x:200,y:0} },
+    portableForms: [binding('measurements','weight'), binding('inspection','count')],
+  };
+  assert.equal((await write('publish', { expectedRevision: 0, definition: { ...definition,
+    portableForms: [binding('measurements','weight'), binding('inspection','weight')] } })).ok, false);
+  assert.equal((await write('publish', { expectedRevision: 0, definition })).ok, true);
+  const sampleId = 'sample-1';
+  await write('start', { sampleId, templateVersion: 1 });
+  await write('complete', { sampleId, expectedRevision: 1, nodeId: 'start' });
+  const input = { sampleId, nodeId: 'receipt', formId: 'receipt', runtime: true, expectedRevision: 2, requestId: 'receipt-test-submit' };
+  assert.equal((await call('complete', { ...input, values: { weight: 7 } })).ok, false);
+  const receipt = { ...input, values: { weight: 7, count: 2 } };
+  assert.equal((await call('complete', receipt)).ok, true);
+  assert.equal((await call('complete', receipt)).data?.replayed, true);
+  const events = (await call('getInstance', { sampleId })).data?.events.filter((event: { nodeId: string }) => event.nodeId === 'receipt');
+  const owner = { ...scope, isAdmin: false, actorId: 'buyer' };
+  const rows = (await call('getDatasetRows', { sampleId }, owner)).data;
+  assert.deepEqual(rows.map(({ datasetId, nodeId, values }) => ({ datasetId, nodeId, values })), [
+    { datasetId: 'measurements', nodeId: 'receipt', values: { weight: 7 } },
+    { datasetId: 'inspection', nodeId: 'receipt', values: { count: 2 } },
+  ]);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'datasetId', 'nodeId', 'values']);
+  assert.equal((await call('getInstance', { sampleId }, owner)).code, 'WORKFLOW_ACCESS');
+  const other = { ...owner, sampleIds: new Set<string>(), approvalSampleIds: new Set([sampleId]) };
+  assert.equal((await call('getDatasetRows', { sampleId }, other)).code, 'WORKFLOW_ACCESS');
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0].datasetRows, [
+    { datasetId: 'measurements', formId: 'measurements', values: { weight: 7 } },
+    { datasetId: 'inspection', formId: 'inspection', values: { count: 2 } },
+  ]);
 });

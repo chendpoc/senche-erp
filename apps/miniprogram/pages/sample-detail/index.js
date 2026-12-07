@@ -19,6 +19,7 @@ Page(guardPage({
   async refresh() {
     if (this.detailHidden) return;
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
+    this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
     let result;
     try { result = await api.getSample(this.id, { view: 'detailPage' }); }
     catch (error) {
@@ -103,6 +104,7 @@ Page(guardPage({
     this.clearCode();
     this.detailScope = '';
     this.pendingDetail = null;
+    this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
     this.setData({ loading: false, presentationMode: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], exceptions: [], shelves: [],
       logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', exceptionDraft: null, stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
       onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
@@ -152,6 +154,24 @@ Page(guardPage({
     const tab = e.currentTarget.dataset.tab;
     this.setData({ tab });
     if (tab === 'progress' && !this.data.sample?.onsiteProgress) void this.loadFlowProgress();
+  },
+  async loadDatasetRows() {
+    const { sample, presentationMode, datasetRowsPending } = this.data;
+    if (!sample || presentationMode || datasetRowsPending || this.detailHidden || this.unloaded) return;
+    const revision = this.refreshRevision;
+    const current = () => !this.detailHidden && !this.unloaded && this.refreshRevision === revision;
+    this.setData({ datasetRows: [], datasetRowsPending: true, datasetRowsMessage: '' });
+    try {
+      const rows = await api.getWorkflowDatasetRows(sample.id);
+      if (current()) this.setData({ datasetRows: rows.map((row, index) => ({
+        index, datasetId: row.datasetId, at: row.at, details: Object.entries(row.values).map(([key, value]) =>
+          key + '：' + (typeof value === 'object' ? JSON.stringify(value) : String(value))).join(' · '),
+      })), datasetRowsMessage: rows.length ? '' : '此样品暂无填报记录' });
+    } catch (error) {
+      if (current()) this.setData({ datasetRowsMessage: error.message || '填报记录加载失败，请重试' });
+    } finally {
+      if (current()) this.setData({ datasetRowsPending: false });
+    }
   },
   async loadFlowProgress() {
     const { sample, user } = this.data;

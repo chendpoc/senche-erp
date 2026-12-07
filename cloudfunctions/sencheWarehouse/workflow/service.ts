@@ -3,7 +3,7 @@ import { chooseRoute, collectValues, id, nodeActions, nodeForm, object, parseDef
 import type { Definition } from './definition.ts';
 import type { BusinessValues } from '../../../apps/miniprogram/utils/form-schema.ts';
 
-const api = ['getDraft', 'saveDraft', 'publish', 'getInstance', 'getRuntime', 'getProgress', 'start', 'complete'] as const;
+const api = ['getDraft', 'saveDraft', 'publish', 'getInstance', 'getDatasetRows', 'getRuntime', 'getProgress', 'start', 'complete'] as const;
 type Operation = typeof api[number];
 type Receipt = { requestId: string; digest: string; revision: number };
 type Template = {
@@ -21,6 +21,7 @@ type Instance = {
   events: {
     actorId: string; at: string; nodeId: string; target: string; taskId?: string;
     transitionId?: string; reason?: string; reopened?: string[]; action?: string; approverName?: string;
+    datasetRows?: { datasetId: string; formId: string; values: BusinessValues }[];
     fields: BusinessValues; writes: Record<string, string>;
   }[];
 };
@@ -227,6 +228,7 @@ function complete(state: Instance, input: Record<string, unknown>, context: Cont
     ...(reason ? { reason } : {}),
     ...(reopened ? { reopened } : {}),
     ...(collected.values.action ? { action: collected.values.action } : {}),
+    ...(collected.datasetRows?.length ? { datasetRows: collected.datasetRows } : {}),
     fields: collected.records, writes: collected.writes,
   };
   return {
@@ -242,7 +244,7 @@ export function createWorkflowService(store: WorkflowStore) {
       const action = api.find(item => item === name.slice('workflow.'.length)) as Operation | undefined;
       requireThat(action, '未知流程操作。');
       const participantAction = action === 'getProgress' || action === 'getRuntime' || action === 'complete';
-      requireThat(participantAction || context.isAdmin, '当前成员没有流程办理权限。', 'WORKFLOW_ACCESS');
+      requireThat(participantAction || action === 'getDatasetRows' || context.isAdmin, '当前成员没有流程办理权限。', 'WORKFLOW_ACCESS');
       const input = object(argument ?? {});
       const isTemplate = action === 'getDraft' || action === 'saveDraft' || action === 'publish';
       const sampleId = isTemplate ? undefined : id(input.sampleId);
@@ -262,6 +264,9 @@ export function createWorkflowService(store: WorkflowStore) {
       if (action === 'getDraft') return { ok: true, data: templateView(template) };
       if (action === 'getProgress') return { ok: true, data: instance ? progressView(instance.state, visibleNodes) : null };
       if (action === 'getRuntime') return { ok: true, data: instance ? runtimeView(instance, context, visibleNodes) : null };
+      if (action === 'getDatasetRows') return { ok: true, data: instance?.state.events.flatMap(event =>
+        (event.datasetRows ?? []).map(row => ({ datasetId: row.datasetId, nodeId: event.taskId || event.nodeId,
+          at: event.at, values: row.values, ...(context.isAdmin ? { actorId: event.actorId } : {}) }))) ?? [] };
       if (action === 'getInstance') return { ok: true, data: instance ? instanceView(instance) : null };
 
       const requestId = id(input.requestId);
