@@ -20,7 +20,7 @@ Page(guardPage({
     if (this.detailHidden) return;
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let result;
-    try { result = await api.getSample(this.id); }
+    try { result = await api.getSample(this.id, { view: 'detailPage' }); }
     catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
       this.clearDetail();
