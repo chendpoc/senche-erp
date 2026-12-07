@@ -18,7 +18,7 @@ type RouteCondition = NonNullable<Route['condition']>;
 export type Definition = {
   version: 1; nodes: Node[]; transitions: Route[];
   forms: { id: string; name: string; fields: Field[] }[];
-  portableForms?: { nodeId: string; schema: FormSchema }[];
+  portableForms?: { nodeId: string; datasetId?: string; schema: FormSchema }[];
   layout: Record<string, { x: number; y: number }>;
 };
 
@@ -111,7 +111,7 @@ export function parseDefinition(input: unknown): Definition {
   });
   const portableForms = value.portableForms === undefined ? undefined : items(value.portableForms, 60, entry => {
     try {
-      return { nodeId: id(entry.nodeId), schema: parseSchema(entry.schema) };
+      return { nodeId: id(entry.nodeId), schema: parseSchema(entry.schema), ...(entry.datasetId === undefined ? {} : { datasetId: id(entry.datasetId) }) };
     } catch (error) {
       throw new WorkflowError(error instanceof Error ? error.message : '关联表单无效。');
     }
@@ -155,7 +155,23 @@ export function validatePublished(definition: Definition) {
   unique(forms);
   unique(transitions);
   const bindings = definition.portableForms ?? [];
-  requireThat(new Set(bindings.map(binding => binding.nodeId)).size === bindings.length, '同一节点只能关联一张发布表单。');
+  for (const node of nodes) {
+    const group = bindings.filter(binding => binding.nodeId === node.id);
+    if (group.length < 2) continue;
+    requireThat(group.every(binding => binding.datasetId), '绑定多张表单时需要为每张表单指定数据集。');
+    requireThat(new Set(group.map(binding => binding.datasetId)).size === group.length, '同一节点的数据集不能重复。');
+    const fields = group.flatMap(binding => binding.schema.fields);
+    requireThat(new Set(fields.map(field => field.key)).size === fields.length, '同一节点的表单字段键不能重复。');
+    // Validate the exact composed schema that the mini-program will render.
+    parseSchema(nodeForm(definition, node));
+  }
+  const datasets = new Map<string, string>();
+  for (const binding of bindings) {
+    if (!binding.datasetId) continue;
+    const signature = JSON.stringify(binding.schema);
+    requireThat(!datasets.has(binding.datasetId) || datasets.get(binding.datasetId) === signature, '同一流程版本的数据集需要使用同一份表单定义。');
+    datasets.set(binding.datasetId, signature);
+  }
   for (const { nodeId, schema } of bindings) {
     const node = map.get(nodeId);
     requireThat(node && ['task', 'decision', 'lane'].includes(node.kind) && !node.formId, '发布表单仅可关联办理节点，且不能与原表单同时使用。');
@@ -188,7 +204,7 @@ export function validatePublished(definition: Definition) {
       (!rule && transitions.filter(candidate => candidate.from === edge.from).length === 1), '有多个出口时，退回连线需要绑定办理选项。');
     if (rule && rule.fieldId !== 'action') {
       const field = forms.find(form => form.id === from.formId)?.fields.find(entry => entry.id === rule.fieldId);
-      const portable = bindings.find(binding => binding.nodeId === from.id)?.schema.fields.find(entry => entry.key === rule.fieldId);
+      const portable = bindings.filter(binding => binding.nodeId === from.id).flatMap(binding => binding.schema.fields).find(entry => entry.key === rule.fieldId);
       const allowedPortable = portable && (portable.type === 'select' || portable.type === 'radio')
         && (rule.operator === 'empty' ? !portable.required : portable.options?.some(entry => entry.value === rule.value));
       requireThat(allowedPortable || (field && field.type === 'choice' && field.mode !== 'read'
@@ -222,7 +238,7 @@ export function validatePublished(definition: Definition) {
       requireThat(outgoing.some(edge => edge.fallback), '表单条件节点需要默认去向。');
       const fieldId = rules[0].fieldId;
       requireThat(rules.every(rule => rule.fieldId === fieldId), `「${node.title}」的表单分支应使用同一个字段。`);
-      const portable = bindings.find(binding => binding.nodeId === node.id)?.schema.fields.find(field => field.key === fieldId);
+      const portable = bindings.filter(binding => binding.nodeId === node.id).flatMap(binding => binding.schema.fields).find(field => field.key === fieldId);
       const choices = portable?.type === 'select' || portable?.type === 'radio' ? portable.options?.map(choice => choice.value)
         : form?.fields.find(field => field.id === fieldId)?.options.map(choice => choice.id);
       requireThat(['', ...(choices ?? [])].every(value => rules.filter(rule => matchesCondition(rule, value)).length <= 1),
@@ -253,8 +269,14 @@ export function validatePublished(definition: Definition) {
 }
 
 export function nodeForm(definition: Definition, node: Node): FormSchema | null {
-  const bound = definition.portableForms?.find(binding => binding.nodeId === node.id);
-  if (bound) return bound.schema;
+  const bindings = definition.portableForms?.filter(binding => binding.nodeId === node.id) ?? [];
+  if (bindings.length === 1) return bindings[0].schema;
+  if (bindings.length > 1) return {
+    schemaVersion: 1, id: node.id, title: node.title, description: '',
+    fields: bindings.flatMap((binding, index) => binding.schema.fields.map((field, position) => ({
+      ...field, id: `binding-${index}-${position}`,
+    }))),
+  };
   const legacy = definition.forms.find(form => form.id === node.formId);
   if (!legacy) return null;
   return {
@@ -303,15 +325,21 @@ export function runtimeValues(definition: Definition, node: Node, argument: Reco
 
 export function collectValues(definition: Definition, node: Node, input: unknown) {
   const values = object(input);
-  const portable = definition.portableForms?.find(binding => binding.nodeId === node.id);
-  if (portable) {
-    requireThat(Object.keys(values).every(key => key === 'action' || portable.schema.fields.some(field => field.key === key)), '提交包含未授权字段。');
-    const checked = buildFormSubmission(portable.schema, values);
+  const bindings = definition.portableForms?.filter(binding => binding.nodeId === node.id) ?? [];
+  const schema = bindings.length ? nodeForm(definition, node) : null;
+  if (schema) {
+    requireThat(Object.keys(values).every(key => key === 'action' || schema.fields.some(field => field.key === key)), '提交包含未授权字段。');
+    const checked = buildFormSubmission(schema, values);
     requireThat(checked.submission, checked.errors ? Object.values(checked.errors)[0] : '表单值无效。');
     const records = checked.submission.values;
     const route: Record<string, string> = Object.fromEntries(Object.entries(records).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
     if (values.action !== undefined) route.action = text(values.action, 96, true);
-    return { values: route, records, writes: {} as Record<string, string> };
+    const datasetRows = bindings.flatMap(binding => binding.datasetId ? [{
+      datasetId: binding.datasetId, formId: binding.schema.id,
+      values: Object.fromEntries(binding.schema.fields.filter(field => Object.hasOwn(records, field.key))
+        .map(field => [field.key, records[field.key]])),
+    }] : []);
+    return { values: route, records, datasetRows, writes: {} as Record<string, string> };
   }
   const fields = definition.forms.find(form => form.id === node.formId)?.fields.filter(field => field.mode !== 'read') ?? [];
   requireThat(Object.keys(values).every(key => key === 'action' || fields.some(field => field.id === key)), '提交包含未授权字段。');

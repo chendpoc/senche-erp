@@ -147,9 +147,24 @@ let revision = 0,
   exportRequest = '',
   preview: Preview | null = null,
   review = '';
-type ReleaseNode = { id: string; title: string; kind: string; formId: string };
-type ReleaseFile = { version: number; nodes: ReleaseNode[]; portableForms?: { nodeId: string; schema: unknown }[] };
-type ReleaseHead = { revision: number; publishedVersion: number };
+type ReleaseNode = { id: string; title: string; kind: string; formId: string; owner?: string };
+type ReleaseFile = { version: number; nodes: ReleaseNode[]; forms: unknown[];
+  layout: Record<string, { x: number; y: number }>; transitions: {
+    id: string; from: string; to: string; title: string; port: string; condition?: { fieldId: string; operator: string; value: string }
+  }[]; portableForms?: { nodeId: string; datasetId?: string; schema: unknown }[] };
+type NodeBinding = NonNullable<ReleaseFile['portableForms']>[number];
+function bindDataset(graph: ReleaseFile, binding: NodeBinding) {
+  const others = (graph.portableForms ?? []).map(item => {
+    if (item.nodeId !== binding.nodeId || item.datasetId) return item;
+    const oldId = (item.schema as { id?: string })?.id;
+    if (!oldId || !/^[a-z0-9][a-z0-9-]{0,59}$/i.test(oldId)) {
+      throw new Error('请先移除旧版绑定，再选择数据集。');
+    }
+    return { ...item, datasetId: oldId };
+  }).filter(item => item.nodeId !== binding.nodeId || item.datasetId !== binding.datasetId);
+  graph.portableForms = [...others, binding];
+}
+type ReleaseHead = { draft?: ReleaseFile; revision: number; publishedVersion: number };
 type OnsiteDraft = { draftId: string; draftVersionId: string; nodeCount: number; actionCount: number };
 type OnsiteCatalog = { revision: number; activeReleaseId: string; releases: { releaseId: string; releaseTag: string; publishedAt: string }[] };
 let releaseHead: ReleaseHead | undefined;
@@ -274,17 +289,142 @@ async function changeStorage(action: string, id: string) {
   }
   notice(title + '已更新');
 }
+function workflowDesignerMarkup() {
+  return '<section class="panel"><h2>流程与数据集设计</h2>' +
+    '<button id="newWorkflow" type="button">新建流程</button><div id="graphSummary"></div>' +
+    '<form id="addFlowNode"><label>节点名称<input required maxlength="80" name="title"></label>' +
+    '<label>类型<select name="kind"><option value="task">办理</option><option value="end">结束</option></select></label><button>添加节点</button></form>' +
+    '<form id="addFlowEdge"><label>起点<select name="from" required></select></label><label>终点<select name="to" required></select></label>' +
+    '<label>办理选项<input name="label" maxlength="64" placeholder="多条出口时必填"></label><button>添加流转</button></form>' +
+    '<form id="addDataset"><label>办理节点<select name="nodeId" required></select></label><label>数据集标识<input name="datasetId" required pattern="[A-Za-z][A-Za-z0-9\\-]*" maxlength="60"></label>' +
+    '<label>表单名称<input required name="title" maxlength="80"></label><div id="designerFields"></div>' +
+    '<button id="addField" type="button">添加字段</button><button>保存到节点</button></form>' +
+    '<form id="reuseDataset"><label>办理节点<select name="nodeId" required></select></label>' +
+    '<label>已有数据集<select name="source" required></select></label><button>关联已有数据集</button></form>' +
+    '<button type="button" id="saveWorkflowDraft">保存流程草稿</button></section>' +
+    '<section class="panel"><h2>样品填报记录</h2><form id="readDatasetRows">' +
+    select('sampleId', (state?.samples ?? []).filter(sample => !sample.deleted).map(sample => ({ id: sample.id, name: sample.name })), '选择样品') +
+    '<button>查看填报记录</button></form><div id="datasetRows"></div></section>';
+}
+function appendDesignerField() {
+  const row = document.createElement('fieldset');
+  row.innerHTML = '<label>字段名称<input required name="fieldLabel" maxlength="80"></label>' +
+    '<label>字段键<input required name="fieldKey" pattern="[A-Za-z][A-Za-z0-9_]*" maxlength="64"></label>' +
+    '<label>类型<select name="fieldType"><option value="text">单行文本</option><option value="textarea">多行文本</option><option value="number">数字</option><option value="date">日期</option></select></label>' +
+    '<label><input type="checkbox" name="required">必填</label><button type="button">移除字段</button>';
+  row.querySelector('button')!.onclick = () => row.remove();
+  el('designerFields').append(row);
+}
+function renderGraph() {
+  const graph = releaseFile;
+  const nodes = graph?.nodes ?? [];
+  const choices = (items: ReleaseNode[]) => options(items.map(node => ({ id: node.id, name: node.title })));
+  const edges = el<HTMLFormElement>('addFlowEdge');
+  edges.querySelector('select[name=from]')!.innerHTML = choices(nodes.filter(node => node.kind !== 'end'));
+  edges.querySelector('select[name=to]')!.innerHTML = choices(nodes.filter(node => node.kind !== 'start'));
+  el('addDataset').querySelector('select')!.innerHTML = choices(nodes.filter(node => ['task','decision','lane'].includes(node.kind)));
+  const reuse = el('reuseDataset');
+  reuse.querySelector('[name=nodeId]')!.innerHTML = el('addDataset').querySelector('select')!.innerHTML;
+  const sources = [...new Set(graph?.portableForms?.flatMap(item => item.datasetId ? [item.datasetId] : []))];
+  reuse.querySelector('[name=source]')!.innerHTML = options(sources.map(id => ({ id, name: id })));
+  const summary = el('graphSummary');
+  summary.replaceChildren();
+  for (const edge of graph?.transitions ?? []) {
+    const from = nodes.find(node => node.id === edge.from)?.title;
+    const to = nodes.find(node => node.id === edge.to)?.title;
+    const row = document.createElement('p');
+    row.append(from + ' → ' + to + ' · ' + edge.title + ' ');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '移除连线';
+    remove.onclick = () => { if (graph) graph.transitions = graph.transitions.filter(item => item.id !== edge.id); releaseStatus(); };
+    row.append(remove);
+    summary.append(row);
+  }
+}
+function editWorkflow(form: HTMLFormElement) {
+  const graph = releaseFile;
+  if (!graph) throw new Error('请先新建或载入流程。');
+  const data = formData(form);
+  const id = crypto.randomUUID();
+  if (form.id === 'addFlowNode') {
+    graph.nodes.push({ id, title: data.title.trim(), kind: data.kind, formId: '', owner: '' });
+    graph.layout[id] = { x: 160 * graph.nodes.length, y: 80 };
+  } else if (form.id === 'addFlowEdge') {
+    if (data.from === data.to) throw new Error('请选择两个不同节点。');
+    graph.transitions.push({ id, from: data.from, to: data.to, port: 'forward', title: data.label.trim() || '继续',
+      ...(data.label.trim() ? { condition: { fieldId: 'action', operator: 'equals', value: data.label.trim() } } : {}) });
+  } else if (form.id === 'reuseDataset') {
+    const source = graph.portableForms?.find(binding => binding.datasetId === data.source);
+    const node = graph.nodes.find(item => item.id === data.nodeId);
+    if (!source || !node) throw new Error('请选择有效的节点和数据集。');
+    bindDataset(graph, { ...source, nodeId: node.id });
+    node.formId = '';
+  } else {
+    const fields = Array.from(form.querySelectorAll('fieldset')).map(row => {
+      const value = (name: string) => row.querySelector<HTMLInputElement | HTMLSelectElement>('[name=' + name + ']')!.value.trim();
+      const key = value('fieldKey');
+      return { id: key, key, label: value('fieldLabel'), type: value('fieldType'), width: 'full',
+        required: row.querySelector<HTMLInputElement>('[name=required]')!.checked };
+    });
+    if (!fields.length || new Set(fields.map(field => field.key)).size !== fields.length) throw new Error('至少需要一个字段，且字段键须唯一。');
+    const node = graph.nodes.find(item => item.id === data.nodeId);
+    if (!node) throw new Error('请选择办理节点。');
+    bindDataset(graph, { nodeId: node.id, datasetId: data.datasetId, schema: { schemaVersion: 1, id: data.datasetId,
+        title: data.title.trim(), description: '', fields } });
+    node.formId = '';
+  }
+  form.reset();
+  releaseStatus();
+}
+
+async function readDatasetRows(sampleId: string) {
+  const target = el('datasetRows');
+  target.replaceChildren();
+  const instance = await api<{ events: { actorId: string; at: string; datasetRows?: {
+    datasetId: string; values: Record<string, unknown>
+  }[] }[] } | null>('workflow.getInstance', [{ sampleId }]);
+  for (const event of instance?.events ?? []) {
+    for (const row of event.datasetRows ?? []) {
+      const item = document.createElement('p');
+      const values = Object.entries(row.values).map(([key, value]) => key + '：' +
+        (typeof value === 'object' ? JSON.stringify(value) : String(value)));
+      item.textContent = [row.datasetId, event.at, event.actorId, ...values].join(' · ');
+      target.append(item);
+    }
+  }
+  if (!target.childElementCount) target.textContent = '此样品暂无填报记录';
+}
 function releaseStatus() {
+  renderGraph();
   const file = releaseFile;
   el('workflowSource').textContent = file ? `已载入 ${file.nodes.length} 个节点` : '选择从流程设计导出的 JSON';
   el<HTMLSelectElement>('bindingNode').innerHTML = '<option value="">请选择节点</option>' +
     options((file?.nodes ?? []).filter(node => ['task', 'decision', 'lane'].includes(node.kind))
       .map(node => ({ id: node.id, name: node.title })));
-  el('publishedForms').innerHTML = (file?.portableForms ?? []).map(binding => {
-    const schema = binding.schema as { title?: unknown };
-    const node = file?.nodes.find(item => item.id === binding.nodeId);
-    return '<p>' + escapeText(node?.title ?? binding.nodeId) + ' · ' + escapeText(schema?.title || '表单') + '</p>';
-  }).join('');
+  const panel = el('publishedForms');
+  panel.replaceChildren();
+  for (const binding of file?.portableForms ?? []) {
+    const schema = binding.schema as { title?: string };
+    const node = file!.nodes.find(item => item.id === binding.nodeId);
+    const label = (node?.title ?? binding.nodeId) + ' · ' + (schema.title || '表单') +
+      (binding.datasetId ? ' → ' + binding.datasetId : '');
+    const row = document.createElement('p');
+    row.append(label + ' ');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '移除关联';
+    remove.setAttribute('aria-label', '移除关联 ' + label);
+    remove.onclick = () => {
+      if (busy || !file || file !== releaseFile || !confirm('从当前流程草稿移除「' + label + '」？')) return;
+      file.portableForms = file.portableForms!.filter(item => item !== binding);
+      releaseAttempt = undefined;
+      releaseStatus();
+      notice('已移除关联，请保存流程草稿。');
+    };
+    row.append(remove);
+    panel.append(row);
+  }
   el<HTMLButtonElement>('publishWorkflow').disabled = !file;
 }
 
@@ -305,10 +445,11 @@ async function workflowReleasePage() {
     '<form id="activateOnsite" data-revision="' + catalog.revision + '">' +
     select('releaseId', catalog.releases.map(item => ({ id: item.releaseId, name: item.releaseTag })), '选择发布版本') +
     '<button type="submit"' + (catalog.releases.length ? '' : ' disabled') + '>用于新建现场批次</button></form></section>' : '';
-  el('workspace').innerHTML = '<h1>流程发布</h1>' + onsitePanel + (releaseHead ?
+  el('workspace').innerHTML = '<h1>流程发布</h1>' + onsitePanel + (releaseHead ? workflowDesignerMarkup() +
     '<section class="panel"><h2>已有流程版本</h2><p>当前版本 ' + (releaseHead.publishedVersion || '未发布') + '</p>' +
     '<label>流程 JSON<input type="file" id="workflowFile" accept=".json,application/json"></label><p id="workflowSource"></p>' +
     '<form id="bindPublishedForm"><label>节点<select id="bindingNode" name="nodeId" required></select></label>' +
+    '<label>数据集标识<input name="datasetId" required maxlength="60" pattern="[A-Za-z][A-Za-z0-9-]*" placeholder="如 receipt"></label>' +
     '<label>表单 JSON<input type="file" id="publishedFormFile" accept=".json,application/json" required></label>' +
     '<button type="submit">关联表单</button></form><div id="publishedForms"></div>' +
     '<button id="publishWorkflow" type="button" class="primary" data-action="publishWorkflow">发布版本</button></section>' +
@@ -334,6 +475,21 @@ async function workflowReleasePage() {
     onsiteDraftStatus();
   }
   if (!releaseHead) return;
+  releaseFile ??= releaseHead.draft ? structuredClone(releaseHead.draft) : undefined;
+  appendDesignerField();
+  el('addField').onclick = appendDesignerField;
+  el('newWorkflow').onclick = () => {
+    if (releaseFile && !confirm('替换当前编辑内容？')) return;
+    releaseFile = { version: 1, nodes: [{ id: 'start', title: '开始', kind: 'start', formId: '', owner: '' }],
+      transitions: [], forms: [], layout: { start: { x: 0, y: 80 } } };
+    releaseStatus();
+  };
+  el('saveWorkflowDraft').onclick = () => void task(async () => {
+    if (!releaseFile || !releaseHead) throw new Error('请先创建流程。');
+    const result = await api<{ revision: number }>('workflow.saveDraft', [{ draft: releaseFile, expectedRevision: releaseHead.revision, requestId: crypto.randomUUID() }]);
+    releaseHead.revision = result.revision;
+    notice('流程草稿已保存');
+  });
   el<HTMLInputElement>('workflowFile').addEventListener('change', () => {
     releaseFile = undefined;
     releaseAttempt = undefined;
@@ -342,7 +498,7 @@ async function workflowReleasePage() {
       const picker = el<HTMLInputElement>('workflowFile');
       const file = picker.files?.[0];
       const raw = await readConfigFile(file) as ReleaseFile;
-    if (raw?.version !== 1 || !Array.isArray(raw.nodes) || raw.nodes.length > 60
+    if (raw?.version !== 1 || !Array.isArray(raw.transitions) || !raw.layout || !Array.isArray(raw.forms) || !Array.isArray(raw.nodes) || raw.nodes.length > 60
       || !raw.nodes.every(node => node && typeof node.id === 'string' && typeof node.title === 'string' && typeof node.kind === 'string')
       || (raw.portableForms !== undefined && (!Array.isArray(raw.portableForms) || raw.portableForms.some(binding =>
         !binding || typeof binding.nodeId !== 'string' || !binding.schema)))) throw new Error('请选择有效的流程 JSON。');
@@ -399,8 +555,10 @@ async function bindPublishedForm(form: HTMLFormElement) {
   if (!node || !['task', 'decision', 'lane'].includes(node.kind)) throw new Error('请选择办理节点。');
   const schema = await readConfigFile(el<HTMLInputElement>('publishedFormFile').files?.[0]) as { schemaVersion?: number; title?: string };
   if (schema?.schemaVersion !== 1 || typeof schema.title !== 'string') throw new Error('请选择从表单设计导出的 JSON。');
+  const datasetId = String(formData(form).datasetId || '').trim();
+  if (!/^[A-Za-z][A-Za-z0-9-]{0,59}$/.test(datasetId)) throw new Error('请输入有效的数据集标识。');
+  bindDataset(releaseFile, { nodeId: node.id, datasetId, schema });
   node.formId = '';
-  releaseFile.portableForms = [...(releaseFile.portableForms ?? []).filter(item => item.nodeId !== node.id), { nodeId: node.id, schema }];
   releaseAttempt = undefined;
   form.reset();
   releaseStatus();
@@ -755,6 +913,8 @@ document.addEventListener('submit', (e) => {
       clearDesk();
       await refresh();
     }
+    if (['addFlowNode','addFlowEdge','addDataset','reuseDataset'].includes(form.id)) return editWorkflow(form);
+    if (form.id === 'readDatasetRows') return readDatasetRows(formData(form).sampleId);
     if (form.id === 'bindPublishedForm') return bindPublishedForm(form);
     if (form.id === 'startPublishedFlow') return startPublishedFlow(form);
     if (form.id === 'publishOnsite') return publishOnsiteRelease(form);

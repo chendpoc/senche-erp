@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import { memoryStore } from './workflow-store.mts';
 const require = createRequire(import.meta.url);
 const { adminHttp } = require('../../build/tracking-function/admin/http');
 const { webFixture } = require('./web-admin-fixture.ts');
-const fixture = await webFixture(require('../../build/tracking-function/export'));
+const { createWorkflowService } = require('../../build/tracking-function/cloudfunctions/sencheWarehouse/workflow/service');
+const fixture = await webFixture(require('../../build/tracking-function/export'), createWorkflowService(memoryStore()));
 const port = Number(process.env.PORT || 4188);
 const url = 'http://127.0.0.1:' + port + '/mini';
 const dispatch = adminHttp(url, fixture.web);

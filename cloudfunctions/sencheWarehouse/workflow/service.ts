@@ -21,6 +21,7 @@ type Instance = {
   events: {
     actorId: string; at: string; nodeId: string; target: string; taskId?: string;
     transitionId?: string; reason?: string; reopened?: string[]; action?: string; approverName?: string;
+    datasetRows?: { datasetId: string; formId: string; values: BusinessValues }[];
     fields: BusinessValues; writes: Record<string, string>;
   }[];
 };
@@ -227,6 +228,7 @@ function complete(state: Instance, input: Record<string, unknown>, context: Cont
     ...(reason ? { reason } : {}),
     ...(reopened ? { reopened } : {}),
     ...(collected.values.action ? { action: collected.values.action } : {}),
+    ...(collected.datasetRows?.length ? { datasetRows: collected.datasetRows } : {}),
     fields: collected.records, writes: collected.writes,
   };
   return {

@@ -299,7 +299,3 @@ dialog .sectionhead {
     display: none;
   }
 }
-
-.admin-login { margin-top: 24px; border-top: 1px solid #d9e5dd; padding-top: 14px; }
-.admin-login summary { cursor: pointer; color: #46665a; }
-.admin-login p { margin-top: 10px; }

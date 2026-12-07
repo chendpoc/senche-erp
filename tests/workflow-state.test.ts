@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { seedDraft } from '../demos/workflow-editor/src/model.ts';
 import { workflowReleaseJson } from '../demos/sample-flow-x6/src/workflow-release.ts';
 import { createWorkflowService } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
-import type { Document, WorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
+import { memoryStore } from '../scripts/demo/workflow-store.mts';
 import { createCloudbaseWorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/cloudbase-store.ts';
 import { createApprovalCommit } from '../cloudfunctions/sencheWarehouse/workflow/approval-commit.ts';
 
@@ -14,22 +14,6 @@ const { createHandler, APP_ID } = require('../cloudfunctions/sencheWarehouse/han
 const { admittedFixtureDocument, admitFixtureMembers } = require('../scripts/demo/phone-fixture.cts');
 const scope = { workspaceId: 'warehouse-a', actorId: 'admin', isAdmin: true, sampleIds: new Set(['sample-1', 'sample-2']) };
 
-function memoryStore(): WorkflowStore {
-  const rows = new Map<string, Document>();
-  return {
-    async read(key) { return structuredClone(rows.get(key) ?? null); },
-    async insert(key, value) {
-      if (rows.has(key)) return false;
-      rows.set(key, structuredClone(value));
-      return true;
-    },
-    async update(key, revision, value) {
-      if (rows.get(key)?.revision !== revision) return false;
-      rows.set(key, structuredClone(value));
-      return true;
-    },
-  };
-}
 
 function fixture() {
   const service = createWorkflowService(memoryStore());
@@ -455,4 +439,36 @@ test('the runtime encodes old option values and supports an explicit mobile retu
   assert.equal(keep?.tasks[0].actions[0].value, 'return-recall');
   assert.equal((await complete(3, 'keep', { selectedAction: 'return-recall', reason: '需要复议' })).ok, true);
   assert.equal((await call('getRuntime', { sampleId })).data?.currentNodeId, 'meeting');
+});
+
+test('two datasets on a node commit distinct rows atomically and retry only once', async () => {
+  const { call, write } = fixture();
+  const node = (id: string, kind: string) => ({ id, kind, title: id, formId: '', owner: '' });
+  const edge = (from: string, to: string) => ({ id: from + '-' + to, from, to, port: 'forward', title: '继续' });
+  const binding = (datasetId: string, key: string) => ({
+    nodeId: 'receipt', datasetId, schema: { schemaVersion: 1, id: datasetId, title: datasetId, description: '',
+      fields: [{ id: key, key, label: key, type: 'number', width: 'full', required: true }] },
+  });
+  const definition = { version: 1, nodes: [node('start','start'), node('receipt','task'), node('end','end')],
+    transitions: [edge('start','receipt'), edge('receipt','end')], forms: [],
+    layout: { start: {x:0,y:0}, receipt: {x:100,y:0}, end: {x:200,y:0} },
+    portableForms: [binding('measurements','weight'), binding('inspection','count')],
+  };
+  assert.equal((await write('publish', { expectedRevision: 0, definition: { ...definition,
+    portableForms: [binding('measurements','weight'), binding('inspection','weight')] } })).ok, false);
+  assert.equal((await write('publish', { expectedRevision: 0, definition })).ok, true);
+  const sampleId = 'sample-1';
+  await write('start', { sampleId, templateVersion: 1 });
+  await write('complete', { sampleId, expectedRevision: 1, nodeId: 'start' });
+  const input = { sampleId, nodeId: 'receipt', formId: 'receipt', runtime: true, expectedRevision: 2, requestId: 'receipt-test-submit' };
+  assert.equal((await call('complete', { ...input, values: { weight: 7 } })).ok, false);
+  const receipt = { ...input, values: { weight: 7, count: 2 } };
+  assert.equal((await call('complete', receipt)).ok, true);
+  assert.equal((await call('complete', receipt)).data?.replayed, true);
+  const events = (await call('getInstance', { sampleId })).data?.events.filter((event: { nodeId: string }) => event.nodeId === 'receipt');
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0].datasetRows, [
+    { datasetId: 'measurements', formId: 'measurements', values: { weight: 7 } },
+    { datasetId: 'inspection', formId: 'inspection', values: { count: 2 } },
+  ]);
 });
