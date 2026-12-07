@@ -9,47 +9,16 @@ const demoRelease = require('./demo-release.json');
 const deployment = demoRelease || configuredTarget();
 const runningFunction = process.env.SCF_FUNCTIONNAME;
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
-const database = cloud.database();
-const collection = () => database.collection(deployment.collection);
-// 物流额度存在独立集合的独立文档里，用该文档自己的 revision CAS 提交（方案评审稿：
-// 限流记录放在仅服务端可读写的集合，供应商调用在原仓库文档的提交及冲突重试循环之外）。
-// 集合尚未开通时不注入额度存储，handler 按「未开通」拒绝出站，不会静默跳过限流。
-const quotaCollectionName = String(process.env.SENCHE_TRACKING_QUOTA_COLLECTION || '').trim();
-const quotaDocumentId = String(process.env.SENCHE_TRACKING_QUOTA_DOCUMENT || 'trackingQuota').trim();
-function createQuotaStore(quotaCollection, documentId) {
-  return {
-    // 文档不存在等价于还没有任何额度占用：revision 0，交给第一次放行用 add 建文档
-    async read() {
-      const { data } = await quotaCollection.where({ _id: documentId }).limit(1).get();
-      const row = data[0];
-      if (!row) return { revision: 0, quota: null };
-      if (row.revision === 0) throw new Error('invalid persisted quota revision');
-      return { revision: row.revision, quota: row.quota };
-    },
-    async commit(revision, quota) {
-      if (revision === 0) {
-        // 并发首建只有一个能赢，输的一方重读后基于 revision 1 重新判定
-        try { await quotaCollection.add({ data: { _id: documentId, revision: 1, quota } }); return true; }
-        catch { return false; }
-      }
-      const { stats } = await quotaCollection.where({ _id: documentId, revision }).update({
-        data: { quota: database.command.set(quota), revision: revision + 1 },
-      });
-      return stats.updated === 1;
-    },
-  };
-}
-const quotaStore = quotaCollectionName ? createQuotaStore(database.collection(quotaCollectionName), quotaDocumentId) : null;
-const workflowCollection = process.env.SENCHE_WORKFLOW_COLLECTION;
-const allowedWorkflowCollection = demoRelease ? 'senche_demo_workflows' : 'senche_erp_workflows';
-const workflow = workflowCollection === allowedWorkflowCollection ? configuredWorkflow(workflowCollection) : null;
-function configuredWorkflow(name) {
-  const { createWorkflowService } = require('./cloudfunctions/sencheWarehouse/workflow/service');
-  const { createCloudbaseWorkflowStore } = require('./cloudfunctions/sencheWarehouse/workflow/cloudbase-store');
-  const { createApprovalCommit } = require('./cloudfunctions/sencheWarehouse/workflow/approval-commit');
-  const commitApproval = createApprovalCommit(database, deployment.collection, deployment.document, name);
-  return createWorkflowService(createCloudbaseWorkflowStore(database.collection(name), commitApproval));
-}
+const workspaceId = demoRelease
+  ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)
+  : WORKSPACE_ID;
+
+const { createPool } = require('./postgres/database.mjs');
+const { createGateway } = require('./postgres/gateway.mjs');
+const pgGateway = createGateway(createPool, workspaceId);
+const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
+const { createWorkflowService } = require('./cloudfunctions/sencheWarehouse/workflow/service');
+const workflow = createWorkflowService(pgGateway.workflowStore);
 function readPhotoUrl(url) {
   return new Promise((resolve, reject) => {
     const request = https.get(url, { timeout: 5000 }, async (response) => {
@@ -113,43 +82,13 @@ catch (error) { console.error('senche.tracking.unavailable', error.code || error
 let exportService;
 try { exportService = require('./export'); }
 catch (error) { console.error('senche.export.unavailable', error.code || error.name); }
-const exportJournal = {
-  async read(key) {
-    const { data } = await collection().where({ _id: key }).limit(1).get();
-    return data[0] || null;
-  },
-  async insert(key, record) {
-    try {
-      await collection().add({ data: { _id: key, kind: 'sample-export', ...record } });
-      return record;
-    } catch (error) {
-      const found = await this.read(key);
-      if (!found) throw error;
-      return found;
-    }
-  },
-};
-async function readWarehouse() {
-  const { data } = await collection().where({ _id: deployment.document }).limit(1).get();
-  return data[0];
-}
-async function commitWarehouse(revision, payload) {
-  const { stats } = await collection().where({ _id: deployment.document, revision }).update({
-    data: { payload, revision: revision + 1, bootstrapOpenId: database.command.remove() },
-  });
-  return stats.updated === 1;
-}
-const onsite = createOnsitePlatform({ database, deployment, demoRelease, runningFunction, readWarehouse, commitWarehouse, phoneAdmission,
+const onsite = createOnsitePlatform({ catalog, deployment, demoRelease, runningFunction, readWarehouse, commitWarehouse, phoneAdmission,
   contract: require('./cloudfunctions/sencheWarehouse/workflow/onsite-definition'),
   createCos(credentials) { const COS = require('cos-nodejs-sdk-v5'); return new COS(credentials); } });
 const cloudEnv = (context) => context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE;
 const onsiteTargetMatches = () => onsite && cloudEnv(cloud.getWXContext()) === onsite.envId;
-const workspaceId = demoRelease
-  ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)
-  : WORKSPACE_ID;
-
 const handler = createHandler({
-  exportService, exportJournal, workflow,
+  exportService, exportJournal, workflow, warehousePayloadLimit: Infinity,
   onsite: onsite && { ...onsite, loadRelease(workspace, releaseId) {
     if (runningFunction !== deployment.functionName || !onsiteTargetMatches()) throw new Error('现场流程目标不一致');
     return onsite.loadRelease(workspace, releaseId);
@@ -197,7 +136,7 @@ const handler = createHandler({
   report(stage, error) { console.error(stage, error.code || error.errCode || error.name); },
 });
 // The dedicated publisher uses this event entry and its own storage execution role.
-exports.publishOnsite = async (event) => {
+const publishOnsite = async (event) => {
   if (!onsite || runningFunction !== onsite.publisher || !onsiteTargetMatches() ||
       (demoRelease && event?.sourceSha !== demoRelease.sourceSha)) {
     return { ok: false, code: 'TARGET', message: '现场发布函数目标不一致。' };
@@ -207,8 +146,8 @@ exports.publishOnsite = async (event) => {
   }
   return await onsite.manage(workspaceId, event?.action, event?.input, event?.credential);
 };
-exports.main = (event) => {
-  if (['sencheOnsitePublisher', 'sencheOnsitePublisherDemo'].includes(runningFunction)) return exports.publishOnsite(event);
+const main = (event) => {
+  if (['sencheOnsitePublisher', 'sencheOnsitePublisherDemo'].includes(runningFunction)) return publishOnsite(event);
   if (!demoRelease && (runningFunction === 'sencheWarehouseDemo' || deployment.functionName === 'sencheWarehouseDemo')) {
     return { ok: false, code: 'TARGET', message: '演示云函数缺少固定部署包' };
   }
@@ -224,3 +163,6 @@ exports.main = (event) => {
   }
   return handler(event, context);
 };
+
+exports.publishOnsite = event => pgGateway.run(() => publishOnsite(event));
+exports.main = event => pgGateway.run(() => main(event));

@@ -381,7 +381,7 @@ function actualTarget(context) {
 function createHandler({ read, commit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
   imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
   tracking = null, http = null, quotaStore = null, exportService = null, exportJournal = null, workflow = null, onsite = null,
-  publishOnsite = null,
+  publishOnsite = null, warehousePayloadLimit = SEAL_LIMITS.payloadBytes,
   report = () => {}, target = actualTarget, env = process.env }) {
   if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
   const workspaceId = demoRelease
@@ -519,7 +519,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       let phoneKey;
       const nativeIdentity = web ? null : memberKey(OPENID);
       for (let attempt = 0; attempt < 4; attempt += 1) {
-        const doc = await read();
+        const doc = await read(action, args, nativeIdentity, web ? memberKey(web.credential) : undefined);
         if (!doc || !Number.isSafeInteger(doc.revision) || doc.revision < 0) {
           return { ok: false, code: 'SETUP', message: '仓库尚未配置，请联系管理员' };
         }
@@ -541,6 +541,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         const identity = web ? grant.identity : nativeIdentity;
         const userId = data.members[identity];
         const member = data.state.users.find(user => user.id === userId);
+        doc.authorize?.(identity, userId, data.people?.phones?.[userId], webKey);
         const phoneDenied = phoneAdmission(data, identity, member);
         const denied = phoneDenied;
         if ((web || action === 'issueWebLogin') && (denied || member?.role !== 'admin')) return webDenied();
@@ -554,7 +555,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
           if (action !== 'webLogout') data.webAccess[memberKey(token)] = { kind, identity, expires };
           const payload = JSON.stringify(data);
-          if (Buffer.byteLength(payload) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '仓库容量不足' };
+          if (Buffer.byteLength(payload) > warehousePayloadLimit) return { ok: false, code: 'CAPACITY', message: '仓库容量不足' };
           if (!await commit(doc.revision, payload)) continue;
           return { ok: true, data: action === 'webLogout' ? {} : { token, expires } };
         }
@@ -577,10 +578,11 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
           if (!phoneDenied && data.people.phones[userId] === phoneKey) return { ok: true, data: { phoneVerified: true } };
           const result = admitPhone(data, identity, member, phoneKey);
+          doc.authorize?.(identity, userId, phoneKey, webKey);
           if (!result.ok) return result;
           validateState(data.state);
           const payload = JSON.stringify(data);
-          if (Buffer.byteLength(payload) > 384 * 1024) return { ok: false, code: 'CAPACITY', message: '仓库容量不足，请联系管理员' };
+          if (Buffer.byteLength(payload) > warehousePayloadLimit) return { ok: false, code: 'CAPACITY', message: '仓库容量不足，请联系管理员' };
           if (!await commit(doc.revision, payload)) continue;
           return result;
         }
@@ -601,7 +603,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const warehouse = createWarehouseApi(() => data.state, (next) => { data.state = next; });
           const result = await handleOnsite({ action, input: args[0], onsite, workspaceId, data, member, warehouse,
             operationFor: onsiteOperationId, phaseFor: onsitePhase,
-            scope, revision: doc.revision, commit });
+            scope, revision: doc.revision, commit, warehousePayloadLimit });
           if (result === null) continue;
           return result;
         }
@@ -647,7 +649,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           } catch (error) { return errorResult(error); }
           if (change.changed) {
             const payload = JSON.stringify(data);
-            if (action === 'grantPhoneAccess' && Buffer.byteLength(payload) > 384 * 1024) {
+            if (action === 'grantPhoneAccess' && Buffer.byteLength(payload) > warehousePayloadLimit) {
               return { ok: false, code: 'CAPACITY', message: '仓库容量不足，请联系管理员' };
             }
             if (!await commit(doc.revision, payload)) continue;
@@ -740,7 +742,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           data.createRequests = data.createRequests || {};
           data.createRequests[sealedKey] = { status: 'rejectedFinal', reason: SEAL_REASON };
           const sealedPayload = JSON.stringify(data);
-          if (Buffer.byteLength(sealedPayload, 'utf8') > SEAL_LIMITS.payloadBytes) {
+          if (Buffer.byteLength(sealedPayload, 'utf8') > warehousePayloadLimit) {
             return { ok: true, data: { status: 'pending', reason: 'capacity', code: 'CAPACITY', scope, createProtocol: CREATE_PROTOCOL } };
           }
           if (!await commit(doc.revision, sealedPayload)) { sealConflict = true; continue; }
@@ -751,7 +753,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             report('seal_quota', { code: 'SEAL_QUOTA_75' });
           }
           // 整文档额度也要到人预警：只按封存条数预警会漏掉「条数未满但字节已近上限」
-          if (Buffer.byteLength(sealedPayload, 'utf8') >= SEAL_LIMITS.payloadBytes * 0.75) {
+          if (Buffer.byteLength(sealedPayload, 'utf8') >= warehousePayloadLimit * 0.75) {
             report('seal_quota', { code: 'PAYLOAD_QUOTA_75' });
           }
           return { ok: true, data: { ...SEALED_STATE, scope, createProtocol: CREATE_PROTOCOL } };
@@ -767,7 +769,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           if (existing) return { ok: true, data: { payload: sampleQrPayload(existing), created: false } };
           const token = mintSampleQr(data, sampleId);
           const minted = JSON.stringify(data);
-          if (Buffer.byteLength(minted, 'utf8') > SEAL_LIMITS.payloadBytes) {
+          if (Buffer.byteLength(minted, 'utf8') > warehousePayloadLimit) {
             report('sample_qr_quota', { code: 'CAPACITY' });
             return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };
           }
@@ -1039,7 +1041,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         }
         if ((initial && action !== 'getTarget' && !readActions.has(action)) || WRITES.has(action) || writeActions.has(action)) {
           const payload = JSON.stringify(data);
-          if (Buffer.byteLength(payload, 'utf8') > 384 * 1024) {
+          if (Buffer.byteLength(payload, 'utf8') > warehousePayloadLimit) {
             return { ok: false, code: 'CAPACITY', message: '试点仓库已达容量上限，请联系管理员' };
           }
           if (!await commit(doc.revision, payload)) continue;

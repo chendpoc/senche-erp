@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true,
+    "verbatimModuleSyntax": false,
+    "rootDir": "..",
+    "outDir": "../build/postgres-package"
+  },
+  "include": ["../cloudfunctions/sencheWarehouse/postgres/**/*.mts"]
+}

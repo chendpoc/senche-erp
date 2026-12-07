@@ -1,8 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { checkTarget, commitDemoWarehouse, readDemoWarehouse, type WarehouseDoc } from './demo-export-permission.mts';
+import { withDemoSession, type WarehouseDoc } from './demo/postgres.mts';
 
 const require = createRequire(import.meta.url);
 const { emptyWarehouse } = require('../cloudfunctions/sencheWarehouse/handler.js');
@@ -38,44 +37,49 @@ export function planBootstrap(doc: BootstrapDoc, memberId: string, phone: string
   if (!changed) throw Error('号码状态有变，请重新预览');
   data.people.phoneAllowlist[key].memberId = memberId;
   const payload = JSON.stringify(data);
-  if (Buffer.byteLength(payload) > 384 * 1024) throw Error('变更后超出演示仓容量');
   return { revision: doc.revision + 1, payload };
 }
 
-function targetSecret() {
-  const raw = execFileSync('tcb', ['-e', target.envId, 'fn', 'detail', target.functionName, '--json'],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 });
-  const data = JSON.parse(raw.slice(raw.indexOf('{'))).data;
-  if (data?.FunctionName !== target.functionName || data?.Namespace !== target.envId || data?.Status !== 'Active') throw Error('当前函数与专用目标不符');
-  return data.Environment.Variables.find((v: { Key: string }) => v.Key === 'SENCHE_PHONE_BINDING_SECRET')?.Value;
-}
-
-function run() {
-  checkTarget(target);
+async function run() {
   const [member, mode, expected, ...rest] = process.argv.slice(2);
   if (!/^[a-zA-Z0-9_-]{1,96}$/.test(member || '') || rest.length ||
       (mode !== undefined && (mode !== '--apply' || !/^(?:0|[1-9]\d*)$/.test(expected || ''))) || process.stdin.isTTY) {
     throw Error('用法：<管理员成员ID> [--apply <预览的revision>] < 私有号码文件');
   }
   const phone = readFileSync(0, 'utf8').trim();
-  const doc = readDemoWarehouse();
-  const secret = targetSecret();
-  const next = planBootstrap(doc, member, phone, secret);
-  if (!next || !mode) {
-    console.log(JSON.stringify({ result: next ? 'preview' : 'already-effective', revision: doc.revision, member }));
-    return;
-  }
-  if (Number(expected) !== doc.revision) throw Error('仓库版本已变，请重新预览');
-  commitDemoWarehouse(doc.revision, next);
-  const latest = readDemoWarehouse();
-  if (latest.revision < next.revision || planBootstrap(latest, member, phone, secret) !== null) throw Error('回读未确认成功，请重新预览');
-  console.log(JSON.stringify({ result: 'verified', revision: latest.revision, member }));
+  const secret = process.env.SENCHE_DEMO_PHONE_BINDING_SECRET;
+  if (!secret || secret.length < 32 || !/^1[3-9]\d{9}$/.test(phone)) throw Error('演示函数的手机号绑定密钥或输入号码无效');
+  await withDemoSession(async session => {
+    if (!await session.isBound()) {
+      const openid = process.env.SENCHE_INITIAL_ADMIN_OPENID;
+      if (member !== 'system-bootstrap' || !openid || !/^[A-Za-z0-9_-]{20,128}$/.test(openid)) {
+        throw Error('新演示仓须以 system-bootstrap 和指定的管理员微信身份初始化');
+      }
+      if (!mode) {
+        console.log(JSON.stringify({ result: 'preview', revision: 0, member }));
+        return;
+      }
+      if (expected !== '0') throw Error('新仓预览修订号须为 0');
+      await session.provision(openid, phone, secret);
+    } else {
+      const doc = await session.read();
+      const next = planBootstrap(doc, member, phone, secret);
+      if (!next || !mode) {
+        console.log(JSON.stringify({ result: next ? 'preview' : 'already-effective', revision: doc.revision, member }));
+        return;
+      }
+      if (Number(expected) !== doc.revision) throw Error('仓库版本已变，请重新预览');
+      await session.commit(doc, next.payload);
+    }
+    const latest = await session.read();
+    if (planBootstrap(latest, member, phone, secret) !== null) throw Error('回读未确认成功，请重新预览');
+    console.log(JSON.stringify({ result: 'verified', revision: latest.revision, member }));
+  });
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  try { run(); } catch (error) {
-    // CLI child errors can contain confidential configuration or database content.
-    console.error(error instanceof Error && !(error instanceof SyntaxError) && !('status' in error) ? error.message : '云端操作未确认，请检查 IAM 权限并回读');
+  try { await run(); } catch {
+    console.error('演示管理员授权未确认，请核对输入、预览修订号、专用 PostgreSQL 目标和绑定密钥');
     process.exitCode = 1;
   }
 }

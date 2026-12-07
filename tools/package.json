@@ -10,7 +10,7 @@
     "check": "node --experimental-strip-types quality/check.mts",
     "hooks:install": "node --experimental-strip-types ../scripts/root-release-hooks.mts install",
     "test:quality": "node --experimental-strip-types --test quality/*.test.mts",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.tracking.json && tsc -p tsconfig.export-package.json --noEmit && tsc -p tsconfig.workflow-package.json --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.tracking.json && tsc -p tsconfig.export-package.json --noEmit && tsc -p tsconfig.workflow-package.json --noEmit && tsc -p tsconfig.postgres-package.json --noEmit"
   },
   "devDependencies": {
     "@tofrankie/prettier-plugin-wxml": "0.1.0",

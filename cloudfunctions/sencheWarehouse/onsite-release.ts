@@ -11,11 +11,12 @@ const matches = (value: unknown, pattern: RegExp): value is string => typeof val
 
 type OnsiteErrorCode = 'ONSITE_ACCESS' | 'ONSITE_CONFLICT' | 'ONSITE_INVALID' | 'ONSITE_SETUP' | 'CAPACITY';
 type Input = Record<string, unknown>;
-export type WarehouseDocument = { payload?: string; revision: number };
+export type WarehouseDocument = { payload?: string; revision: number; authorize?(identity:string, userId?:string, phone?:string, webKey?:string):void };
 type WarehouseMember = { id: string; role: string; active?: boolean };
 type WarehouseData = {
   state: { users: WarehouseMember[] };
   members: Record<string, string | undefined>;
+  people?: { phones?: Record<string,string> };
   webAccess?: Record<string, { kind: string; identity: string; expires: number } | undefined>;
   onsiteRelease?: { releaseId: string; revision: number; requestId: string; actorId: string; activatedAt: string };
 };
@@ -50,6 +51,7 @@ export type OnsiteReleaseDependencies = {
   commitWarehouse: (revision: number, payload: string) => Promise<boolean>;
   phoneAdmission: PhoneAdmission;
   now?: () => number;
+  warehousePayloadLimit?: number;
 };
 
 function fail(code: OnsiteErrorCode, message: string): never {
@@ -76,6 +78,7 @@ function webPublisher(doc: WarehouseDocument | null | undefined, credential: unk
   }
   const member = data.state.users.find(user => user.id === data.members[grant.identity]);
   if (member?.role !== 'admin' || phoneAdmission(data, grant.identity, member)) fail('ONSITE_ACCESS', '当前网页成员没有发布权限。');
+  doc.authorize?.(grant.identity, member.id, data.people?.phones?.[member.id], sha256(credential));
   return { data, member, revision: doc.revision };
 }
 
@@ -84,7 +87,7 @@ function publicRelease(entry: ReleaseEntry) {
 }
 
 export function createOnsiteReleaseService({ objects, catalog, parseRelease, readWarehouse, commitWarehouse, phoneAdmission,
-  now = Date.now }: OnsiteReleaseDependencies) {
+  now = Date.now, warehousePayloadLimit = 384 * 1024 }: OnsiteReleaseDependencies) {
   const authorized = (doc: WarehouseDocument | null | undefined, credential: unknown) => webPublisher(doc, credential, now(), phoneAdmission);
 
   function normalize(definition: unknown) {
@@ -169,7 +172,7 @@ export function createOnsiteReleaseService({ objects, catalog, parseRelease, rea
       const revision = expectedRevision + 1;
       data.onsiteRelease = { releaseId, revision, requestId, actorId: member.id, activatedAt: new Date(now()).toISOString() };
       const payload = JSON.stringify(data);
-      if (Buffer.byteLength(payload) > 384 * 1024) fail('CAPACITY', '试点仓库已达容量上限。');
+      if (Buffer.byteLength(payload) > warehousePayloadLimit) fail('CAPACITY', '试点仓库已达容量上限。');
       if (await commitWarehouse(warehouseRevision, payload)) return { releaseId, revision };
     }
     fail('ONSITE_CONFLICT', '仓库正在更新，请使用原编号重试。');
