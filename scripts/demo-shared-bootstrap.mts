@@ -58,7 +58,8 @@ BEGIN
     OR EXISTS (SELECT FROM sys_mp_allowlist) OR EXISTS (SELECT FROM gateway_warehouse_fragment)
     OR EXISTS (SELECT FROM biz_category) OR EXISTS (SELECT FROM biz_shelf)
     OR NOT EXISTS (SELECT FROM sys_user WHERE id=admin_id AND status='disabled' AND deleted_at IS NULL
-      AND version=1 AND phone_hmac IS NULL AND password_hash IS NULL AND service_fields='{}') THEN
+      AND version=1 AND password_hash IS NULL AND service_fields='{}'
+      AND ((phone_hmac IS NULL AND phone_masked IS NULL) OR (phone_hmac=phone_hash AND phone_masked=masked))) THEN
     RAISE EXCEPTION 'Warehouse already initialized';
   END IF;
   ${apply ? '' : 'RETURN;'}
