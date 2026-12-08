@@ -42,8 +42,7 @@
     "packNpmRelationList": [],
     "ignoreUploadUnusedFiles": true,
     "babelSetting": {
-      "ignore": [
-      { "type": "file", "value": "config.json" },],
+      "ignore": [],
       "disablePlugins": [],
       "outputPath": ""
     },
