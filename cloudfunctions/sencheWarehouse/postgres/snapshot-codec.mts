@@ -435,6 +435,13 @@ export async function readCore(tx: TransactionContext, scope?: CoreScope) {
   }
   return { rows, payload: decode(rows) };
 }
+export function decodeCoreRows(input: Record<string, Row[]>) {
+  const rows = emptyRows();
+  for (const table of tables) {
+    for (const row of input[table]) rows[table].set(row.id,row);
+  }
+  return {rows,payload:decode(rows)};
+}
 export type CoreRead = Awaited<ReturnType<typeof readCore>>;
 // Preserve existing rank values for ordered inserts (notably samples and audit events prepended by the handler).
 function ranks(previous: Map<string, Row>, next: Map<string, Row>) {
