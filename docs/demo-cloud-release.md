@@ -4,7 +4,7 @@
 
 | 项目 | 授权值 |
 | --- | --- |
-| AppID | `wxdbd4937796c689f8` |
+| AppID | `wx0d1335302a36aa18` |
 | 环境 | `cloud1-d1gwqdgc1e2160a77` |
 | 事件云函数 | `sencheWarehouseDemo`（入口 `index.main`） |
 | 发布身份中的集合与文档标识 | `senche_demo_warehouse/demo-20261123` |

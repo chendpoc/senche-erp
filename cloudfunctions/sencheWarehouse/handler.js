@@ -4,7 +4,7 @@ const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmi
 const { createPhotoUpload } = require('./photo-upload');
 const { handleOnsite, bindOnsite, boundCreateResult } = require('./onsite-runtime.ts');
 
-const APP_ID = 'wxdbd4937796c689f8';
+const APP_ID = 'wx0d1335302a36aa18';
 const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
 const DEFAULT_COLLECTION = 'senche_warehouse';
 const DEFAULT_DOCUMENT = 'main';

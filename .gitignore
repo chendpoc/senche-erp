@@ -19,6 +19,7 @@ coverage/
 *.p12
 *.pfx
 *.keystore
+/apps/miniprogram/config.json
 project.private.config.json
 .cloudbase/
 .aws/

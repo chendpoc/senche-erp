@@ -10,7 +10,7 @@ import {approvedDemoWorkspaceId,loadPermissions} from '../../cloudfunctions/senc
 const require = createRequire(import.meta.url);
 const { phoneNumberFields } = require('../../cloudfunctions/sencheWarehouse/membership.js');
 const approved = {
-  appId: 'wxdbd4937796c689f8', envId: 'cloud1-d1gwqdgc1e2160a77',
+  appId: 'wx0d1335302a36aa18', envId: 'cloud1-d1gwqdgc1e2160a77',
   functionName: 'sencheWarehouseDemo', collection: 'senche_demo_warehouse', document: 'demo-20261123',
   imageDirectory: 'senche-demo/20261123/',
 };

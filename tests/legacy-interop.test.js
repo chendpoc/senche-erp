@@ -43,9 +43,9 @@ function world() {
   };
   const current = createHandler({ ...deps, allowLegacyEnrollment: true });
   const original = legacy.createHandler(deps);
-  const callWith = (handler, openId, action, args) => handler({ action, args }, { OPENID: openId, APPID: APP_ID, ENV: 'isolated-test-env' });
-  const call = (openId, action, ...args) => callWith(current, openId, action, args);
-  const callLegacy = (openId, action, ...args) => callWith(original, openId, action, args);
+  const callWith = (handler, appId, openId, action, args) => handler({ action, args }, { OPENID: openId, APPID: appId, ENV: 'isolated-test-env' });
+  const call = (openId, action, ...args) => callWith(current, APP_ID, openId, action, args);
+  const callLegacy = (openId, action, ...args) => callWith(original, legacy.APP_ID, openId, action, args);
   const payload = () => JSON.parse(doc.payload);
   const scopeOf = (openId) => ({
     id: WORKSPACE_ID,
@@ -142,7 +142,7 @@ test('the original handler writes nothing when its document is gone — the data
   });
   const calls = [[admin, []], [buyer, [fields, '', 'create-interop-000008']]];
   for (const [openId, args] of calls) {
-    const result = await moved({ action: 'saveSample', args }, { OPENID: openId, APPID: APP_ID, ENV: 'isolated-test-env' });
+    const result = await moved({ action: 'saveSample', args }, { OPENID: openId, APPID: legacy.APP_ID, ENV: 'isolated-test-env' });
     assert.equal(result.ok, false);
     assert.equal(result.code, 'SETUP');
   }

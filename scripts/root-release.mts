@@ -16,7 +16,7 @@ const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encodi
 const completeSha = /^[a-f0-9]{40}$/;
 const demo = JSON.parse(readFileSync(join(root, 'config', 'demo-target.json'), 'utf8'));
 const approvedTarget = {
-  appId: 'wxdbd4937796c689f8',
+  appId: 'wx0d1335302a36aa18',
   envId: 'cloud1-d1gwqdgc1e2160a77',
   functionName: 'sencheWarehouseDemo',
   collection: 'senche_demo_warehouse',
