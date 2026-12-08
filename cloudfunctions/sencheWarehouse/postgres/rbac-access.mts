@@ -61,9 +61,13 @@ export async function loadAccess(tx: TransactionContext, userId: string, clientS
       ' ORDER BY m.id,r.id FOR SHARE OF u,ur,r,rm,m',
     [userId, clientScope],
   );
+  return accessFromRows(result.rows);
+}
+
+export function accessFromRows(rows: (Menu & { role_id: string })[]) {
   const menuMap = new Map<string, Menu>();
   const roles = new Set<string>();
-  for (const { role_id, ...menu } of result.rows) {
+  for (const { role_id, ...menu } of rows) {
     roles.add(role_id);
     menuMap.set(menu.id, menu);
   }
