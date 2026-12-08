@@ -28,6 +28,7 @@ function checkTree() {
   const dirty = git('status', '--porcelain=v1', '--untracked-files=no');
   const unexpected = git('ls-files', '-z', '--others', '--exclude-standard').split('\0').filter((file) =>
     file && file !== 'AGENTS.md' && file !== '样品仓储_小程序UI演示_V1.pdf' && !file.startsWith('.multica/') &&
+    !/^docs\/prd\/\d{2}_[^/]+_(prd|prompt)\.md\.docx$/.test(file) &&
     file !== 'cloudfunctions/sencheWarehouse/package-lock.json');
   if (dirty || unexpected.length) throw new Error('构建需要干净的提交树，请先提交或移出改动与未跟踪文件。');
   return git('rev-parse', 'HEAD').trim();
