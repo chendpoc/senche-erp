@@ -17,7 +17,7 @@ const completeSha = /^[a-f0-9]{40}$/;
 const demo = JSON.parse(readFileSync(join(root, 'config', 'demo-target.json'), 'utf8'));
 const approvedTarget = {
   appId: 'wx0d1335302a36aa18',
-  envId: 'cloud1-d1gwqdgc1e2160a77',
+  envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
   functionName: 'sencheWarehouseDemo',
   collection: 'senche_demo_warehouse',
   document: 'demo-20261123',
@@ -42,7 +42,7 @@ function manifest(mode: 'demo' | 'production', sourceSha: string) {
     throw new Error('项目或演示目标与已核准值不一致。');
   }
   return mode === 'demo' ? { ...approvedTarget, sourceSha } : {
-    appId: approvedTarget.appId, envId: approvedTarget.envId, functionName: 'sencheWarehouse', sourceSha,
+    appId: approvedTarget.appId, envId: 'cloud1-d1gwqdgc1e2160a77', functionName: 'sencheWarehouse', sourceSha,
   };
 }
 
