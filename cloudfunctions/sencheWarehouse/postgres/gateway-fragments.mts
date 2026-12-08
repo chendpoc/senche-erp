@@ -52,10 +52,13 @@ function asRows(payload: ObjectValue) {
   return rows;
 }
 export async function readWarehouseFragments(tx: TransactionContext) {
-  const rows: Fragments = new Map();
   const { rows: data } = await tx.query<Fragment>(
     'SELECT path,entry,body,position,version FROM gateway_warehouse_fragment ORDER BY path, entry',
   );
+  return decodeWarehouseFragments(data);
+}
+export function decodeWarehouseFragments(data: Fragment[]) {
+  const rows: Fragments = new Map();
   for (const row of data) rows.set(id(row.path, row.entry), row);
   const payload: ObjectValue = Object.create(null);
   for (const row of data) {
@@ -155,6 +158,9 @@ export async function readSampleFragments(tx: TransactionContext, scope: SampleS
     ORDER BY f.path, f.position, f.entry`,
     params,
   );
+  return decodeSampleFragments(rows);
+}
+export function decodeSampleFragments(rows: Fragment[]) {
   const state: ObjectValue = {
     version: 1.4,
     sequence: 0,
@@ -210,6 +216,9 @@ export async function readScopedFragments(tx: TransactionContext, scope: Warehou
     ORDER BY path,position,entry`,
     [scope.sampleIds, scope.typeIds, scope.parcelIds, scope.actorId, scope.identity],
   );
+  return decodeScopedFragments(rows);
+}
+export function decodeScopedFragments(rows: Fragment[]) {
   const result = new Map<string, Fragment>();
   const payload: ObjectValue = Object.create(null);
   for (const item of rows) {

@@ -480,7 +480,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       return { ok: false, code, message: tracking.MESSAGES[code], requestId: (error && error.requestId) || '' };
     }
   }
-  return async function handle(event, context, web) {
+  return async function handle(event, context, web, readDocument) {
     const { OPENID, APPID } = context;
     if (!web && (APPID !== APP_ID || !validOpenId(OPENID))) {
       return { ok: false, code: 'IDENTITY', message: '微信身份校验失败' };
@@ -519,7 +519,9 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       let phoneKey;
       const nativeIdentity = web ? null : memberKey(OPENID);
       for (let attempt = 0; attempt < 4; attempt += 1) {
-        const doc = await read(action, args, nativeIdentity, web ? memberKey(web.credential) : undefined);
+        const doc = readDocument && !web && (action === 'getSnapshot' || action === 'getSample')
+          ? readDocument
+          : await read(action, args, nativeIdentity, web ? memberKey(web.credential) : undefined);
         if (!doc || !Number.isSafeInteger(doc.revision) || doc.revision < 0) {
           return { ok: false, code: 'SETUP', message: '仓库尚未配置，请联系管理员' };
         }

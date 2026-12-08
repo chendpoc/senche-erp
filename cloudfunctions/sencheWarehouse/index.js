@@ -16,6 +16,7 @@ const workspaceId = demoRelease
 const { createPool } = require('./postgres/database.mjs');
 const { createGateway } = require('./postgres/gateway.mjs');
 const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-auth.mjs');
+const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.mjs');
 const { handleBusinessRequest } = require('./postgres/bff.mjs');
 const pgGateway = createGateway(createPool, workspaceId);
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
@@ -183,6 +184,8 @@ const main = (event) => {
   };
   if (demoRelease && supportsSharedMpAuth(demoRelease.envId,event?.action))
     return sharedMpAuth(event.action,event.args??[],credentials,workspaceId,process.env.CLOUDBASE_API_KEY);
+  if (demoRelease && supportsSharedRead(demoRelease.envId,event?.action))
+    return sharedWarehouseRead(event,credentials,workspaceId,process.env.CLOUDBASE_API_KEY,doc=>handler(event,context,undefined,doc));
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));
 };
 

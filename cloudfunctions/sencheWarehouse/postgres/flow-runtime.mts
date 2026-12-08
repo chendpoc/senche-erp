@@ -50,6 +50,14 @@ const permission: Record<ActionType, string> = {
   update: 'sample:record:update',
   supplement: 'sample:record:supplement',
 };
+type FlowSample = Values & {
+  id: string;
+  version: number;
+  status: string;
+  owner_id: string | null;
+  category_id: string | null;
+  extra_data: Values & { typeId?: string; parcelId?: string };
+};
 type State = { activeNodes: string[]; completedNodes: string[] };
 type Instance = {
   id: string;
@@ -94,6 +102,41 @@ async function contexts(tx: Tx, ids: string[]) {
       [[...new Set(versions.flatMap((v) => v.graph.nodes.map((n) => n.form_version_id).filter(Boolean)))]],
     )
   ).rows;
+  const samples = (
+    await tx.query<FlowSample>(
+      'SELECT s.*,u.name AS owner_name,u.phone_masked AS buyer_phone FROM biz_sample s LEFT JOIN sys_user u ON u.id=s.owner_id WHERE s.id=ANY($1::text[])',
+      [instances.map((i) => i.sample_id)],
+    )
+  ).rows;
+  const tasks = (
+    await tx.query<Task & { instance_id: string }>(
+      'SELECT id,instance_id,node_id,status,assignee_user_id,assignee_role_id FROM wf_task WHERE instance_id=ANY($1::text[]) AND deleted_at IS NULL AND status IN ' +
+        live +
+        ' ORDER BY node_id',
+      [instances.map((i) => i.id)],
+    )
+  ).rows;
+  const categoryPaths = new Map<string, string[]>();
+  if (versions.some((v) => v.definition_id === standardDefinitionId)) {
+    const names = await tx.query(
+      `WITH RECURSIVE ancestors(root,id,parent_id,name) AS (SELECT id,id,parent_id,name FROM biz_category WHERE id=ANY($1::text[]) UNION SELECT a.root,c.id,c.parent_id,c.name FROM biz_category c JOIN ancestors a ON a.parent_id=c.id) SELECT root,array_agg(name) AS path FROM ancestors GROUP BY root`,
+      [[...new Set(samples.map((s) => s.category_id).filter(Boolean))]],
+    );
+    for (const r of names.rows) categoryPaths.set(r.root, r.path);
+  }
+  return decodeFlowContexts({instances,versions,forms,samples,tasks,categoryPaths:[...categoryPaths]});
+}
+
+export function decodeFlowContexts(data: {
+  instances: (Omit<Instance,'graph'|'definition_id'> & {sample_id:string;version_id:string})[];
+  versions: {id:string;definition_id:string;graph:FlowDefinition}[];
+  forms: {id:string;snapshot:FormSchema}[];
+  samples: FlowSample[];
+  tasks: (Task & {instance_id:string})[];
+  categoryPaths: [string,string[]][];
+}) {
+  const {instances,versions,forms,samples,tasks}=data;
+  const categoryPaths=new Map(data.categoryPaths);
   const bindings = new Map(
     versions.map((v) => [
       v.id,
@@ -108,34 +151,12 @@ async function contexts(tx: Tx, ids: string[]) {
       },
     ]),
   );
-  const samples = (
-    await tx.query(
-      'SELECT s.*,u.name AS owner_name,u.phone_masked AS buyer_phone FROM biz_sample s LEFT JOIN sys_user u ON u.id=s.owner_id WHERE s.id=ANY($1::text[])',
-      [instances.map((i) => i.sample_id)],
-    )
-  ).rows;
   const byId = new Map(samples.map((s) => [s.id, s]));
-  const tasks = (
-    await tx.query<Task & { instance_id: string }>(
-      'SELECT id,instance_id,node_id,status,assignee_user_id,assignee_role_id FROM wf_task WHERE instance_id=ANY($1::text[]) AND deleted_at IS NULL AND status IN ' +
-        live +
-        ' ORDER BY node_id',
-      [instances.map((i) => i.id)],
-    )
-  ).rows;
   const byInstance = new Map<string, Task[]>();
   for (const task of tasks) {
     const list = byInstance.get(task.instance_id) ?? [];
     list.push(task);
     byInstance.set(task.instance_id, list);
-  }
-  const categoryPaths = new Map<string, string[]>();
-  if (versions.some((v) => v.definition_id === standardDefinitionId)) {
-    const names = await tx.query(
-      `WITH RECURSIVE ancestors(root,id,parent_id,name) AS (SELECT id,id,parent_id,name FROM biz_category WHERE id=ANY($1::text[]) UNION SELECT a.root,c.id,c.parent_id,c.name FROM biz_category c JOIN ancestors a ON a.parent_id=c.id) SELECT root,array_agg(name) AS path FROM ancestors GROUP BY root`,
-      [[...new Set(samples.map((s) => s.category_id).filter(Boolean))]],
-    );
-    for (const r of names.rows) categoryPaths.set(r.root, r.path);
   }
   return instances.map((i) => {
     const binding = bindings.get(i.version_id)!,
@@ -148,7 +169,7 @@ async function contexts(tx: Tx, ids: string[]) {
         buyer_phone: sample.buyer_phone,
         sample_code: sample.code,
         category_family:
-          pricingCategoryRouter(sample.category_id, categoryPaths.get(sample.category_id) ?? []) ===
+          pricingCategoryRouter(sample.category_id, categoryPaths.get(sample.category_id ?? '') ?? []) ===
           'pricing_food'
             ? 'food'
             : 'nonfood',
@@ -787,7 +808,10 @@ export async function dispatchFlowRuntime(
 
 // Legacy warehouse readers and export jobs must see the same form projection as the workflow page.
 export async function legacyFlowProjection(tx: Tx, actor: Actor, roles: string[], sampleIds: string[]) {
-  const managed = await contexts(tx, sampleIds);
+  return projectLegacyContexts(await contexts(tx,sampleIds),actor,roles,sampleIds);
+}
+
+export function projectLegacyContexts(managed:Context[],actor:Actor,roles:string[],sampleIds:string[]) {
   const projections = new Map<string, Values>();
   const privateTypes = new Set<string>(),
     privateParcels = new Set<string>();
