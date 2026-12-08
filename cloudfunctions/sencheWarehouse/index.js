@@ -189,11 +189,12 @@ const main = (event) => {
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));
 };
 
-exports.publishOnsite = event => pgGateway.run(() => publishOnsite(event));
-exports.main = event => {
+function invoke(operation, event) {
   if (!cloudInitialized) {
     cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
     cloudInitialized = true;
   }
-  return pgGateway.run(() => main(event));
-};
+  return pgGateway.run(() => operation(event));
+}
+exports.publishOnsite = event => invoke(publishOnsite, event);
+exports.main = event => invoke(main, event);
