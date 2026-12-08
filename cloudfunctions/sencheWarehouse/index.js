@@ -7,7 +7,7 @@ const { phoneAdmission } = require('./membership');
 const { MAX_PHOTO_BYTES } = require('./photo-upload');
 const demoRelease = require('./demo-release.json');
 const deployment = demoRelease || configuredTarget();
-const runningFunction = process.env.SCF_FUNCTIONNAME;
+const runningFunction = process.env.SCF_FUNCTIONNAME || process.env.FUNCTION_NAME;
 let cloudInitialized = false;
 const workspaceId = demoRelease
   ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)
@@ -160,7 +160,8 @@ const main = (event) => {
   if (!demoRelease && (runningFunction === 'sencheWarehouseDemo' || deployment.functionName === 'sencheWarehouseDemo')) {
     return { ok: false, code: 'TARGET', message: '演示云函数缺少固定部署包' };
   }
-  const context = cloud.getWXContext();
+  const wxContext = cloud.getWXContext();
+  const context = { ...wxContext, ENV: cloudEnv(wxContext) };
   if (event?.httpMethod) {
     if (context.OPENID || (demoRelease && (context.ENV !== demoRelease.envId || runningFunction !== demoRelease.functionName)))
       return {statusCode:403,body:''};
