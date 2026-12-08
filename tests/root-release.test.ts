@@ -34,10 +34,12 @@ test('root runtime keeps an invalid manifest or a cross-mode build off the cloud
     return { status: cloudbase.exports.initialize().state, calls };
   }
   const prepared = { ...demo, mode: 'demo', sourceSha: releaseSha };
-  const production = { ...prepared, mode: 'production', functionName: 'sencheWarehouse' };
+  const production = { ...prepared, envId: 'cloud1-d1gwqdgc1e2160a77', mode: 'production', functionName: 'sencheWarehouse' };
   assert.deepEqual(boot(undefined, 'develop'), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot({ ...prepared, sourceSha: 'a' }, 'develop'), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot({ ...prepared, document: 'other' }, 'develop'), { status: 'unprepared', calls: 0 });
+  assert.deepEqual(boot({ ...production, envId: demo.envId }, 'release'), { status: 'unprepared', calls: 0 });
+  assert.deepEqual(boot({ ...prepared, envId: production.envId }, 'develop'), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot(production, 'develop'), { status: 'mismatch', calls: 0 });
   assert.deepEqual(boot(prepared, 'release'), { status: 'mismatch', calls: 0 });
   assert.deepEqual(boot(prepared, 'develop'), { status: 'initialized', calls: 1 });
