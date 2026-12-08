@@ -17,7 +17,7 @@ const completeSha = /^[a-f0-9]{40}$/;
 const demo = JSON.parse(readFileSync(join(root, 'config', 'demo-target.json'), 'utf8'));
 const approvedTarget = {
   appId: 'wx0d1335302a36aa18',
-  envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
+  envId: 'combined-pony-d8g6eu28363d20b29',
   functionName: 'sencheWarehouseDemo',
   collection: 'senche_demo_warehouse',
   document: 'demo-20261123',

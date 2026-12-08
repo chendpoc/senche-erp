@@ -1,7 +1,7 @@
 // Public identifiers only. Never put API keys or other credentials here.
 const demo = {
   appId: 'wx0d1335302a36aa18',
-  envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
+  envId: 'combined-pony-d8g6eu28363d20b29',
   functionName: 'sencheWarehouseDemo',
   collection: 'senche_demo_warehouse',
   document: 'demo-20261123',
