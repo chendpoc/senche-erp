@@ -8,7 +8,7 @@ const { MAX_PHOTO_BYTES } = require('./photo-upload');
 const demoRelease = require('./demo-release.json');
 const deployment = demoRelease || configuredTarget();
 const runningFunction = process.env.SCF_FUNCTIONNAME;
-cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+let cloudInitialized = false;
 const workspaceId = demoRelease
   ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)
   : WORKSPACE_ID;
@@ -190,4 +190,10 @@ const main = (event) => {
 };
 
 exports.publishOnsite = event => pgGateway.run(() => publishOnsite(event));
-exports.main = event => pgGateway.run(() => main(event));
+exports.main = event => {
+  if (!cloudInitialized) {
+    cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+    cloudInitialized = true;
+  }
+  return pgGateway.run(() => main(event));
+};
