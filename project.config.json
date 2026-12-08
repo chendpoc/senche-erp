@@ -9,6 +9,7 @@
   },
   "packOptions": {
     "ignore": [
+      { "type": "file", "value": "config.json" },
       { "type": "file", "value": "package.json" },
       { "type": "folder", "value": "node_modules" }
     ],
@@ -41,7 +42,8 @@
     "packNpmRelationList": [],
     "ignoreUploadUnusedFiles": true,
     "babelSetting": {
-      "ignore": [],
+      "ignore": [
+      { "type": "file", "value": "config.json" },],
       "disablePlugins": [],
       "outputPath": ""
     },
@@ -58,7 +60,7 @@
   },
   "compileType": "miniprogram",
   "libVersion": "3.6.3",
-  "appid": "wxdbd4937796c689f8",
+  "appid": "wx0d1335302a36aa18",
   "projectname": "Senche ERP",
   "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},

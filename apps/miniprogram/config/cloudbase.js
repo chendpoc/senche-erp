@@ -1,6 +1,6 @@
 // Public identifiers only. Never put API keys or other credentials here.
 const demo = {
-  appId: 'wxdbd4937796c689f8',
+  appId: 'wx0d1335302a36aa18',
   envId: 'cloud1-d1gwqdgc1e2160a77',
   functionName: 'sencheWarehouseDemo',
   collection: 'senche_demo_warehouse',
