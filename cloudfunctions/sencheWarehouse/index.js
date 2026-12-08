@@ -15,6 +15,7 @@ const workspaceId = demoRelease
 
 const { createPool } = require('./postgres/database.mjs');
 const { createGateway } = require('./postgres/gateway.mjs');
+const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-auth.mjs');
 const { handleBusinessRequest } = require('./postgres/bff.mjs');
 const pgGateway = createGateway(createPool, workspaceId);
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
@@ -175,11 +176,14 @@ const main = (event) => {
       event?.sourceSha !== demoRelease.sourceSha))
     return {ok:false,status:403,code:'TARGET',message:'演示云函数版本或目标不一致'};
   if (event?.action === 'checkRelease') return handler(event,context);
-  return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},{
+  const credentials = {
     client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,accessToken:event?.access_token,
     phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
     getPhoneNumber:async code=>(await cloud.openapi.phonenumber.getPhoneNumber({code})).phoneInfo,
-  },()=>handler(event,context));
+  };
+  if (demoRelease && supportsSharedMpAuth(demoRelease.envId,event?.action))
+    return sharedMpAuth(event.action,event.args??[],credentials,workspaceId,process.env.CLOUDBASE_API_KEY);
+  return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));
 };
 
 exports.publishOnsite = event => pgGateway.run(() => publishOnsite(event));
