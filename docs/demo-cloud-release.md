@@ -5,7 +5,7 @@
 | 项目 | 授权值 |
 | --- | --- |
 | AppID | `wx0d1335302a36aa18` |
-| 环境 | `senche-erp-env-d2gpc6fa34f0b10e2` |
+| 环境 | `combined-pony-d8g6eu28363d20b29` |
 | 事件云函数 | `sencheWarehouseDemo`（入口 `index.main`） |
 | 发布身份中的集合与文档标识 | `senche_demo_warehouse/demo-20261123` |
 | 图片对象目录 | `senche-demo/20261123/` |

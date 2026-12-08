@@ -24,14 +24,14 @@ export function conflict(): never {
 
 // The dedicated demo requires the warehouse owner's individual approval in addition
 // to a role grant. Production workspaces retain the normal role/data-scope policy.
-export const approvedDemoWorkspaceId = 'c6cdd4ea81daaa32';
+export const approvedDemoWorkspaceId = '65bfcd63b4754c74';
 const effective = `FROM sys_user u JOIN sys_user_role ur ON ur.user_id=u.id AND ur.deleted_at IS NULL
  JOIN sys_role r ON r.id=ur.role_id AND r.deleted_at IS NULL
  JOIN sys_role_menu rm ON rm.role_id=r.id AND rm.deleted_at IS NULL
  JOIN sys_menu m ON m.id=rm.menu_id AND m.deleted_at IS NULL
  WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL AND m.client_scope IN ('both',$2)
  AND (m.id <> 'sample:export:xlsx' OR u.service_fields #> '{attributes,sampleExport}' = 'true'::jsonb
- OR NOT EXISTS (SELECT 1 FROM gateway_workspace gw WHERE gw.singleton AND gw.workspace_id IN ('${approvedDemoWorkspaceId}', '3dcb4208a93909f4', 'a5aa78e211f95189')))`;
+ OR NOT EXISTS (SELECT 1 FROM gateway_workspace gw WHERE gw.singleton AND gw.workspace_id IN ('${approvedDemoWorkspaceId}', 'c6cdd4ea81daaa32', '3dcb4208a93909f4', 'a5aa78e211f95189')))`;
 
 type DelegationGrant = { role_id: string; id: string; name: string; data_scope: Scope };
 export async function delegationGrants(tx: TransactionContext, userId: string) {
