@@ -100,6 +100,8 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   write('untracked-app.js', 'app project input');
   assert.notEqual(command('prepare', 'demo', head).status, 0);
   rmSync(join(root, 'untracked-app.js'));
+  const reference = 'docs/prd/01_样品_prompt.md.docx';
+  write(reference, 'local requirements');
   const prepared = command('prepare', 'demo', head);
   assert.equal(prepared.status, 0, prepared.stderr);
   assert.equal(command('verify', 'demo').status, 0);
@@ -109,6 +111,7 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   rmSync(join(root, 'untracked-app.js'));
   assert.notEqual(command('verify', 'production').status, 0);
   assert.equal(JSON.parse(readFileSync(fn, 'utf8')).sourceSha, head);
+  rmSync(join(root, reference));
   assert.equal(git('ls-files', '--others', '--exclude-standard', '-z'), design + '\0');
   const before = readFileSync(client, 'utf8');
   git('-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '--allow-empty', '-qm', 'next');

@@ -9,12 +9,24 @@
   },
   "packOptions": {
     "ignore": [
-      { "type": "file", "value": "config.json" },
-      { "type": "file", "value": "package.json" },
-      { "type": "folder", "value": "node_modules" }
+      {
+        "type": "file",
+        "value": "config.json"
+      },
+      {
+        "type": "file",
+        "value": "package.json"
+      },
+      {
+        "type": "folder",
+        "value": "node_modules"
+      }
     ],
     "include": [
-      { "type": "file", "value": "config/generated/cloud-release.js" }
+      {
+        "type": "file",
+        "value": "config/generated/cloud-release.js"
+      }
     ]
   },
   "setting": {
@@ -71,5 +83,6 @@
   "editorSetting": {
     "tabIndent": "auto",
     "tabSize": 2
-  }
+  },
+  "isGameTourist": false
 }
