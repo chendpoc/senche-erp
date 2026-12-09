@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectWorkbookFields } from '../cloudfunctions/sencheWarehouse/postgres/projection/workbook.ts';
+import { computeFieldDiffs } from '../cloudfunctions/sencheWarehouse/postgres/audit/index.ts';
 import {
   computeFieldPatches,
   evaluateFieldPermissions,
@@ -153,18 +154,27 @@ test('historical workbook columns intersect current visibility before exposing v
   const values = { buyer_contact: 'private', name: 'Cup', tracking: ' ', serial: null };
   const create = projectWorkbookFields(template, 'batch_create', values, [], 'S1');
   assert.equal(create.values.buyer_contact, 'private');
-  assert.ok(create.editableKeys.includes('serial'));
-  assert.ok(!create.editableKeys.includes('tracking'));
+  assert.deepEqual(create.visibleKeys, ['name', 'serial', 'tracking', 'reviewer', 'has_risk', 'buyer_contact']);
+  assert.deepEqual(create.editableKeys, ['name', 'serial', 'has_risk']);
   assert.ok(!create.visibleKeys.includes('sample_code'));
 
   const current = projectWorkbookFields(template, 'batch_update', values, [], 'S1', currentTask);
-  assert.deepEqual(current.visibleKeys, create.visibleKeys.filter(key => key !== 'buyer_contact'));
+  assert.deepEqual(current.visibleKeys, ['name', 'serial', 'tracking', 'reviewer', 'has_risk']);
+  assert.deepEqual(current.editableKeys, ['name', 'has_risk']);
   assert.ok(!Object.hasOwn(current.values, 'buyer_contact'));
   assert.ok(!Object.hasOwn(current.values, 'sample_code'));
-  assert.ok(!current.editableKeys.includes('serial'));
 
   const supplement = projectWorkbookFields(template, 'batch_supplement', values, [], 'S1');
-  assert.ok(!supplement.editableKeys.includes('name'));
-  assert.ok(!supplement.editableKeys.includes('serial'));
+  assert.deepEqual(supplement.editableKeys, ['has_risk']);
   assert.equal(supplement.values.sample_code, 'S1');
+});
+
+test('audit diffs compare before and after snapshots without changing field order', () => {
+  assert.deepEqual(computeFieldDiffs(
+    { name: 'Cup', removed: undefined, nested: { value: 1 }, same: null },
+    { name: 'Pot', added: 2, nested: { value: 1 }, same: undefined },
+  ), [
+    { field_key: 'name', old_value: 'Cup', new_value: 'Pot' },
+    { field_key: 'added', old_value: null, new_value: 2 },
+  ]);
 });

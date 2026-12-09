@@ -1,5 +1,5 @@
 import { assertVersionMatch } from '../db/query.ts';
-import { fieldDiff } from '../audit/index.ts';
+import { computeFieldDiffs, fieldDiff } from '../audit/index.ts';
 import { randomUUID } from 'node:crypto';
 import type { TransactionContext as Tx } from '../database.ts';
 import { assertSampleAccess, accessibleSampleIds, loadAccess, denied, conflict, type Actor } from '../rbac-access.ts';
@@ -53,11 +53,10 @@ async function prepare(
   if (c.instance.definition_id === standardDefinitionId) {
     const price = standardPricing(values);
     if (values.final_price !== price.final_price) {
-      diffs.push({
-        field_key: 'final_price',
-        old_value: values.final_price ?? null,
-        new_value: price.final_price,
-      });
+      diffs.push(...computeFieldDiffs(
+        { final_price: values.final_price },
+        { final_price: price.final_price },
+      ));
       extra.final_price = price.final_price;
       values.final_price = price.final_price;
     }

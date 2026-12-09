@@ -12,3 +12,14 @@ export function fieldDiff(key: string, before: unknown, after: unknown): FieldDi
   if (isDeepStrictEqual(oldValue, newValue)) return undefined;
   return { field_key: key, old_value: oldValue, new_value: newValue };
 }
+
+export function computeFieldDiffs(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): FieldDiff[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].flatMap((key) => {
+    const diff = fieldDiff(key, before[key], after[key]);
+    return diff ? [diff] : [];
+  });
+}
