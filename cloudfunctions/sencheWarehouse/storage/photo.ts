@@ -1,32 +1,43 @@
-const { createHash, createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { imageFormat } from './image-format.ts';
 
-const MAX_PHOTO_BYTES = 5_000_000;
+type PhotoScope = { id: string; memberId: string; accountId: string };
+type PhotoStore = {
+  filePrefix: string;
+  directory: string;
+  key: string;
+  download: (fileId: string) => Promise<Buffer | null>;
+  upload: (cloudPath: string, bytes: Buffer) => Promise<string>;
+};
+
+export const MAX_PHOTO_BYTES = 5_000_000;
 const UPLOAD_WINDOW_MS = 15 * 60_000;
 const STAGED_NAME = /^(\d{13})-([a-f0-9-]{36})-([a-f0-9]{64})\.upload$/;
 const SEALED_NAME = /^([a-f0-9]{64})-([a-f0-9]{64})\.(jpg|png)$/;
 
-function safeEqual(a, b) {
+function safeEqual(a: string, b: string) {
   return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 }
 
-function createPhotoUpload({ filePrefix, directory, key, download, upload }) {
-  const staging = (scope) => directory + 'incoming/' + scope.accountId + '/';
-  const sealed = (scope) => directory + scope.accountId + '/direct/';
-  const sign = (purpose, scope, sampleId, requestId, ...details) => createHmac('sha256', key)
+export function createPhotoUpload({ filePrefix, directory, key, download, upload }: PhotoStore) {
+  const staging = (scope: PhotoScope) => directory + 'incoming/' + scope.accountId + '/';
+  const sealed = (scope: PhotoScope) => directory + scope.accountId + '/direct/';
+  const sign = (purpose: 'stage' | 'sealed', scope: PhotoScope, sampleId: string, requestId: string, ...details: string[]) => createHmac('sha256', key)
     .update(JSON.stringify(['senche-photo-v1', purpose, filePrefix, directory, scope.id,
       scope.memberId, scope.accountId, sampleId, requestId, ...details])).digest('hex');
 
   return {
-    reserve(scope, sampleId, requestId) {
+    reserve(scope: PhotoScope, sampleId: string, requestId: string) {
       const expiry = String(Date.now() + UPLOAD_WINDOW_MS);
       const nonce = randomUUID();
       const signature = sign('stage', scope, sampleId, requestId, expiry, nonce);
       const cloudPath = staging(scope) + `${expiry}-${nonce}-${signature}.upload`;
       return { cloudPath, fileId: filePrefix + cloudPath };
     },
-    async finalize(scope, sampleId, requestId, stagedId) {
+    async finalize(scope: PhotoScope, sampleId: string, requestId: string, stagedId: unknown) {
       const root = filePrefix + staging(scope);
-      const parts = typeof stagedId === 'string' && stagedId.startsWith(root) &&
+      if (typeof stagedId !== 'string') return null;
+      const parts = stagedId.startsWith(root) &&
         STAGED_NAME.exec(stagedId.slice(root.length));
       if (!parts) return null;
       const [, expiry, nonce, signature] = parts;
@@ -34,10 +45,8 @@ function createPhotoUpload({ filePrefix, directory, key, download, upload }) {
           Number(expiry) < Date.now()) return null;
       const bytes = await download(stagedId);
       if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_PHOTO_BYTES) return null;
-      const jpg = bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
-      const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-      if (!jpg && !png) return null;
-      const ext = jpg ? 'jpg' : 'png';
+      const ext = imageFormat(bytes);
+      if (ext !== 'jpg' && ext !== 'png') return null;
       // Hash the verified bytes so concurrent retries can only write the same bytes to the same object.
       const digest = createHash('sha256').update(bytes).digest('hex');
       const mac = sign('sealed', scope, sampleId, requestId, digest, ext);
@@ -45,7 +54,7 @@ function createPhotoUpload({ filePrefix, directory, key, download, upload }) {
       const fileId = await upload(cloudPath, bytes);
       return fileId === filePrefix + cloudPath ? fileId : null;
     },
-    accepts(fileId, scope, sampleId, requestId) {
+    accepts(fileId: string, scope: PhotoScope, sampleId: string, requestId: string) {
       const root = filePrefix + sealed(scope);
       const parts = fileId.startsWith(root) && SEALED_NAME.exec(fileId.slice(root.length));
       if (!parts) return false;
@@ -54,5 +63,3 @@ function createPhotoUpload({ filePrefix, directory, key, download, upload }) {
     },
   };
 }
-
-module.exports = { createPhotoUpload, MAX_PHOTO_BYTES };

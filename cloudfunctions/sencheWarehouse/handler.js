@@ -1,7 +1,7 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
 const { bindReadPrincipal, canReadSample, mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, stripSensitiveResult, onsiteOperationId, onsitePhase } = require('./warehouse');
 const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone } = require('./membership');
-const { createPhotoUpload } = require('./photo-upload');
+const { createPhotoUpload } = require('./storage/photo.ts');
 const { handleOnsite, bindOnsite, boundCreateResult } = require('./onsite-runtime.ts');
 
 const APP_ID = 'wx0d1335302a36aa18';

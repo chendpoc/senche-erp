@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { imageFormat } from "../storage/image-format.ts";
 import { fail } from "./flow-fields.ts";
 
 export type AttachmentUpload = (path: string, data: Buffer) => Promise<string>;
@@ -17,14 +18,8 @@ export async function uploadFormAttachment(
   )
     fail("FILE_INVALID", "附件内容或大小无效");
   const extension = fileName.toLowerCase().split(".").pop() ?? "";
-  const isImage =
-    (extension === "png" &&
-      bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) ||
-    (["jpg", "jpeg"].includes(extension) &&
-      bytes.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))) ||
-    (extension === "webp" &&
-      bytes.toString("ascii", 0, 4) === "RIFF" &&
-      bytes.toString("ascii", 8, 12) === "WEBP");
+  const format = imageFormat(bytes);
+  const isImage = format !== undefined && format === (extension === 'jpeg' ? 'jpg' : extension);
   const document =
     (extension === "pdf" && bytes.toString("ascii", 0, 5) === "%PDF-") ||
     (["xlsx", "docx"].includes(extension) &&

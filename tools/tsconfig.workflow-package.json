@@ -5,5 +5,5 @@
     "rootDir": "..",
     "outDir": "../build/tracking-function"
   },
-  "include": ["../cloudfunctions/sencheWarehouse/workflow/**/*.ts", "../cloudfunctions/sencheWarehouse/onsite-*.ts"]
+  "include": ["../cloudfunctions/sencheWarehouse/workflow/**/*.ts", "../cloudfunctions/sencheWarehouse/storage/**/*.ts", "../cloudfunctions/sencheWarehouse/onsite-*.ts"]
 }
