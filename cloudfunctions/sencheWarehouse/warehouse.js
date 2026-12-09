@@ -307,11 +307,22 @@ function validateArrivals(s) {
     assert(unit.status !== 'voided' || unit.correction?.reason, '冲销必须保留原因');
   }
 }
+// A SQL-authorized read can contain a partial roster and a custom role whose
+// permitted samples are neither all warehouse rows nor only its own submissions.
+const readGrants = new WeakMap();
+function bindReadPrincipal(state, member, principal) {
+  const roles = principal.roleIds;
+  member.role = roles.includes('super_admin') || roles.includes('warehouse_manager')
+    ? 'admin' : roles.includes('internal_buyer') ? 'internalBuyer' : 'buyer';
+  readGrants.set(member, { samples: new Set(principal.scopeIds ?? state.samples.map(sample => sample.id)),
+    update: principal.permissions.includes('sample:record:update') });
+}
+
 function validateState(s) {
   const unique = (rows) => rows.every((v) => v && text(v.id)) && new Set(rows.map((v) => v.id)).size === rows.length;
   assert(['users', 'samples', 'types', 'parcels', 'receipts', 'units', 'exceptions', 'logs', 'shelves'].every((k) => unique(s[k])), '本地数据主键无效或重复');
   assert(Number.isSafeInteger(s.sequence) && Number.isSafeInteger(s.logSequence) && s.commands && typeof s.commands === 'object', '本地序号无效');
-  assert(s.users.every((u) => ['buyer', 'internalBuyer', 'admin'].includes(u.role) && typeof u.active === 'boolean') && s.users.some((u) => u.active && u.role === 'admin') && s.users.some((u) => u.id === s.userId), '本地人员数据无效');
+  assert(s.users.every((u) => ['buyer', 'internalBuyer', 'admin'].includes(u.role) && typeof u.active === 'boolean') && (s.users.some((u) => u.active && u.role === 'admin') || s.users.some(u => u.id === s.userId && readGrants.has(u))) && s.users.some((u) => u.id === s.userId), '本地人员数据无效');
   const has = (rows, id) => rows.some((v) => v.id === id);
   assert(s.types.every((t) => text(t.code) && Number.isSafeInteger(t.nextUnit) && t.nextUnit >= 0) && new Set(s.types.map((t) => t.code)).size === s.types.length, '本地类型编号无效');
   // 规格档案的归档／可见范围／规格是可选字段：历史档案缺字段仍按公开、未归档、规格未登记处理
@@ -335,6 +346,8 @@ function current(s) { const u = s.users.find((v) => v.id === s.userId); assert(u
 function admin(s) { assert(current(s).role === 'admin', '仅管理员可操作'); }
 function canReadSample(sample, viewer) {
   if (!sample || !viewer?.active) return false;
+  const scoped = readGrants.get(viewer)?.samples;
+  if (scoped) return scoped.has(sample.id) && (viewer.role === 'admin' || !sample.deleted);
   if (viewer.role === 'admin') return true;
   return !sample.deleted && (viewer.role === 'internalBuyer' || sample.submitterId === viewer.id);
 }
@@ -539,7 +552,9 @@ function view(s, v) {
   copy.ownerName = v.handoverPending ? '待指派' : s.users.find((a) => a.id === v.ownerId).name;
   copy.submitterName = s.users.find((a) => a.id === v.submitterId).name;
   copy.statusLabel = STATUSES[v.status]; copy.statusTheme = { onsite: 'warning', pending: 'warning', transit: 'primary', stored: 'success' }[v.status];
-  copy.canShip = canShip(s, v); copy.canEdit = own(s, v); copy.canReceive = u.role === 'admin' && v.status === 'transit' && !v.settled;
+  const allowUpdate = readGrants.get(u)?.update !== false;
+  copy.canShip = allowUpdate && canShip(s, v); copy.canEdit = allowUpdate && own(s, v);
+  copy.canReceive = allowUpdate && u.role === 'admin' && v.status === 'transit' && !v.settled;
   copy.sensitiveVisible = sensitive; copy.logisticsVisible = logistics && v.deliveryMode !== 'onsite';
   copy.receivedQuantity = received(s, v); copy.remainingQuantity = remaining(s, v); copy.receivableQuantity = copy.remainingQuantity; copy.historicalGap = v.quantity - copy.receivedQuantity;
   copy.units = s.units.filter((a) => a.sampleId === v.id).map((a) => ({ ...unitView(s, v, a), ...(typeReadable ? {} : { typeId: '', code: '' }), shelfName: (s.shelves.find((b) => b.id === a.shelfId) || {}).name || '', statusLabel: unitLabels[a.status] }));
@@ -587,16 +602,17 @@ function tasks(s) {
     if (v.deliveryMode === 'onsite' && v.deleted) return;
     const phase = onsitePhase(v);
     if (phase) {
-      if (phase !== 'stocked') all.push({ id: `task-${v.id}`, kind: 'onsite', sampleId: v.id, parcelId: '',
+      if (phase !== 'stocked' && receiving) all.push({ id: `task-${v.id}`, kind: 'onsite', sampleId: v.id, parcelId: '',
         title: v.name, reason: ONSITE_LABELS[phase], assigneeId: receiving.id, assigneeName: receiving.name });
       return;
     }
     if (v.status === 'pending' || !v.settled) {
       const assigned = v.status === 'pending' && !v.deleted && !v.handoverPending ? s.users.find((a) => a.id === v.ownerId) : receiving;
+      if (!assigned) return;
       all.push({ id: `task-${v.id}`, kind: v.status === 'onsite' ? 'onsite' : v.status === 'pending' ? 'ship' : 'receive', sampleId: v.id, parcelId: v.parcelId, title: v.name, reason: (v.deleted ? '归档后由管理员接管 · ' : '') + (v.status === 'onsite' ? '待管理员收样' : v.status === 'pending' ? '待寄出' : `待核收 ${remaining(s, v)} 件`), assigneeId: assigned.id, assigneeName: assigned.name });
     }
   });
-  s.exceptions.filter((e) => e.status === 'open').forEach((e) => { const archived = e.sampleId && s.samples.some((v) => v.id === e.sampleId && v.deleted); const assigned = archived || e.handoverPending ? receiving : s.users.find((a) => a.id === e.assigneeId); all.push({ id: `task-${e.id}`, kind: e.sampleId ? 'exception' : 'unclaimed', sampleId: e.sampleId || '', parcelId: e.parcelId, exceptionId: e.id, title: e.kind === 'unclaimed' ? '待认领包裹' : '样品异常', reason: (archived ? '归档后由管理员接管 · ' : '') + e.note, assigneeId: assigned.id, assigneeName: assigned.name }); });
+  s.exceptions.filter((e) => e.status === 'open').forEach((e) => { const archived = e.sampleId && s.samples.some((v) => v.id === e.sampleId && v.deleted); const assigned = archived || e.handoverPending ? receiving : s.users.find((a) => a.id === e.assigneeId); if (!assigned) return; all.push({ id: `task-${e.id}`, kind: e.sampleId ? 'exception' : 'unclaimed', sampleId: e.sampleId || '', parcelId: e.parcelId, exceptionId: e.id, title: e.kind === 'unclaimed' ? '待认领包裹' : '样品异常', reason: (archived ? '归档后由管理员接管 · ' : '') + e.note, assigneeId: assigned.id, assigneeName: assigned.name }); });
   return all.filter((v) => current(s).role === 'admin' || v.assigneeId === current(s).id).map((v) => { if (current(s).role !== 'admin' && v.sampleId && !s.samples.some((r) => r.id === v.sampleId && own(s, r))) { const copy = { ...v }; delete copy.parcelId; return copy; } return v; });
 }
 function shelfUsage(state, shelf) {
@@ -706,7 +722,11 @@ function resolveWarehouseCode(state, code) {
 }
 function createWarehouseApi(db, persist) {
 function transaction(fn) {
-  const candidate = clone(db()); current(candidate);
+  const original = db();
+  const candidate = clone(original);
+  const actor = current(candidate);
+  const grant = readGrants.get(current(original));
+  if (grant) readGrants.set(actor, grant);
   const result = fn(candidate);
   validateState(candidate); persist(candidate);
   return clone(result === undefined ? { success: true } : result);
@@ -1025,4 +1045,4 @@ const api = {
   return api;
 }
 
-module.exports = { canTakeDuty, canReadSample, mayViewSensitive, sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, onsiteOperationId, onsitePhase };
+module.exports = { bindReadPrincipal, canTakeDuty, canReadSample, mayViewSensitive, sheetName, categoryCatalog, selectedCategory, text, assert, int, CATEGORIES, createWarehouseApi, validateState, snapshot, parcel, mint, key, current, log, stripSensitiveResult, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, onsiteOperationId, onsitePhase };

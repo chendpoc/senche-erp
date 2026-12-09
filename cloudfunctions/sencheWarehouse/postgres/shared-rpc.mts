@@ -8,6 +8,9 @@ const reasons = {
   PHONE_REQUIRED: [401, '请授权微信手机号'],
   FORBIDDEN: [403, '账号尚未分配有效角色'],
   IDENTITY_CONFLICT: [409, '手机号或微信已绑定其他成员'],
+  INVALID_ARGUMENT: [400, '请求字段无效'],
+  CONFLICT_VERSION_MISMATCH: [409, '记录已有更新，请刷新重试'],
+  ALREADY_EXISTS: [409, '该记录已存在'],
   INVALID_INPUT: [400, '请求字段无效'],
   TARGET: [403, '演示云函数版本或目标不一致'],
   PHONE_AUTH: [400, '手机号验证失败，请重新授权'],
@@ -20,7 +23,7 @@ export function failure(code: keyof typeof reasons) {
 }
 
 export async function sharedRpc(
-  name: 'senche_mp_auth_v1' | 'senche_mp_read_v1',
+  name: 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1',
   parameters: Record<string, unknown>,
   apiKey: string,
   request: typeof fetch,

@@ -944,6 +944,7 @@ test('an information sheet is bound to its creator and target, opens only after 
   assert.equal(other.ok, false);
   assert.equal((await h.raw(buyer, 'reviewCreate', [payload, request + 'x', { intent: 'createNew' }])).ok, false);
   const created = await create(h, buyer, payload, request);
+  assert.equal((await h.raw(buyer, 'uploadSampleSheet', ['迟到.pdf', contents, request, '', snap.workspace])).code, 'CONFLICT');
   assert.equal((await h.run(buyer, 'getSample', created.id)).sample.sheet, undefined);
   assert.equal((await h.raw(buyer, 'getSampleSheet', [created.id])).ok, false);
   assert.equal((await h.raw(admin, 'getSampleSheet', [created.id])).ok, false);

@@ -233,12 +233,13 @@ export async function handleBusinessRequest<T>(
         }
         if (action === 'grantPhoneAccess') {
           await requirePermissions(tx, actor, ['mp:allowlist:manage']);
-          if (args[2] !== 'internalBuyer') denied('ROLE_MAPPING_REQUIRED', 400);
+          const role = args[2] ?? 'buyer';
+          if (role !== 'internalBuyer' && role !== 'buyer') denied('ROLE_MAPPING_REQUIRED', 400);
           name = 'allowlist.create';
           input = {
             phone: args[0],
             name: args[1] || null,
-            preset_role_ids: ['internal_buyer'],
+            preset_role_ids: [role === 'internalBuyer' ? 'internal_buyer' : 'external_buyer'],
             dept_id: 'root',
           };
         }

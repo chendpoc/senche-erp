@@ -15,7 +15,10 @@ const workspaceId = demoRelease
 
 const { createPool } = require('./postgres/database.mjs');
 const { createGateway } = require('./postgres/gateway.mjs');
+const { forwardBridgeLogin, isBridgeLogin } = require('./postgres/bridge-client.mjs');
 const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-auth.mjs');
+const { sharedWebSession, supportsSharedWebSession } = require('./postgres/shared-web-session.mjs');
+const { sharedCreate, supportsSharedCreate } = require('./postgres/shared-create.mjs');
 const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.mjs');
 const { handleBusinessRequest } = require('./postgres/bff.mjs');
 const pgGateway = createGateway(createPool, workspaceId);
@@ -183,9 +186,17 @@ const main = (event) => {
     phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
     getPhoneNumber:async code=>(await cloud.openapi.phonenumber.getPhoneNumber({code})).phoneInfo,
   };
+  if (demoRelease && process.env.SENCHE_CLOUDRUN_WEB_LOGIN === '1' && supportsSharedWebSession(demoRelease.envId,event?.action,'miniprogram'))
+    return sharedWebSession(event.action,credentials,workspaceId,process.env.CLOUDBASE_API_KEY);
+  if (demoRelease && process.env.SENCHE_CLOUDRUN_AUTH_BRIDGE === '1' && isBridgeLogin(event?.action))
+    return forwardBridgeLogin(event.action,event.args ?? [],credentials,context.APPID,
+      process.env.SENCHE_CLOUDRUN_ORIGIN,process.env.WX_BRIDGE_SIGNING_KEY);
   if (demoRelease && supportsSharedMpAuth(demoRelease.envId,event?.action))
     return sharedMpAuth(event.action,event.args??[],credentials,workspaceId,process.env.CLOUDBASE_API_KEY);
-  if (demoRelease && supportsSharedRead(demoRelease.envId,event?.action))
+  if (demoRelease && supportsSharedCreate(demoRelease.envId,event))
+    return sharedCreate(event,credentials,workspaceId,process.env.CLOUDBASE_API_KEY,
+      (read,commit)=>handler(event,context,undefined,undefined,{read,commit}));
+  if (demoRelease && supportsSharedRead(demoRelease.envId,event?.action,event?.args))
     return sharedWarehouseRead(event,credentials,workspaceId,process.env.CLOUDBASE_API_KEY,doc=>handler(event,context,undefined,doc));
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));
 };

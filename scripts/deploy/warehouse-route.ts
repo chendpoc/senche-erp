@@ -1,10 +1,11 @@
 // Deploy on the existing senche.space zone at /mini*. Other paths fall through to the original site.
 const warehouseOrigin = 'https://cloud1-d1gwqdgc1e2160a77-1501872177.ap-shanghai.app.tcloudbase.com';
 export default {
-  async fetch(request: Request): Promise<Response> {
+  async fetch(request: Request, env?: { WAREHOUSE_PREVIEW_ORIGIN?: string }): Promise<Response> {
     const url = new URL(request.url);
-    if (url.hostname !== 'senche.space') return new Response(null, { status: 404 });
-    if (url.pathname !== '/mini' && url.pathname !== '/mini/') return fetch(request);
+    const preview = url.hostname === 'admin-next.senche.space';
+    if (!preview && url.hostname !== 'senche.space') return new Response(null, { status: 404 });
+    if (url.pathname !== '/mini' && url.pathname !== '/mini/') return preview ? new Response(null, { status: 404 }) : fetch(request);
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return new Response(null, { status: 405 });
     // Keep gateway credentials and unrelated site cookies out of the warehouse request.
     const headers = new Headers();
@@ -12,8 +13,23 @@ export default {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }
-    const session = request.headers.get('cookie')?.match(/(?:^|;\s*)(senche_admin=[a-f0-9]{64})(?:;|$)/);
-    if (session) headers.set('cookie', session[1]);
+    const cookieHeader = request.headers.get('cookie');
+    if (cookieHeader) {
+      const sessions: string[] = [];
+      for (const raw of cookieHeader.split(';')) {
+        const pair = raw.trim();
+        const split = pair.indexOf('=');
+        const name = split === -1 ? pair : pair.slice(0, split);
+        if (name !== 'senche_admin') continue;
+        sessions.push(split === -1 ? '' : pair.slice(split + 1));
+      }
+      // Admit exactly one cookie in either issued shape: legacy token or access.refresh.
+      if (
+        sessions.length === 1 &&
+        /^(?:[a-f0-9]{64}|[a-f0-9]{64}\.[a-f0-9]{64})$/.test(sessions[0])
+      )
+        headers.set('cookie', 'senche_admin=' + sessions[0]);
+    }
     if (
       request.method === 'POST' &&
       (headers.get('origin') !== url.origin ||
@@ -21,7 +37,14 @@ export default {
     )
       return new Response(null, { status: 403 });
     // The HTTP service consumes its /mini mount. The function receives the remaining /mini resource.
-    const destination = new URL('/mini/mini', warehouseOrigin);
+    let destination = new URL('/mini/mini', warehouseOrigin);
+    if (preview) {
+      const origin = env?.WAREHOUSE_PREVIEW_ORIGIN;
+      if (!origin || !URL.canParse(origin)) return new Response(null, { status: 503 });
+      const target = new URL(origin);
+      if (target.protocol !== 'https:' || target.origin !== origin) return new Response(null, { status: 503 });
+      destination = new URL('/mini', target);
+    }
     const asset = url.searchParams.get('asset');
     if (asset) destination.searchParams.set('asset', asset);
     const upstream = await fetch(destination, {

@@ -65,7 +65,7 @@ function conflict(): never {
   });
 }
 
-function encode(payload: Payload, stored?: Store): Store {
+export function encodeCoreRows(payload: Payload, stored?: Store): Store {
   const attachmentIds = new Map<string, string[]>();
   const existing = [...(stored?.biz_sample_attachment.values() ?? [])].sort(
     (a, b) => a.sort_order - b.sort_order || a.id.localeCompare(b.id),
@@ -474,10 +474,10 @@ export async function writeCore(
   payload: Payload,
   options: { provisionBootstrap?: boolean } = {},
 ) {
-  const next = encode(payload, before.rows);
+  const next = encodeCoreRows(payload, before.rows);
   // Compare against the service's read projection. A write to another aggregate
   // must not normalize repository-owned fields that this command never observed.
-  const previous = encode(before.payload, before.rows);
+  const previous = encodeCoreRows(before.payload, before.rows);
   for (const table of tables) {
     const fields = [...columns[table], 'service_fields', 'sort_order'];
     ranks(before.rows[table], next[table]);

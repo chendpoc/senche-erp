@@ -11,8 +11,15 @@ import { sharedRpc, failure, targetEnvironment } from './shared-rpc.mts';
 import { accessFromRows } from './rbac-access.mts';
 import type { AuthContext } from './auth.mts';
 
-export function supportsSharedRead(env: string, action: string) {
-  return env === targetEnvironment && (action === 'getSnapshot' || action === 'getSample');
+const isCreatePreflight = (action: string | undefined, args: unknown) =>
+  action === 'reviewCreate' || action === 'getCreateRequestResult' ||
+  (Array.isArray(args) && (
+    ((action === 'reserveSamplePhoto' || action === 'finalizeSamplePhoto') && args[1] === '') ||
+    (action === 'uploadSampleSheet' && args[3] === '')
+  ));
+
+export function supportsSharedRead(env: string, action: string, args?: unknown) {
+  return env === targetEnvironment && (action === 'getSnapshot' || action === 'getSample' || isCreatePreflight(action, args));
 }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const fields = z.record(z.string(), z.unknown());
@@ -50,7 +57,7 @@ const snapshot = z.object({
     categoryPaths: z.array(z.tuple([z.string(), z.array(z.string())])),
   }),
 });
-function materialize(reply: z.infer<typeof snapshot>, sampleId: string | null) {
+function materialize(reply: z.infer<typeof snapshot>, sampleId: string | null, client: AuthContext['client'] = 'miniprogram') {
   const core = decodeCoreRows(reply.core);
   const fragmentRows = reply.fragments as Parameters<typeof decodeWarehouseFragments>[0];
   const fragments = sampleId
@@ -73,13 +80,14 @@ function materialize(reply: z.infer<typeof snapshot>, sampleId: string | null) {
   const { permissions, roleIds } = accessFromRows(reply.access);
   for (const user of users) {
     if (user.id === reply.userId) {
-      user.role = 'admin';
+      user.role = roleIds.includes('super_admin') || roleIds.includes('warehouse_manager')
+        ? 'admin' : roleIds.includes('internal_buyer') ? 'internalBuyer' : 'buyer';
       user.sampleExport = permissions.includes('sample:export:xlsx');
     } else if (!user.role) user.role = 'buyer';
   }
   const sampleIds = [...core.rows.biz_sample.keys()];
   const principal = {
-    clientScope: 'miniprogram' as const,
+    clientScope: client,
     userId: reply.userId,
     identity: reply.identity,
     permissions,
@@ -126,13 +134,21 @@ export async function sharedWarehouseRead<T>(
     return failure('UNAUTHORIZED');
   if (!apiKey) return failure('AUTH_SETUP');
   const args = event.args ?? [];
-  if (!supportsSharedRead(targetEnvironment, event.action ?? '') || !Array.isArray(args))
+  if (!supportsSharedRead(targetEnvironment, event.action ?? '', args) || !Array.isArray(args))
     return failure('INVALID_INPUT');
   const sampleId = event.action === 'getSample' ? args[0] : null;
   if (event.action === 'getSample' && (typeof sampleId !== 'string' || !sampleId))
     return failure('INVALID_INPUT');
   const identity = hash(ctx.openId);
-  const reply = await sharedRpc(
+  const preflight = isCreatePreflight(event.action, args);
+  const requestId = event.action === 'reviewCreate' ? args[1] : event.action === 'uploadSampleSheet' ? args[2] : args[0];
+  if (preflight && (typeof requestId !== 'string' || !/^[A-Za-z0-9-]{16,96}$/.test(requestId)))
+    return failure('INVALID_INPUT');
+  const reply = preflight ? await sharedRpc(
+    'senche_mp_preflight_v1',
+    { workspace, identity_hash: identity, access_hash: hash(ctx.accessToken), request_id: requestId },
+    apiKey, request,
+  ) : await sharedRpc(
     'senche_mp_read_v1',
     { workspace, identity_hash: identity, access_hash: hash(ctx.accessToken), sample_id_filter: sampleId },
     apiKey,
@@ -142,8 +158,25 @@ export async function sharedWarehouseRead<T>(
   const parsed = snapshot.safeParse(reply.body);
   if (!parsed.success || parsed.data.identity !== identity) return failure('UNAVAILABLE');
   try {
-    return await render(materialize(parsed.data, sampleId));
+    const doc = materialize(parsed.data, sampleId);
+    if (preflight) {
+      const result = z.object({ requestReceipts: fields }).parse(reply.body);
+      const receiptKey = doc.principal.userId + ':' + requestId;
+      if (Object.keys(result.requestReceipts).some(key => key !== receiptKey)) return failure('UNAVAILABLE');
+      const payload = JSON.parse(doc.payload);
+      payload.createRequests = result.requestReceipts;
+      doc.payload = JSON.stringify(payload);
+    }
+    return await render(doc);
   } catch {
     return failure('UNAVAILABLE');
   }
+}
+
+export function materializeWebSnapshot(body: unknown) {
+  return materialize(snapshot.parse(body), null, 'web');
+}
+
+export function materializeMpSnapshot(body: unknown) {
+  return materialize(snapshot.parse(body), null);
 }
