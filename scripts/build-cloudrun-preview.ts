@@ -39,6 +39,7 @@ for (const dir of ['actions', 'audit', 'db', 'projection']) {
   cpSync(join(source, 'postgres', dir), join(output, 'postgres', dir), { recursive: true });
 }
 for (const name of ['membership.js','warehouse.js']) cpSync(join(source,name),join(output,name));
+cpSync(join(source,'warehouse'),join(output,'warehouse'),{recursive:true});
 mkdirSync(join(output,'export'));
 cpSync(join(source,'export/index.ts'),join(output,'export/index.ts'));
 cpSync(join(root,'tools/node_modules/re2js',JSON.parse(readFileSync(join(root,'tools/node_modules/re2js/package.json'),'utf8')).main),join(output,'export/re2.cjs'));

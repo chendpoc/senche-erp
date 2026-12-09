@@ -156,6 +156,7 @@ execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.workflow-package.json'), '--outDir', packageDir,
 ], { stdio: 'inherit' });
 renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/storage'), join(packageDir, 'storage'));
+renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/warehouse'), join(packageDir, 'warehouse'));
 const postgresDir = join(packageDir, 'postgres');
 const postgresBuild = mkdtempSync(join(packageDir, '.postgres-'));
 try {

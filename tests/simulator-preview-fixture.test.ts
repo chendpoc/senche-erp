@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire, stripTypeScriptTypes } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -13,21 +14,16 @@ const runtime = globalThis as unknown as { wx?: {
 } };
 
 test('local simulator fixture opens the sample and records a single approval across re-entry', async (t) => {
-  const project = mkdtempSync(join(tmpdir(), 'senche-preview-fixture-'));
-  const root = join(import.meta.dirname, '..');
+  const workspace = mkdtempSync(join(tmpdir(), 'senche-preview-fixture-'));
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  const builder = join(import.meta.dirname, '../scripts/prepare-simulator-preview.ts');
+  const project = execFileSync(process.execPath, [builder, workspace], { encoding: 'utf8' }).trim();
   const services = join(project, 'services');
-  const warehouse = join(project, 'cloudfunctions/sencheWarehouse');
-  mkdirSync(services, { recursive: true });
-  mkdirSync(warehouse, { recursive: true });
-  cpSync(join(root, 'services/mock-api.js'), join(services, 'mock-api.js'));
-  cpSync(join(root, 'cloudfunctions/sencheWarehouse/warehouse.js'), join(warehouse, 'warehouse.js'));
-  const source = readFileSync(join(root, 'scripts/simulator-preview/warehouse-api.cts'), 'utf8');
-  writeFileSync(join(services, 'warehouse-api.js'), stripTypeScriptTypes(source));
   const storage = new Map<string, unknown>();
   const oldWx = runtime.wx;
   runtime.wx = { getStorageSync: (key) => storage.get(key) ?? '', setStorageSync: (key, value) => storage.set(key, value),
     removeStorageSync: (key) => storage.delete(key) };
-  t.after(() => { runtime.wx = oldWx; rmSync(project, { recursive: true, force: true }); });
+  t.after(() => { runtime.wx = oldWx; });
 
   const apiPath = join(services, 'warehouse-api.js');
   const api = require(apiPath);

@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packageWorkspaceModules } from './package-workspace.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = 'scripts/simulator-preview/warehouse-api.cts';
 const warehouse = 'cloudfunctions/sencheWarehouse/warehouse.js';
+const warehouseModules = 'cloudfunctions/sencheWarehouse/warehouse';
 const nativeRoot = 'apps/miniprogram/';
 const included = ['app.json', 'app.d.ts', 'app.wxss', 'sitemap.json', 'theme.json', 'assets', 'behaviors', 'components',
   'miniprogram_npm', 'pages', 'services', 'styles', 'utils', 'vendor', 'demos'];
@@ -14,18 +16,29 @@ const replaced = new Set(['services/cloudbase.js', 'services/warehouse-api.js'])
 const source = (path: string) => join(root, path);
 
 if (!existsSync(source(fixture))) throw new Error('缺少本地审核预览数据。');
-const workspace = join(root, 'build', 'simulator-preview');
+const workspace = process.argv[2] || join(root, 'build', 'simulator-preview');
 mkdirSync(workspace, { recursive: true });
 const output = mkdtempSync(join(workspace, 'session-'));
-const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...included.map((file) => nativeRoot + file), warehouse, 'services/mock-api.js'],
+const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...included.map((file) => nativeRoot + file), warehouse, warehouseModules, 'services/mock-api.js'],
   { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
 for (const path of new Set(files)) {
-  const runtimePath = path.startsWith(nativeRoot) ? path.slice(nativeRoot.length) : path;
+  const copiedPath = path.startsWith(nativeRoot) ? path.slice(nativeRoot.length) : path;
+  const warehouseSource = path === warehouse || path.startsWith(warehouseModules + '/');
+  const runtimePath = warehouseSource && path.endsWith('.ts') ? copiedPath.slice(0, -3) + '.js' : copiedPath;
   if (replaced.has(runtimePath) || !existsSync(source(path)) || !lstatSync(source(path)).isFile()) continue;
   const target = join(output, runtimePath);
   mkdirSync(dirname(target), { recursive: true });
-  copyFileSync(source(path), target);
+  if (!warehouseSource) {
+    copyFileSync(source(path), target);
+  } else {
+    const input = readFileSync(source(path), 'utf8');
+    const javascript = path.endsWith('.ts') ? stripTypeScriptTypes(input) : input;
+    const statuses = relative(dirname(target), join(output, 'miniprogram_npm/@senche/constants/sample-status.js')).split(sep).join('/');
+    const bundled = javascript.replaceAll("require('@senche/constants')", `require('${statuses}')`);
+    writeFileSync(target, bundled.replace(/(require\(\s*['"]\.{1,2}\/[^'"]+?)\.ts(['"]\s*\))/g, '$1.js$2'));
+  }
 }
+packageWorkspaceModules(root, join(output, 'node_modules'));
 const previewService = stripTypeScriptTypes(readFileSync(source(fixture), 'utf8'));
 writeFileSync(join(output, 'services', 'warehouse-api.js'), previewService);
 writeFileSync(join(output, 'app.js'), `App({
