@@ -169,6 +169,7 @@ try {
 }
 copyFileSync(join(functionSourceDir, 'postgres', 'package.json'), join(postgresDir, 'package.json'));
 cpSync(join(functionSourceDir, 'postgres', 'sql'), join(postgresDir, 'sql'), { recursive: true });
+renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/actions'), join(packageDir, 'actions'));
 for (const file of ['onsite-platform.js', 'onsite-release.js', 'onsite-runtime.js']) {
   cpSync(join(packageDir, 'cloudfunctions/sencheWarehouse', file), join(packageDir, file));
 }

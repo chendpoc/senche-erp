@@ -2,8 +2,9 @@
   "extends": "./tsconfig.tracking-package.json",
   "compilerOptions": {
     "target": "ES2022",
+    "allowJs": true,
     "rootDir": "..",
     "outDir": "../build/tracking-function"
   },
-  "include": ["../cloudfunctions/sencheWarehouse/workflow/**/*.ts", "../cloudfunctions/sencheWarehouse/storage/**/*.ts", "../cloudfunctions/sencheWarehouse/onsite-*.ts"]
+  "include": ["../cloudfunctions/sencheWarehouse/workflow/**/*.ts", "../cloudfunctions/sencheWarehouse/storage/**/*.ts", "../cloudfunctions/sencheWarehouse/onsite-*.ts", "../cloudfunctions/sencheWarehouse/actions/**/*.ts"]
 }
