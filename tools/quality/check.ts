@@ -8,6 +8,8 @@ import { ESLint } from 'eslint';
 import config from './eslint.config.ts';
 import { addedJavaScript, bootstrapScope, isQualitySource, sources, type ReadSource, type Scope } from './scope.ts';
 import { miniArtifacts } from './mini-artifacts.ts';
+import { readTreeSources } from './git-blobs.ts';
+import { inspectArchitecture } from './architecture.ts';
 import { lintGroup, scriptGroups } from './script-groups.ts';
 import { checkTemplate } from './wxml.ts';
 
@@ -127,23 +129,42 @@ async function check() {
   }
   const index = pathIndex(physicalFiles);
   const files = new Set(index.keys());
+  const contents = tree ? readTreeSources(gitRoot, tree, physicalFiles) : new Map<string, string>();
   const read: ReadSource = (file) => {
     const physical = index.get(file) ?? file;
-    return tree ? readBlob(tree, physical) : readFileSync(join(root, physical), 'utf8');
+    let content = contents.get(physical);
+    if (content === undefined) {
+      content = tree ? readBlob(tree, physical) : readFileSync(join(root, physical), 'utf8');
+      contents.set(physical, content);
+    }
+    return content;
   };
   const current = sources(files, read, JSON.parse(read(scopePath)) as Scope);
   const { templates, scripts } = current;
   const baseline: Baseline = report ? {} : JSON.parse(read(baselinePath)) as Baseline;
   const baseIndex = pathIndex(report ? new Set<string>() : treePaths(base));
   const baseFiles = new Set(baseIndex.keys());
-  const readBase: ReadSource = (file) => readBlob(base, baseIndex.get(file) ?? file);
+  const scopeFiles = (paths: Iterable<string>) => new Set([...paths].filter(file => /\.(?:json|wxml)$/.test(file)));
+  const baseScope = readTreeSources(gitRoot, base, scopeFiles(baseIndex.values()));
+  const readBase: ReadSource = (file) => {
+    const physical = baseIndex.get(file) ?? file;
+    return baseScope.get(physical) ?? readBlob(base, physical);
+  };
   const previous = baseFiles.has(baselinePath) ? JSON.parse(readBase(baselinePath)) as Baseline : null;
   const problems: string[] = [];
   if (!report) {
+    // Architecture boundaries also apply to TypeScript demo entry points outside the WXML lint scope.
+    const architectureFiles = [...physicalFiles].filter(file =>
+      /\.[cm]?[jt]sx?$/.test(file) &&
+      !/(?:^|\/)(?:miniprogram_npm|node_modules|vendor|dist|build|coverage|archive)\//.test(file));
+    problems.push(...inspectArchitecture(physicalFiles, architectureFiles, file => read(qualityPath(file))));
     // A pre-adoption target must not inherit exclusions from the change being checked.
-    const previousScope = baseFiles.has(scopePath)
-      ? JSON.parse(readBase(scopePath)) as Scope
-      : bootstrapScope(treePaths(initialSource), (file) => readBlob(initialSource, file));
+    function originalScope() {
+      const original = treePaths(initialSource);
+      const data = readTreeSources(gitRoot, initialSource, scopeFiles(original));
+      return bootstrapScope(original, file => data.get(file) ?? readBlob(initialSource, file));
+    }
+    const previousScope = baseFiles.has(scopePath) ? JSON.parse(readBase(scopePath)) as Scope : originalScope();
     const generated: string[] = [];
     if (physicalFiles.has('scripts/sync-mini-packages.ts')) {
       for (const [file, expected] of miniArtifacts(source => read(qualityPath(source)))) {
