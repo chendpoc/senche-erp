@@ -76,6 +76,10 @@ test(
       });
       const card = await run('qrcode.resolve', { code: 'P-A', mode: 'presentation' });
       assert.equal(card.available, true);
+      assert.deepEqual(Object.keys(card.sample).sort(), [
+        'id', 'code', 'name', 'status', 'stage_code', 'progress', 'parameters',
+        'pricing_complete', 'buyer_quoted_price', 'pricing_guidance_price', 'final_price',
+      ].sort());
       assert.ok(!JSON.stringify(card).includes('private'));
       await assert.rejects(run('qrcode.resolve', { code: 'P-A', mode: 'presentation' }, 'clerk'), {
         status: 403,

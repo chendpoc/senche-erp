@@ -110,12 +110,13 @@ async function task(operation: () => Promise<void>) {
   }
 }
 async function refresh() {
+  const permissions = SencheWeb.permissionCode;
   try {
     state = await sampleApi.getSnapshot<Snapshot>([{ exportOptions: true }]);
   } catch (error) {
     if ((error as {status?:number}).status!==403) throw error;
     const profile=await auth.webProfile<Pick<Snapshot,'user'|'workspace'|'permissions'>>();
-    if (profile.permissions?.includes('sample:list:view')) throw error;
+    if (profile.permissions?.includes(permissions.sampleListView)) throw error;
     state={...profile,samples:[],types:[],shelves:[],categoryNodes:[],revision:0};
   }
   el('login').hidden = true;
@@ -123,15 +124,15 @@ async function refresh() {
   el('logout').hidden = false;
   const admin = state.user.role === 'admin';
   const can = (code: string) => state!.permissions ? state!.permissions.includes(code) : admin;
-  el('samplesTab').hidden = !can('sample:list:view');
-  el('excelTab').hidden = !['excel:template:download','sample:export:xlsx','sample:import:xlsx','workflow:def:manage'].some(key => state!.permissions?.includes(key));
-  el('insightsTab').hidden = !['sample:presentation:view','stats:exec:view','stats:hr:view'].some(key => state!.permissions?.includes(key));
-  el('storageTab').hidden = !(can('warehouse:category:manage') || can('warehouse:shelf:manage'));
-  el('designTab').hidden = !state.permissions?.includes('workflow:def:manage');
-  el('releaseTab').hidden = !can('workflow:def:manage');
-  el('peopleTab').hidden = !can('mp:allowlist:view');
-  el('rolesTab').hidden = !state.permissions?.includes('sys:role:manage');
-  el('exportsTab').hidden = state.permissions ? !can('sample:export:xlsx') : !state.user.sampleExport;
+  el('samplesTab').hidden = !can(permissions.sampleListView);
+  el('excelTab').hidden = ![permissions.excelTemplateDownload,permissions.sampleExportXlsx,permissions.sampleImportXlsx,permissions.workflowDefManage].some(key => state!.permissions?.includes(key));
+  el('insightsTab').hidden = ![permissions.samplePresentationView,permissions.statsExecView,permissions.statsHrView].some(key => state!.permissions?.includes(key));
+  el('storageTab').hidden = !(can(permissions.warehouseCategoryManage) || can(permissions.warehouseShelfManage));
+  el('designTab').hidden = !state.permissions?.includes(permissions.workflowDefManage);
+  el('releaseTab').hidden = !can(permissions.workflowDefManage);
+  el('peopleTab').hidden = !can(permissions.mpAllowlistView);
+  el('rolesTab').hidden = !state.permissions?.includes(permissions.sysRoleManage);
+  el('exportsTab').hidden = state.permissions ? !can(permissions.sampleExportXlsx) : !state.user.sampleExport;
   el('peopleTab').textContent = '成员与准入';
   el('account').textContent = admin ? state.user.name + ' · 管理员' : state.user.name;
   const nav=Array.from(document.querySelectorAll<HTMLButtonElement>('nav [data-tab]')).filter(b=>!b.hidden);
@@ -142,7 +143,7 @@ async function render() {
   document
     .querySelectorAll<HTMLElement>('[data-tab]')
     .forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
-  if (tab === 'exports' && (state!.permissions ? !state!.permissions.includes('sample:export:xlsx') : !state!.user.sampleExport)) {
+  if (tab === 'exports' && (state!.permissions ? !state!.permissions.includes(SencheWeb.permissionCode.sampleExportXlsx) : !state!.user.sampleExport)) {
     el('workspace').innerHTML = '<h1>导出 Excel</h1><section class="panel"><p>当前管理员尚未获得台账导出权限，请联系仓库负责人为此账号开通。</p></section>';
     return;
   }

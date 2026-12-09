@@ -17,3 +17,7 @@
 ## 8ad8d0f 基线
 
 Node 24.18.0。typecheck 成功，业务回归 508/508。PostgreSQL 主套件 41 项通过，依赖 PG_SHARED_TEST_URL 的共享迁移用例默认跳过；在另一套空白一次性数据库上单独运行对应文件，2/2 通过。脚本 prepare-simulator-preview 复制 services/mock-api.js，开发者工具模拟入口会加载它，因此保留在原位。
+
+## 7fe11de 后续清理
+
+从既有契约断言出发，分别核对列表、详情、扫码与 Excel 对买手字段的授权。保留二维码产品卡的字段白名单、历史 Excel 与当前节点可见域的交集及原有列序。按职责拆分工作流运行时，收敛 Web 权限码与云函数配置读取。使用两套一次性 PostgreSQL 实例执行回归，再检查 TypeScript、双端构建和交付目录的模块解析。

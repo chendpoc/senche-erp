@@ -1,3 +1,4 @@
+const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { sampleStatus, sampleStatusLabels, onsitePhaseLabels, deliveryMode } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const warehouse = require('../../services/warehouse-api');
 const { sampleThumbnail, cameraAttempt, recordResolvedScan, resumableScan, withScanIntent, isAdmissionDenied } = require('../../services/page-utils');
@@ -120,7 +121,6 @@ Page({
   },
 
   onLoad() {
-    this._revision = 0;
     this._scanRevision = 0;
     this._filters = emptyFilters();
   },
@@ -130,7 +130,7 @@ Page({
   },
 
   onHide() {
-    this._revision += 1;
+    cancelPageRead(this);
     this._scanRevision += 1;
     this._scope = null;
     this.setData({ state: 'loading', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
@@ -149,7 +149,7 @@ Page({
   },
 
   onUnload() {
-    this._revision += 1;
+    cancelPageRead(this);
     this._scanRevision += 1;
     this._scope = null;
     this._camera = null;
@@ -164,7 +164,7 @@ Page({
   },
 
   async loadSnapshot() {
-    const revision = ++this._revision;
+    const current = beginPageRead(this);
     this._scanRevision += 1;
     if (this._scanScope) {
       this._filters = { ...this._filters, [this._scanScope.filter]: '' };
@@ -175,7 +175,7 @@ Page({
       typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
     try {
       const snapshot = await warehouse.getSnapshot({ thumbnails: true });
-      if (revision !== this._revision) return;
+      if (!current()) return;
       if (!snapshot?.user?.id) throw Object.assign(new Error('身份缺失'), { code: 'IDENTITY' });
       if (!['admin', 'internalBuyer', 'buyer'].includes(snapshot.user.role)) throw Object.assign(new Error('没有仓库权限'), { code: 'MEMBERSHIP' });
       const identity = JSON.stringify([snapshot.user.id, snapshot.user.role]);
@@ -186,7 +186,7 @@ Page({
       this.renderResults();
       await this.finishCamera();
     } catch (error) {
-      if (revision !== this._revision) return;
+      if (!current()) return;
       this._scope = null;
       this._camera = null;
       if (isAdmissionDenied(error?.code)) {

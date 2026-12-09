@@ -190,6 +190,16 @@ test(
         );
         await tx.query("UPDATE wf_definition SET active_version_id='v2' WHERE id='runtime'");
         const project = await legacyFlowProjection(tx, actor, ['super_admin'], ['s']);
+        const snapshot = project({
+          samples: [{ id: 's', ownerId: 'hidden-buyer' }, { id: 'unmanaged', name: 'Legacy sample' }],
+          logs: [{ sampleId: 's', actor: 'hidden-buyer' }, { sampleId: 'unmanaged' }],
+        }, 'getSnapshot');
+        assert.equal(snapshot.samples[0].id, 's');
+        assert.equal(snapshot.samples[0].workflowManaged, true);
+        assert.deepEqual(snapshot.samples[1], { id: 'unmanaged', name: 'Legacy sample' });
+        assert.deepEqual(snapshot.logs, [{ sampleId: 'unmanaged' }]);
+        assert.doesNotMatch(JSON.stringify(snapshot), /hidden-buyer/);
+        assert.throws(() => project({ sampleId: 's' }, 'resolveCode'), { code: 'QR_POLICY_REQUIRED' });
         assert.ok(
           !JSON.stringify(
             project(

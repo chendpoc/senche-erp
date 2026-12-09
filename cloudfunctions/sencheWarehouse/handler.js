@@ -1,3 +1,4 @@
+const { runtimeEnvironment } = require('./config/env.ts');
 const {
   detailOperation, runWorkflow, sampleOpen, handleCreateReceipt, reviewCreateRequest, ADMIN_URL,
   PHONE_ADMIN_ACTIONS, WORKFLOW_ACTIONS, ONSITE_ACTIONS, ONSITE_MANAGEMENT, webDenied, CREATE_READ,
@@ -16,7 +17,7 @@ function createHandler({ read: defaultRead, commit: defaultCommit, upload, downl
   imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
   tracking = null, http = null, quotaStore = null, exportService = null, exportJournal = null, workflow = null, onsite = null,
   publishOnsite = null, warehousePayloadLimit = SEAL_LIMITS.payloadBytes,
-  report = () => {}, target = actualTarget, env = process.env }) {
+  report = () => {}, target = actualTarget, env = runtimeEnvironment() }) {
   const { workspaceId, createEnv, validStorage, sheetKey, sheetTicket, inImageScope, photoUpload, directPhotoUpload,
     stagePhoto, uploadSheet, uploadImage } = createUploadActions({ imageDirectory, filePrefix, phoneSecret, env, demoRelease, download, upload });
   // 物流查询的判定：鉴权、可见范围、运单与票标识。出站前判定一次，回包前再用最新文档判定一次，

@@ -87,7 +87,7 @@ async function renderAccessList() {
     },
   ]);
   accessRows = result.rows;
-  const manage = accessCan("mp:allowlist:manage");
+  const manage = accessCan(SencheWeb.permissionCode.mpAllowlistManage);
   el("workspace").innerHTML =
     '<h1>小程序登录白名单</h1><form class="filters" id="iam-filter">' +
     input("search", "搜索姓名或手机号", accessSearch) +

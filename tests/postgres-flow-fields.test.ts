@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { projectWorkbookFields } from '../cloudfunctions/sencheWarehouse/postgres/projection/workbook.ts';
 import {
   computeFieldPatches,
   evaluateFieldPermissions,
@@ -144,4 +145,26 @@ test('cross-form measurements and parallel schedule recalculate from authoritati
   assert.throws(() => parseForm({ fields: [f('x', { validation: { pattern: '(?=unsafe)' } })] }), {
     code: 'FIELD_PATTERN_INVALID',
   });
+});
+
+test('historical workbook columns intersect current visibility before exposing values or sample codes', () => {
+  const template = { form, node: { ...node, node_key: 'N1_SUBMIT' } };
+  const currentTask = { form, node };
+  const values = { buyer_contact: 'private', name: 'Cup', tracking: ' ', serial: null };
+  const create = projectWorkbookFields(template, 'batch_create', values, [], 'S1');
+  assert.equal(create.values.buyer_contact, 'private');
+  assert.ok(create.editableKeys.includes('serial'));
+  assert.ok(!create.editableKeys.includes('tracking'));
+  assert.ok(!create.visibleKeys.includes('sample_code'));
+
+  const current = projectWorkbookFields(template, 'batch_update', values, [], 'S1', currentTask);
+  assert.deepEqual(current.visibleKeys, create.visibleKeys.filter(key => key !== 'buyer_contact'));
+  assert.ok(!Object.hasOwn(current.values, 'buyer_contact'));
+  assert.ok(!Object.hasOwn(current.values, 'sample_code'));
+  assert.ok(!current.editableKeys.includes('serial'));
+
+  const supplement = projectWorkbookFields(template, 'batch_supplement', values, [], 'S1');
+  assert.ok(!supplement.editableKeys.includes('name'));
+  assert.ok(!supplement.editableKeys.includes('serial'));
+  assert.equal(supplement.values.sample_code, 'S1');
 });

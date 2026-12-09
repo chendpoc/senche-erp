@@ -1,4 +1,4 @@
-const { withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const warehouse = require('../../services/warehouse-api');
 const { backToList, detail, guardPage, sampleThumbnail, toast } = require('../../services/page-utils');
 
@@ -16,16 +16,16 @@ Page(guardPage({
   goBack: backToList,
   onShow() { return this.refresh(); },
   onHide() {
-    this.token = (this.token || 0) + 1;
+    cancelPageRead(this);
     this.setData({ loading: true, admin: false, shelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null,
       codeVisible: false, edit: '', payload: '' });
   },
   onUnload() { this.gone = true; },
   async refresh() {
-    const token = this.token = (this.token || 0) + 1;
+    const current = beginPageRead(this);
     try {
       const state = await warehouse.getSnapshot();
-      if (this.gone || token !== this.token) return;
+      if (this.gone || !current()) return;
       const admin = withAuthGuard(warehouse, state)('warehouse:shelf:manage', () => state.user.role === 'admin');
       const shelves: Shelf[] = state.shelves;
       if (!admin) this.setData({ menu: null, removing: null, edit: '' });
@@ -43,7 +43,7 @@ Page(guardPage({
       this.setData({ filtered: this.matchRows(rows, this.data.search), admin, shelves: admin ? shelves : [], shelf, rows, tag, codeVisible: Boolean(tag),
         payload: tag ? 'senche://shelf/' + tag.id : '', error, loading: false });
     } catch (error) {
-      if (this.gone || token !== this.token) return;
+      if (this.gone || !current()) return;
       this.setData({ admin: false, shelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null, codeVisible: false, edit: '',
         payload: '', loading: false, error: error.message || '无法读取货架' });
     }

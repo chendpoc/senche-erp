@@ -7,8 +7,8 @@ function storagePage() {
       button(kind + '-rename', '改名', item.id) + button(kind + '-remove', '删除', item.id)))) + '</section>';
   const granted = (code: string) => !state!.permissions || state!.permissions.includes(code);
   el('workspace').innerHTML = '<h1>分类与货架</h1>' +
-    (granted('warehouse:category:manage') ? section('category', '分类', categories()) : '') +
-    (granted('warehouse:shelf:manage') ? section('shelf', '货架', state!.shelves) : '');
+    (granted(SencheWeb.permissionCode.warehouseCategoryManage) ? section('category', '分类', categories()) : '') +
+    (granted(SencheWeb.permissionCode.warehouseShelfManage) ? section('shelf', '货架', state!.shelves) : '');
 }
 async function changeStorage(action: string, id: string) {
   const [kind, operation] = action.split('-');

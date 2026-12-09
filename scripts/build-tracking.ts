@@ -102,6 +102,7 @@ execFileSync(process.execPath, [
 execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.workflow-package.json'), '--outDir', packageDir,
 ], { stdio: 'inherit' });
+cpSync(join(packageDir, 'cloudfunctions/sencheWarehouse/config'), join(packageDir, 'config'), { recursive: true });
 renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/storage'), join(packageDir, 'storage'));
 renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/warehouse'), join(packageDir, 'warehouse'));
 // TypeScript reads the legacy JS boundaries when checking actions; their runtime copies already live at package root.

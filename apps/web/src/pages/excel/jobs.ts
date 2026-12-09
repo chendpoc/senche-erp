@@ -1,7 +1,7 @@
 async function renderExcel() {
   const owner = scopeOf(),
-    manage = excelCan("workflow:def:manage"),
-    canImport = excelCan("sample:import:xlsx");
+    manage = excelCan(SencheWeb.permissionCode.workflowDefManage),
+    canImport = excelCan(SencheWeb.permissionCode.sampleImportXlsx);
   const templates = await SencheWeb.withPagedList(page => excelApi.listTemplates<ExcelPage<ExcelTemplate>>([
     { page, pageSize: 100, includeDisabled: !!manage },
   ]));
@@ -36,7 +36,7 @@ async function renderExcel() {
     );
   el("workspace").innerHTML =
     "<h1>模板与导入</h1>" +
-    (excelCan("excel:template:download") || excelCan("sample:export:xlsx")
+    (excelCan(SencheWeb.permissionCode.excelTemplateDownload) || excelCan(SencheWeb.permissionCode.sampleExportXlsx)
       ? '<section class="panel"><h2>下载受保护模板</h2><form id="xlsx-download"><label>业务模板' +
         select("templateId", available, "请选择") +
         '</label><label hidden id="xlsx-target-label">填报环节<select name="nodeKey"></select></label><label>样品（批量新建可留空，BOM 选一个）<select multiple name="samples">' +
@@ -55,7 +55,7 @@ async function renderExcel() {
         select("templateId", available, "请选择") +
         '</label><label>填写后的工作簿<input name="file" type="file" accept=".xlsx" required></label><button>校验并查看差异</button></form></section>'
       : "") +
-    (attachments.length && canImport && excelCan("sample:record:create")
+    (attachments.length && canImport && excelCan(SencheWeb.permissionCode.sampleRecordCreate)
       ? '<section class="panel"><h2>新样品附件</h2><form id="xlsx-stage"><label>填报字段' +
         select("field", attachments, "请选择") +
         '</label><label>图片或文件（最大 2 MiB）<input type="file" name="file" accept=".png,.jpg,.jpeg,.webp,.pdf,.xlsx,.docx" required></label><button>上传并取得附件标识</button></form><div id="xlsx-file-result" aria-live="polite"></div></section>'

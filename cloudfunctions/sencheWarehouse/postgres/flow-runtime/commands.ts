@@ -1,0 +1,253 @@
+import { assertVersionMatch } from '../db/query.ts';
+import { fieldDiff } from '../audit/index.ts';
+import { randomUUID } from 'node:crypto';
+import type { TransactionContext as Tx } from '../database.ts';
+import { assertSampleAccess, accessibleSampleIds, loadAccess, denied, conflict, type Actor } from '../rbac-access.ts';
+import { computeFieldPatches, evaluateFieldPermissions, fail, projectFields, validateFlowReferences } from '../flow-fields.ts';
+import { standardDefinitionId, standardPricing } from '../flow-preset.ts';
+import { live, operation, permission, parse } from './policy.ts';
+import { ownerTask, context, form, node, selectNode } from './context.ts';
+import { view } from './queries.ts';
+import { outgoing, activate } from './activation.ts';
+
+async function prepare(
+  tx: Tx,
+  actor: Actor,
+  input: unknown,
+  write: boolean,
+  partial = false,
+  excelSupplement = false,
+) {
+  const p = parse(operation, input);
+  await assertSampleAccess(tx, actor, permission[p.actionType], p.sampleId, write ? 'update' : 'share');
+  const c = await context(tx, p.sampleId);
+  if (!c) fail('INSTANCE_MISSING', '流程实例不存在', 404);
+  assertVersionMatch(c.sample.version, p.expectedVersion, conflict);
+  const access = await loadAccess(tx, actor.userId, actor.clientScope);
+  const task = c.tasks.find((t) => t.node_id === p.nodeKey && ownerTask(t, actor, access.roleIds));
+  if (!task) denied();
+  const n = selectNode(c, actor, access.roleIds, p.nodeKey),
+    f = form(c, n);
+  if (p.actionType === 'reject' && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
+  const evaluated = evaluateFieldPermissions(n, f, c.values, p.payload, p.actionType, access.roleIds, {
+    partial,
+    excelSupplement,
+  });
+  await validateFlowReferences(tx, f, p.payload);
+  for (const field of f.fields.filter(
+    (f) =>
+      ['image', 'file'].includes(f.type) && evaluated.field_diffs.some((d) => d.field_key === f.field_key),
+  )) {
+    const raw = p.payload[field.field_key],
+      ids = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    const known = await tx.query(
+      'SELECT file_id FROM wf_field_attachment WHERE sample_id=$1 AND node_key=$2 AND field_key=$3 AND file_id=ANY($4::text[])',
+      [p.sampleId, p.nodeKey, field.field_key, ids],
+    );
+    if (known.rowCount !== new Set(ids).size) fail('FILE_FORBIDDEN', '附件不属于此样品字段', 403);
+  }
+  const computed = computeFieldPatches([...c.forms.values()], evaluated.values);
+  const values = computed.values,
+    extra = { ...evaluated.extraDataPatch, ...computed.extraDataPatch },
+    diffs = [...evaluated.field_diffs, ...computed.field_diffs];
+  if (c.instance.definition_id === standardDefinitionId) {
+    const price = standardPricing(values);
+    if (values.final_price !== price.final_price) {
+      diffs.push({
+        field_key: 'final_price',
+        old_value: values.final_price ?? null,
+        new_value: price.final_price,
+      });
+      extra.final_price = price.final_price;
+      values.final_price = price.final_price;
+    }
+  }
+  const advance =
+    ['submit', 'approve', 'reject'].includes(p.actionType) ||
+    (p.actionType === 'supplement' && n.auto_advance_when_complete && evaluated.complete);
+  const next = !partial && advance ? outgoing(c, n, values, p.actionType === 'reject') : [];
+  return {
+    p,
+    c,
+    n,
+    task,
+    complete: evaluated.complete,
+    values,
+    extra,
+    diffs,
+    columns: {
+      ...evaluated.sampleColumnUpdates,
+      ...computed.sampleColumnUpdates,
+    },
+    next,
+  };
+}
+
+export async function previewFlowAction(tx: Tx, actor: Actor, input: unknown) {
+  const { p, diffs, next } = await prepare(tx, actor, input, false);
+  return {
+    sampleId: p.sampleId,
+    expectedVersion: p.expectedVersion,
+    field_diffs: diffs,
+    nextNodes: next,
+  };
+}
+
+export async function executeFlowAction(
+  tx: Tx,
+  actor: Actor,
+  input: unknown,
+  sourceClient: Actor['clientScope'] | 'excel_import' = actor.clientScope,
+  bom?: 'food' | 'nonfood',
+) {
+  const { p, c, n, task, complete, values, extra, diffs, columns, next } = await prepare(
+    tx,
+    actor,
+    input,
+    true,
+    false,
+    sourceClient === 'excel_import',
+  );
+  if (bom) {
+    if (
+      sourceClient !== 'excel_import' ||
+      c.instance.definition_id !== standardDefinitionId ||
+      values.category_family !== bom
+    )
+      denied();
+    const side =
+      n.node_key === 'N6A_BUYER_DETAIL' ? 'buyer' : n.node_key === 'N6B_PRICING_BOM' ? 'pricing' : denied();
+    const raw = JSON.parse(String(values[side + '_bom_lines'] ?? '{}'));
+    const { recomputeBom } = await import('../excel-layout.ts');
+    const { cells, price, manufacturingQuote } = recomputeBom(bom, side, raw);
+    const quote = side === 'buyer' ? 'buyer_bom_quote' : 'pricing_guidance_price';
+    if (values[quote] !== manufacturingQuote) fail('BOM_PRICE_MISMATCH', '成本计算结果不一致', 409);
+    const field = side + '_bom_totals',
+      summary = {
+        template: bom,
+        calculated_cells: cells,
+        supply_price: price,
+        manufacturing_quote: manufacturingQuote,
+      };
+    const previous = c.sample.extra_data[field] ?? null;
+    const diff = fieldDiff(field, previous, summary);
+    if (diff) {
+      extra[field] = summary;
+      diffs.push(diff);
+    }
+  }
+  const state = c.instance.state;
+  if (next.length) {
+    if (p.actionType === 'reject') {
+      const affected = new Set<string>(),
+        pending = [...next];
+      while (pending.length) {
+        const current = pending.pop()!;
+        if (affected.has(current)) continue;
+        affected.add(current);
+        pending.push(
+          ...c.instance.graph.transitions.filter((e) => !e.rework && e.from === current).map((e) => e.to),
+        );
+      }
+      await tx.query(
+        "UPDATE wf_task SET status='returned',updated_at=now(),version=version+1 WHERE instance_id=$1 AND node_id=ANY($2::text[]) AND status IN " +
+          live,
+        [c.instance.id, [...affected]],
+      );
+      state.activeNodes = state.activeNodes.filter((k) => !affected.has(k));
+      state.completedNodes = state.completedNodes.filter((k) => !affected.has(k));
+    } else {
+      if (!state.completedNodes.includes(n.node_key)) state.completedNodes.push(n.node_key);
+      const parallel = next.some((k) => node(c, k).kind === 'parallel_join');
+      await tx.query('UPDATE wf_task SET status=$2,updated_at=now(),version=version+1 WHERE id=$1', [
+        task.id,
+        parallel ? 'ready' : 'completed',
+      ]);
+      if (!parallel) state.activeNodes = state.activeNodes.filter((k) => k !== n.node_key);
+    }
+    await activate(tx, c, next, values, p.actionType === 'reject');
+  } else if (task.status === 'ready' && !complete) {
+    state.completedNodes = state.completedNodes.filter((key) => key !== n.node_key);
+    await tx.query("UPDATE wf_task SET status='active',updated_at=now(),version=version+1 WHERE id=$1", [task.id]);
+    await activate(tx, c, [], values);
+  } else if (
+    task.status === 'ready' &&
+    c.instance.definition_id === standardDefinitionId &&
+    state.activeNodes.some((k) => k.startsWith('N6'))
+  ) {
+    await activate(tx, c, ['SELECTED_JOIN'], values);
+  }
+  const binds: unknown[] = [
+    p.sampleId,
+    p.expectedVersion,
+    node(c, c.instance.current_node_key).stage_code,
+    JSON.stringify(extra),
+  ];
+  const sets = ['status=$3', 'extra_data=extra_data || $4::jsonb', 'version=version+1', 'updated_at=now()'];
+  for (const [col, value] of Object.entries(columns)) {
+    if (!['name', 'category_id', 'supplier', 'brand', 'delivery_mode'].includes(col))
+      fail('FIELD_READONLY', '字段只读', 403);
+    binds.push(value);
+    sets.push(col + '=$' + binds.length);
+  }
+  if (
+    !(await tx.query('UPDATE biz_sample SET ' + sets.join(',') + ' WHERE id=$1 AND version=$2', binds))
+      .rowCount
+  )
+    conflict();
+  await tx.query(
+    'INSERT INTO wf_form_submission(id,task_id,form_version_id,actor_id,values_json,field_diffs,action_type,comment,source_client,sample_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [
+      randomUUID(),
+      task.id,
+      n.form_version_id ?? null,
+      actor.userId,
+      JSON.stringify(p.payload),
+      JSON.stringify(diffs),
+      p.actionType,
+      p.comment ?? null,
+      sourceClient,
+      p.expectedVersion + 1,
+    ],
+  );
+  // Scope may end with assignment. Return an acknowledgement only if the actor lost read access.
+  const ids = await accessibleSampleIds(tx, actor, 'sample:list:view');
+  if (!ids.includes(p.sampleId))
+    return {
+      sampleId: p.sampleId,
+      expectedVersion: p.expectedVersion + 1,
+      status: 'submitted',
+      fields: [],
+      allowedActions: [],
+      activeNodes: [],
+      history: [],
+    };
+  return view(tx, (await context(tx, p.sampleId))!, actor);
+}
+
+export async function previewFields(tx: Tx, actor: Actor, input: unknown) {
+  const p = parse(
+    operation.omit({ actionType: true }).extend({ actionType: operation.shape.actionType.optional() }),
+    input,
+  );
+  await assertSampleAccess(tx, actor, 'sample:list:view', p.sampleId);
+  const c = await context(tx, p.sampleId);
+  if (!c) denied();
+  const access = await loadAccess(tx, actor.userId, actor.clientScope),
+    n = selectNode(c, actor, access.roleIds, p.nodeKey);
+  const actions = p.actionType
+    ? [p.actionType]
+    : n.allowed_actions.filter((a) => a !== 'reject' && access.permissions.includes(permission[a]));
+  let error: unknown;
+  for (const actionType of actions) {
+    try {
+      const { values } = await prepare(tx, actor, { ...p, actionType }, false, true);
+      return { fields: projectFields(n, form(c, n), values, access.roleIds) };
+    } catch (e) {
+      if (!(e instanceof Error) || !('status' in e) || e.status === 409) throw e;
+      error ??= e;
+    }
+  }
+  if (error) throw error;
+  denied();
+}

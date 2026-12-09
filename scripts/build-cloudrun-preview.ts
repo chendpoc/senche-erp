@@ -30,12 +30,13 @@ for (const file of ['Dockerfile','start.ts','server.ts','admin.ts','bridge-http.
 }
 const source = join(root,'cloudfunctions/sencheWarehouse');
 mkdirSync(join(output,'postgres'));
+cpSync(join(source, 'config'), join(output, 'config'), { recursive: true });
 mkdirSync(join(output,'storage'));
 cpSync(join(source, 'storage/image-format.ts'), join(output, 'storage/image-format.ts'));
-for (const name of ['bridge','shared-mp-auth','shared-web-snapshot','shared-warehouse-read','gateway-fragments','snapshot-codec','flow-runtime','flow-fields','flow-preset','flow-attachment','shared-web-session','shared-web-allowlist','shared-rpc','rbac-access','rbac-store','rbac-import','auth','auth-captcha']) {
+for (const name of ['bridge','shared-mp-auth','shared-web-snapshot','shared-warehouse-read','gateway-fragments','snapshot-codec','flow-runtime','flow-fields','flow-preset','flow-attachment','excel-layout','excel-layout-source','excel-layout-styles','shared-web-session','shared-web-allowlist','shared-rpc','rbac-access','rbac-store','rbac-import','auth','auth-captcha']) {
   cpSync(join(source,'postgres',name+'.ts'), join(output,'postgres',name+'.ts'));
 }
-for (const dir of ['actions', 'audit', 'db', 'projection']) {
+for (const dir of ['actions', 'audit', 'db', 'flow-runtime', 'projection']) {
   cpSync(join(source, 'postgres', dir), join(output, 'postgres', dir), { recursive: true });
 }
 for (const name of ['membership.js','warehouse.js']) cpSync(join(source,name),join(output,name));

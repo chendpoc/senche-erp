@@ -121,7 +121,7 @@ function excelJobPanel(job: ExcelJob) {
     ) +
     (excelJobPage > 1 ? button("xlsx-row-prev", "上一页") : "") +
     (job.hasMore ? button("xlsx-row-next", "下一页") : "") +
-    (job.status === "previewed" && excelCan("sample:import:xlsx")
+    (job.status === "previewed" && excelCan(SencheWeb.permissionCode.sampleImportXlsx)
       ? '<form id="xlsx-commit"><label>提交方式<select name="commitMode"><option value="atomic">全部通过才写入</option><option value="partial">仅写入通过行</option></select></label><button class="primary">确认导入</button></form>'
       : "") +
     "</section>"

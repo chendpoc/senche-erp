@@ -1,3 +1,4 @@
+import { runtimeEnvironment } from '../config/env.ts';
 import pg from 'pg';
 import { z } from 'zod';
 import type { Pool } from 'pg';
@@ -14,7 +15,7 @@ const connection = z.object({
   PG_PASSWORD: z.string().min(1).optional(),
 });
 
-export function createPool(environment: NodeJS.ProcessEnv = process.env): Pool {
+export function createPool(environment: NodeJS.ProcessEnv = runtimeEnvironment()): Pool {
   const parsed = connection.safeParse(environment);
   if (!parsed.success) throw new Error('Invalid PostgreSQL configuration');
   const config = parsed.data;

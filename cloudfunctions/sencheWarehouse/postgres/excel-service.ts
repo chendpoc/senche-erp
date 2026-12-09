@@ -1,3 +1,4 @@
+import { canWriteWorkbookField, isEmptyWorkbookValue, projectWorkbookFields, visibleFieldKeys } from './projection/workbook.ts';
 import { pageWindow, paginate } from './db/query.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -14,7 +15,6 @@ import {
 import {
   computeFieldPatches,
   evaluateFieldPermissions,
-  projectFields,
   readFieldValues,
   fail,
   versionKey,
@@ -81,12 +81,6 @@ function parse<T>(schema: z.ZodType<T>, value: unknown) {
   return r.data;
 }
 const hash = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
-const canWrite = (mode: Template['mode'], permission: string) =>
-  mode === 'batch_create'
-    ? ['editable', 'supplement_only', 'fill_once'].includes(permission)
-    : mode === 'batch_update'
-      ? permission === 'editable'
-      : ['supplement_only', 'editable'].includes(permission);
 const grant = (mode: Template['mode']) =>
   mode === 'batch_create'
     ? 'sample:record:create'
@@ -197,7 +191,7 @@ async function manage(tx: Tx, actor: Actor, action: string, input: unknown) {
     if (!f && !(c.is_key_column && c.field_key === 'sample_code')) fail('FIELD_UNKNOWN', '模板字段不存在');
     if (
       c.is_editable &&
-      (!f || f.computed || !canWrite(t.mode, node.field_permissions[c.field_key] ?? 'hidden'))
+      (!f || f.computed || !canWriteWorkbookField(t.mode, node.field_permissions[c.field_key] ?? 'hidden'))
     )
       fail('COLUMN_FORBIDDEN', '目标节点不允许编辑此列', 403);
   }
@@ -223,7 +217,6 @@ async function manage(tx: Tx, actor: Actor, action: string, input: unknown) {
   return r.rows[0];
 }
 type Binding = Awaited<ReturnType<typeof schema>>;
-const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length);
 async function dataset(tx: Tx, actor: Actor, t: Template, b: Binding, ids: string[], filePermission: string, history = false) {
   const { roleIds } = await loadAccess(tx, actor.userId, actor.clientScope);
   const creating = t.mode === 'batch_create',
@@ -302,39 +295,15 @@ async function dataset(tx: Tx, actor: Actor, t: Template, b: Binding, ids: strin
         sample_code: sample.code,
       });
     const candidate=t.layout==='structured_form' ? {...current,[bomSide(b)+'_bom_format']:'text'} : current;
-    const fields = projectFields(b.node, b.form, candidate, roleIds),
-      values: Values = {},
-      editableKeys: string[] = [],
-      visibleKeys: string[] = [];
-    const currentNode=history ? b.nodes.get(String(sample.projection_node)) : undefined;
-    const currentForm=currentNode?.form_version_id ? b.formsById.get(currentNode.form_version_id) : undefined;
-    const currentKeys=currentNode && currentForm ? new Set(projectFields(currentNode,currentForm,candidate,roleIds).map(f=>f.field_key)) : null;
-    for (const f of fields) {
-      if(currentKeys && !currentKeys.has(f.field_key)) continue;
-      values[f.field_key] = f.value;
-      visibleKeys.push(f.field_key);
-      if (
-        canWrite(t.mode, f.permission) &&
-        (!(
-          f.permission === 'supplement_only' ||
-          f.permission === 'fill_once' ||
-          t.mode === 'batch_supplement'
-        ) ||
-          empty(f.value))
-      )
-        editableKeys.push(f.field_key);
-    }
-    if (t.mode !== 'batch_create' && (!currentKeys || currentKeys.has('sample_code'))) {
-      values.sample_code = sample.code;
-      visibleKeys.push('sample_code');
-    }
+    const node = history ? b.nodes.get(String(sample.projection_node)) : undefined;
+    const form = node?.form_version_id ? b.formsById.get(node.form_version_id) : undefined;
+    const projected = projectWorkbookFields(b, t.mode, candidate, roleIds, sample.code,
+      node && form ? { node, form } : undefined);
     rows.set(String(sample.id), {
       sampleId: sample.id as string | null,
       sampleCode: sample.code as string | null,
       expectedVersion: sample.version as number | null,
-      values,
-      editableKeys,
-      visibleKeys,
+      ...projected,
     });
     valuesById.set(String(sample.id), current);
   }
@@ -367,7 +336,7 @@ function workbook(t: Template, b: Binding, data: Data, actor: Actor, files: Exce
             field_key: f.field_key,
             header_label: f.label,
             is_key_column: f.field_key === 'sample_code',
-            is_editable: canWrite(t.mode, b.node.field_permissions[f.field_key] ?? 'hidden'),
+            is_editable: canWriteWorkbookField(t.mode, b.node.field_permissions[f.field_key] ?? 'hidden'),
             is_required: !!f.validation?.required,
           }));
   const columns = initial.map((c) => {
@@ -601,9 +570,9 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
       const staged = new Set<string>();
       for (const [k, v] of Object.entries(row.payload)) {
         const field = b.form.fields.find((f) => f.field_key === k)!;
-        if (field.reference && !empty(v) && !data.references.get(field.reference)?.has(String(v)))
+        if (field.reference && !isEmptyWorkbookValue(v) && !data.references.get(field.reference)?.has(String(v)))
           fail('REFERENCE_INVALID', '引用无效');
-        if (['image', 'file'].includes(field.type) && !empty(v))
+        if (['image', 'file'].includes(field.type) && !isEmptyWorkbookValue(v))
           for (const file of Array.isArray(v) ? v : [v]) {
             if (!row.sampleId) {
               if (claimed.has(String(file)) || staged.has(String(file)))
@@ -622,7 +591,7 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
       row.field_diffs = visibleDiffs([
         ...evaluated.field_diffs,
         ...computeFieldPatches(b.forms, evaluated.values).field_diffs,
-      ], new Set(projectFields(b.node,b.form,evaluated.values,data.roleIds).map(f=>f.field_key)));
+      ], visibleFieldKeys(b, evaluated.values, data.roleIds));
     } catch (e) {
       if (!row.errors.length) row.errors.push(String((e as { code?: string }).code ?? 'ROW_INVALID'));
       row.payload = {};

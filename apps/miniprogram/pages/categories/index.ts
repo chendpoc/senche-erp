@@ -1,4 +1,4 @@
-const { withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const api = require('../../services/warehouse-api');
 const { backToList, catalogOptions, guardPage, toast } = require('../../services/page-utils');
 
@@ -19,16 +19,16 @@ Page(guardPage({
   goBack: backToList,
   onShow() { return this.refresh(); },
   onHide() {
-    this.revision = (this.revision || 0) + 1;
+    cancelPageRead(this);
     this.nodes = [];
     this.setData({ loading: true, allowed: false, menu: null, removing: null, edit: '', current: null, tree: [], children: [], trail: [] });
   },
   onUnload() { this.gone = true; },
   async refresh() {
-    const revision = this.revision = (this.revision || 0) + 1;
+    const current = beginPageRead(this);
     try {
       const state = await api.getSnapshot();
-      if (this.gone || revision !== this.revision) return;
+      if (this.gone || !current()) return;
       const allowed = this.data.picking || withAuthGuard(api, state)('warehouse:category:manage', () => state.user.role === 'admin');
       this.nodes = allowed ? catalogOptions(state) : [];
       if (!allowed) this.setData({ menu: null, removing: null, edit: '' });
@@ -36,7 +36,7 @@ Page(guardPage({
       this.enter(this.initialId || this.data.activeId);
       this.initialId = '';
     } catch (error) {
-      if (this.gone || revision !== this.revision) return;
+      if (this.gone || !current()) return;
       this.nodes = [];
       this.setData({ menu: null, removing: null, edit: '', tree: [], allowed: false, loading: false, error: error.message || '无法读取分类' });
     }

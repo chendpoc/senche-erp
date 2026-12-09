@@ -1,3 +1,4 @@
+import { runtimeEnvironment } from '../config/env.ts';
 import { createHash } from 'node:crypto';
 
 export const APP_ID = 'wx0d1335302a36aa18';
@@ -5,7 +6,7 @@ const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
 const DEFAULT_COLLECTION = 'senche_warehouse';
 const DEFAULT_DOCUMENT = 'main';
 export const DEFAULT_IMAGE_DIRECTORY = 'senche-warehouse/';
-export function configuredTarget(env = process.env) {
+export function configuredTarget(env = runtimeEnvironment()) {
   return {
     functionName: env.SENCHE_WAREHOUSE_FUNCTION || DEFAULT_FUNCTION_NAME,
     collection: env.SENCHE_WAREHOUSE_COLLECTION || DEFAULT_COLLECTION,

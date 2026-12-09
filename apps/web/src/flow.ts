@@ -6,10 +6,10 @@ async function insights(
   const owner = scopeOf();
   const can = (key: string) => state?.permissions?.includes(key);
   let html = "<h1>业务看板</h1>";
-  if (can("sample:presentation:view"))
+  if (can(SencheWeb.permissionCode.samplePresentationView))
     html +=
       '<section class="panel"><h2>产品会投屏</h2><form id="meeting-card"><label>样品码<input required name="code"></label><button>查看产品卡</button></form><div id="meetingResult"></div></section>';
-  if (can("stats:hr:view")) {
+  if (can(SencheWeb.permissionCode.statsHrView)) {
     const result = await flowApi.statsHrMonthlyInbound<{ rows: FlowRecord[] }>([
       { month },
     ]);
@@ -25,7 +25,7 @@ async function insights(
       ) +
       "</section>";
   }
-  if (can("stats:exec:view")) {
+  if (can(SencheWeb.permissionCode.statsExecView)) {
     const result = await flowApi.statsExecDashboard<Record<string, FlowRecord[]>>([{}],
     );
     const sections = [
