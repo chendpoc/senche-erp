@@ -9,7 +9,7 @@ npm --prefix tools run hooks:install
 npm --prefix tools run check
 ```
 
-`hooks:install` 把本机保护安装到此仓库 Git 公共目录下的 `hooks/`，供各工作树使用。发现自定义 `core.hooksPath`（含旧安装的 `.githooks`）或同名 hook 时会保留原配置并提示维护者串接。使用自定义 hooks 的维护者可将 `node --experimental-strip-types scripts/root-release-hooks.mts invalidate` 串接到既有 post-checkout、post-merge、post-commit 和 post-rewrite；需要兼容回退到早期提交时，存放一份该脚本到本机稳定路径再调用。如果仍使用以前的 `hooks:install`，也可以先核对各工作树及全局 hooks 均没有自定义内容，再自行运行 `git config --local --unset core.hooksPath` 并重新安装。安装到默认目录后，pre-commit 和 pre-push 分别调用工作树已追踪的 `.githooks/pre-commit`、`.githooks/pre-push`。pre-commit 用暂存树的工具、锁文件、配置和源码执行 ESLint 等质量检查，依赖安装在临时目录，复用 npm 缓存；部分暂存时，用 `git diff --cached` 核对本次提交的内容。pre-push 归档精确 HEAD，在隔离目录初始化独立 Git 元数据、安装锁定依赖并运行类型检查和完整业务回归，不把未提交文件带入结果，也不创建 worktree。普通 `check` 读取本地工作树。Actions 在目标为 `main` 的 PR、发布分支或版本标签上检查对应的提交树。基线选择与发布验收见[贡献指南](../CONTRIBUTING.md)。
+`hooks:install` 把本机保护安装到此仓库 Git 公共目录下的 `hooks/`，供各工作树使用。发现自定义 `core.hooksPath`（含旧安装的 `.githooks`）或同名 hook 时会保留原配置并提示维护者串接。使用自定义 hooks 的维护者可将 `node --experimental-strip-types scripts/root-release-hooks.mts invalidate` 串接到既有 post-checkout、post-merge、post-commit 和 post-rewrite；需要兼容回退到早期提交时，存放一份该脚本到本机稳定路径再调用。如果仍使用以前的 `hooks:install`，也可以先核对各工作树及全局 hooks 均没有自定义内容，再自行运行 `git config --local --unset core.hooksPath` 并重新安装。安装到默认目录后，pre-commit 调用工作树已追踪的 `.githooks/pre-commit`，用暂存树的工具、锁文件、配置和源码执行 ESLint 等质量检查，依赖安装在临时目录，复用 npm 缓存；部分暂存时，用 `git diff --cached` 核对本次提交的内容。feature 分支 push 不运行完整本地安装、类型检查或业务回归，这些完整检查统一留给目标为 `main` 的 PR CI。普通 `check` 读取本地工作树。Actions 在目标为 `main` 的 PR、发布分支或版本标签上检查对应的提交树。基线选择与发布验收见[贡献指南](../CONTRIBUTING.md)。
 
 ```sh
 npm --prefix tools run typecheck
