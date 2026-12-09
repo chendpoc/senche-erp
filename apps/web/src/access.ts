@@ -24,9 +24,7 @@ let roleRows: RoleRow[] = [];
 let captchaChallenge = "";
 
 async function requestCaptcha() {
-  const result = await api<{ challengeId: string; image: string }>(
-    "auth.captcha",
-  );
+  const result = await auth.captcha<{ challengeId: string; image: string }>();
   if (!result.image.startsWith("data:image/png;base64,"))
     throw new Error("验证码加载失败");
   captchaChallenge = result.challengeId;
@@ -40,10 +38,10 @@ document
     if ((event.target as HTMLDetailsElement).open) void task(requestCaptcha);
   });
 
-async function choicesFor(action: string): Promise<Choice[]> {
+async function roleChoices(): Promise<Choice[]> {
   const list: Choice[] = [];
   for (let page = 1; ; page++) {
-    const result = await api<AccessPage<Choice>>(action, [
+    const result = await access.rbacRolesList<AccessPage<Choice>>([
       { page, pageSize: 100 },
     ]);
     list.push(...result.rows);
@@ -85,7 +83,7 @@ function accessCan(code: string) {
 }
 
 async function renderAccessList() {
-  const result = await api<AccessPage<AccessRow>>("allowlist.list", [
+  const result = await access.allowlistList<AccessPage<AccessRow>>([
     {
       page: accessPage,
       pageSize: 25,
@@ -136,13 +134,13 @@ async function renderAccessList() {
     '</section><section id="iam-edit-panel"></section>';
 }
 async function accessEditor(row?: AccessRow, importing = false) {
-  const { roles, departments } = await api<{
+  const { roles, departments } = await access.allowlistOptions<{
     roles: Choice[];
     departments: Choice[];
-  }>("allowlist.options");
+  }>();
   const formId = importing ? "iam-batch" : "iam-save";
   const expiry = row?.expires_at
-    ? new Date(row.expires_at).toISOString().slice(0, 10)
+    ? SencheWeb.formatUtcDate(new Date(row.expires_at))
     : "";
   el("iam-edit-panel").innerHTML =
     '<form id="' +
@@ -174,7 +172,7 @@ async function accessEditor(row?: AccessRow, importing = false) {
     '<button class="primary">保存</button></form>';
 }
 async function renderRoleManager() {
-  const roles = (await choicesFor("rbac.roles.list")) as RoleRow[];
+  const roles = (await roleChoices()) as RoleRow[];
   roleRows = roles;
   el("workspace").innerHTML =
     '<h1>角色权限</h1><section class="panel">' +
@@ -192,9 +190,9 @@ async function renderRoleManager() {
     '</section><section id="iam-edit-panel"></section>';
 }
 async function roleEditor(row?: RoleRow) {
-  const { menus, departments, shelves, canSetScope } = await api<{
+  const { menus, departments, shelves, canSetScope } = await access.rbacRolesOptions<{
     menus: Choice[]; departments: Choice[]; shelves: Choice[]; canSetScope: boolean;
-  }>("rbac.roles.options", [row ? { roleId: row.id } : {}]);
+  }>([row ? { roleId: row.id } : {}]);
   const scopes = [
     { id: "ALL", name: "全部" },
     { id: "DEPT_AND_CHILD", name: "本部门及下级" },
@@ -232,7 +230,7 @@ async function accessAction(action: string, id: string) {
   if (action === "iam-rebind") {
     const phone = prompt("输入新的中国大陆手机号，原会话将失效");
     if (!phone) return;
-    await api("allowlist.rebindPhone", [{ id, version: row.version, phone }]);
+    await access.allowlistRebindPhone([{ id, version: row.version, phone }]);
   } else {
     const unbind = action === "iam-unbind";
     if (
@@ -244,7 +242,7 @@ async function accessAction(action: string, id: string) {
       )
     )
       return;
-    await api(unbind ? "allowlist.unbindWechat" : "allowlist.revoke", [
+    await (unbind ? access.allowlistUnbindWechat : access.allowlistRevoke)([
       { id, version: row.version },
     ]);
   }
@@ -260,7 +258,7 @@ async function submitAccessForm(form: HTMLFormElement) {
   }
   if (form.id === "iam-role") {
     const row = roleRows.find((r) => r.id === form.dataset.id);
-    await api(row ? "rbac.roles.update" : "rbac.roles.create", [
+    await (row ? access.rbacRolesUpdate : access.rbacRolesCreate)([
       {
         id: row?.id || values.id,
         ...(row ? { version: row.version } : {}),
@@ -293,11 +291,11 @@ async function submitAccessForm(form: HTMLFormElement) {
               String.fromCharCode(v),
             ).join(""),
           );
-    const result = await api<{
+    const result = await access.allowlistBatchImport<{
       added: number;
       duplicates: number;
       errors: { row: number; message: string }[];
-    }>("allowlist.batchImport", [{ ...defaults, format, content }]);
+    }>([{ ...defaults, format, content }]);
     await renderAccessList();
     el("iam-edit-panel").innerHTML =
       "<h2>导入结果</h2><p>新增 " +
@@ -312,7 +310,7 @@ async function submitAccessForm(form: HTMLFormElement) {
     return;
   }
   const row = accessRows.find((r) => r.id === form.dataset.id);
-  await api(row ? "allowlist.update" : "allowlist.create", [
+  await (row ? access.allowlistUpdate : access.allowlistCreate)([
     {
       ...defaults,
       name: values.name.trim() || null,

@@ -1,3 +1,4 @@
+import { pageWindow, paginate } from './db/query.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from './database.ts';
@@ -809,9 +810,9 @@ export async function dispatchExcel(tx: Tx, actor: Actor, action: string, input:
        SELECT f FROM wf_definition_version v CROSS JOIN LATERAL jsonb_array_elements(v.snapshot->'nodes') n JOIN wf_form_version fv ON fv.id=n->>'form_version_id' CROSS JOIN LATERAL jsonb_array_elements(fv.snapshot->'fields') f
        WHERE v.id=t.workflow_version_id AND n->>'node_key'=t.target_node_key AND f->>'field_key'=c->>'field_key' LIMIT 1) fields ON true) AS columns_json
      FROM biz_excel_template t WHERE workflow_version_id IS NOT NULL AND deleted_at IS NULL AND (enabled OR $1) ORDER BY template_code LIMIT $2 OFFSET $3`,
-      [p.includeDisabled, p.pageSize + 1, (p.page - 1) * p.pageSize],
+      [p.includeDisabled, ...pageWindow(p.page, p.pageSize)],
     );
-    return { ...p, rows: q.rows.slice(0, p.pageSize), hasMore: q.rows.length > p.pageSize };
+    return { ...p, ...paginate(q.rows, p.pageSize) };
   }
   if (['excel.saveTemplate', 'excel.toggleTemplate'].includes(action))
     return manage(tx, actor, action, input);
@@ -822,9 +823,9 @@ export async function dispatchExcel(tx: Tx, actor: Actor, action: string, input:
     if (action === 'excel.listJobs') {
       const q = await tx.query(
         'SELECT id,id AS "jobId",template_id,status,summary,created_at FROM biz_excel_import_job WHERE actor_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC,id LIMIT $2 OFFSET $3',
-        [actor.userId, p.pageSize + 1, (p.page - 1) * p.pageSize],
+        [actor.userId, ...pageWindow(p.page, p.pageSize)],
       );
-      return { ...p, rows: q.rows.slice(0, p.pageSize), hasMore: q.rows.length > p.pageSize };
+      return { ...p, ...paginate(q.rows, p.pageSize) };
     }
     const job = (
       await tx.query(

@@ -1,3 +1,4 @@
+import { createTestActor } from './helpers/postgres.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -51,7 +52,7 @@ test(
           },
           url: async (id: string) => id,
         };
-      const actor = { userId: 'system-bootstrap', clientScope: 'web' as const };
+      const actor = createTestActor();
       const call = (action: string, input: unknown, user = actor) =>
         transaction(pool, (tx) =>
           dispatchExcel(tx, user, 'excel.' + action, input, storage),

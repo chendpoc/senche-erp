@@ -69,10 +69,23 @@ importers:
         version: 5.9.3
 
   apps/web:
+    dependencies:
+      '@senche/constants':
+        specifier: workspace:*
+        version: link:../../packages/constants
+      '@senche/request':
+        specifier: workspace:*
+        version: link:../../packages/request
+      '@senche/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
     devDependencies:
       '@senche/types':
         specifier: workspace:*
         version: link:../../packages/types
+      rolldown:
+        specifier: 1.3.4
+        version: 1.3.4
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -203,6 +216,12 @@ importers:
   packages/constants: {}
 
   packages/utils: {}
+
+  packages/request:
+    dependencies:
+      '@senche/types':
+        specifier: workspace:*
+        version: link:../types
 
   packages/types: {}
 

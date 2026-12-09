@@ -1,3 +1,4 @@
+import { createTestActor } from './helpers/postgres.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -24,7 +25,7 @@ test(
     await control.query('CREATE DATABASE ' + db);
     uri.pathname = '/' + db;
     const pool = createPool({ DATABASE_URL: uri.href });
-    const admin: Actor = { userId: 'system-bootstrap', clientScope: 'web' };
+    const admin: Actor = createTestActor();
     const buyer: Actor = { userId: 'alice', clientScope: 'miniprogram' };
     const secret = 'fixture-only'.repeat(4);
     const act = (command: string, input: Record<string, unknown>, actor = admin) =>

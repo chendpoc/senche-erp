@@ -59,8 +59,8 @@ let roleOverride = "";
 const scopeOf = () => state?.workspace?.id + "|" + state?.user.id;
 async function readDesigns() {
   const [w, f] = await Promise.all([
-    api<{ rows: Design[] }>("workflow.list", [{}]),
-    api<{ rows: FormDesign[] }>("form.list", [{}]),
+    flowApi.workflowList<{ rows: Design[] }>([{}]),
+    flowApi.formList<{ rows: FormDesign[] }>([{}]),
   ]);
   designs = w.rows;
   formDesigns = f.rows;
@@ -91,18 +91,14 @@ async function renderDesign() {
   const node = d?.draft.nodes.find((n) => n.node_key === selectedNode);
   let fields: FlowField[] = [];
   if (node?.form_version_id) {
-    const result = await api<{ snapshot: { fields: FlowField[] } }>(
-      "form.getVersion",
-      [{ versionId: node.form_version_id }],
+    const result = await flowApi.formGetVersion<{ snapshot: { fields: FlowField[] } }>([{ versionId: node.form_version_id }],
     );
     fields = result.snapshot.fields;
     if (tab !== "design" || scope !== scopeOf()) return;
   }
   const versions = d
     ? (
-        await api<{ rows: { number: number; id: string }[] }>(
-          "workflow.listVersions",
-          [{ definitionId: d.id }],
+        await flowApi.workflowListVersions<{ rows: { number: number; id: string }[] }>([{ definitionId: d.id }],
         )
       ).rows
     : [];
@@ -362,14 +358,14 @@ async function clickDesign(action: string, id: string) {
   if (action === "flow3-delete-edge" && d) {
     const draft = structuredClone(d.draft);
     draft.transitions.splice(Number(id), 1);
-    await api("workflow.saveDraft", [
+    await flowApi.workflowSaveDraft([
       { definitionId: d.id, name: d.name, expectedVersion: d.version, draft },
     ]);
   }
   if (action === "flow3-publish-form" && f)
-    await api("form.publish", [{ formId: f.id, expectedVersion: f.version }]);
+    await flowApi.formPublish([{ formId: f.id, expectedVersion: f.version }]);
   if (action === "flow3-publish" && d)
-    await api("workflow.publish", [
+    await flowApi.workflowPublish([
       { definitionId: d.id, expectedVersion: d.version },
     ]);
   if (
@@ -377,7 +373,7 @@ async function clickDesign(action: string, id: string) {
     d &&
     confirm("归档此流程？在途样品继续使用已绑定版本。")
   )
-    await api("workflow.archive", [
+    await flowApi.workflowArchive([
       { definitionId: d.id, expectedVersion: d.version },
     ]);
   await renderDesign();
@@ -387,7 +383,7 @@ async function submitDesign(form: HTMLFormElement) {
   const d = selected(),
     f = chosenForm();
   if (form.id === "flow3-create-form") {
-    await api("form.saveDraft", [
+    await flowApi.formSaveDraft([
       {
         formId: v.id,
         name: v.name,
@@ -407,7 +403,7 @@ async function submitDesign(form: HTMLFormElement) {
     ]);
     selectedForm = v.id;
   } else if (form.id === "flow3-create-design") {
-    await api("workflow.saveDraft", [
+    await flowApi.workflowSaveDraft([
       {
         definitionId: v.id,
         name: v.name,
@@ -451,7 +447,7 @@ async function submitDesign(form: HTMLFormElement) {
           : {}),
       },
     };
-    await api("form.saveDraft", [
+    await flowApi.formSaveDraft([
       {
         formId: f.id,
         name: f.name,
@@ -466,7 +462,7 @@ async function submitDesign(form: HTMLFormElement) {
       },
     ]);
   } else if (form.id === "flow3-start" && d) {
-    await api("workflow.startInstance", [
+    await flowApi.workflowStartInstance([
       { sampleId: v.sample, definitionId: d.id },
     ]);
     notice("已启动流程");
@@ -527,7 +523,7 @@ async function submitDesign(form: HTMLFormElement) {
         };
       else node.field_permissions = matrix;
     }
-    await api("workflow.saveDraft", [
+    await flowApi.workflowSaveDraft([
       { definitionId: d.id, name: d.name, expectedVersion: d.version, draft },
     ]);
   }
@@ -545,7 +541,7 @@ async function insights(
     html +=
       '<section class="panel"><h2>产品会投屏</h2><form id="meeting-card"><label>样品码<input required name="code"></label><button>查看产品卡</button></form><div id="meetingResult"></div></section>';
   if (can("stats:hr:view")) {
-    const result = await api<{ rows: FlowRecord[] }>("stats.hrMonthlyInbound", [
+    const result = await flowApi.statsHrMonthlyInbound<{ rows: FlowRecord[] }>([
       { month },
     ]);
     html +=
@@ -561,9 +557,7 @@ async function insights(
       "</section>";
   }
   if (can("stats:exec:view")) {
-    const result = await api<Record<string, FlowRecord[]>>(
-      "stats.execDashboard",
-      [{}],
+    const result = await flowApi.statsExecDashboard<Record<string, FlowRecord[]>>([{}],
     );
     const sections = [
       { key: "categories", title: "品类定品情况" },
@@ -613,11 +607,11 @@ async function insights(
 }
 async function productCard(code: string) {
   const owner = scopeOf();
-  const r = await api<{
+  const r = await flowApi.qrcodeResolve<{
     available: boolean;
     message?: string;
     sample?: FlowRecord;
-  }>("qrcode.resolve", [{ code: code.trim(), mode: "presentation" }]);
+  }>([{ code: code.trim(), mode: "presentation" }]);
   if (tab !== "insights" || scopeOf() !== owner) return;
   const sample = r.sample;
   if (!r.available || !sample) {

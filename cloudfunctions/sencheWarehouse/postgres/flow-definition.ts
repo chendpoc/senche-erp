@@ -1,3 +1,4 @@
+import { assertVersionMatch, pageWindow, paginate } from './db/query.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext } from './database.ts';
@@ -251,7 +252,7 @@ async function rootRow(tx: TransactionContext, domain: Domain, id: string, lock 
 }
 function check(root: Root | undefined, expected: number) {
   if (!root) fail('DEFINITION_NOT_FOUND', '定义不存在', 404);
-  if (root!.version !== expected) fail('CONFLICT_VERSION_MISMATCH', '定义已更新，请刷新', 409);
+  assertVersionMatch(root!.version, expected, () => fail('CONFLICT_VERSION_MISMATCH', '定义已更新，请刷新', 409));
   if (root!.state === 'archived') fail('DEFINITION_ARCHIVED', '定义已归档', 409);
 }
 async function validateGraph(tx: TransactionContext, input: unknown) {
@@ -322,7 +323,7 @@ export async function dispatchFlowDefinition(
         " WHERE deleted_at IS NULL AND draft ? '" +
         c.marker +
         "' ORDER BY updated_at DESC,id LIMIT $1 OFFSET $2",
-      [q.pageSize + 1, (q.page - 1) * q.pageSize],
+      [...pageWindow(q.page, q.pageSize)],
     );
     return {
       page: q.page,
@@ -357,9 +358,9 @@ export async function dispatchFlowDefinition(
         "=$1 AND deleted_at IS NULL AND snapshot ? '" +
         c.marker +
         "' ORDER BY number DESC LIMIT $2 OFFSET $3",
-      [id, q.pageSize + 1, (q.page - 1) * q.pageSize],
+      [id, ...pageWindow(q.page, q.pageSize)],
     );
-    return { rows: result.rows.slice(0, q.pageSize), hasMore: result.rows.length > q.pageSize };
+    return paginate(result.rows, q.pageSize);
   }
   if (!['saveDraft', 'publish', 'archive'].includes(op)) fail('ACTION_UNKNOWN', '未知定义操作', 400);
   const expected = parse(revision, values.expectedVersion);

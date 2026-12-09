@@ -4,12 +4,17 @@ import { createRequire } from 'node:module';
 const compiler = createRequire(new URL('../tools/package.json', import.meta.url))('typescript') as typeof import('../tools/node_modules/typescript');
 const root = new URL('../', import.meta.url);
 // Explicit entries keep server modules and local credentials outside the client bundle.
-const entries = ['utils/calendar', 'utils/sample-view'] as const;
+const entries = {
+  'utils/calendar': 'packages/utils/src/calendar.ts',
+  'utils/sample-view': 'packages/utils/src/sample-view.ts',
+  'request/index': 'packages/request/src/index.ts',
+  'mini-request/cloud': 'apps/miniprogram/request/cloud.ts',
+} as const;
 
 export function syncMiniPackages(check: boolean) {
-  for (const entry of entries) {
+  for (const [entry, sourcePath] of Object.entries(entries)) {
     const [name, moduleName] = entry.split('/');
-    const source = readFileSync(new URL('packages/' + name + '/src/' + moduleName + '.ts', root), 'utf8');
+    const source = readFileSync(new URL(sourcePath, root), 'utf8');
     const output = new URL('apps/miniprogram/miniprogram_npm/@senche/' + name + '/', root);
     const compilerOptions = { target: compiler.ScriptTarget.ES2020, module: compiler.ModuleKind.CommonJS };
     const artifacts = {

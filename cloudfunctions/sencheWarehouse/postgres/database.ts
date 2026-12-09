@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { z } from 'zod';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 
 const port = z.coerce.number().int().min(1).max(65535);
 const connection = z.object({
@@ -31,28 +31,5 @@ export function createPool(environment: NodeJS.ProcessEnv = process.env): Pool {
   });
 }
 
-const transactionScope = Symbol('postgres transaction');
-export type TransactionContext = Pick<PoolClient, 'query'> & { readonly [transactionScope]: true };
-
-// Caller owns BEGIN/COMMIT/ROLLBACK when a request spans multiple handler callbacks.
-export function createTransactionContext(client: PoolClient): TransactionContext {
-  return { query: client.query.bind(client), [transactionScope]: true };
-}
-
-export async function transaction<T>(pool: Pool, run: (context: TransactionContext) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  let discard = false;
-  try {
-    await client.query('BEGIN');
-    await client.query('SET LOCAL search_path TO senche, pg_catalog');
-    const result = await run(createTransactionContext(client));
-    const outcome = await client.query('COMMIT');
-    if (outcome.command !== 'COMMIT') throw new Error('PostgreSQL transaction rolled back');
-    return result;
-  } catch (error) {
-    try { await client.query('ROLLBACK'); } catch { discard = true; }
-    throw error;
-  } finally {
-    client.release(discard);
-  }
-}
+export { createTransactionContext, withTransaction, withTransaction as transaction } from './db/transaction.ts';
+export type { TransactionContext } from './db/transaction.ts';

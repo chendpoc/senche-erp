@@ -1,9 +1,9 @@
+import { withIsolatedPg } from './helpers/postgres.ts';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import { provisionGatewayAdmin, createGateway } from '../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
 import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
@@ -26,13 +26,7 @@ test(
     skip: !process.env.PG_TEST_URL,
   },
   async () => {
-    const url = new URL(process.env.PG_TEST_URL!);
-    const db = 'senche_create_' + randomBytes(8).toString('hex');
-    const control = createPool({ DATABASE_URL: url.href });
-    await control.query('CREATE DATABASE ' + db);
-    url.pathname = '/' + db;
-    const pool = createPool({ DATABASE_URL: url.href });
-    try {
+    await withIsolatedPg(async (pool) => {
       await migrate(pool);
       for (const role of ['anon', 'authenticated', 'service_role']) {
         if (!(await pool.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [role])).rowCount)
@@ -281,10 +275,6 @@ test(
       assert.equal(revoked.code, 'UNAUTHORIZED');
       assert.equal((await pool.query('SELECT count(*)::int AS n FROM senche.biz_sample')).rows[0].n, 2);
       assert.equal((await call('sealCreateRequest', [requestId, scope])).code, 'UNAUTHORIZED');
-    } finally {
-      await pool.end();
-      await control.query('DROP DATABASE ' + db);
-      await control.end();
-    }
+    });
   },
 );

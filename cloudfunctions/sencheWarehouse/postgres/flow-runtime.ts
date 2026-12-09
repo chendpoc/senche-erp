@@ -1,3 +1,4 @@
+import { assertVersionMatch, pageWindow } from './db/query.ts';
 import { uploadFormAttachment } from './flow-attachment.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -466,7 +467,7 @@ async function prepare(
   await assertSampleAccess(tx, actor, permission[p.actionType], p.sampleId, write ? 'update' : 'share');
   const c = await context(tx, p.sampleId);
   if (!c) fail('INSTANCE_MISSING', '流程实例不存在', 404);
-  if (c.sample.version !== p.expectedVersion) conflict();
+  assertVersionMatch(c.sample.version, p.expectedVersion, conflict);
   const access = await loadAccess(tx, actor.userId, actor.clientScope);
   const task = c.tasks.find((t) => t.node_id === p.nodeKey && ownerTask(t, actor, access.roleIds));
   if (!task) denied();
@@ -798,8 +799,7 @@ async function listTasks(tx: Tx, actor: Actor, input: unknown) {
       await actionIds(permission.supplement),
       await actionIds(permission.update),
       p.bucket ?? null,
-      p.pageSize + 1,
-      (p.page - 1) * p.pageSize,
+      ...pageWindow(p.page, p.pageSize),
     ],
   );
   return {

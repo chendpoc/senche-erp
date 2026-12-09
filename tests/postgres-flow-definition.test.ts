@@ -1,3 +1,4 @@
+import { createTestActor } from './helpers/postgres.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -106,7 +107,7 @@ test(
     await control.query('CREATE DATABASE ' + database);
     url.pathname = '/' + database;
     const pool = createPool({ DATABASE_URL: url.href }),
-      actor = { userId: 'system-bootstrap', clientScope: 'web' as const };
+      actor = createTestActor();
     const call = (name: string, input: unknown) =>
       transaction(pool, (tx) => dispatchFlowDefinition(tx, actor, name, input)) as Promise<{id:string;version:number;number:number;state:string;snapshot:unknown;rows:unknown[]}>;
     try {

@@ -78,42 +78,12 @@ function retainFirstCloudFailure(diagnostic) {
   }
 }
 
-async function invoke(action, args, beforeSend) {
-  const status = cloudbase.initialize();
-  if (status.state !== 'initialized') throw new Error(status.message);
-  let response;
-  beforeSend?.();
-  try {
-    const data = { action, args };
-    if (session && !action.startsWith('auth.')) data.access_token = session.access_token;
-    if (config.sourceSha) data.sourceSha = config.sourceSha;
-    response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data });
-  } catch (error) {
-    const diagnostic = describeFailure(action, error, 'sdk');
-    retainFirstCloudFailure(diagnostic);
-    const message = diagnostic.kind === 'function-not-found'
-      ? '仓库云函数尚未部署，请联系管理员'
-      : '无法连接云仓库，请检查网络后重试';
-    throw Object.assign(new Error(message), { diagnostic });
-  }
-  const result = response?.result;
-  if (!result || !result.ok) {
-    const rejected = result?.ok === false;
-    const error = new Error((result && result.message) || '云仓库返回异常');
-    error.code = result && result.code;
-    error.status = result?.status;
-    // 限流回包带冷却秒数：页面按它提示还要等多久，不自己估算
-    if (Number.isFinite(result?.retryAfterSeconds)) error.retryAfterSeconds = result.retryAfterSeconds;
-    error.diagnostic = describeFailure(action, {
-      code: error.code, requestId: response?.requestID || response?.requestId,
-    }, rejected ? 'business' : 'protocol');
-    if (!rejected || ['TARGET', 'SIGNING', 'SETUP', 'UNAVAILABLE'].includes(error.code)) {
-      retainFirstCloudFailure(error.diagnostic);
-    }
-    throw error;
-  }
-  return result.data;
-}
+const { parseApiResponse } = require('../miniprogram_npm/@senche/request/index.js');
+const { createCloudRequest } = require('../miniprogram_npm/@senche/mini-request/cloud.js');
+const invoke = createCloudRequest({
+  config, initialize: () => cloudbase.initialize(), session: () => session,
+  describeFailure, retainFirstCloudFailure,
+}, parseApiResponse);
 
 let demoCheck;
 async function checkDemoRelease() {

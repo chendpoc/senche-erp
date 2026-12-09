@@ -146,7 +146,7 @@ if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE'
 // XLSX 的写入库与有界匹配器只部署在 FaaS，由工具锁文件固定版本。
 const adminDir = join(packageDir, 'admin');
 execFileSync(process.execPath, [tsc, '-p', join(root, 'tools', 'tsconfig.admin-package.json'), '--outDir', adminDir], { stdio: 'inherit' });
-buildWeb(adminDir, tsc);
+await buildWeb(adminDir, tsc);
 const exportDir = join(packageDir, 'export');
 execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.export-package.json'), '--outDir', exportDir,

@@ -1,3 +1,4 @@
+import { pageWindow, paginate } from './db/query.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext } from './database.ts';
@@ -116,9 +117,10 @@ export async function admin(
     const { page, pageSize } = parse(z.strictObject(paging), input);
     const { rows } = await tx.query(
       'SELECT ' + cols + ' FROM ' + table + ' e WHERE e.deleted_at IS NULL ORDER BY e.id LIMIT $1 OFFSET $2',
-      [pageSize + 1, (page - 1) * pageSize],
+      [...pageWindow(page, pageSize)],
     );
-    return { rows: rows.slice(0, pageSize), page, pageSize, hasMore: rows.length > pageSize };
+    const resultPage = paginate(rows, pageSize);
+    return { rows: resultPage.rows, page, pageSize, hasMore: resultPage.hasMore };
   }
   const creating = operation === 'create';
   if (!creating && !['update', 'delete', 'resetPassword'].includes(operation)) invalid();

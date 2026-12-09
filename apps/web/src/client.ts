@@ -211,29 +211,7 @@ function clearDesk() {
   el('desk').hidden = true;
   el('login').hidden = false;
 }
-let renewingWebSession: Promise<void> | undefined;
-async function api<T>(action: string, args: unknown[] = [], rev?: number, retry = true): Promise<T> {
-  const response = await fetch('/mini', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    cache: 'no-store',
-    body: JSON.stringify({ action, args, revision: rev }),
-  });
-  const result: import('@senche/types').ApiResponse<T> = await response.json();
-  if (!result.ok) {
-    if (retry && response.status === 401 && result.code === 'UNAUTHORIZED' &&
-        !action.startsWith('auth.') && !['webLogin','webLogout'].includes(action)) {
-      renewingWebSession ??= api<void>('auth.refresh', [], undefined, false).finally(() => { renewingWebSession = undefined; });
-      await renewingWebSession;
-      return api<T>(action, args, rev, false);
-    }
-    if ((response.status === 401 && action !== 'webLogin') ||
-      (result.code === 'SCOPE' && ['workflow.saveDraft', 'workflow.publish'].includes(action))) clearDesk();
-    throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status, code: result.code });
-  }
-  return result.data;
-}
+const { auth, access, samples: sampleApi, flow: flowApi, excel: excelApi } = SencheWeb.createWebApi(clearDesk);
 async function task(operation: () => Promise<void>) {
   if (busy) return;
   busy = true;
@@ -252,10 +230,10 @@ async function task(operation: () => Promise<void>) {
 }
 async function refresh() {
   try {
-    state = await api<Snapshot>('getSnapshot', [{ exportOptions: true }]);
+    state = await sampleApi.getSnapshot<Snapshot>([{ exportOptions: true }]);
   } catch (error) {
     if ((error as {status?:number}).status!==403) throw error;
-    const profile=await api<Pick<Snapshot,'user'|'workspace'|'permissions'>>('auth.webProfile');
+    const profile=await auth.webProfile<Pick<Snapshot,'user'|'workspace'|'permissions'>>();
     if (profile.permissions?.includes('sample:list:view')) throw error;
     state={...profile,samples:[],types:[],shelves:[],categoryNodes:[],revision:0};
   }
@@ -321,8 +299,7 @@ async function changeStorage(action: string, id: string) {
   const name = operation === 'remove' ? '' : prompt(title + '名称', operation === 'rename' ? item?.name : '')?.trim();
   if (operation === 'remove' ? !confirm('确认删除' + title + '「' + item?.name + '」？') : !name) return;
   try {
-    await api(category ? 'maintainCategory' : 'maintainShelf',
-      [operation === 'add' ? { operation, parentId: id, name } : { operation, id, previousName: item?.name, name }],
+    await (category ? sampleApi.maintainCategory : sampleApi.maintainShelf)([operation === 'add' ? { operation, parentId: id, name } : { operation, id, previousName: item?.name, name }],
       state!.revision);
   } finally {
     if (state) await refresh();
@@ -421,12 +398,10 @@ function editWorkflow(form: HTMLFormElement) {
 async function readDatasetRows(sampleId: string) {
   const target = el('datasetRows');
   target.replaceChildren();
-  const rows = await api<{ datasetId: string; actorId: string; at: string; values: Record<string, unknown> }[]>(
-    'workflow.getDatasetRows', [{ sampleId }]);
+  const rows = await flowApi.workflowGetDatasetRows<{ datasetId: string; actorId: string; at: string; values: Record<string, unknown> }[]>([{ sampleId }]);
   for (const row of rows) {
     const item = document.createElement('p');
-    const values = Object.entries(row.values).map(([key, value]) => key + '：' +
-      (typeof value === 'object' ? JSON.stringify(value) : String(value)));
+    const values = SencheWeb.formatDatasetEntries(row.values);
     item.textContent = [row.datasetId, row.at, row.actorId, ...values].join(' · ');
     target.append(item);
   }
@@ -466,11 +441,11 @@ function releaseStatus() {
 }
 
 async function workflowReleasePage() {
-  const catalog = await api<OnsiteCatalog>('onsite.listReleases').catch(error => {
+  const catalog = await flowApi.onsiteListReleases<OnsiteCatalog>().catch(error => {
     if (error.code === 'ONSITE_SETUP') return undefined;
     throw error;
   });
-  releaseHead = await api<ReleaseHead>('workflow.getDraft').catch(error => {
+  releaseHead = await flowApi.workflowGetDraft<ReleaseHead>().catch(error => {
     if (catalog && error.code === 'WORKFLOW_SETUP') return undefined;
     throw error;
   });
@@ -506,7 +481,7 @@ async function workflowReleasePage() {
         const picker = el<HTMLInputElement>('onsiteFile');
         const file = picker.files?.[0];
         const definition = await readConfigFile(file);
-        const draft = await api<OnsiteDraft>('onsite.saveDraft', [{ definition }]);
+        const draft = await flowApi.onsiteSaveDraft<OnsiteDraft>([{ definition }]);
         if (picker.files?.[0] === file && picker.isConnected) {
           onsiteDraft = draft;
           onsiteDraftStatus();
@@ -531,7 +506,7 @@ async function workflowReleasePage() {
   };
   el('saveWorkflowDraft').onclick = () => void task(async () => {
     if (!releaseFile || draftBaseRevision === undefined) throw new Error('请先创建流程。');
-    const result = await api<{ revision: number }>('workflow.saveDraft', [{ draft: releaseFile, scope: draftScope, expectedRevision: draftBaseRevision, requestId: crypto.randomUUID() }]);
+    const result = await flowApi.workflowSaveDraft<{ revision: number }>([{ draft: releaseFile, scope: draftScope, expectedRevision: draftBaseRevision, requestId: crypto.randomUUID() }]);
     draftBaseRevision = result.revision;
     notice('流程草稿已保存');
   });
@@ -568,7 +543,7 @@ async function publishOnsiteRelease(form: HTMLFormElement) {
   const { draftId, draftVersionId } = onsiteDraft;
   const fingerprint = JSON.stringify([draftId, draftVersionId, releaseTag]);
   if (onsitePublishAttempt?.fingerprint !== fingerprint) onsitePublishAttempt = { fingerprint, requestId: 'publish-' + crypto.randomUUID() };
-  await api('onsite.publish', [{ draftId, draftVersionId, releaseTag, requestId: onsitePublishAttempt.requestId }]);
+  await flowApi.onsitePublish([{ draftId, draftVersionId, releaseTag, requestId: onsitePublishAttempt.requestId }]);
   onsitePublishAttempt = undefined;
   onsiteDraft = undefined;
   await workflowReleasePage();
@@ -581,7 +556,7 @@ async function activateOnsiteRelease(form: HTMLFormElement) {
   const expectedRevision = Number(form.dataset.revision);
   const fingerprint = JSON.stringify([releaseId, expectedRevision]);
   if (onsiteActivationAttempt?.fingerprint !== fingerprint) onsiteActivationAttempt = { fingerprint, requestId: 'activate-' + crypto.randomUUID() };
-  await api('onsite.activate', [{ releaseId, expectedRevision, requestId: onsiteActivationAttempt.requestId }]);
+  await flowApi.onsiteActivate([{ releaseId, expectedRevision, requestId: onsiteActivationAttempt.requestId }]);
   onsiteActivationAttempt = undefined;
   await workflowReleasePage();
   notice('已更新新建现场批次使用的版本');
@@ -616,7 +591,7 @@ async function publishWorkflow() {
   if (new TextEncoder().encode(fingerprint).length > 60_000) throw new Error('流程和表单合计不能超过 60 KB。');
   const previous = releaseAttempt?.fingerprint === fingerprint ? releaseAttempt : undefined;
   releaseAttempt = previous ?? { fingerprint, requestId: 'publish-' + crypto.randomUUID() };
-  const result = await api<{ revision: number }>('workflow.publish', [{ definition: releaseFile, scope: draftScope, expectedRevision: draftBaseRevision, requestId: releaseAttempt.requestId }]);
+  const result = await flowApi.workflowPublish<{ revision: number }>([{ definition: releaseFile, scope: draftScope, expectedRevision: draftBaseRevision, requestId: releaseAttempt.requestId }]);
   draftBaseRevision = result.revision;
   releaseAttempt = undefined;
   await workflowReleasePage();
@@ -627,7 +602,7 @@ async function startPublishedFlow(form: HTMLFormElement) {
   if (!releaseHead?.publishedVersion) return;
   const { sampleId } = formData(form);
   if (!sampleId) throw new Error('请选择样品。');
-  await api('workflow.start', [{ sampleId, templateVersion: releaseHead.publishedVersion, requestId: 'start-' + crypto.randomUUID() }]);
+  await flowApi.workflowStart([{ sampleId, templateVersion: releaseHead.publishedVersion, requestId: 'start-' + crypto.randomUUID() }]);
   notice('样品已启动，可在小程序办理。');
 }
 
@@ -691,10 +666,10 @@ async function resolvePending() {
   for (const key of Object.keys(localStorage).filter((k) => k.startsWith(prefix))) {
     const previous = key.slice(prefix.length);
     const args = [previous, state!.workspace];
-    let outcome = await api<{ status: string; id?: string }>('getCreateRequestResult', args);
+    let outcome = await sampleApi.getCreateRequestResult<{ status: string; id?: string }>(args);
     if (outcome.status === 'pending') {
       if (!confirm('上次登记结果待核对。是否结束原请求后重新登记？')) return false;
-      outcome = await api('sealCreateRequest', [...args, 'closedBeforeCommit']);
+      outcome = await sampleApi.sealCreateRequest([...args, 'closedBeforeCommit']);
     }
     if (outcome.status === 'pending') throw Error('上次登记尚未确认，请稍后核对');
     localStorage.removeItem(key);
@@ -708,7 +683,7 @@ async function resolvePending() {
 }
 async function openForm(id: string) {
   if (!id && !(await resolvePending())) return;
-  const detail = id ? await api<{ sample: Sample; revision: number }>('getSample', [id]) : null;
+  const detail = id ? await sampleApi.getSample<{ sample: Sample; revision: number }>([id]) : null;
   if (id && (!detail?.sample || detail.sample.deleted)) {
     await refresh();
     throw Error('该样品已归档或不存在');
@@ -770,12 +745,12 @@ async function save() {
   const intent = { intent: fields.typeId ? 'useExisting' : 'createNew', review, scope: state!.workspace };
   const key = pendingPrefix() + requestId;
   if (!editing) localStorage.setItem(key, 'pending');
-  const result = await api<{
+  const result = await sampleApi.saveSample<{
     status?: string;
     reviewToken?: string;
     candidates?: { name: string; spec: string }[];
     id?: string;
-  }>('saveSample', [data, editing?.id || '', requestId, intent], revision);
+  }>([data, editing?.id || '', requestId, intent], revision);
   if (result.status === 'needsReview') {
     localStorage.removeItem(key);
     const names = result.candidates?.map((c) => c.name + ' · ' + c.spec).join('、') || '候选档案已变化';
@@ -792,7 +767,7 @@ async function save() {
   notice('已保存样品');
 }
 async function people() {
-  const [r, numbers] = await Promise.all([api<Roster>('getMembershipAdmin'), api<WhitelistRow[]>('listPhoneAllowlist')]);
+  const [r, numbers] = await Promise.all([access.getMembershipAdmin<Roster>(), access.listPhoneAllowlist<WhitelistRow[]>()]);
   const active = r.invites.filter((i) => !i.revoked && i.expires > Date.now());
   el('workspace').innerHTML =
     '<h1>成员与准入</h1><section class="panel"><h2>手机号白名单</h2><p>成员须使用名单内的手机号完成微信授权。外部买手可查看本人提交的样品，内部买手可查看本仓库其他人提交的样品。</p>' +
@@ -913,7 +888,7 @@ async function previewExport() {
         }
       : { scope: q.scope, sampleId: single };
   const fingerprint = JSON.stringify(q);
-  const result = await api<Preview>('previewSampleExport', [query]);
+  const result = await excelApi.previewSampleExport<Preview>([query]);
   if (JSON.stringify(formData(el<HTMLFormElement>('exportForm'))) !== fingerprint) return;
   preview = result;
   confirmedQuery = query;
@@ -932,7 +907,7 @@ async function previewExport() {
 }
 async function download() {
   if (!preview || !confirmedQuery) return;
-  const f = await api<{ base64: string; fileName: string }>('exportSamplesXlsx', [
+  const f = await excelApi.exportSamplesXlsx<{ base64: string; fileName: string }>([
     confirmedQuery,
     preview.previewToken,
     exportRequest,
@@ -954,7 +929,7 @@ document.addEventListener('submit', (e) => {
   void task(async () => {
     if (form.id === 'passwordAuth') {
       try {
-        await api('auth.passwordLogin', [{ ...formData(form), challengeId: window.sencheAccess.challenge() }]);
+        await auth.passwordLogin([{ ...formData(form), challengeId: window.sencheAccess.challenge() }]);
       } catch (error) {
         form.querySelector<HTMLInputElement>('[name=answer]')!.value = '';
         await window.sencheAccess.requestCaptcha();
@@ -971,7 +946,7 @@ document.addEventListener('submit', (e) => {
     if (form.id.startsWith('iam-')) return window.sencheAccess.submitAccessForm(form);
     if (form.id === 'auth') {
       const { token } = formData(form);
-      await api('webLogin', [token.trim()]);
+      await auth.webLogin([token.trim()]);
       form.reset();
       clearDesk();
       await refresh();
@@ -986,7 +961,7 @@ document.addEventListener('submit', (e) => {
     if (form.id === 'exportForm') await previewExport();
     if (form.id === 'phoneGrant') {
       const { phone, name, role } = formData(form);
-      const entry = await api<WhitelistRow>('grantPhoneAccess', [phone.trim(), name.trim(), role]);
+      const entry = await access.grantPhoneAccess<WhitelistRow>([phone.trim(), name.trim(), role]);
       form.reset();
       await people();
       notice(entry.role === role
@@ -996,7 +971,7 @@ document.addEventListener('submit', (e) => {
     if (form.id === 'enroll') {
       const data = formData(form);
       if (!confirm('确认预录 ' + data.name + ' 为' + roleName(data.role) + '？')) return;
-      await api('addUser', [data]);
+      await access.addUser([data]);
       await people();
       notice('岗位已登记，请核对该成员的手机号准入');
     }
@@ -1012,7 +987,7 @@ document.addEventListener('click', (e) => {
   if (!b.dataset.action && !b.dataset.tab && b.id !== 'logout') return;
   void task(async () => {
     if (b.id === 'logout') {
-      await api('webLogout');
+      await auth.webLogout();
       clearDesk();
       return;
     }
@@ -1043,30 +1018,30 @@ document.addEventListener('click', (e) => {
     if (a === 'download') return download();
     if (a === 'archive') {
       if (!confirm('确认归档这条样品？历史和库存记录将保留。')) return;
-      await api('deleteSample', [id], state!.revision);
+      await sampleApi.deleteSample([id], state!.revision);
       return refresh();
     }
     if (a === 'revokePhone') {
       const masked = b.closest('tr')?.cells[0]?.textContent || '该号码';
       if (!confirm('撤销 ' + masked + ' 的准入？该成员的小程序访问及网页登录凭证将失效。')) return;
-      await api('revokePhoneAccess', [id]);
+      await access.revokePhoneAccess([id]);
     }
     if (a === 'revoke') {
       if (!confirm('撤销该邀请码？')) return;
-      await api('revokeInvite', [id]);
+      await access.revokeInvite([id]);
         }
     if (a === 'approve') {
       if (!confirm('确认核准此申请为' + roleName(role) + '？')) return;
-      await api('reviewMembership', [id, 'approve', role]);
+      await access.reviewMembership([id, 'approve', role]);
     }
     if (a === 'reject') {
       const reason = prompt('请输入拒绝原因');
       if (!reason?.trim()) return;
-      await api('reviewMembership', [id, 'reject', reason.trim()]);
+      await access.reviewMembership([id, 'reject', reason.trim()]);
     }
     if (a === 'enable' || a === 'disable') {
       if (!confirm((a === 'enable' ? '恢复为' + roleName(role) : '停用') + '此成员？')) return;
-      await api('setMemberActive', [id, a === 'enable', role]);
+      await access.setMemberActive([id, a === 'enable', role]);
     }
     await people();
   });

@@ -50,18 +50,7 @@ interface ExcelHistory {
   total: number;
 }
 type ExcelPage<T> = import('@senche/types').PageResult<T>;
-const excelNodeNames: Record<string, string> = {
-  N1_SUBMIT: "买手提报",
-  N2_WAREHOUSE_IN: "收样入库",
-  N3_SAMPLE_AUDIT: "样品初审",
-  N4_PRE_PRICING: "初筛核价",
-  N6A_BUYER_DETAIL: "买手补录与报价",
-  N6B_PRICING_BOM: "指导价核算",
-  N6C_QC_AUDIT: "品控验厂",
-  N6D_DESIGN: "设计打样",
-  N6E_LOGISTICS: "仓配测算",
-  N7_EXEC_OFFICE: "总办排期",
-};
+const webNodeNames = { N1_SUBMIT: "买手提报", N6B_PRICING_BOM: "指导价核算" };
 const excelModes = [
   { id: "batch_create", name: "批量新建" },
   { id: "batch_supplement", name: "补录空项" },
@@ -207,7 +196,7 @@ async function renderExcel() {
   let page = 1,
     templates: ExcelTemplate[] = [];
   for (;;) {
-    const part = await api<ExcelPage<ExcelTemplate>>("excel.listTemplates", [
+    const part = await excelApi.listTemplates<ExcelPage<ExcelTemplate>>([
       { page, pageSize: 100, includeDisabled: !!manage },
     ]);
     templates = templates.concat(part.rows);
@@ -215,7 +204,7 @@ async function renderExcel() {
     page++;
   }
   const history = canImport
-    ? await api<ExcelPage<ExcelHistory>>("excel.listJobs", [
+    ? await excelApi.listJobs<ExcelPage<ExcelHistory>>([
         { page: excelHistoryPage, pageSize: 20 },
       ])
     : null;
@@ -315,16 +304,13 @@ async function renderExcel() {
       downloadForm.querySelector<HTMLSelectElement>("[name=nodeKey]")!;
     picker.onchange = () => {
       const t = available.find((t) => t.id === picker.value);
-      const nodes = t?.fields?.node_keys ?? [];
-      const visible = !!t && t.layout_type === "list_table" && nodes.length > 0;
+      const nodes = SencheWeb.excelTemplateNodes(t, webNodeNames);
+      const visible = nodes.length > 0;
       el("xlsx-target-label").hidden = !visible;
       target.replaceChildren();
       if (visible && t)
         target.innerHTML = options(
-          [t.target_node_key, ...nodes].map((id) => ({
-            id,
-            name: excelNodeNames[id] || id,
-          })),
+          nodes,
           t.target_node_key,
         );
     };
@@ -332,7 +318,7 @@ async function renderExcel() {
 }
 async function loadExcelJob(id: string) {
   const owner = scopeOf(),
-    result = await api<ExcelJob>("excel.getJob", [
+    result = await excelApi.getJob<ExcelJob>([
       { jobId: id, page: excelJobPage, pageSize: 50 },
     ]);
   if (tab === "excel" && scopeOf() === owner) excelJob = result;
@@ -349,7 +335,7 @@ async function excelClick(action: string, id: string) {
     excelEdit = true;
   }
   if (action === "xlsx-toggle" && t)
-    await api("excel.toggleTemplate", [
+    await excelApi.toggleTemplate([
       { id, expectedVersion: t.version, enabled: !t.enabled },
     ]);
   if (action === "xlsx-job") {
@@ -382,7 +368,7 @@ async function excelSubmit(form: HTMLFormElement) {
       form.querySelector<HTMLSelectElement>("[name=samples]")!.selectedOptions,
       (o) => o.value,
     );
-    const f = await api<{ url: string }>("excel.exportTemplate", [
+    const f = await excelApi.exportTemplate<{ url: string }>([
       {
         templateId: v.templateId,
         sampleIds,
@@ -396,9 +382,7 @@ async function excelSubmit(form: HTMLFormElement) {
       form.querySelector<HTMLInputElement>("[name=file]")?.files?.[0];
     if (!v.field || !file) throw new Error("请选择附件字段和文件");
     const [templateId, fieldKey] = JSON.parse(v.field);
-    const result = await api<{ fileId: string; expiresAt: string }>(
-      "excel.stageAttachment",
-      [
+    const result = await excelApi.stageAttachment<{ fileId: string; expiresAt: string }>([
         {
           templateId,
           fieldKey,
@@ -420,14 +404,14 @@ async function excelSubmit(form: HTMLFormElement) {
       form.querySelector<HTMLInputElement>("[name=file]")?.files?.[0];
     if (!file || !v.templateId) throw new Error("请选择模板和已填写的工作簿");
     const contentBase64 = await readExcelInput(file, 4 * 1024 * 1024);
-    const result = await api<ExcelJob>("excel.previewImport", [
+    const result = await excelApi.previewImport<ExcelJob>([
       { templateId: v.templateId, contentBase64 },
     ]);
     if (owner !== scopeOf()) return;
     excelJobPage = 1;
     excelJob={...result,rows:result.rows.slice(0,50),hasMore:result.hasMore || result.total>50};
   } else if (form.id === "xlsx-commit" && excelJob) {
-    const result = await api<ExcelJob>("excel.commitImport", [
+    const result = await excelApi.commitImport<ExcelJob>([
       { jobId: excelJob.jobId, commitMode: v.commitMode },
     ]);
     if (owner !== scopeOf()) return;
@@ -454,7 +438,7 @@ async function excelSubmit(form: HTMLFormElement) {
         };
       },
     );
-    await api("excel.saveTemplate", [
+    await excelApi.saveTemplate([
       {
         ...(excelEditing ? { id: excelEditing.id } : {}),
         expectedVersion: excelEditing?.version || 0,

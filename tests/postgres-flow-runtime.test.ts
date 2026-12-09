@@ -1,7 +1,7 @@
+import { createTestActor, createTestSample, withIsolatedPg } from './helpers/postgres.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import {
   dispatchFlowRuntime,
@@ -17,15 +17,9 @@ test(
   'pinned runtime enforces field permissions, roles, rework, fork/join, attachment scope and concurrent version checks',
   { skip: !process.env.PG_TEST_URL },
   async () => {
-    const url = new URL(process.env.PG_TEST_URL!),
-      name = 'flow_runtime_' + randomBytes(8).toString('hex'),
-      ctl = createPool({ DATABASE_URL: url.href });
-    await ctl.query('CREATE DATABASE ' + name);
-    url.pathname = '/' + name;
-    const db = createPool({ DATABASE_URL: url.href });
-    try {
+    await withIsolatedPg(async (db) => {
       await migrate(db);
-      const actor = { userId: 'system-bootstrap', clientScope: 'web' as const };
+      const actor = createTestActor();
       const form: FormSchema = {
         fields: [
           {
@@ -115,9 +109,7 @@ test(
           [JSON.stringify(graph)],
         );
         await tx.query("UPDATE wf_definition SET active_version_id='v1' WHERE id='runtime'");
-        await tx.query(
-          "INSERT INTO biz_sample(id,code,name,status,owner_id) VALUES ('s','S','example','pending','system-bootstrap')",
-        );
+        await createTestSample(tx, { id: 's', code: 'S', name: 'example', status: 'pending', ownerId: 'system-bootstrap' });
       });
       const call = (action: string, input: unknown) =>
         transaction(db, (tx) => dispatchFlowRuntime(tx, actor, 'workflow.' + action, input));
@@ -259,10 +251,6 @@ test(
       assert.equal(new Set(issued.map((r) => r.qr)).size, 3);
       await Promise.all([assign('fruit1', 'fruit'), assign('fruit1', 'toy')]);
       assert.deepEqual((await numbers()).rows, issued);
-    } finally {
-      await db.end();
-      await ctl.query('DROP DATABASE ' + name );
-      await ctl.end();
-    }
+    });
   },
 );

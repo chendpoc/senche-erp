@@ -1,3 +1,4 @@
+import { createTestSample } from './helpers/postgres.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -39,10 +40,7 @@ test(
       await migrate(pool);
       await transaction(pool, async (tx) => {
         await tx.query("UPDATE sys_user SET status='active' WHERE id=$1", [userId]);
-        await tx.query(
-          "INSERT INTO biz_sample(id,code,name,status,owner_id) VALUES('s','S1','product','N1_SUBMIT',$1)",
-          [userId],
-        );
+        await createTestSample(tx, { id: 's', code: 'S1', name: 'product', status: 'N1_SUBMIT', ownerId: userId });
         await tx.query(
           "INSERT INTO wf_instance(id,sample_id,definition_version_id,status,state,configured_flow,current_node_key) VALUES('i','s','standard-sample-v1/1','active','{}',true,'N1_SUBMIT')",
         );

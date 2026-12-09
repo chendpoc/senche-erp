@@ -1,3 +1,4 @@
+import { createTestSample } from './helpers/postgres.ts';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -59,10 +60,7 @@ test(
         { code: "FILE_INVALID" },
       );
       const form = await transaction(pool, async (tx) => {
-        await tx.query(
-          "INSERT INTO biz_sample(id,code,name,status,owner_id) VALUES('sample','code','样品','N1_SUBMIT',$1)",
-          [actor.userId],
-        );
+        await createTestSample(tx, { id: 'sample', code: 'code', name: '样品', status: 'N1_SUBMIT', ownerId: actor.userId });
         return (
           await tx.query<{ snapshot: FormSchema }>(
             "SELECT snapshot FROM wf_form_version WHERE id=$1",

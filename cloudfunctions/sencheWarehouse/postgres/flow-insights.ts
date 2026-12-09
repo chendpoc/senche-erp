@@ -1,3 +1,4 @@
+import { pageWindow } from './db/query.ts';
 import { z } from 'zod';
 import type { TransactionContext } from './database.ts';
 import {
@@ -122,7 +123,7 @@ export async function dispatchFlowInsight(
     const pool = await tx.query(
       `SELECT sample_id,sample_code,sample_name,category_id,received_at FROM biz_sample_intake_event
  WHERE ($1::text[] IS NULL OR sample_id=ANY($1)) ORDER BY received_at DESC,sample_id LIMIT $2 OFFSET $3`,
-      [ids, pageSize + 1, (page - 1) * pageSize],
+      [ids, ...pageWindow(page, pageSize)],
     );
     return {
       categories: categories.rows,

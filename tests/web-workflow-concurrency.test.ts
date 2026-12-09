@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { compileBrowserScripts } from '../apps/web/build.ts';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createContext, runInContext } from 'node:vm';
 
-const client = stripTypeScriptTypes(readFileSync(new URL('../apps/web/src/client.ts', import.meta.url), 'utf8'));
+const assets = await compileBrowserScripts();
 
 test('returning to the workflow page preserves the editing revision for saves and publishes', async () => {
   const server = { revision: 1, draft: { version: 1, nodes: [], transitions: [], forms: [], layout: {}, title: 'original' } };
@@ -46,7 +45,7 @@ test('returning to the workflow page preserves the editing revision for saves an
       document: { getElementById, createElement: () => new Element(), addEventListener() {}, body: new Element() },
     });
     const run = (script: string) => runInContext(script, browser);
-    run(client);
+    for (const name of ['excel', 'flow', 'access', 'client']) run(assets[name]);
     await tick();
     run('state = { samples: [] }');
     await run('workflowReleasePage()');

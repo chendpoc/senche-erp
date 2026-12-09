@@ -1,3 +1,4 @@
+import { createTestActor } from './helpers/postgres.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
@@ -41,7 +42,7 @@ test(
     await admin.query('CREATE DATABASE ' + name);
     uri.pathname = '/' + name;
     const db = createPool({ DATABASE_URL: uri.href });
-    const actor = { userId: 'system-bootstrap', clientScope: 'web' as const };
+    const actor = createTestActor();
     const query = (sql: string, args: unknown[] = []) => transaction(db, (tx) => tx.query(sql, args));
     const run = (action: string, args: Record<string, unknown>, userId = actor.userId) =>
       transaction(db, (tx) => dispatchFlowInsight(tx, { ...actor, userId }, action, args));

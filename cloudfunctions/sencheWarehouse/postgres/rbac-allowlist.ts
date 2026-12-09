@@ -1,3 +1,4 @@
+import { pageWindow, paginate } from './db/query.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext } from './database.ts';
@@ -135,9 +136,10 @@ export async function allowlist(
       FROM sys_mp_allowlist a WHERE a.deleted_at IS NULL AND ($1::boolean IS NULL OR a.active=$1)
       AND ($2::text IS NULL OR a.phone_hmac=$3 OR strpos(lower(coalesce(a.preset_name,'')),lower($2))>0 OR strpos(a.phone_masked,$2)>0)
       ORDER BY a.created_at DESC,a.id LIMIT $4 OFFSET $5`,
-      [active ?? null, search || null, hash, pageSize + 1, (page - 1) * pageSize],
+      [active ?? null, search || null, hash, ...pageWindow(page, pageSize)],
     );
-    return { rows: rows.slice(0, pageSize), page, pageSize, hasMore: rows.length > pageSize };
+    const resultPage = paginate(rows, pageSize);
+    return { rows: resultPage.rows, page, pageSize, hasMore: resultPage.hasMore };
   }
   if (operation === 'create') {
     const data = parse(z.strictObject({ ...presets, phone }), input);

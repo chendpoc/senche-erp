@@ -1,3 +1,4 @@
+import { pageWindow, paginate } from './db/query.ts';
 import { z } from 'zod';
 import type { TransactionContext } from './database.ts';
 
@@ -102,10 +103,11 @@ function table<S extends Shape>(tx: TransactionContext, name: string, fields: S,
     if (!Object.hasOwn(fields, field) && !['id', 'version', 'created_at', 'updated_at'].includes(field)) invalid();
     const direction = sort?.direction === 'asc' ? 'ASC' : 'DESC';
     const order = field + ' ' + direction + (field === 'id' ? '' : ', id ASC');
-    values.push(pageSize + 1, (page - 1) * pageSize);
+    values.push(...pageWindow(page, pageSize));
     const result = await tx.query<Entity<S>>('SELECT ' + columns + ' FROM ' + name + ' WHERE ' +
       where.join(' AND ') + ' ORDER BY ' + order + ' LIMIT $' + (values.length - 1) + ' OFFSET $' + values.length, values);
-    return { rows: result.rows.slice(0, pageSize), page, pageSize, hasMore: result.rows.length > pageSize };
+    const resultPage = paginate(result.rows, pageSize);
+    return { rows: resultPage.rows, page, pageSize, hasMore: resultPage.hasMore };
   }
 
   async function create(data: CreateInput<S>): Promise<Entity<S>> {
