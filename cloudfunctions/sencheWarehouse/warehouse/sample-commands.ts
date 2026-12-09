@@ -1,4 +1,5 @@
 import type { Sample, SampleInput, WarehouseState, WarehouseType } from './types.ts';
+const { deliveryMode, sampleStatus } = require('@senche/constants');
 const { int, text, clone, now, issueNumber, parcel, NEW_TYPE_VISIBILITY } = require('./core.ts') as import('./core.ts').Core;
 const assert: import('./core.ts').Core['assert'] = require('./core.ts').assert;
 const { current, row, editable, log, mayViewSensitive, canShip, typeSelectable, changeSheet } = require('./access.ts') as import('./access.ts').Access;
@@ -36,11 +37,11 @@ function saveSample(state: WarehouseState, fields: SampleInput, id?: string) {
   const merged = { ...(value || {}), ...data } as Sample;
   assert(text(merged.name) && text(merged.supplier), '请填写样品名称和厂家');
   assert(int(merged.quantity), '数量应为1至10000的整数');
-  const mode = (fields.deliveryMode ?? value?.deliveryMode ?? 'courier') as string;
-  assert(['courier', 'onsite'].includes(mode), '请选择有效的交样方式');
-  assert(!value || mode === (value.deliveryMode || 'courier'), '已建批次不能更换交样方式');
-  if (mode === 'onsite') assert(!text(merged.carrier) && !text(merged.trackingNo), '现场交样无需填写物流');
-  if (value && !['pending', 'onsite'].includes(value.status)) {
+  const mode = (fields.deliveryMode ?? value?.deliveryMode ?? deliveryMode.courier) as string;
+  assert(mode === deliveryMode.courier || mode === deliveryMode.onsite, '请选择有效的交样方式');
+  assert(!value || mode === (value.deliveryMode || deliveryMode.courier), '已建批次不能更换交样方式');
+  if (mode === deliveryMode.onsite) assert(!text(merged.carrier) && !text(merged.trackingNo), '现场交样无需填写物流');
+  if (value && ![sampleStatus.pending, sampleStatus.onsite].includes(value.status)) {
     assert(Number(merged.quantity) === value.quantity && (!fields.typeId || fields.typeId === value.typeId) && merged.carrier === value.carrier && merged.trackingNo === value.trackingNo, '寄出后不能更改数量、类型或包裹');
   }
   if (value?.onsiteWorkflow && Number(merged.quantity) !== value.quantity) {
@@ -63,7 +64,7 @@ function saveSample(state: WarehouseState, fields: SampleInput, id?: string) {
       type = { ...number, name: text(merged.name), spec: text(merged.spec), category: clone(merged.category), categoryId: category.id, ownerId: current(state).id, visibility: NEW_TYPE_VISIBILITY, archived: false, nextUnit: 0 };
       state.types.push(type);
     }
-    value = { ...issueNumber(state, 'sample'), typeId: type.id, submitterId: current(state).id, ownerId: current(state).id, status: mode === 'onsite' ? 'onsite' : 'pending', settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false } as unknown as Sample;
+    value = { ...issueNumber(state, 'sample'), typeId: type.id, submitterId: current(state).id, ownerId: current(state).id, status: mode === deliveryMode.onsite ? sampleStatus.onsite : sampleStatus.pending, settled: false, createdAt: now(), shippedAt: '', receipt: null, deleted: false } as unknown as Sample;
     state.samples.unshift(value);
   } else if (fields.typeId) assert(fields.typeId === value.typeId, '现有寄样记录不能更换类型');
   const previous = id ? { ...value } : null;

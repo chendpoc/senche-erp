@@ -1,3 +1,4 @@
+import { permissionCode } from '@senche/constants';
 import { z } from 'zod';
 import { fail, versionKey, type ActionType } from '../flow-fields.ts';
 
@@ -13,11 +14,11 @@ export const operation = z.object({
 });
 
 export const permission: Record<ActionType, string> = {
-  submit: 'workflow:node:submit',
-  approve: 'workflow:node:approve',
-  reject: 'workflow:node:approve',
-  update: 'sample:record:update',
-  supplement: 'sample:record:supplement',
+  submit: permissionCode.workflowNodeSubmit,
+  approve: permissionCode.workflowNodeApprove,
+  reject: permissionCode.workflowNodeApprove,
+  update: permissionCode.sampleRecordUpdate,
+  supplement: permissionCode.sampleRecordSupplement,
 };
 
 export function parse<T>(schema: z.ZodType<T>, input: unknown): T {

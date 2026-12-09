@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onsitePhaseLabels = exports.sampleStatusLabels = exports.sampleStatus = exports.deliveryMode = void 0;
+exports.onsitePhaseLabels = exports.onsitePhase = exports.sampleStatusLabels = exports.sampleStatus = exports.deliveryMode = void 0;
 exports.deliveryMode = {
     courier: 'courier',
     onsite: 'onsite',
@@ -17,9 +17,15 @@ exports.sampleStatusLabels = {
     transit: '运输中',
     stored: '核收结算',
 };
+exports.onsitePhase = {
+    awaitingReceipt: 'awaitingReceipt',
+    awaitingStock: 'awaitingStock',
+    needsReview: 'needsReview',
+    stocked: 'stocked',
+};
 exports.onsitePhaseLabels = {
-    awaitingReceipt: '待管理员收样',
-    awaitingStock: '已收样，未入库',
-    needsReview: '待核对',
-    stocked: '现场已入库',
+    [exports.onsitePhase.awaitingReceipt]: '待管理员收样',
+    [exports.onsitePhase.awaitingStock]: '已收样，未入库',
+    [exports.onsitePhase.needsReview]: '待核对',
+    [exports.onsitePhase.stocked]: '现场已入库',
 };

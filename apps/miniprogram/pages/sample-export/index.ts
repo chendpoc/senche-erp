@@ -1,13 +1,16 @@
 const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
+const { sampleStatus } = require('../../miniprogram_npm/@senche/constants/sample-status');
+const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
+const { webAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const { withPagedList } = require('../../miniprogram_npm/@senche/request/index.js');
 const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { excelTemplateNodes: nodesForTemplate } = require("../../miniprogram_npm/@senche/utils/sample-view.js");
 const warehouse = require("../../services/warehouse-api");
 const statuses = [
-  { id: "pending", name: "待寄出" },
-  { id: "transit", name: "运输中" },
-  { id: "stored", name: "核收结算" },
-  { id: "onsite", name: "现场提报 · 未入库" },
+  { id: sampleStatus.pending, name: "待寄出" },
+  { id: sampleStatus.transit, name: "运输中" },
+  { id: sampleStatus.stored, name: "核收结算" },
+  { id: sampleStatus.onsite, name: "现场提报 · 未入库" },
 ];
 const fields = [
   { id: "name", name: "样品名称" },
@@ -29,7 +32,7 @@ const blankQuery = () => ({
 });
 const isAllowed = (state) =>
   state?.user?.active === true &&
-  withAuthGuard(warehouse, state)("sample:export:xlsx", state.user.role === "admin" && state.user.sampleExport === true);
+  withAuthGuard(warehouse, state)(permissionCode.sampleExportXlsx, state.user.role === "admin" && state.user.sampleExport === true);
 function scopeKey(scope) {
   const parts = [scope?.id, scope?.memberId, scope?.accountId];
   if (
@@ -180,7 +183,7 @@ Page({
       });
       if (Array.isArray(state.permissions)) {
         const all = await withPagedList(
-          page => warehouse.flowRequest("excel.listTemplates", { page, pageSize: 100 }),
+          page => warehouse.flowRequest(webAction.excel.listTemplates, { page, pageSize: 100 }),
           current,
         );
         if (!current()) return;
@@ -230,7 +233,7 @@ Page({
     return withSubmitLock(this, async () => {
       try {
         const node = this.data.templateNodes[this.data.templateNodeIndex];
-        const file = await warehouse.flowRequest("excel.exportTemplate", {
+        const file = await warehouse.flowRequest(webAction.excel.exportTemplate, {
           templateId: template.id,
           sampleIds,
           ...(node ? { nodeKey: node.id } : {}),
@@ -381,7 +384,7 @@ Page({
         if (!current()) return;
         if (!isAllowed(state) || scopeKey(state.workspace) !== this.account)
           throw Object.assign(new Error("当前成员权限已变化，请重新进入"), {
-            code: "EXPORT_ACCESS",
+            code: errorCode.exportAccess,
           });
         if (
           !/^样品台账_\d{14}\.xlsx$/.test(file.fileName) ||
@@ -410,13 +413,13 @@ Page({
       } catch (error) {
         if (!current()) return;
         const reset = [
-          "EXPORT_STALE",
-          "EXPORT_CONFLICT",
-          "EXPORT_ACCESS",
-          "MEMBERSHIP",
-          "IDENTITY",
+          errorCode.exportStale,
+          errorCode.exportConflict,
+          errorCode.exportAccess,
+          errorCode.membership,
+          errorCode.identity,
         ].includes(error.code);
-        const lostAccess = ["EXPORT_ACCESS", "MEMBERSHIP", "IDENTITY"].includes(
+        const lostAccess = [errorCode.exportAccess, errorCode.membership, errorCode.identity].includes(
           error.code,
         );
         this.setData({

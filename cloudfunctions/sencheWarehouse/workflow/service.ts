@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { createHash } from 'node:crypto';
 import { chooseRoute, collectValues, id, nodeActions, nodeForm, object, parseDefinition, requireThat, runtimeValues, text, validatePublished, WorkflowError } from './definition.ts';
 import type { Definition } from './definition.ts';
@@ -77,13 +78,13 @@ async function commit<T extends Template | Instance>(store: WorkflowStore, key: 
   if (expectedWarehouseRevision === undefined) {
     ok = record ? await store.update(key, record.revision, next) : await store.insert(key, next);
   } else {
-    requireThat(record && store.updateApproval, '审核需要仓库权限与流程的原子校验。', 'WORKFLOW_SETUP');
+    requireThat(record && store.updateApproval, '审核需要仓库权限与流程的原子校验。', errorCode.workflowSetup);
     ok = await store.updateApproval(key, record.revision, next, revision(expectedWarehouseRevision));
   }
   if (!ok) {
     const current = await store.read(key);
     const replay = findReceipt(current, operation.requestId, operation.digest);
-    requireThat(replay, '流程已更新，请刷新后重试。', 'WORKFLOW_CONFLICT');
+    requireThat(replay, '流程已更新，请刷新后重试。', errorCode.workflowConflict);
     return { revision: replay.revision, replayed: true };
   }
   return { revision: next.revision, replayed: false };
@@ -91,7 +92,7 @@ async function commit<T extends Template | Instance>(store: WorkflowStore, key: 
 
 function findReceipt(record: Document | null, requestId: string, fingerprint: string) {
   const replay = record?.receipts.find(item => item.requestId === requestId);
-  requireThat(!replay || replay.digest === fingerprint, '操作编号已被其他内容使用。', 'WORKFLOW_CONFLICT');
+  requireThat(!replay || replay.digest === fingerprint, '操作编号已被其他内容使用。', errorCode.workflowConflict);
   return replay;
 }
 
@@ -182,10 +183,10 @@ function runtimeView(instance: Entry<Instance>, context: Context, visibleNodes?:
 }
 
 function complete(state: Instance, input: Record<string, unknown>, context: Context) {
-  requireThat(state.status === 'active', '该流程已结束。', 'WORKFLOW_CONFLICT');
+  requireThat(state.status === 'active', '该流程已结束。', errorCode.workflowConflict);
   const node = currentNode(state);
-  requireThat(node && id(input.nodeId) === node.id, '当前节点已变化。', 'WORKFLOW_CONFLICT');
-  requireThat(canComplete(node, context, state.sampleId), '当前成员没有此节点的办理权限。', 'WORKFLOW_ACCESS');
+  requireThat(node && id(input.nodeId) === node.id, '当前节点已变化。', errorCode.workflowConflict);
+  requireThat(canComplete(node, context, state.sampleId), '当前成员没有此节点的办理权限。', errorCode.workflowAccess);
   let approverName: string | undefined;
   if (node.kind === 'approval') {
     requireThat(!Object.keys(object(input.values ?? {})).length && input.selectedAction === undefined && (input.formId ?? '') === '',
@@ -199,7 +200,7 @@ function complete(state: Instance, input: Record<string, unknown>, context: Cont
   requireThat(task, '无法办理该并行任务。');
   const siblings = state.definition.nodes.filter(entry => entry.parentId === node.id);
   const previous = state.completed[node.id] ?? [];
-  requireThat(!taskId || !previous.includes(taskId), '任务已办结。', 'WORKFLOW_CONFLICT');
+  requireThat(!taskId || !previous.includes(taskId), '任务已办结。', errorCode.workflowConflict);
   const collected = collectValues(state.definition, task, input.runtime === true ? runtimeValues(state.definition, task, input) : input.values ?? {});
   const done = taskId ? [...previous, taskId] : [];
   const waiting = isGroup && siblings.some(sibling => !done.includes(sibling.id));
@@ -244,13 +245,13 @@ export function createWorkflowService(store: WorkflowStore) {
       const action = api.find(item => item === name.slice('workflow.'.length)) as Operation | undefined;
       requireThat(action, '未知流程操作。');
       const participantAction = action === 'getProgress' || action === 'getRuntime' || action === 'complete';
-      requireThat(participantAction || action === 'getDatasetRows' || context.isAdmin, '当前成员没有流程办理权限。', 'WORKFLOW_ACCESS');
+      requireThat(participantAction || action === 'getDatasetRows' || context.isAdmin, '当前成员没有流程办理权限。', errorCode.workflowAccess);
       const input = object(argument ?? {});
       const isTemplate = action === 'getDraft' || action === 'saveDraft' || action === 'publish';
       const sampleId = isTemplate ? undefined : id(input.sampleId);
       const inSampleScope = !sampleId || context.sampleIds.has(sampleId);
       requireThat(inSampleScope || (sampleId && participantAction && context.approvalSampleIds?.has(sampleId)),
-        '样品不存在、已归档或无访问权限。', 'WORKFLOW_ACCESS');
+        '样品不存在、已归档或无访问权限。', errorCode.workflowAccess);
       const key = keyFor(context, sampleId);
       const record = await store.read(key);
       const template = isTemplate ? currentState<Template>(record) : null;
@@ -258,7 +259,7 @@ export function createWorkflowService(store: WorkflowStore) {
       let visibleNodes: ReadonlySet<string> | undefined;
       if (!inSampleScope || (action === 'complete' && !context.isAdmin)) {
         const approvalNodes = instance ? approvalNodesVisibleTo(instance.state, context) : undefined;
-        requireThat(approvalNodes?.size, '当前成员没有流程办理权限。', 'WORKFLOW_ACCESS');
+        requireThat(approvalNodes?.size, '当前成员没有流程办理权限。', errorCode.workflowAccess);
         if (!inSampleScope) visibleNodes = approvalNodes;
       }
       if (action === 'getDraft') return { ok: true, data: templateView(template) };
@@ -275,7 +276,7 @@ export function createWorkflowService(store: WorkflowStore) {
       const replay = findReceipt(record, requestId, fingerprint);
       if (replay) return { ok: true, data: { revision: replay.revision, replayed: true } };
       const previousRevision = record?.revision ?? 0;
-      requireThat(action === 'start' ? !record : revision(input.expectedRevision) === previousRevision, '流程已更新，请刷新后重试。', 'WORKFLOW_CONFLICT');
+      requireThat(action === 'start' ? !record : revision(input.expectedRevision) === previousRevision, '流程已更新，请刷新后重试。', errorCode.workflowConflict);
       const receipt = { requestId, digest: fingerprint, revision: previousRevision + 1 };
 
       if (action === 'saveDraft') {
@@ -303,7 +304,7 @@ export function createWorkflowService(store: WorkflowStore) {
       if (action === 'start') {
         const published = currentState<Template>(await store.read(keyFor(context)))?.state.published;
         requireThat(published && sampleId, '请先发布流程模板。');
-        requireThat(input.templateVersion === published.version, '流程模板已更新，请刷新后重试。', 'WORKFLOW_CONFLICT');
+        requireThat(input.templateVersion === published.version, '流程模板已更新，请刷新后重试。', errorCode.workflowConflict);
         const start = published.definition.nodes.find(node => node.kind === 'start');
         requireThat(start, '发布模板缺少开始节点。');
         const state: Instance = {

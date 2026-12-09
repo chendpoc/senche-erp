@@ -1,3 +1,5 @@
+const { errorCode } = SencheWeb;
+
 function releaseStatus() {
   renderGraph();
   const file = releaseFile;
@@ -33,11 +35,11 @@ function releaseStatus() {
 
 async function workflowReleasePage() {
   const catalog = await flowApi.onsiteListReleases<OnsiteCatalog>().catch(error => {
-    if (error.code === 'ONSITE_SETUP') return undefined;
+    if (error.code === errorCode.onsiteSetup) return undefined;
     throw error;
   });
   releaseHead = await flowApi.workflowGetDraft<ReleaseHead>().catch(error => {
-    if (catalog && error.code === 'WORKFLOW_SETUP') return undefined;
+    if (catalog && error.code === errorCode.workflowSetup) return undefined;
     throw error;
   });
   if (releaseHead && draftScope && draftScope !== releaseHead.scope) {

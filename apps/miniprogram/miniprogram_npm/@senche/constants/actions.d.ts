@@ -64,6 +64,7 @@ export declare const webAction: {
         readonly workflowArchive: "workflow.archive";
         readonly workflowGetDatasetRows: "workflow.getDatasetRows";
         readonly workflowGetDraft: "workflow.getDraft";
+        readonly workflowHistory: "workflow.history";
         readonly workflowList: "workflow.list";
         readonly workflowListVersions: "workflow.listVersions";
         readonly workflowPublish: "workflow.publish";
@@ -119,6 +120,11 @@ export declare const warehouseAction: {
     readonly checkRelease: "checkRelease";
     readonly workflowGetRuntime: "workflow.getRuntime";
     readonly workflowComplete: "workflow.complete";
+    readonly workflowCurrentNode: "workflow.currentNode";
+    readonly workflowExecuteAction: "workflow.executeAction";
+    readonly workflowListTasks: "workflow.listTasks";
+    readonly workflowPreviewFields: "workflow.previewFields";
+    readonly workflowUploadAttachment: "workflow.uploadAttachment";
     readonly workflowGetProgress: "workflow.getProgress";
     readonly onsiteGetRuntime: "onsite.getRuntime";
     readonly onsiteApply: "onsite.apply";

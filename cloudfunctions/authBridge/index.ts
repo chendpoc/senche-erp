@@ -6,6 +6,8 @@
 // Deployable surface: native node:crypto plus wx-server-sdk, both required
 // lazily inside main so the injectable core stays testable in isolation.
 
+import { environmentKey } from '@senche/constants';
+
 export interface WxNativeContext {
   APPID?: unknown;
   OPENID?: unknown;
@@ -126,8 +128,8 @@ export async function main(event: unknown): Promise<BridgeResult> {
     const cloud = require("wx-server-sdk");
     cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
     return await issueBridgeAssertion(event, {
-      appid: process.env.WX_APP_ID || "",
-      signingKey: process.env.WX_BRIDGE_SIGNING_KEY || "",
+      appid: process.env[environmentKey.wechatAppId] || "",
+      signingKey: process.env[environmentKey.bridgeSigningKey] || "",
       wxContext: cloud.getWXContext(),
       getPhoneNumber: async (code: string) => {
         const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });

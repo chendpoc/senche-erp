@@ -19,8 +19,16 @@ export function miniArtifacts(read: (file: string) => string) {
   const compilerOptions = {
     target: compiler.ScriptTarget.ES2020, module: compiler.ModuleKind.CommonJS, rewriteRelativeImportExtensions: true,
   };
+  const aliases: Record<string, string> = {
+    '@senche/constants/error-codes': '../constants/error-codes',
+    '@senche/constants/permissions': '../constants/permissions',
+    '@senche/constants/actions': '../constants/actions',
+    '@senche/constants/sample-status': '../constants/sample-status',
+    '@senche/request': '../request/index',
+  };
   for (const [entry, path] of Object.entries(entries)) {
-    const source = read(path);
+    const source = Object.entries(aliases).reduce((text, [name, target]) =>
+      text.replaceAll(`'${name}'`, `'${target}'`), read(path));
     const output = 'apps/miniprogram/miniprogram_npm/@senche/' + entry;
     files.set(output + '.js', compiler.transpileModule(source, { compilerOptions }).outputText);
     files.set(output + '.d.ts', compiler.transpileDeclaration(source, { compilerOptions }).outputText);

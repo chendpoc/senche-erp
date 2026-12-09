@@ -18,5 +18,5 @@ interface CloudOptions {
     describeFailure(action: string, error: unknown, origin: string): Diagnostic;
     retainFirstCloudFailure(diagnostic: Diagnostic): void;
 }
-export declare function createCloudRequest({ config, initialize, session, describeFailure, retainFirstCloudFailure, }: CloudOptions, parse: typeof import('@senche/request').parseApiResponse): <T>(action: string, args: unknown[], beforeSend?: () => void) => Promise<T>;
+export declare function createCloudRequest({ config, initialize, session, describeFailure, retainFirstCloudFailure, }: CloudOptions, parse: typeof import('../request/index').parseApiResponse): <T>(action: string, args: unknown[], beforeSend?: () => void) => Promise<T>;
 export {};

@@ -1,4 +1,5 @@
 const { maskPhoneDigits } = require('@senche/utils/phone');
+const { errorCode } = require('@senche/constants');
 const { createHash, createHmac, randomBytes } = require('node:crypto');
 const { assert, log, canTakeDuty } = require('./warehouse');
 
@@ -8,7 +9,7 @@ const writeActions = new Set([
   'createInvite', 'revokeInvite', 'applyMembership', 'reviewMembership',
   'setMemberActive', 'assignMemberDuty', 'loginPhone',
 ]);
-const deniedPhone = () => ({ ok: false, code: 'PHONE_NOT_ALLOWED', message: '此手机号暂不能进入仓库，请联系管理员核对手机号白名单' });
+const deniedPhone = () => ({ ok: false, code: errorCode.phoneNotAllowed, message: '此手机号暂不能进入仓库，请联系管理员核对手机号白名单' });
 
 function phoneNumberFields(number, secret) {
   assert(typeof secret === 'string' && secret.length >= 32, '手机号验证尚未配置');
@@ -34,18 +35,18 @@ async function verifiedPhoneKey({ code, secret, getPhoneNumber }) {
 function phoneAdmission(data, identity, member) {
   const memberId = data.members[identity];
   if ((memberId && !member) || (member && (member.id !== memberId || member.active !== true))) {
-    return { ok: false, code: 'MEMBERSHIP', message: '仓库成员已停用，请联系管理员' };
+    return { ok: false, code: errorCode.membership, message: '仓库成员已停用，请联系管理员' };
   }
   const key = member && data.people?.phones?.[member.id];
   if (!key || typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) {
-    return { ok: false, code: 'PHONE_REQUIRED', message: '请先授权微信手机号登录' };
+    return { ok: false, code: errorCode.phoneRequired, message: '请先授权微信手机号登录' };
   }
   const entry = data.people.phoneAllowlist?.[key];
   if (entry?.active !== true || (entry.memberId && entry.memberId !== member.id)) return deniedPhone();
   const proof = data.people.phoneIdentities?.[member.id];
   if (proof?.identity !== identity || proof.verified !== true ||
       (member.role === 'internalBuyer' && entry.role !== 'internalBuyer')) {
-    return { ok: false, code: 'PHONE_REQUIRED', message: '请先授权微信手机号登录' };
+    return { ok: false, code: errorCode.phoneRequired, message: '请先授权微信手机号登录' };
   }
   return null;
 }

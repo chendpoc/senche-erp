@@ -1,3 +1,4 @@
+import { webAction } from '@senche/constants';
 import { pageWindow } from './db/query.ts';
 import { z } from 'zod';
 import type { TransactionContext } from './database.ts';
@@ -80,7 +81,7 @@ export async function dispatchFlowInsight(
   action: string,
   input: unknown,
 ) {
-  if (action === 'qrcode.resolve') return lookup(tx, actor, input);
+  if (action === webAction.flow.qrcodeResolve) return lookup(tx, actor, input);
   if (action === 'stats.hrMonthlyInbound') {
     const { month } = z
       .strictObject({ month: z.string().regex(/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/) })

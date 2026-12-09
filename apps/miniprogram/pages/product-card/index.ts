@@ -1,4 +1,5 @@
 const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { webAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const warehouse = require("../../services/warehouse-api");
 Page({
   data: {
@@ -15,7 +16,7 @@ Page({
     const currentRead = beginPageRead(this);
     this.setData({ sample: null, parameters: [], loading: true, error: "" });
     try {
-      const result = await warehouse.flowRequest("qrcode.resolve", {
+      const result = await warehouse.flowRequest(webAction.flow.qrcodeResolve, {
         code: this.code,
         mode: "presentation",
       });

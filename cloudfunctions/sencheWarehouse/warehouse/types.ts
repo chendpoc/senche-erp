@@ -1,4 +1,4 @@
-import type { SampleStatus, WarehouseRole } from '@senche/constants';
+import type { DeliveryMode, SampleStatus, WarehouseRole } from '@senche/constants';
 
 export type Role = WarehouseRole;
 export type WarehouseStatus = SampleStatus;
@@ -92,7 +92,7 @@ export interface Sample extends Extra {
   categoryId?: string;
   name: string;
   deleted?: boolean;
-  deliveryMode?: 'courier' | 'onsite';
+  deliveryMode?: DeliveryMode;
   parcelId?: string;
   carrier?: string;
   trackingNo?: string;

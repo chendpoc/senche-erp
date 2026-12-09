@@ -1,4 +1,5 @@
 const { withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const api = require('../../services/warehouse-api');
 const { phoneAuthorizationMessage, cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, resumableScan, withScanIntent, takeRedirectedScan, detailQuery } = require('../../services/page-utils');
 
@@ -111,9 +112,9 @@ Page(guardPage({
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
     const allowed = withAuthGuard(api, state);
     const admin = state.user.role === 'admin';
-    const access = { tasks: allowed('workflow:node:submit', false) || allowed('workflow:node:approve', false), categories: allowed('warehouse:category:manage', admin), shelves: allowed('warehouse:shelf:manage', admin),
-      members: allowed('sys:user:manage', admin), export: allowed('sample:export:xlsx', admin && state.user.sampleExport) || allowed('excel:template:download', false),
-      create: allowed('sample:record:create', true) };
+    const access = { tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
+      members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false),
+      create: allowed(permissionCode.sampleRecordCreate, true) };
     this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
     if (this.data.shelfId) {

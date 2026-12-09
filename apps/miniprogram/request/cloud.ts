@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants/error-codes';
 import type { RequestConfig } from '@senche/request';
 
 interface CloudConfig {
@@ -67,7 +68,7 @@ export function createCloudRequest({
       const diagnostic = describeFailure(action, {
         code: result && result.code, requestId: response?.requestID || response?.requestId,
       }, rejected ? 'business' : 'protocol');
-      if (!rejected || ['TARGET', 'SIGNING', 'SETUP', 'UNAVAILABLE'].includes(result?.code ?? '')) {
+      if (!rejected || [errorCode.target, errorCode.signing, errorCode.setup, errorCode.unavailable].includes(result?.code ?? '')) {
         retainFirstCloudFailure(diagnostic);
       }
       throw Object.assign(new Error((result && result.message) || '云仓库返回异常'), {

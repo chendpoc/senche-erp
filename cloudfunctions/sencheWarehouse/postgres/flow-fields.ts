@@ -1,3 +1,4 @@
+import { flowNodeKind } from '@senche/constants';
 import { assertNever } from '@senche/utils';
 import { nonnegativeNumber as number, sumMeasuredValues } from '@senche/utils/numbers';
 import { isCalendarDate } from '@senche/utils/calendar';
@@ -111,7 +112,15 @@ export type Values = Record<string, unknown>;
 export const nodeObject = z.strictObject({
   node_key: key,
   title: z.string().trim().min(1).max(128),
-  kind: z.enum(['start', 'task', 'approval', 'decision', 'parallel_fork', 'parallel_join', 'end']),
+  kind: z.enum([
+    flowNodeKind.start,
+    flowNodeKind.task,
+    flowNodeKind.approval,
+    flowNodeKind.decision,
+    flowNodeKind.parallelFork,
+    flowNodeKind.parallelJoin,
+    flowNodeKind.end,
+  ]),
   stage_code: key,
   assignee_policy: z.strictObject({
     kind: z.enum(['owner', 'role', 'department_head', 'user', 'category_role']),

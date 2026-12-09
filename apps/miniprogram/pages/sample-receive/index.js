@@ -1,3 +1,4 @@
+const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
 const api = require('../../services/warehouse-api');
 const { toast, backToList, guardPage } = require('../../services/page-utils');
 
@@ -219,7 +220,7 @@ Page(guardPage({
   },
   async recover(error) {
     const code = error && error.code;
-    if (code === 'RECEIPT_CONFLICT') {
+    if (code === errorCode.receiptConflict) {
       // 这里才是「确实发生了同号冲突」：写入锁与「修改未生效」的提示都只由它置位，并跨核实保持
       this.writeLock = 'conflict';
       this.conflictSeen = true;

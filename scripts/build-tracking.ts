@@ -93,12 +93,24 @@ if (modules.length === 0) fail('编译产物为空，检查 tools/tsconfig.track
 
 // XLSX 的写入库与有界匹配器只部署在 FaaS，由工具锁文件固定版本。
 const adminDir = join(packageDir, 'admin');
-execFileSync(process.execPath, [tsc, '-p', join(root, 'tools', 'tsconfig.admin-package.json'), '--outDir', adminDir], { stdio: 'inherit' });
+const adminBuild = mkdtempSync(join(packageDir, '.admin-'));
+try {
+  execFileSync(process.execPath, [tsc, '-p', join(root, 'tools', 'tsconfig.admin-package.json'), '--outDir', adminBuild], { stdio: 'inherit' });
+  cpSync(join(adminBuild, 'cloudfunctions/sencheWarehouse/admin'), adminDir, { recursive: true });
+} finally {
+  rmSync(adminBuild, { recursive: true, force: true });
+}
 await buildWeb(adminDir, tsc);
 const exportDir = join(packageDir, 'export');
-execFileSync(process.execPath, [
-  tsc, '-p', join(root, 'tools', 'tsconfig.export-package.json'), '--outDir', exportDir,
-], { stdio: 'inherit' });
+const exportBuild = mkdtempSync(join(packageDir, '.export-'));
+try {
+  execFileSync(process.execPath, [
+    tsc, '-p', join(root, 'tools', 'tsconfig.export-package.json'), '--outDir', exportBuild,
+  ], { stdio: 'inherit' });
+  cpSync(join(exportBuild, 'cloudfunctions/sencheWarehouse/export'), exportDir, { recursive: true });
+} finally {
+  rmSync(exportBuild, { recursive: true, force: true });
+}
 execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.workflow-package.json'), '--outDir', packageDir,
 ], { stdio: 'inherit' });

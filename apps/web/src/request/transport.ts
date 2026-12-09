@@ -32,7 +32,7 @@ export function createTransport(clearDesk: () => void) {
     });
     const result: import('@senche/types').ApiResponse<T> = await response.json();
     return parseApiResponse<T>(result, async result => {
-      if (retry && response.status === 401 && result.code === 'UNAUTHORIZED' &&
+      if (retry && response.status === 401 && result.code === errorCode.unauthorized &&
           !action.startsWith('auth.') && !loginActions.has(action)) {
         renewingWebSession ??= api<void>(warehouseAction.authRefresh, [], undefined, false).finally(() => { renewingWebSession = undefined; });
         await renewingWebSession;

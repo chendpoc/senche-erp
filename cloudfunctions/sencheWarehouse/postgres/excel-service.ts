@@ -1,3 +1,4 @@
+import { webAction } from '@senche/constants';
 import { isEmptyWorkbookValue, visibleFieldKeys } from './projection/workbook.ts';
 import { pageWindow, paginate } from './db/query.ts';
 import { randomUUID } from 'node:crypto';
@@ -217,7 +218,7 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
 }
 export async function dispatchExcel(tx: Tx, actor: Actor, action: string, input: unknown, files: ExcelFiles) {
   if (action === 'excel.stageAttachment') return stageExcelFile(tx, actor, input, files.upload);
-  if (action === 'excel.listTemplates') {
+  if (action === webAction.excel.listTemplates) {
     const p = parse(z.object({ ...pageShape, includeDisabled: z.boolean().default(false) }), input);
     const access = await loadAccess(tx, actor.userId, actor.clientScope);
     if (
@@ -284,7 +285,7 @@ export async function dispatchExcel(tx: Tx, actor: Actor, action: string, input:
     };
   }
   if (files.secret.length < 32) fail('EXCEL_SETUP', '工作簿签名密钥未配置', 409);
-  if (action === 'excel.exportTemplate') return exportTemplate(tx, actor, input, files);
+  if (action === webAction.excel.exportTemplate) return exportTemplate(tx, actor, input, files);
   if (action === 'excel.previewImport') return preview(tx, actor, input, files);
   fail('ACTION_UNKNOWN', '未知的 Excel 操作', 400);
 }

@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { createHash, createHmac } from 'node:crypto';
 import { AuthError } from '@senche/warehouse/postgres/auth';
 import type { TransactionContext } from '@senche/warehouse/postgres/database';
@@ -61,7 +62,7 @@ export async function idempotentWrite<T>(tx: TransactionContext, scope: ReceiptS
 }
 
 export async function consumeBridgeJti(tx: TransactionContext, jti: string, iat: number, exp: number) {
-  const unauthorized = () => new AuthError('UNAUTHORIZED','微信凭证无效或已使用',401);
+  const unauthorized = () => new AuthError(errorCode.unauthorized,'微信凭证无效或已使用',401);
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(jti) ||
       !Number.isSafeInteger(iat) || !Number.isSafeInteger(exp) || exp !== iat + 60) throw unauthorized();
   // Serialize the choice of receipt table with installing a gateway migration.

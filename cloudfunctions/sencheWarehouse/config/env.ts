@@ -9,7 +9,7 @@ export const cloudSettings = {
   get phoneSecret() { return process.env[environmentKey.phoneBindingSecret]; },
   get storagePrefix() { return process.env.SENCHE_STORAGE_PREFIX; },
   get warehouseSigningKey() { return process.env.SENCHE_WAREHOUSE_SIGNING_KEY; },
-  get adminUrl() { return process.env.SENCHE_ADMIN_URL; },
+  get adminUrl() { return process.env[environmentKey.adminUrl]; },
   get onsiteActivation() { return process.env.SENCHE_ONSITE_ACTIVATION === '1'; },
   get cloudRunWebLogin() { return process.env.SENCHE_CLOUDRUN_WEB_LOGIN === '1'; },
   get cloudRunAuthBridge() { return process.env.SENCHE_CLOUDRUN_AUTH_BRIDGE === '1'; },

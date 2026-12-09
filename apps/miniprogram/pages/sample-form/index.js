@@ -1,7 +1,8 @@
+const { deliveryMode, sampleStatus } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const { catalogOptions } = require('../../services/page-utils');
-const defaults = () => ({ deliveryMode: 'courier', typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
+const defaults = () => ({ deliveryMode: deliveryMode.courier, typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', carrier: '顺丰速运', trackingNo: '', images: [] });
 const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, isAdmissionDenied } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
@@ -49,7 +50,7 @@ const UNLOADED_REPLY = '本页已退出，回包不再落地';
 const UNLOADED_STOP = '本页已退出，本次操作不再继续';
 const hasSampleId = (id) => typeof id === 'string' && id.length > 0;
 // 保存成功的批次本体须有已知业务状态：与只读核实的 pending 区分，其余状态一律不算落地
-const SAVED_STATUSES = ['pending', 'transit', 'stored', 'onsite'];
+const SAVED_STATUSES = [sampleStatus.pending, sampleStatus.transit, sampleStatus.stored, sampleStatus.onsite];
 // 回包终态按动作限定形状：committed 必须带可用样品编号，needsReview 只能由保存类回包给出
 // kind 区分三类回包：save（正式保存、冻结重放）其余状态是寄样本体；read（核实、封存）只认三种状态；
 // preflight（预核）只有明确的「无候选」回包才算通过，未知状态不得被当成通过

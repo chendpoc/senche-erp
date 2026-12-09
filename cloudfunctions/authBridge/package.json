@@ -5,6 +5,7 @@
   "type": "module",
   "main": "index.js",
   "dependencies": {
+    "@senche/constants": "workspace:*",
     "wx-server-sdk": "5.0.1-beta.1"
   }
 }

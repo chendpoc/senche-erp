@@ -193,15 +193,15 @@ export async function handleBusinessRequest<T>(
         action,
       ) ||
       (['workflow.publish', 'workflow.saveDraft'].includes(action) && Boolean(obj(args[0]).definitionId));
-    const runtime = [
-      'workflow.startInstance',
-      'workflow.executeAction',
-      'workflow.currentNode',
-      'workflow.previewFields',
-      'workflow.history',
-      'workflow.listTasks',
-      'workflow.uploadAttachment',
-    ].includes(action);
+    const runtime = new Set<string>([
+      webAction.flow.workflowStartInstance,
+      warehouseAction.workflowExecuteAction,
+      warehouseAction.workflowCurrentNode,
+      warehouseAction.workflowPreviewFields,
+      webAction.flow.workflowHistory,
+      warehouseAction.workflowListTasks,
+      warehouseAction.workflowUploadAttachment,
+    ]).has(action);
     const oldQr = action === warehouseAction.resolveCode && /^SENCHE:SQ1:/.test(text(args[0]));
     if (definition || runtime || oldQr || action === webAction.flow.qrcodeResolve || action.startsWith('stats.')) {
       return await defineAction(policy, async (tx, actor, input) => {
@@ -335,11 +335,11 @@ export async function handleBusinessRequest<T>(
       };
     };
     return await defineAction({
-      tx: async <T,>(run: (context: void) => Promise<T>) => {
-        await gateway.system((tx) => authorize(tx, false));
-        return gateway.withAccess(authorize, () => run(undefined));
-      },
-      auth: async () => gateway.system(async (tx) => (await actorFor(tx)).actor),
+      tx: async <T,>(run: (context: void) => Promise<T>) => gateway.withAccess(authorize, () => run(undefined)),
+      auth: async () => gateway.system(async (tx) => {
+        const access = await authorize(tx, false);
+        return { userId: access.userId, clientScope: access.clientScope };
+      }),
     }, async () => execute())(input);
   } catch (error) {
     return asBusinessFailure(error);

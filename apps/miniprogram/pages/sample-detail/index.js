@@ -1,4 +1,5 @@
 const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
 const { formatDatasetEntries } = require('../../miniprogram_npm/@senche/utils/sample-view.js');
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
@@ -191,8 +192,8 @@ Page(guardPage({
       if (stillCurrent()) this.setData({ flowProgress: sampleProgress(sample, runtime), flowPending: false, flowRuntime: runtime });
     } catch (error) {
       if (!stillCurrent()) return;
-      const availability = error?.code === 'WORKFLOW_ACCESS' ? 'private'
-        : ['ACTION', 'WORKFLOW_SETUP'].includes(error?.code) ? 'missing' : 'unavailable';
+      const availability = error?.code === errorCode.workflowAccess ? 'private'
+        : ['ACTION', errorCode.workflowSetup].includes(error?.code) ? 'missing' : 'unavailable';
       this.setData({ flowProgress: sampleProgress(sample, null, availability), flowPending: false });
     }
   },
@@ -221,9 +222,9 @@ Page(guardPage({
       }
     } catch (error) {
       if (!stillCurrent()) return;
-      if (approval && (error.code === 'WORKFLOW_CONFLICT' || error.code === 'WORKFLOW_ACCESS')) {
+      if (approval && (error.code === errorCode.workflowConflict || error.code === errorCode.workflowAccess)) {
         if (this.workflowIntent === intent) this.workflowIntent = null;
-        toast(error.code === 'WORKFLOW_CONFLICT' ? '流程已更新，正在查看最新结果' : '当前审核权限已变化');
+        toast(error.code === errorCode.workflowConflict ? '流程已更新，正在查看最新结果' : '当前审核权限已变化');
         await this.loadFlowProgress();
         return;
       }
@@ -344,7 +345,7 @@ Page(guardPage({
     } catch (error) {
       if (!active()) return;
       if (error.code === 'SCOPE' || isAdmissionDenied(error.code)) { this.clearDetail(); return; }
-      const rejected = ['ONSITE_CONFLICT', 'ONSITE_INVALID', 'REJECTED', 'CAPACITY'].includes(error.code);
+      const rejected = [errorCode.onsiteConflict, errorCode.onsiteInvalid, 'REJECTED', 'CAPACITY'].includes(error.code);
       if (rejected) clearStored();
       this.setData({ onsiteRetry: !rejected, onsiteError: error.message || '办理结果待确认，请按原编号核实。' });
     } finally {

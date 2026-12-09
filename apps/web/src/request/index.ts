@@ -20,4 +20,4 @@ export { formatUtcDate } from '@senche/utils/calendar';
 export { excelTemplateNodes, formatDatasetEntries } from '@senche/utils/sample-view';
 export { withPagedList } from '@senche/request';
 
-export { sampleStatus, sampleStatusLabels, onsitePhaseLabels, warehouseRole, dataScope, permissionCode, flowNodeKind, flowNodeKindLabels, flowCanvasDefaults } from '@senche/constants';
+export { sampleStatus, sampleStatusLabels, onsitePhase, onsitePhaseLabels, errorCode, warehouseRole, dataScope, permissionCode, flowNodeKind, flowNodeKindLabels, flowCanvasDefaults } from '@senche/constants';

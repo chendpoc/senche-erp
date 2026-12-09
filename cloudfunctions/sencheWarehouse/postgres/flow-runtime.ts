@@ -1,3 +1,4 @@
+import { warehouseAction, webAction } from '@senche/constants';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from './database.ts';
 import { assertSampleAccess, type Actor } from './rbac-access.ts';
@@ -21,15 +22,15 @@ export async function dispatchFlowRuntime(
   input: unknown,
   upload?: Upload,
 ) {
-  if (action === 'workflow.previewFields') return previewFields(tx, actor, input);
-  if (action === 'workflow.startInstance') return startFlowInstance(tx, actor, input);
-  if (action === 'workflow.executeAction') return executeFlowAction(tx, actor, input);
-  if (action === 'workflow.uploadAttachment') return attach(tx, actor, input, upload);
-  if (action === 'workflow.listTasks') return listTasks(tx, actor, input);
+  if (action === warehouseAction.workflowPreviewFields) return previewFields(tx, actor, input);
+  if (action === webAction.flow.workflowStartInstance) return startFlowInstance(tx, actor, input);
+  if (action === warehouseAction.workflowExecuteAction) return executeFlowAction(tx, actor, input);
+  if (action === warehouseAction.workflowUploadAttachment) return attach(tx, actor, input, upload);
+  if (action === warehouseAction.workflowListTasks) return listTasks(tx, actor, input);
   const p = parse(z.object({ sampleId: versionKey, nodeKey: versionKey.optional() }), input);
   await assertSampleAccess(tx, actor, 'sample:list:view', p.sampleId);
   const c = await context(tx, p.sampleId);
-  if (!c) return action === 'workflow.history' ? [] : null;
+  if (!c) return action === webAction.flow.workflowHistory ? [] : null;
   const result = await view(tx, c, actor, p.nodeKey);
-  return action === 'workflow.history' ? result.history : result;
+  return action === webAction.flow.workflowHistory ? result.history : result;
 }

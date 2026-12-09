@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createCloudRequest = createCloudRequest;
+const error_codes_1 = require("../constants/error-codes");
 function createCloudRequest({ config, initialize, session, describeFailure, retainFirstCloudFailure, }, parse) {
     return async function invoke(action, args, beforeSend) {
         const status = initialize();
@@ -30,7 +31,7 @@ function createCloudRequest({ config, initialize, session, describeFailure, reta
             const diagnostic = describeFailure(action, {
                 code: result && result.code, requestId: response?.requestID || response?.requestId,
             }, rejected ? 'business' : 'protocol');
-            if (!rejected || ['TARGET', 'SIGNING', 'SETUP', 'UNAVAILABLE'].includes(result?.code ?? '')) {
+            if (!rejected || [error_codes_1.errorCode.target, error_codes_1.errorCode.signing, error_codes_1.errorCode.setup, error_codes_1.errorCode.unavailable].includes(result?.code ?? '')) {
                 retainFirstCloudFailure(diagnostic);
             }
             throw Object.assign(new Error((result && result.message) || '云仓库返回异常'), {

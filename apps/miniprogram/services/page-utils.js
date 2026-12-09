@@ -35,8 +35,9 @@ function recordResolvedScan(api, attempt, result) {
 }
 module.exports = { phoneAuthorizationMessage, toast, confirm, eventValue, detail, backToList, sampleThumbnail, cameraAttempt, recordResolvedScan };
 
+const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
 function isAdmissionDenied(code) {
-  return ['PHONE_REQUIRED', 'PHONE_NOT_ALLOWED', 'MEMBERSHIP', 'IDENTITY'].includes(code);
+  return [errorCode.phoneRequired, errorCode.phoneNotAllowed, errorCode.membership, errorCode.identity].includes(code);
 }
 
 function activePage() {

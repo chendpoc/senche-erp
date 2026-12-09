@@ -1,4 +1,5 @@
 const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const api = require("../../services/warehouse-api");
 const buckets = [
   { id: "", label: "全部" },
@@ -44,7 +45,7 @@ Page({
     const bucket = buckets[this.data.index].id;
     this.setData({ loading: true, error: "" });
     try {
-      const result = await api.flowRequest("workflow.listTasks", {
+      const result = await api.flowRequest(warehouseAction.workflowListTasks, {
         page,
         pageSize: 25,
         ...(bucket ? { bucket } : {}),

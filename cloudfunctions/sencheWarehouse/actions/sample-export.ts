@@ -1,3 +1,4 @@
+import { errorCode, permissionCode } from '@senche/constants';
 import { phoneAdmission } from '../membership.js';
 import { createWarehouseApi } from '../warehouse.js';
 import type { readScope } from './request-scope.ts';
@@ -15,7 +16,7 @@ type Request = {
 };
 export async function runExport({ action, args, initial, member, data, doc, scope, exportService, exportJournal, demoRelease, secret, read, webKey, web, report }: Request) {
   if (initial || member.role !== 'admin' || member.sampleExport !== true) {
-    return { ok: false, code: 'EXPORT_ACCESS', message: '当前成员没有样品导出授权' };
+    return { ok: false, code: errorCode.exportAccess, message: '当前成员没有样品导出授权' };
   }
   if (!exportService) return { ok: false, code: 'EXPORT_SETUP', message: '台账导出组件未部署' };
   try {
@@ -27,7 +28,7 @@ export async function runExport({ action, args, initial, member, data, doc, scop
       current: async () => {
         const latest = await read();
         if (!latest?.payload || latest.revision !== doc.revision) return false;
-        if (latest.principal) return latest.principal.userId === member.id && latest.principal.permissions.includes('sample:export:xlsx');
+        if (latest.principal) return latest.principal.userId === member.id && latest.principal.permissions.includes(permissionCode.sampleExportXlsx);
         const fresh = JSON.parse(latest.payload);
         const person = fresh.state.users.find((row: Member) => row.id === fresh.members[scope.accountId]);
         if (web && !(fresh.webAccess?.[webKey]?.expires > Date.now())) return false;
@@ -38,7 +39,7 @@ export async function runExport({ action, args, initial, member, data, doc, scop
     return { ok: true, data: output };
   } catch (caught) {
     const error = caught as { code: string; message: string };
-    if (['EXPORT_ACCESS','EXPORT_SETUP','EXPORT_QUERY','EXPORT_DATA','EXPORT_STALE','EXPORT_LIMIT','EXPORT_CONFLICT'].includes(error.code)) {
+    if ([errorCode.exportAccess,'EXPORT_SETUP','EXPORT_QUERY','EXPORT_DATA',errorCode.exportStale,'EXPORT_LIMIT',errorCode.exportConflict].includes(error.code)) {
       return { ok:false, code:error.code, message:error.message };
     }
     report('sample_export', {code:'UNAVAILABLE'});

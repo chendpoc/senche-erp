@@ -1,3 +1,4 @@
+import { permissionCode } from '@senche/constants';
 import { assertVersionMatch } from '../db/query.ts';
 import { computeFieldDiffs, fieldDiff } from '../audit/index.ts';
 import { randomUUID } from 'node:crypto';
@@ -210,7 +211,7 @@ export async function executeFlowAction(
     ],
   );
   // Scope may end with assignment. Return an acknowledgement only if the actor lost read access.
-  const ids = await accessibleSampleIds(tx, actor, 'sample:list:view');
+  const ids = await accessibleSampleIds(tx, actor, permissionCode.sampleListView);
   if (!ids.includes(p.sampleId))
     return {
       sampleId: p.sampleId,
@@ -229,7 +230,7 @@ export async function previewFields(tx: Tx, actor: Actor, input: unknown) {
     operation.omit({ actionType: true }).extend({ actionType: operation.shape.actionType.optional() }),
     input,
   );
-  await assertSampleAccess(tx, actor, 'sample:list:view', p.sampleId);
+  await assertSampleAccess(tx, actor, permissionCode.sampleListView, p.sampleId);
   const c = await context(tx, p.sampleId);
   if (!c) denied();
   const access = await loadAccess(tx, actor.userId, actor.clientScope),

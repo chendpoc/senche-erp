@@ -3,10 +3,10 @@ const statusNames = [
   { id: SencheWeb.sampleStatus.transit, name: SencheWeb.sampleStatusLabels.transit },
   { id: SencheWeb.sampleStatus.stored, name: SencheWeb.sampleStatusLabels.stored },
   { id: 'onsiteAll', name: '全部现场批次' },
-  { id: 'awaitingReceipt', name: SencheWeb.onsitePhaseLabels.awaitingReceipt },
-  { id: 'awaitingStock', name: SencheWeb.onsitePhaseLabels.awaitingStock },
-  { id: 'needsReview', name: SencheWeb.onsitePhaseLabels.needsReview },
-  { id: 'stocked', name: SencheWeb.onsitePhaseLabels.stocked },
+  { id: SencheWeb.onsitePhase.awaitingReceipt, name: SencheWeb.onsitePhaseLabels.awaitingReceipt },
+  { id: SencheWeb.onsitePhase.awaitingStock, name: SencheWeb.onsitePhaseLabels.awaitingStock },
+  { id: SencheWeb.onsitePhase.needsReview, name: SencheWeb.onsitePhaseLabels.needsReview },
+  { id: SencheWeb.onsitePhase.stocked, name: SencheWeb.onsitePhaseLabels.stocked },
 ];
 const buyerRoles = [
   { id: SencheWeb.warehouseRole.buyer, name: '外部买手' },

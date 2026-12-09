@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { createHash } from 'node:crypto';
 import { canReadSample, createWarehouseApi, categoryCatalog, selectedCategory, typeShared, typeSelectable, typeVisible, typeCategory, mayViewSensitive } from '../warehouse.js';
 import { createEntryShape, storedEntry, isDigest, SEAL_REASON } from './create-receipts.ts';
@@ -112,7 +113,7 @@ export function preflightCreate({ data, userId, fields, intent, requestId, env, 
   if (flatText(fields.typeId)) return { error: { code: 'REJECTED', message: '新建规格档案不能同时选用已有档案' } };
   if (!flatText(fields.spec)) return { error: { code: 'REJECTED', message: '请填写可辨认规格' } };
   // 缺签名密钥时令牌不可信：关闭新建建档，而不是用可推导的缺省密钥签发
-  if (!signingTrusted(env, envId)) return { error: { code: 'SIGNING', message: '云函数未配置签名密钥，已暂停新建规格档案，请联系管理员' } };
+  if (!signingTrusted(env, envId)) return { error: { code: errorCode.signing, message: '云函数未配置签名密钥，已暂停新建规格档案，请联系管理员' } };
   const candidates = createCandidates(data.state, fields, creator);
   const token = candidates.length ? reviewToken(`${userId}:${requestId}`, fields, candidates, env.SENCHE_WAREHOUSE_SIGNING_KEY || derivedKey) : '';
   // 令牌绑定了本次资料与当次候选：候选新增、消失、归档或资料变化（含清空）都必须重新核对

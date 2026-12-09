@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.tracking-package.json",
-  "compilerOptions": { "target": "ES2022", "lib": ["ES2022","DOM","DOM.Iterable"], "rootDir": "../cloudfunctions/sencheWarehouse/admin", "outDir": "../build/tracking-function/admin" },
+  "compilerOptions": { "target": "ES2022", "lib": ["ES2022","DOM","DOM.Iterable"], "rootDir": "../..", "outDir": "../build/tracking-function/admin-package", "baseUrl": ".", "paths": { "@senche/constants": ["../packages/constants/src/index.ts"] } },
   "include": ["../cloudfunctions/sencheWarehouse/admin/*.ts"]
 }

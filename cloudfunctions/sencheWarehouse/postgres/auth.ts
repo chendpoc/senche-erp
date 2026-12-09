@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { AppError } from './actions/app-error.ts';
 import {
   createHash,
@@ -97,7 +98,7 @@ async function userRow(tx: TransactionContext, id: string, lock: 'SHARE' | 'UPDA
       [id],
     )
   ).rows[0];
-  if (!row || row.status !== 'active' || row.deleted_at) deny('ACCOUNT_DISABLED', '账号已停用或移除');
+  if (!row || row.status !== 'active' || row.deleted_at) deny(errorCode.accountDisabled, '账号已停用或移除');
   return row;
 }
 async function allowRow(tx: TransactionContext, hmac: string, lock: 'SHARE' | 'UPDATE' = 'SHARE') {
@@ -109,9 +110,9 @@ async function allowRow(tx: TransactionContext, hmac: string, lock: 'SHARE' | 'U
       [hmac],
     )
   ).rows[0];
-  if (!row) deny('ALLOWLIST_NOT_FOUND', '手机号未在登录白名单');
-  if (!row.active || row.deleted_at) deny('ACCOUNT_DISABLED', '白名单已停用或撤销');
-  if (!row.started || row.expired) deny('ALLOWLIST_EXPIRED', '白名单不在有效期内');
+  if (!row) deny(errorCode.allowlistNotFound, '手机号未在登录白名单');
+  if (!row.active || row.deleted_at) deny(errorCode.accountDisabled, '白名单已停用或撤销');
+  if (!row.started || row.expired) deny(errorCode.allowlistExpired, '白名单不在有效期内');
   return row;
 }
 async function wxIdentity(tx: TransactionContext, userId: string) {

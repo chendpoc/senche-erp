@@ -8,7 +8,7 @@ const environment = z.object({
   SENCHE_PUBLIC_ORIGIN:z.url().refine(value => value === new URL(value).origin && value.startsWith('https://')),
   [environmentKey.phoneBindingSecret]:z.string().min(32),
   [environmentKey.bridgeSigningKey]:z.string().min(32),
-  WX_APP_ID:z.string().regex(/^wx[a-f0-9]{16}$/),
+  [environmentKey.wechatAppId]:z.string().regex(/^wx[a-f0-9]{16}$/),
   PORT:z.coerce.number().int().min(1).max(65535).default(9000),
   REDIS_URL:z.url().regex(/^rediss?:\/\//).optional(),
 });
@@ -24,7 +24,7 @@ export function parseEnvironment(env: NodeJS.ProcessEnv = process.env) {
   const config = parsed.data;
   const gateway = env.NODE_ENV === 'production' || !!env.CLOUDBASE_ENV_ID;
   if (gateway && (env.CLOUDBASE_ENV_ID !== targetEnvironment || !env[environmentKey.cloudbaseApiKey] ||
-      config.SENCHE_WORKSPACE_ID !== approvedDemoWorkspaceId || config.WX_APP_ID !== 'wx0d1335302a36aa18')) {
+      config.SENCHE_WORKSPACE_ID !== approvedDemoWorkspaceId || config[environmentKey.wechatAppId] !== 'wx0d1335302a36aa18')) {
     throw new Error('Production requires the bound combined-pony gateway, warehouse and WeChat app');
   }
   return { ...config, gatewayApiKey: gateway ? env[environmentKey.cloudbaseApiKey] : undefined };

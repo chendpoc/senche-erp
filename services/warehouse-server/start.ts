@@ -1,3 +1,4 @@
+import { environmentKey } from '@senche/constants';
 import { createBridgeHandler } from './bridge-http.ts';
 import { exchangeBridgeAssertion } from './postgres/bridge.ts';
 import { adminHttp } from './assets/http.js';
@@ -11,8 +12,8 @@ import { sharedWebSnapshot } from './postgres/shared-web-snapshot.ts';
 import { targetEnvironment } from './postgres/shared-rpc.ts';
 
 const workspace = '65bfcd63b4754c74';
-const key = process.env.CLOUDBASE_API_KEY;
-const base = process.env.SENCHE_ADMIN_URL ?? 'https://admin-next.senche.space/mini';
+const key = process.env[environmentKey.cloudbaseApiKey];
+const base = process.env[environmentKey.adminUrl] ?? 'https://admin-next.senche.space/mini';
 if (!['https://admin-next.senche.space/mini', 'https://senche.space/mini'].includes(base))
   throw new Error('Unexpected warehouse admin URL');
 const handler = createAdminHandler({
@@ -20,7 +21,7 @@ const handler = createAdminHandler({
   directory: fileURLToPath(new URL('./assets/', import.meta.url)),
   async invoke(command, web) {
     const credentials = { client: 'web' as const, accessToken: web.credential, refreshToken: web.refreshCredential,
-      phoneSecret: process.env.SENCHE_PHONE_BINDING_SECRET };
+      phoneSecret: process.env[environmentKey.phoneBindingSecret] };
     if (supportsSharedWebSession(targetEnvironment, command.action, 'web'))
       return sharedWebSession(command.action, credentials, workspace, key);
     if (command.action === 'getSnapshot') return sharedWebSnapshot(command.args, credentials, workspace, key);
@@ -30,10 +31,10 @@ const handler = createAdminHandler({
   },
 });
 const bridge = createBridgeHandler(assertion => exchangeBridgeAssertion(assertion, {
-  appid:'wx0d1335302a36aa18', workspace, apiKey:key, signingKey:process.env.WX_BRIDGE_SIGNING_KEY,
-  phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
+  appid:'wx0d1335302a36aa18', workspace, apiKey:key, signingKey:process.env[environmentKey.bridgeSigningKey],
+  phoneSecret:process.env[environmentKey.phoneBindingSecret],
 }));
-const authConfigured = [process.env.WX_BRIDGE_SIGNING_KEY, process.env.SENCHE_PHONE_BINDING_SECRET]
+const authConfigured = [process.env[environmentKey.bridgeSigningKey], process.env[environmentKey.phoneBindingSecret]]
   .every(secret => Buffer.byteLength(secret ?? '') >= 32);
 const server = warehouseServer(async () => authConfigured && await databaseReady(key), handler, bridge);
 server.listen(Number(process.env.PORT ?? 9000), '0.0.0.0');

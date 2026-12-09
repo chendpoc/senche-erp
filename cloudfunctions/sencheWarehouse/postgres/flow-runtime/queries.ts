@@ -1,3 +1,4 @@
+import { permissionCode } from '@senche/constants';
 import { isBlindReviewNode } from '../projection/blind-review.ts';
 import { pageWindow } from '../db/query.ts';
 import { projectSampleForActor } from '../projection/index.ts';
@@ -63,7 +64,7 @@ export async function listTasks(tx: Tx, actor: Actor, input: unknown) {
     input,
   );
   const { permissions, roleIds } = await loadAccess(tx, actor.userId, actor.clientScope);
-  const ids = await accessibleSampleIds(tx, actor, 'sample:list:view');
+  const ids = await accessibleSampleIds(tx, actor, permissionCode.sampleListView);
   const actionIds = async (code: string) =>
     permissions.includes(code) ? await accessibleSampleIds(tx, actor, code) : [];
   const q = await tx.query(

@@ -1,6 +1,10 @@
 {
   "extends": "../../tools/tsconfig.admin-package.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@senche/constants": ["../../packages/constants/src/index.ts"]
+    }
   }
 }

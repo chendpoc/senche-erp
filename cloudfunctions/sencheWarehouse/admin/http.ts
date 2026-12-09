@@ -1,3 +1,4 @@
+import { warehouseAction } from '@senche/constants';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -100,7 +101,7 @@ export function adminHttp(base: string, invoke: Invoke, directory = __dirname) {
     }
     if (!input || typeof input.action !== 'string' || !Array.isArray(input.args))
       return reply(400, { ok: false });
-    if (bytes > 65536 && input.action !== 'excel.previewImport' && (!['workflow.uploadAttachment','excel.stageAttachment'].includes(input.action) || bytes > 2800000) && (input.action !== 'allowlist.batchImport' || bytes > batchLimit)) return reply(413, { ok: false });
+    if (bytes > 65536 && input.action !== 'excel.previewImport' && (![warehouseAction.workflowUploadAttachment,'excel.stageAttachment'].includes(input.action) || bytes > 2800000) && (input.action !== 'allowlist.batchImport' || bytes > batchLimit)) return reply(413, { ok: false });
     const login = input.action === 'webLogin';
     const pair = (incoming.cookie || '').match(
       /(?:^|;\s*)senche_admin=([a-f0-9]{64})(?:\.([a-f0-9]{64}))?(?:;|$)/,

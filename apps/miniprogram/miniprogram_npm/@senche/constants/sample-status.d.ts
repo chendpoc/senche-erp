@@ -15,6 +15,13 @@ export declare const sampleStatusLabels: {
     readonly transit: "运输中";
     readonly stored: "核收结算";
 };
+export declare const onsitePhase: {
+    readonly awaitingReceipt: "awaitingReceipt";
+    readonly awaitingStock: "awaitingStock";
+    readonly needsReview: "needsReview";
+    readonly stocked: "stocked";
+};
+export type OnsitePhase = typeof onsitePhase[keyof typeof onsitePhase];
 export declare const onsitePhaseLabels: {
     readonly awaitingReceipt: "待管理员收样";
     readonly awaitingStock: "已收样，未入库";

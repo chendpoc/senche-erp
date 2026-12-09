@@ -1,12 +1,13 @@
 import type { Parcel, Receipt, Sample, Unit, WarehouseState, WarehouseStatus } from './types.ts';
 
 const { formatLocalDateTime } = require('@senche/utils/date-time');
+const { errorCode } = require('@senche/constants');
 
 const int = (value: unknown) => Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= 10000;
 const text = (value: unknown) => String(value || '').trim();
 const assert: (value: unknown, message: string) => asserts value = (value, message) => { if (!value) throw new Error(message); };
 // 编号冲突是唯一需要页面区分处理的业务错误：handler 只透传带此码的错误
-const conflict = (message: string): never => { const error = new Error(message); Object.assign(error, { code: 'RECEIPT_CONFLICT' }); throw error; };
+const conflict = (message: string): never => { const error = new Error(message); Object.assign(error, { code: errorCode.receiptConflict }); throw error; };
 const STATUSES: Record<WarehouseStatus, string> = require('@senche/constants').sampleStatusLabels;
 const CATEGORIES = [
   { name: '家居生活', children: ['杯壶器皿', '家纺收纳', '清洁日用'] },

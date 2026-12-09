@@ -2,7 +2,8 @@ import type { OnsiteFact, OnsiteInput, Sample, User, WarehouseState } from './ty
 const { text, key, now, mint } = require('./core.ts') as import('./core.ts').Core;
 
 const ONSITE_COMMANDS: Record<string, 'receipt' | 'stock'> = { registerOnsiteReceipt: 'receipt', confirmOnsiteStock: 'stock' };
-const ONSITE_LABELS: Record<string, string> = { ...require('@senche/constants').onsitePhaseLabels, stocked: '已入库' };
+const { onsitePhase: onsitePhaseValue } = require('@senche/constants');
+const ONSITE_LABELS: Record<string, string> = { ...require('@senche/constants').onsitePhaseLabels, [onsitePhaseValue.stocked]: '已入库' };
 const ONSITE_REQUEST = /^[a-z0-9-]{16,96}$/i;
 const ONSITE_DIGEST = /^[a-f0-9]{64}$/;
 const ONSITE_NODE = /^[a-z0-9][a-z0-9-]{0,95}$/i;
@@ -13,9 +14,9 @@ function onsiteOperationId(sampleId: string, command: string) {
 function onsitePhase(sample: Sample) {
   const workflow = sample?.onsiteWorkflow;
   if (!workflow) return null;
-  if (workflow.stock) return 'stocked';
-  if (!workflow.receipt) return 'awaitingReceipt';
-  return workflow.receipt.reviewReason ? 'needsReview' : 'awaitingStock';
+  if (workflow.stock) return onsitePhaseValue.stocked;
+  if (!workflow.receipt) return onsitePhaseValue.awaitingReceipt;
+  return workflow.receipt.reviewReason ? onsitePhaseValue.needsReview : onsitePhaseValue.awaitingStock;
 }
 function onsiteQuantity(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10000;

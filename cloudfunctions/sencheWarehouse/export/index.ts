@@ -1,4 +1,5 @@
 const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
+const { errorCode } = require('@senche/constants');
 const { formatUtcDate, isCalendarDate } = require('@senche/utils/calendar');
 const { formatBeijingFileTimestamp, parseBeijingWallDate } = require('@senche/utils/date-time');
 type ExcelLibrary = typeof import('exceljs');
@@ -392,7 +393,7 @@ async function run(o: Options) {
     user.sampleExport !== true ||
     o.scope.memberId !== user.id
   )
-    fail('EXPORT_ACCESS', '当前成员没有样品导出授权');
+    fail(errorCode.exportAccess, '当前成员没有样品导出授权');
   if (!o.secret || !o.journal) fail('EXPORT_SETUP', '导出服务尚未配置');
   const engine = o.engine || require('./re2.cjs').RE2JS;
   const q = normalize(o.args[0], o.snapshot);
@@ -420,13 +421,13 @@ async function run(o: Options) {
     requestId = o.args[2];
   const parsed = typeof token === 'string' && /^(\d{13})\.([a-f0-9]{64})$/.exec(token);
   if (!parsed || Number(parsed[1]) <= now() || !sameToken(sign(Number(parsed[1])), parsed[2]))
-    fail('EXPORT_STALE', '数据或条件已变化，或预览已过期，请重新预览');
+    fail(errorCode.exportStale, '数据或条件已变化，或预览已过期，请重新预览');
   check(typeof requestId === 'string' && /^export-[a-z0-9-]{12,80}$/.test(requestId), '导出请求编号无效');
   if (!rows.length || rows.length > LIMIT)
     fail('EXPORT_LIMIT', rows.length ? '结果超过 500 行，请缩小范围' : '没有可导出的样品');
   const key = 'xlsx-' + hash(JSON.stringify([o.scope, requestId])).slice(0, 48);
   const match = (record: Journal | null) => {
-    if (record && record.digest !== digest) fail('EXPORT_CONFLICT', '相同编号已用于其他导出，请重新预览');
+    if (record && record.digest !== digest) fail(errorCode.exportConflict, '相同编号已用于其他导出，请重新预览');
   };
   const prior = await o.journal.read(key);
   match(prior);
@@ -435,7 +436,7 @@ async function run(o: Options) {
   let bytes = await workbook(excel, rows, conditions, o.revision, at, onsiteColumns, o.warehouseName);
   const fresh = async () => {
     if (now() >= Number(parsed[1]) || !(await o.current()))
-      fail('EXPORT_STALE', '权限、仓库版本或预览已变化，请重新预览');
+      fail(errorCode.exportStale, '权限、仓库版本或预览已变化，请重新预览');
   };
   await fresh();
   const record =
