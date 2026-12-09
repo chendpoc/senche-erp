@@ -1,8 +1,8 @@
 # 小程序交互约定 V1.3
 
-> V1.4 增量业务以 [产品需求评审](v1.4-product-review.md) 与 [实现方案](v1.4-implementation-plan.md) 为准，评审状态见 [工作流](v1.4-workflow.md)。本文件的“无出库”、删除后不可处理、仅档案数量等冲突规则由 V1.4 替代；未冲突规则继续作为设计依据。历史设计稿不等于当前实现验收结果。
+> V1.4 增量业务以 [产品需求评审](v1.4-product-review.md) 与 [实现方案](v1.4-implementation-plan.md) 为准，评审状态见 [工作流](archive/v1.4-workflow.md)。本文件的“无出库”、删除后不可处理、仅档案数量等冲突规则由 V1.4 替代；未冲突规则继续作为设计依据。历史设计稿不等于当前实现验收结果。
 
-本文件与 Stitch 状态稿共同作为前端实现依据。依据原需求及 `miniprogram-design-review.md`，仅小程序、已有 TDesign、业务 API 全部 mock 成功。画板不是新增路由清单。
+本文件与 Stitch 状态稿共同作为前端实现依据。依据原需求及 `archive/miniprogram-design-review.md`，仅小程序、已有 TDesign、业务 API 全部 mock 成功。画板不是新增路由清单。
 
 ## 身份、访问与数据
 
