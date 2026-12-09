@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { ESLint } from 'eslint';
 import config from './eslint.config.ts';
 import { addedJavaScript, bootstrapScope, isQualitySource, sources, type ReadSource, type Scope } from './scope.ts';
+import { lintGroup, scriptGroups } from './script-groups.ts';
 import { checkTemplate } from './wxml.ts';
 
 type Baseline = Record<string, string>;
@@ -189,11 +190,11 @@ async function check() {
   }
 
   const eslint = new ESLint({ cwd: root, overrideConfigFile: true, overrideConfig: config });
-  for (const file of scripts) {
-    const content = read(file);
-    const [result] = await eslint.lintText(content, { filePath: file });
-    inspect(file, content, result.messages.map(({ line, column, message, ruleId }) =>
-      `${line ?? 1}:${column ?? 1} ${message}${ruleId ? ` (${ruleId})` : ''}`));
+  const entryFile = 'apps/web/browser-entries.json';
+  const entries = files.has(entryFile) ? JSON.parse(read(entryFile)) as Record<string, string[]> : {};
+  for (const group of scriptGroups(scripts, read, entries)) {
+    await lintGroup(eslint, group);
+    for (const part of group) inspect(part.file, part.content, part.messages);
   }
 
   if (report) {

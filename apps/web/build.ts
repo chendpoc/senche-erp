@@ -17,9 +17,10 @@ export async function compileBrowserScripts() {
     write: false,
   });
   const prelude = bundle.output[0].code;
-  const entries = ['access', 'flow', 'excel', 'client'];
-  return Object.fromEntries(entries.map(name => {
-    const body = readFileSync(join(webRoot, 'src', name + '.ts'), 'utf8');
+  // Preserve the four classic script URLs and their shared browser scope.
+  const entries = JSON.parse(readFileSync(join(webRoot, 'browser-entries.json'), 'utf8')) as Record<string, string[]>;
+  return Object.fromEntries(Object.entries(entries).map(([name, files]) => {
+    const body = files.map(file => readFileSync(join(webRoot, 'src', file + '.ts'), 'utf8')).join('\n');
     const script = ts.transpileModule(body, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
     }).outputText;
