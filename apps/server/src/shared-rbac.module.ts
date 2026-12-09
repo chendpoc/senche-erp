@@ -1,10 +1,10 @@
 import { errorCode } from '@senche/constants';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { hashPassword } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
-import { departmentFields, menuFields, roleFields, userFields, type Resource } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-admin.ts';
-import { id, paging, revision } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-store.ts';
-import { failure, sharedRpc } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts';
+import { hashPassword } from '@senche/warehouse/postgres/auth';
+import { departmentFields, menuFields, roleFields, userFields, type Resource } from '@senche/warehouse/postgres/rbac-admin';
+import { id, paging, revision } from '@senche/warehouse/postgres/rbac-store';
+import { failure, sharedRpc } from '@senche/warehouse/postgres/shared-rpc';
 import { writeFingerprint } from './store.js';
 
 const fields = {departments:departmentFields,roles:roleFields,menus:menuFields,users:userFields};

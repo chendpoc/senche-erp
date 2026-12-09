@@ -189,11 +189,11 @@ async function roleEditor(row?: RoleRow) {
     menus: Choice[]; departments: Choice[]; shelves: Choice[]; canSetScope: boolean;
   }>([row ? { roleId: row.id } : {}]);
   const scopes = [
-    { id: "ALL", name: "全部" },
-    { id: "DEPT_AND_CHILD", name: "本部门及下级" },
-    { id: "DEPT", name: "本部门" },
-    { id: "SELF", name: "本人负责" },
-    { id: "CUSTOM", name: "指定部门或货架" },
+    { id: SencheWeb.dataScope.all, name: "全部" },
+    { id: SencheWeb.dataScope.departmentAndChild, name: "本部门及下级" },
+    { id: SencheWeb.dataScope.department, name: "本部门" },
+    { id: SencheWeb.dataScope.self, name: "本人负责" },
+    { id: SencheWeb.dataScope.custom, name: "指定部门或货架" },
   ];
   el("iam-edit-panel").innerHTML =
     '<form id="iam-role" class="panel" data-id="' +
@@ -203,8 +203,8 @@ async function roleEditor(row?: RoleRow) {
     input("name", "名称", row?.name, true) +
     "<label>数据范围" +
     (canSetScope
-      ? select("data_scope", scopes, "选择范围", row?.data_scope || "SELF")
-      : escapeText(scopes.find(s => s.id === (row?.data_scope || "SELF"))!.name)) +
+      ? select("data_scope", scopes, "选择范围", row?.data_scope || SencheWeb.dataScope.self)
+      : escapeText(scopes.find(s => s.id === (row?.data_scope || SencheWeb.dataScope.self))!.name)) +
     "</label>" +
     checkboxes("menu_ids", "功能权限", menus, row?.menu_ids) +
     (canSetScope ? checkboxes("dept_ids", "自定义范围 · 部门", departments, row?.dept_ids) +

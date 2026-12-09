@@ -1,3 +1,4 @@
+import { buyerRoleId, permissionCode, warehouseAction, warehouseRole, webAction } from '@senche/constants';
 import { AppError } from './actions/app-error.ts';
 import { defineAction } from './actions/define-action.ts';
 import { createHash } from 'node:crypto';
@@ -44,24 +45,24 @@ function register(code: string, names: string) {
   for (const name of names.split(' ')) permissions[name] = code;
 }
 register(
-  'sample:list:view',
+  permissionCode.sampleListView,
   'getSnapshot getSample getSampleSheet getTarget resolveCode queryTracking getOrCreateSampleQr logScan recordCameraScan receiptResult onsite.getRuntime onsite.getResult workflow.getInstance workflow.getDatasetRows workflow.getProgress workflow.getRuntime',
 );
-register('sample:record:create', 'getCreateRequestResult sealCreateRequest reviewCreate');
+register(permissionCode.sampleRecordCreate, 'getCreateRequestResult sealCreateRequest reviewCreate');
 register(
-  'sample:record:update',
+  permissionCode.sampleRecordUpdate,
   'shipSample disposeUnits receiveSamples confirmOnsiteStock resolveException receiveLateArrival shelveLateUnit correctLateUnit openUnclaimedParcel linkParcelException',
 );
-register('sample:record:supplement', 'addSampleNote openException addExceptionNote');
-register('sample:record:delete', 'deleteSample');
-register('sample:export:xlsx', 'previewSampleExport exportSamplesXlsx');
-register('warehouse:category:manage', 'maintainCategory updateType');
-register('warehouse:shelf:manage', 'maintainShelf');
-register('workflow:def:manage', 'workflow.getDraft workflow.saveDraft onsite.listReleases onsite.saveDraft');
-register('workflow:def:publish', 'workflow.publish onsite.publish onsite.activate');
-register('workflow:node:submit', 'workflow.start onsite.apply');
-register('sys:user:manage', 'getMembershipAdmin assignMemberDuty');
-register('sys:role:manage', 'setPresentationMode setSensitiveLock setNumberPrefix');
+register(permissionCode.sampleRecordSupplement, 'addSampleNote openException addExceptionNote');
+register(permissionCode.sampleRecordDelete, 'deleteSample');
+register(permissionCode.sampleExportXlsx, 'previewSampleExport exportSamplesXlsx');
+register(permissionCode.warehouseCategoryManage, 'maintainCategory updateType');
+register(permissionCode.warehouseShelfManage, 'maintainShelf');
+register(permissionCode.workflowDefManage, 'workflow.getDraft workflow.saveDraft onsite.listReleases onsite.saveDraft');
+register(permissionCode.workflowDefPublish, 'workflow.publish onsite.publish onsite.activate');
+register(permissionCode.workflowNodeSubmit, 'workflow.start onsite.apply');
+register(permissionCode.sysUserManage, 'getMembershipAdmin assignMemberDuty');
+register(permissionCode.sysRoleManage, 'setPresentationMode setSensitiveLock setNumberPrefix');
 const byFirstId = new Set(
   'getSample getSampleSheet getOrCreateSampleQr shipSample disposeUnits addSampleNote openException deleteSample receiveLateArrival shelveLateUnit correctLateUnit logScan queryTracking'.split(
     ' ',
@@ -74,15 +75,15 @@ const wholeWarehouse = new Set(
 );
 function targetIds(action: string, args: unknown[]) {
   if (byFirstId.has(action)) return [text(args[0])];
-  if (action === 'recordCameraScan' && args[0] === 'sample') return [text(args[1])];
-  if (action === 'receiveSamples') return Array.isArray(args[0]) ? args[0].map((e) => text(obj(e).id)) : [];
-  if (action === 'saveSample' || action === 'linkParcelException') return [text(args[1])].filter(Boolean);
-  if (action === 'uploadSampleSheet') return [text(args[3])].filter(Boolean);
-  if (action === 'reserveSamplePhoto' || action === 'finalizeSamplePhoto')
+  if (action === warehouseAction.recordCameraScan && args[0] === 'sample') return [text(args[1])];
+  if (action === warehouseAction.receiveSamples) return Array.isArray(args[0]) ? args[0].map((e) => text(obj(e).id)) : [];
+  if (action === webAction.sample.saveSample || action === warehouseAction.linkParcelException) return [text(args[1])].filter(Boolean);
+  if (action === warehouseAction.uploadSampleSheet) return [text(args[3])].filter(Boolean);
+  if (action === warehouseAction.reserveSamplePhoto || action === warehouseAction.finalizeSamplePhoto)
     return [text(obj(args[0]).sampleId) || text(args[1])].filter(Boolean);
   if (
-    action === 'previewSampleExport' ||
-    action === 'exportSamplesXlsx' ||
+    action === webAction.excel.previewSampleExport ||
+    action === webAction.excel.exportSamplesXlsx ||
     action.startsWith('workflow.') ||
     action.startsWith('onsite.')
   )
@@ -90,10 +91,10 @@ function targetIds(action: string, args: unknown[]) {
   return [];
 }
 async function actionPermission(tx: TransactionContext, action: string, args: unknown[]) {
-  if (action === 'saveSample') return args[1] ? 'sample:record:update' : 'sample:record:create';
+  if (action === webAction.sample.saveSample) return args[1] ? permissionCode.sampleRecordUpdate : permissionCode.sampleRecordCreate;
   if (['uploadImage', 'uploadSampleSheet', 'reserveSamplePhoto', 'finalizeSamplePhoto'].includes(action))
-    return targetIds(action, args).length ? 'sample:record:update' : 'sample:record:create';
-  if (action === 'workflow.complete') {
+    return targetIds(action, args).length ? permissionCode.sampleRecordUpdate : permissionCode.sampleRecordCreate;
+  if (action === warehouseAction.workflowComplete) {
     const binding = await tx.query('SELECT workspace_id FROM gateway_workspace WHERE singleton');
     const key = digest(
       JSON.stringify([binding.rows[0]?.workspace_id, 'instance', text(obj(args[0]).sampleId)]),
@@ -107,7 +108,7 @@ async function actionPermission(tx: TransactionContext, action: string, args: un
     const approval =
       Array.isArray(nodes) &&
       nodes.some((n) => obj(n).id === state.currentNodeId && obj(n).kind === 'approval');
-    return approval ? 'workflow:node:approve' : 'workflow:node:submit';
+    return approval ? permissionCode.workflowNodeApprove : permissionCode.workflowNodeSubmit;
   }
   return permissions[action] ?? denied();
 }
@@ -151,11 +152,11 @@ export async function handleBusinessRequest<T>(
     ) {
       return await gateway.system(async (tx) => {
         const name =
-          action === 'loginPhone' ? 'auth.mpBindPhone' : action === 'joinStatus' ? 'auth.mpSession' : action;
+          action === warehouseAction.loginPhone ? 'auth.mpBindPhone' : action === warehouseAction.joinStatus ? 'auth.mpSession' : action;
         const result = await dispatchAuth(
           tx,
           name,
-          action === 'loginPhone' ? [{ code: args[0] }] : args,
+          action === warehouseAction.loginPhone ? [{ code: args[0] }] : args,
           credentials,
         );
         if (!result) denied();
@@ -201,8 +202,8 @@ export async function handleBusinessRequest<T>(
       'workflow.listTasks',
       'workflow.uploadAttachment',
     ].includes(action);
-    const oldQr = action === 'resolveCode' && /^SENCHE:SQ1:/.test(text(args[0]));
-    if (definition || runtime || oldQr || action === 'qrcode.resolve' || action.startsWith('stats.')) {
+    const oldQr = action === warehouseAction.resolveCode && /^SENCHE:SQ1:/.test(text(args[0]));
+    if (definition || runtime || oldQr || action === webAction.flow.qrcodeResolve || action.startsWith('stats.')) {
       return await defineAction(policy, async (tx, actor, input) => {
         const data = definition
           ? await dispatchFlowDefinition(tx, actor, action, input)
@@ -226,25 +227,25 @@ export async function handleBusinessRequest<T>(
     ) {
       return await defineAction(policy, async (tx, actor, input) => {
         let name = action;
-        if (action === 'listPhoneAllowlist') {
+        if (action === webAction.access.listPhoneAllowlist) {
           name = 'allowlist.list';
           input = {};
         }
-        if (action === 'grantPhoneAccess') {
-          await requirePermissions(tx, actor, ['mp:allowlist:manage']);
-          const role = args[2] ?? 'buyer';
-          if (role !== 'internalBuyer' && role !== 'buyer') denied('ROLE_MAPPING_REQUIRED', 400);
+        if (action === webAction.access.grantPhoneAccess) {
+          await requirePermissions(tx, actor, [permissionCode.mpAllowlistManage]);
+          const role = args[2] ?? warehouseRole.buyer;
+          if (role !== warehouseRole.internalBuyer && role !== warehouseRole.buyer) denied('ROLE_MAPPING_REQUIRED', 400);
           name = 'allowlist.create';
           input = {
             phone: args[0],
             name: args[1] || null,
-            preset_role_ids: [role === 'internalBuyer' ? 'internal_buyer' : 'external_buyer'],
+            preset_role_ids: [role === warehouseRole.internalBuyer ? buyerRoleId.internal : buyerRoleId.external],
             dept_id: 'root',
           };
         }
-        if (action === 'revokePhoneAccess' || action === 'setMemberActive') {
-          const user = action === 'setMemberActive';
-          await requirePermissions(tx, actor, [user ? 'sys:user:manage' : 'mp:allowlist:manage']);
+        if (action === webAction.access.revokePhoneAccess || action === webAction.access.setMemberActive) {
+          const user = action === webAction.access.setMemberActive;
+          await requirePermissions(tx, actor, [user ? permissionCode.sysUserManage : permissionCode.mpAllowlistManage]);
           const table = user ? 'sys_user' : 'sys_mp_allowlist';
           const row = await tx.query(
             'SELECT version FROM ' + table + ' WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',
@@ -258,14 +259,14 @@ export async function handleBusinessRequest<T>(
             ...(user ? { status: args[1] === true ? 'active' : 'disabled' } : {}),
           };
         }
-        if (action === 'addUser') {
-          await requirePermissions(tx, actor, ['sys:user:manage']);
+        if (action === webAction.access.addUser) {
+          await requirePermissions(tx, actor, [permissionCode.sysUserManage]);
           name = 'rbac.users.create';
           const fields = obj(args[0]);
           if (!Array.isArray(fields.role_ids)) denied('ROLE_MAPPING_REQUIRED', 400);
         }
         const value = await dispatchRbac(tx, actor, name, input, credentials.phoneSecret ?? '');
-        if (action === 'listPhoneAllowlist') {
+        if (action === webAction.access.listPhoneAllowlist) {
           const rows = (obj(value).rows ?? []) as Record<string, unknown>[];
           return {
             ok: true,
@@ -288,7 +289,7 @@ export async function handleBusinessRequest<T>(
       const scope = await resolveDataScope(tx, actor, permission);
       if (wholeWarehouse.has(action) && !scope.all) denied();
       const ids = targetIds(action, args);
-      if (action === 'addExceptionNote' || action === 'resolveException') {
+      if (action === warehouseAction.addExceptionNote || action === warehouseAction.resolveException) {
         const match = await tx.query(
           'SELECT sample_id FROM biz_sample_exception WHERE id=$1 AND deleted_at IS NULL',
           [text(args[0])],

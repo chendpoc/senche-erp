@@ -1,3 +1,4 @@
+import { nonnegativeNumber, sumMeasuredValues } from '@senche/utils/numbers';
 export const standardDefinitionId = 'standard-sample-v1';
 export const standardFormId = 'standard-sample-form';
 export type BusinessValues = Record<string, unknown>;
@@ -25,12 +26,11 @@ const warehouseFees = [
   'outbound_fee',
 ] as const;
 function cost(values: BusinessValues, key: string) {
-  const v = values[key];
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+  return nonnegativeNumber(values[key]);
 }
 function sum(parts: (number | null)[]) {
-  if (parts.some((v) => v === null)) return null;
-  return Math.round((parts.reduce<number>((total, value) => total + value!, 0) + Number.EPSILON) * 100) / 100;
+  const subtotal = sumMeasuredValues(parts);
+  return subtotal === null ? null : Math.round((subtotal + Number.EPSILON) * 100) / 100;
 }
 // Each amount is per selling unit. BOM guidance is tax-inclusive, before freight,
 // courier consumables or warehouse charges. Compare both routes without adding them to each other.

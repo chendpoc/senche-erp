@@ -5,7 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./numbers": "./src/numbers.ts",
+    "./phone": "./src/phone.ts",
     "./calendar": "./src/calendar.ts",
-    "./sample-view": "./src/sample-view.ts"
+    "./sample-view": "./src/sample-view.ts",
+    "./form-schema": "./src/form-schema.ts"
   }
 }

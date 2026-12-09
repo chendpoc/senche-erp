@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import test from 'node:test';
-import {createPool} from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import {migrate} from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import {createPool} from '@senche/warehouse/postgres/database';
+import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
 import {sharedRbac} from '../src/shared-rbac.module.js';
 
 test('shared RPC authenticates every governance command, scopes delegation, protects roots, retries safely and revokes users', {skip:!process.env.PG_TEST_URL}, async()=>{
@@ -50,7 +50,7 @@ test('shared RPC authenticates every governance command, scopes delegation, prot
     for (const role of ['service_role','anon','authenticated'])
       if(!(await ctl.query('select 1 from pg_roles where rolname=$1',[role])).rowCount)
         await ctl.query('CREATE ROLE '+role);
-    const dir=new URL('../../../cloudfunctions/sencheWarehouse/postgres/shared-sql/',import.meta.url);
+    const dir=migrationDirectory(true);
     for(const file of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort()) await pool.query(await readFile(new URL(file,dir),'utf8'));
     await pool.query('INSERT INTO senche.gateway_workspace(workspace_id) VALUES ($1)',[workspace]);
     await pool.query("UPDATE senche.sys_user SET status='active' WHERE id='system-bootstrap'");

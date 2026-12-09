@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool, transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { createPool, transaction } from '@senche/warehouse/postgres/database';
+import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
 import { idempotentWrite, consumeBridgeJti } from '../src/store.js';
 import { createAuthCache } from '../src/store-cache.js';
 
@@ -46,7 +46,7 @@ test('PostgreSQL grants one idempotent write to concurrent requests, rolls back 
     const spends = await Promise.allSettled([spend(jti,now),spend(jti,now)]);
     assert.equal(spends.filter(s=>s.status==='fulfilled').length,1);
     await pool.query('CREATE TABLE senche.wx_bridge_receipt(jti uuid PRIMARY KEY,expires_at timestamptz NOT NULL)');
-    await pool.query(await readFile(new URL('../../../cloudfunctions/sencheWarehouse/postgres/shared-sql/111_bridge_receipts.sql',import.meta.url),'utf8'));
+    await pool.query(await readFile(new URL('111_bridge_receipts.sql',migrationDirectory(true)),'utf8'));
     await assert.rejects(spend(jti,now),{code:'UNAUTHORIZED'});
     const newJti = randomUUID();
     await spend(newJti,now);

@@ -1,3 +1,4 @@
+import { packageWorkspaceModules } from './package-workspace.ts';
 import { cpSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,5 +46,6 @@ cpSync(join(root,'tools/node_modules/exceljs/dist/exceljs.min.js'),join(output,'
 cpSync(join(root,'tools/node_modules/re2js/LICENSE'),join(output,'export/LICENSE-re2js'));
 cpSync(join(root,'tools/node_modules/exceljs/LICENSE'),join(output,'export/LICENSE-exceljs'));
 mkdirSync(join(output,'node_modules'));
+packageWorkspaceModules(root, join(output, 'node_modules'));
 cpSync(join(source,'node_modules/zod'),join(output,'node_modules/zod'),{recursive:true,dereference:true});
 console.log(output);

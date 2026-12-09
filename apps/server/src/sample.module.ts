@@ -2,7 +2,7 @@ import { errorCode, deliveryMode } from '@senche/constants';
 import { Body, Controller, Get, Inject, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
-import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import { AuthError } from '@senche/warehouse/postgres/auth';
 import type { AuthRequest } from './auth.guard.js';
 import { StageTwoService } from './stage-two.service.js';
 

@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { ESLint } from 'eslint';
 import config from './eslint.config.ts';
 import { addedJavaScript, bootstrapScope, isQualitySource, sources, type ReadSource, type Scope } from './scope.ts';
+import { miniArtifacts } from './mini-artifacts.ts';
 import { lintGroup, scriptGroups } from './script-groups.ts';
 import { checkTemplate } from './wxml.ts';
 
@@ -47,10 +48,10 @@ function pathIndex(files: Set<string>) {
 
 function checkScope(
   files: Set<string>, current: ReturnType<typeof sources>, baseFiles: Set<string>, readBase: ReadSource,
-  previousScope: Scope, previousBaseline: Baseline | null, changedPaths: () => Set<string>,
+  previousScope: Scope, previousBaseline: Baseline | null, generated: string[], changedPaths: () => Set<string>,
 ) {
   const previous = sources(baseFiles, readBase, previousScope);
-  const checked = new Set([...current.templates, ...current.scripts]);
+  const checked = new Set([...current.templates, ...current.scripts, ...generated]);
   const previouslyChecked = new Set([...previous.templates, ...previous.scripts, ...Object.keys(previousBaseline ?? {})]);
   const problems = [...previouslyChecked].filter((file) => files.has(file) && !checked.has(file)).map(
     (file) => `${file}: 检查范围不得缩小；文件仍存在，必须保留在质量检查范围内。`,
@@ -143,7 +144,15 @@ async function check() {
     const previousScope = baseFiles.has(scopePath)
       ? JSON.parse(readBase(scopePath)) as Scope
       : bootstrapScope(treePaths(initialSource), (file) => readBlob(initialSource, file));
-    problems.push(...checkScope(files, current, baseFiles, readBase, previousScope, previous,
+    const generated: string[] = [];
+    if (physicalFiles.has('scripts/sync-mini-packages.ts')) {
+      for (const [file, expected] of miniArtifacts(source => read(qualityPath(source)))) {
+        const local = qualityPath(file);
+        if (!files.has(local) || read(local) !== expected) problems.push(file + ': regenerate with pnpm build:mini-packages');
+        else generated.push(local);
+      }
+    }
+    problems.push(...checkScope(files, current, baseFiles, readBase, previousScope, previous, generated,
       () => {
         const changed = changedSourcePaths(base, tree, physicalFiles, new Set(baseIndex.values()));
         const candidates = new Set([...changed].map(qualityPath));

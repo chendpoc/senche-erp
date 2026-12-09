@@ -1,4 +1,4 @@
-import { httpHeader, webAction } from '@senche/constants';
+import { errorCode, httpHeader, warehouseAction, webAction } from '@senche/constants';
 import { parseApiResponse, type RequestConfig } from '@senche/request';
 
 const keyedCommands = new Set<string>([
@@ -34,12 +34,12 @@ export function createTransport(clearDesk: () => void) {
     return parseApiResponse<T>(result, async result => {
       if (retry && response.status === 401 && result.code === 'UNAUTHORIZED' &&
           !action.startsWith('auth.') && !loginActions.has(action)) {
-        renewingWebSession ??= api<void>('auth.refresh', [], undefined, false).finally(() => { renewingWebSession = undefined; });
+        renewingWebSession ??= api<void>(warehouseAction.authRefresh, [], undefined, false).finally(() => { renewingWebSession = undefined; });
         await renewingWebSession;
         return api<T>(action, args, rev, false);
       }
       if ((response.status === 401 && action !== webAction.auth.webLogin) ||
-        (result.code === 'SCOPE' && scopedDraftActions.has(action))) clearDesk();
+        (result.code === errorCode.scope && scopedDraftActions.has(action))) clearDesk();
       throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status, code: result.code });
     });
   }

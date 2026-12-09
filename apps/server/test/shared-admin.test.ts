@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
-import { approvedDemoWorkspaceId as workspace } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
-import { migrationStatement } from '../../../scripts/migrate-shared-demo.ts';
+import { createPool } from '@senche/warehouse/postgres/database';
+import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
+import { approvedDemoWorkspaceId as workspace } from '@senche/warehouse/postgres/rbac-access';
+import { migrationStatement } from '@senche/scripts/migrate-shared-demo.ts';
 import { sharedAllowlist, sharedReadiness } from '../src/shared-admin.js';
 
 test('service-role gateway checks release, admits via password-only principal, deduplicates parallel writes and rejects revoked retries', {
@@ -53,7 +53,7 @@ test('service-role gateway checks release, admits via password-only principal, d
     await migrate(pool);
     for (const role of ['anon','authenticated','service_role'])
       if (!(await pool.query('SELECT FROM pg_roles WHERE rolname=$1',[role])).rowCount) await pool.query('CREATE ROLE '+role);
-    const dir=new URL('../../../cloudfunctions/sencheWarehouse/postgres/shared-sql/',import.meta.url);
+    const dir=migrationDirectory(true);
     for (const name of (await readdir(dir)).filter(name=>/^\d+_[a-z_]+\.sql$/.test(name)).sort())
       await pool.query(migrationStatement({name:'shared/'+name,sql:await readFile(new URL(name,dir),'utf8')}));
     const required = (await pool.query<{name:string;checksum:string}>('SELECT name,checksum FROM senche.schema_migration')).rows

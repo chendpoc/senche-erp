@@ -1,4 +1,4 @@
-import { isCalendarDate } from '../miniprogram_npm/@senche/utils/calendar.js';
+import { isCalendarDate } from './calendar.ts';
 export const fieldLabels = {
   text: '单行文本', textarea: '多行文本', number: '数字', date: '日期', select: '下拉选择',
   radio: '单选', checkbox: '多选', file: '附件', repeat: '明细表',

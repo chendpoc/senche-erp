@@ -1,32 +1,8 @@
+export { orderStages, currencies, type OrderRecord, type SampleOrder } from './sample-model.ts';
+import { currencies, type Currency, type OrderFields, type OrderRecord } from './sample-model.ts';
+
 import { confirmationGroups, confirmationProgress, confirmationValues, productPhase, scaledValue } from './product.ts';
 import { actors, canRead, type Actor, type Sample } from './sample.ts';
-
-export const orderStages = {
-  draft: '草稿', returned: '已退回', pending: '待审核', approved: '待下单', placed: '已下单',
-} as const;
-type OrderStage = keyof typeof orderStages;
-export const currencies = { CNY: '人民币', USD: '美元', EUR: '欧元' } as const;
-type Currency = keyof typeof currencies;
-
-type OrderFields = {
-  factory: string;
-  quantity: string;
-  unitPrice: string;
-  currency: string;
-  delivery: string;
-  contract: string;
-};
-type OrderEvent = { action: 'submitted' | 'returned' | 'approved' | 'placed' | 'note'; at: string; actor: Actor['id']; note?: string; values?: OrderFields };
-type OrderNotice = { at: string; recipient: string; message: string };
-export type OrderRecord = {
-  id: string;
-  spec: string;
-  values: OrderFields;
-  stage: OrderStage;
-  events: OrderEvent[];
-  notices: OrderNotice[];
-};
-export type SampleOrder = { id: string; records: OrderRecord[] };
 
 const fieldNames = ['factory', 'quantity', 'unitPrice', 'currency', 'delivery', 'contract'] as const;
 export const orderReady = (sample: Sample) =>

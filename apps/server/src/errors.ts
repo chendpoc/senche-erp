@@ -2,8 +2,8 @@ import { errorCode } from '@senche/constants';
 import { Catch, HttpException } from '@nestjs/common';
 import type { ExceptionFilter, ArgumentsHost } from '@nestjs/common';
 import type { Response } from 'express';
-import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
-import { RbacError } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { AuthError } from '@senche/warehouse/postgres/auth';
+import { RbacError } from '@senche/warehouse/postgres/rbac-access';
 
 @Catch()
 export class ApiErrors implements ExceptionFilter {

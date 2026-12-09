@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
-import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
-import type { TransactionContext } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { AuthError } from '@senche/warehouse/postgres/auth';
+import type { TransactionContext } from '@senche/warehouse/postgres/database';
 
 type ReceiptScope = {
   workspace: string;

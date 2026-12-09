@@ -1,25 +1,26 @@
+import { errorCode, type DataScope, type ClientScope } from '@senche/constants';
 import { AppError } from './actions/app-error.ts';
 import { applyDataScope, effective } from './db/sample-scope.ts';
 export { approvedDemoWorkspaceId } from './db/sample-scope.ts';
 import { pageWindow, paginate } from './db/query.ts';
 import type { TransactionContext } from './database.ts';
 
-export type Actor = { userId: string; clientScope: 'web' | 'miniprogram' };
+export type Actor = { userId: string; clientScope: ClientScope };
 type Menu = { id: string; name: string; type: string; parent_id: string | null; client_scope: string };
-type Scope = 'ALL' | 'SELF' | 'DEPT' | 'DEPT_AND_CHILD' | 'CUSTOM';
+type Scope = DataScope;
 export class RbacError extends AppError {
   constructor(status: number, code: string) {
     super(code, code, status);
   }
 }
 export function denied(): never {
-  throw new RbacError(403, 'FORBIDDEN');
+  throw new RbacError(403, errorCode.forbidden);
 }
 export function invalid(): never {
-  throw new RbacError(400, 'INVALID_ARGUMENT');
+  throw new RbacError(400, errorCode.invalidArgument);
 }
 export function conflict(): never {
-  throw new RbacError(409, 'CONFLICT_VERSION_MISMATCH');
+  throw new RbacError(409, errorCode.conflictVersionMismatch);
 }
 
 

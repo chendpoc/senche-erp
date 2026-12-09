@@ -1,3 +1,4 @@
+import { nonnegativeNumber as number, sumMeasuredValues } from '@senche/utils/numbers';
 import { fieldDiff, type FieldDiff } from './audit/index.ts';
 import { isBlindReviewNode } from './projection/blind-review.ts';
 import { createRequire } from 'node:module';
@@ -362,10 +363,8 @@ function validate(f: Field, v: unknown) {
     }
   }
 }
-const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 function sum(v: Values, keys: string[]) {
-  const nums = keys.map((k) => number(v[k]));
-  return nums.some((n) => n === null) ? null : nums.reduce<number>((s, n) => s + n!, 0);
+  return sumMeasuredValues(keys.map((key) => number(v[key])));
 }
 function computed(formula: (typeof formulas)[number], v: Values): unknown {
   switch (formula) {

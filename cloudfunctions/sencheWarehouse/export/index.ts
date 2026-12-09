@@ -1,5 +1,5 @@
 const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
-type ExcelLibrary = typeof import('../../../tools/node_modules/exceljs');
+type ExcelLibrary = typeof import('exceljs');
 type Engine = {
   CASE_INSENSITIVE: number;
   compile(pattern: string, flags: number): { matcher(value: string): { find(): boolean } };

@@ -4,8 +4,12 @@ import { pathToFileURL } from 'node:url';
 import type { Pool } from 'pg';
 import { createPool, transaction } from './database.ts';
 
+export function migrationDirectory(shared = false) {
+  return new URL(shared ? './shared-sql/' : './sql/', import.meta.url);
+}
+
 export async function migrate(pool: Pool) {
-  const directory = new URL('./sql/', import.meta.url);
+  const directory = migrationDirectory();
   const files = (await readdir(directory)).filter(name => /^\d+_[a-z_]+\.sql$/.test(name)).sort();
   if (!files.length) throw new Error('No PostgreSQL migrations found');
   return transaction(pool, async tx => {

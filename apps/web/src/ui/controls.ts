@@ -1,29 +1,6 @@
-interface Choice {
-  id: string;
-  name: string;
-}
-interface Member extends Choice {
-  role: string;
-  active: boolean;
-  sampleExport?: boolean;
-}
-interface Sample extends Choice {
-  canEdit: boolean;
-  deleted?: boolean;
-  code: string;
-  category: string[];
-  categoryId: string;
-  brand: string;
-  supplier: string;
-  spec: string;
-  quantity: number;
-  carrier: string;
-  trackingNo: string;
-  description: string;
-  status: string;
-  statusLabel: string;
-  ownerName: string;
-}
+type Choice = import('@senche/types').ChoiceDto;
+type Member = import('@senche/types').MemberDto;
+type Sample = import('@senche/types').SampleDto;
 interface Snapshot {
   permissions?: string[];
   user: Member;

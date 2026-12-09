@@ -1,3 +1,4 @@
+const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const { withPagedList } = require('../../miniprogram_npm/@senche/request/index.js');
 const { withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { excelTemplateNodes: nodesForTemplate } = require("../../miniprogram_npm/@senche/utils/sample-view.js");
@@ -155,7 +156,7 @@ Page({
       const state = await warehouse.getSnapshot({ exportOptions: true });
       if (round !== this.seq) return;
       const ledgerAllowed=isAllowed(state);
-      const templateAllowed=Array.isArray(state.permissions)&&warehouse.hasPerm("excel:template:download",state);
+      const templateAllowed=Array.isArray(state.permissions)&&warehouse.hasPerm(permissionCode.excelTemplateDownload,state);
       if (!ledgerAllowed && !templateAllowed) throw new Error("当前成员没有样品导出授权");
       this.account = scopeKey(state.workspace);
       privateDir(this.account);

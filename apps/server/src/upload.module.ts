@@ -3,7 +3,7 @@ import { permissionCode, errorCode } from '@senche/constants';
 import { Body, Controller, Inject, Module, Post, Req } from '@nestjs/common';
 import COS from 'cos-nodejs-sdk-v5';
 import { z } from 'zod';
-import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import { AuthError } from '@senche/warehouse/postgres/auth';
 import type { AuthRequest } from './auth.guard.js';
 import { StageTwoService } from './stage-two.service.js';
 

@@ -1,20 +1,20 @@
 const statusNames = [
-  { id: 'pending', name: '待寄出' },
-  { id: 'transit', name: '运输中' },
-  { id: 'stored', name: '核收结算' },
+  { id: SencheWeb.sampleStatus.pending, name: SencheWeb.sampleStatusLabels.pending },
+  { id: SencheWeb.sampleStatus.transit, name: SencheWeb.sampleStatusLabels.transit },
+  { id: SencheWeb.sampleStatus.stored, name: SencheWeb.sampleStatusLabels.stored },
   { id: 'onsiteAll', name: '全部现场批次' },
-  { id: 'awaitingReceipt', name: '待管理员收样' },
-  { id: 'awaitingStock', name: '已收样，未入库' },
-  { id: 'needsReview', name: '待核对' },
-  { id: 'stocked', name: '现场已入库' },
+  { id: 'awaitingReceipt', name: SencheWeb.onsitePhaseLabels.awaitingReceipt },
+  { id: 'awaitingStock', name: SencheWeb.onsitePhaseLabels.awaitingStock },
+  { id: 'needsReview', name: SencheWeb.onsitePhaseLabels.needsReview },
+  { id: 'stocked', name: SencheWeb.onsitePhaseLabels.stocked },
 ];
 const buyerRoles = [
-  { id: 'buyer', name: '外部买手' },
-  { id: 'internalBuyer', name: '内部买手' },
+  { id: SencheWeb.warehouseRole.buyer, name: '外部买手' },
+  { id: SencheWeb.warehouseRole.internalBuyer, name: '内部买手' },
 ];
 const roles = [
   ...buyerRoles,
-  { id: 'admin', name: '管理员' },
+  { id: SencheWeb.warehouseRole.admin, name: '管理员' },
 ];
 const roleName = (r: string) => roles.find(role => role.id === r)?.name ?? '未分配岗位';
 let state: Snapshot | null = null,

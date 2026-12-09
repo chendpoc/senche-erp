@@ -9,7 +9,7 @@ const node = readOnly(...Object.keys(common), 'process', 'Buffer', 'URL', 'URLSe
 
 export default [
   {
-    files: ['**/*.{js,cjs,mjs,ts,cts,mts}'],
+    files: ['**/*.{js,cjs,mjs,ts,tsx,cts,mts}'],
     linterOptions: { noInlineConfig: true },
     languageOptions: { sourceType: 'commonjs', globals: common },
     rules: {
@@ -26,7 +26,7 @@ export default [
     languageOptions: { globals: wechat },
   },
   {
-    files: ['{cloudfunctions,scripts,tests,tools}/**/*.{js,cjs,mjs,ts,cts,mts}'],
+    files: ['{cloudfunctions,scripts,tests,tools}/**/*.{js,cjs,mjs,ts,tsx,cts,mts}'],
     languageOptions: { globals: node },
   },
   {
@@ -34,7 +34,7 @@ export default [
     languageOptions: { sourceType: 'module' },
   },
   {
-    files: ['**/*.{ts,cts,mts}'],
+    files: ['**/*.{ts,tsx,cts,mts}'],
     languageOptions: { parser: tseslint.parser },
     plugins: { '@typescript-eslint': tseslint.plugin },
     rules: {

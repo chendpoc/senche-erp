@@ -6,10 +6,13 @@ const { runInNewContext } = require('node:vm');
 function page(mode, api, destinations: string[] = []) {
   let definition;
   const wx = { setNavigationBarTitle() {}, reLaunch({ url }) { destinations.push(url); } };
-  const source = readFileSync(require.resolve('../apps/miniprogram/pages/membership/index.ts'), 'utf8');
+  const entry = require.resolve('../apps/miniprogram/pages/membership/index.ts');
+  const pageRequire = require('node:module').createRequire(entry);
+  const source = readFileSync(entry, 'utf8');
   runInNewContext(source, {
     wx, Page: value => { definition = value; },
-    require: path => path.endsWith('warehouse-api') ? api : { toast() {}, confirm: async () => true },
+    require: path => path.endsWith('warehouse-api') ? api
+      : path.endsWith('page-utils') ? { toast() {}, confirm: async () => true } : pageRequire(path),
   });
   const instance = { ...definition, data: { ...definition.data }, setData(patch) { Object.assign(this.data, patch); } };
   instance.onLoad({ mode });

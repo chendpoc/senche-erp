@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { readFile,readdir } from 'node:fs/promises';
-import { migrationStatement } from '../../../scripts/migrate-shared-demo.ts';
+import { migrationStatement } from '@senche/scripts/migrate-shared-demo.ts';
 import { createApp } from '../src/main.js';
-import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { provisionGatewayAdmin } from '../../../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
-import { signBridgeAssertion } from '../../../cloudfunctions/sencheWarehouse/postgres/bridge.ts';
-import { challengeDigest, hashPassword, phoneNumberFields } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
-import { approvedDemoWorkspaceId } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { createPool } from '@senche/warehouse/postgres/database';
+import { provisionGatewayAdmin } from '@senche/warehouse/postgres/gateway';
+import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
+import { signBridgeAssertion } from '@senche/warehouse/postgres/bridge';
+import { challengeDigest, hashPassword, phoneNumberFields } from '@senche/warehouse/postgres/auth';
+import { approvedDemoWorkspaceId } from '@senche/warehouse/postgres/rbac-access';
 
 for (const gateway of [false,true]) test('Nest HTTP ' + (gateway?'shared gateway':'native PG') + ': readiness, admission and revocation', {skip:!process.env.PG_TEST_URL}, async t => {
   const target = new URL(process.env.PG_TEST_URL!);
@@ -72,7 +72,7 @@ for (const gateway of [false,true]) test('Nest HTTP ' + (gateway?'shared gateway
     assert.equal((await fetch(base+'/api/health/ready')).status,503);
     await migrate(pool);
     if (gateway) {
-      const dir=new URL('../../../cloudfunctions/sencheWarehouse/postgres/shared-sql/',import.meta.url);
+      const dir=migrationDirectory(true);
       for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())
         await pool.query(migrationStatement({name:'shared/'+file,sql:await readFile(new URL(file,dir),'utf8')}));
     }

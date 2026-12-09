@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { dispatchAuth } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
-import { createPool, transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { dispatchAuth } from '@senche/warehouse/postgres/auth';
+import { createPool, transaction } from '@senche/warehouse/postgres/database';
+import { migrate } from '@senche/warehouse/postgres/migrate';
 import { createApp } from '../src/main.js';
 
 test('HTTP governance revalidates the actor on retries and atomically audits existing-version writes', {

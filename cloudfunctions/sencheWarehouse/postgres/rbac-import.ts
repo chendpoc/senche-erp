@@ -101,7 +101,7 @@ export async function importRows(format: 'csv' | 'xlsx', content: string) {
       try {
         excel = require('../export/exceljs.cjs');
       } catch {
-        excel = require('../../../tools/node_modules/exceljs');
+        excel = require('exceljs');
       }
       const workbook = new excel.Workbook();
       await workbook.xlsx.load(bytes);

@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { TransactionContext } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import type { TransactionContext } from '@senche/warehouse/postgres/database';
 import {
   accessibleSampleIds, assertSampleAccess, listAccessibleSamples, resolveDataScope,
-} from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+} from '@senche/warehouse/postgres/rbac-access';
 import { validatePrincipal, type AuthRequest } from './auth.guard.js';
 
 // Bind a verified actor and operation to the active transaction. Callers receive

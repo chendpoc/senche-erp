@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import {
   createHash,
   createHmac,
@@ -6,7 +7,7 @@ import {
 } from "node:crypto";
 import { createRequire } from "node:module";
 import { isDeepStrictEqual } from "node:util";
-import type * as ExcelJS from "../../../tools/node_modules/exceljs" with {
+import type * as ExcelJS from "exceljs" with {
   "resolution-mode": "require",
 };
 import { z } from "zod";
@@ -23,7 +24,7 @@ function library(): typeof ExcelJS {
     return require("../export/exceljs.cjs");
   } catch (error) {
     if ((error as { code?: string }).code !== "MODULE_NOT_FOUND") throw error;
-    return require("../../../tools/node_modules/exceljs");
+    return require("exceljs");
   }
 }
 type Values = Record<string, unknown>;
@@ -642,13 +643,13 @@ export function parseImport(
       continue;
     }
     if (live.expectedVersion !== a.expectedVersion) {
-      r.errors.push("CONFLICT_VERSION_MISMATCH");
+      r.errors.push(errorCode.conflictVersionMismatch);
       continue;
     }
     const tamper = (col?: WorkbookColumn) => {
       const code = structured
         ? "READONLY_CELL_TAMPERED"
-        : "READONLY_COLUMN_TAMPERED";
+        : errorCode.readonlyColumnTampered;
       const list =
         !structured &&
         spec.tamper_policy === "ignore_readonly" &&

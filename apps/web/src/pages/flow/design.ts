@@ -115,7 +115,7 @@ async function renderDesign() {
         '<label><input type="checkbox" name="required" ' +
         (rules?.required ? "checked" : "") +
         " /> 必填</label><button>保存字段</button></form>" +
-        (state?.permissions?.includes("workflow:def:publish")
+        (state?.permissions?.includes(SencheWeb.permissionCode.workflowDefPublish)
           ? button("flow3-publish-form", "发布表单版本", f.id)
           : "")
       : "") +
@@ -243,7 +243,7 @@ async function renderDesign() {
         input("value", "比较值") +
         '<label><input type="checkbox" name="fallback" /> 默认连线</label><label><input type="checkbox" name="rework" /> 退回连线</label>' +
         "<button>保存连线</button></form>" +
-        (state?.permissions?.includes("workflow:def:publish")
+        (state?.permissions?.includes(SencheWeb.permissionCode.workflowDefPublish)
           ? button("flow3-publish", "发布新版本") +
             button("flow3-archive", "归档流程")
           : "") +

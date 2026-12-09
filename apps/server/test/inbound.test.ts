@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { createPool } from '@senche/warehouse/postgres/database';
+import { migrate } from '@senche/warehouse/postgres/migrate';
 
 test('receipt ownership, late shelf confirmation, quarantine and per-batch reconciliation', {
   skip:!process.env.PG_TEST_URL,

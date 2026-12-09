@@ -2,7 +2,7 @@ import { Download, Plus, Save, Trash2, Workflow } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import {
   createDefaultOnsiteRelease, parseOnsiteRelease, type OnsiteAction, type OnsiteRelease,
-} from '../../../cloudfunctions/sencheWarehouse/workflow/onsite-definition.ts';
+} from '@senche/warehouse/workflow/onsite-definition';
 import { Field } from './FormParts';
 import { downloadWorkflowFile } from './workflow-release';
 

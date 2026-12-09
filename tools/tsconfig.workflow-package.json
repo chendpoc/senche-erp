@@ -2,6 +2,7 @@
   "extends": "./tsconfig.tracking-package.json",
   "compilerOptions": {
     "target": "ES2022",
+    "paths": { "@senche/constants": ["../packages/constants/src/index.ts"], "@senche/utils/form-schema": ["../packages/utils/src/form-schema.ts"] },
     "allowJs": true,
     "rootDir": "..",
     "outDir": "../build/tracking-function"

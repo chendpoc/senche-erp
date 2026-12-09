@@ -37,3 +37,13 @@ test('dataset rows preserve value order and wire values when formatted', () => {
   assert.deepEqual(formatDatasetEntries({ a: null, b: [1], c: false, d: 'x' }),
     ['a：null', 'b：[1]', 'c：false', 'd：x']);
 });
+
+test('storage-safe phone masks and measured totals retain caller precision', async () => {
+  const { maskPhoneDigits } = await import('../packages/utils/src/phone.ts');
+  const { nonnegativeNumber, sumMeasuredValues } = await import('../packages/utils/src/numbers.ts');
+  assert.equal(maskPhoneDigits('13800001234'), '138****1234');
+  assert.deepEqual([0, -1, NaN, Infinity, '0.25', 0.00025].map(nonnegativeNumber), [0, null, null, null, null, 0.00025]);
+  assert.equal(sumMeasuredValues([0.00025, 0.125]), 0.12525);
+  assert.equal(sumMeasuredValues([1, null]), null);
+  assert.equal(sumMeasuredValues([]), 0);
+});

@@ -1,7 +1,7 @@
 import { errorCode } from '@senche/constants';
 import { Redis } from 'ioredis';
-import type { AuthCache } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
-import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import type { AuthCache } from '@senche/warehouse/postgres/auth';
+import { AuthError } from '@senche/warehouse/postgres/auth';
 
 // Redis is optional for ephemeral state. The transactional bridge proof, web
 // login code, business receipt and user session stay in the primary database.

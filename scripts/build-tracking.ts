@@ -13,6 +13,7 @@
  *
  * 离线约束：冒烟用注入的替身传输与合成夹具，不发起任何出站请求。
  */
+import { copyWorkspaceManifests, packageFunctionWorkspace } from './package-workspace.ts';
 import { buildWeb } from '../apps/web/build.ts';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -155,8 +156,6 @@ execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.workflow-package.json'), '--outDir', packageDir,
 ], { stdio: 'inherit' });
 renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/storage'), join(packageDir, 'storage'));
-const calendarBundle = 'apps/miniprogram/miniprogram_npm/@senche/utils/calendar.js';
-cpSync(join(root, calendarBundle), join(packageDir, calendarBundle));
 const postgresDir = join(packageDir, 'postgres');
 const postgresBuild = mkdtempSync(join(packageDir, '.postgres-'));
 try {
@@ -190,6 +189,7 @@ try {
   for (const file of ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json']) {
     cpSync(join(root, file), join(dependencyBuild, file));
   }
+  copyWorkspaceManifests(root, dependencyBuild);
   cpSync(join(functionSourceDir, 'package.json'), join(importer, 'package.json'));
   const args = ['--filter', 'senche-warehouse', '--config.node-linker=hoisted', 'install',
     '--prod', '--offline', '--frozen-lockfile', '--ignore-scripts'];
@@ -203,12 +203,13 @@ try {
 } finally {
   rmSync(dependencyBuild, { recursive: true, force: true });
 }
+packageFunctionWorkspace(root, packageDir);
 const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
 if (typeof resolveFromIndex('./index.js').main !== 'function') fail('部署入口未导出 main 函数。');
 const exportPackage = resolveFromIndex('./export');
 if (typeof resolveFromIndex('./handler').createHandler !== 'function' ||
     typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/service').createWorkflowService !== 'function' ||
-    typeof resolveFromIndex('./apps/miniprogram/utils/form-schema').parseSchema !== 'function' ||
+    typeof resolveFromIndex('@senche/utils/form-schema').parseSchema !== 'function' ||
     typeof resolveFromIndex('./cloudfunctions/sencheWarehouse/workflow/onsite-definition').parseOnsiteRelease !== 'function' ||
     typeof resolveFromIndex('./onsite-platform').createOnsitePlatform !== 'function') {
   fail('部署包中缺少工作流或共享表单协议。');

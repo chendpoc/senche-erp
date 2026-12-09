@@ -1,7 +1,7 @@
 function samples() {
   el('workspace').innerHTML =
     '<div class="sectionhead"><h1>样品台账</h1>' +
-    (!state!.permissions || state!.permissions.includes('sample:record:create') ? button('new', '登记样品', '', 'primary') : '') + (!el('excelTab').hidden ? button('xlsx-open','下载模板或导入') : '') +
+    (!state!.permissions || state!.permissions.includes(SencheWeb.permissionCode.sampleRecordCreate) ? button('new', '登记样品', '', 'primary') : '') + (!el('excelTab').hidden ? button('xlsx-open','下载模板或导入') : '') +
     '</div><section class="panel"><div class="filters"><input id="search" aria-label="搜索样品" placeholder="搜索名称、编号或厂家" value="' +
     escapeText(listSearch) +
     '">' +
@@ -41,10 +41,10 @@ function rows() {
           escapeText(s.quantity),
           '<span class="status">' + escapeText(s.statusLabel) + '</span>',
           escapeText(s.ownerName),
-          (s.canEdit && (!state!.permissions || state!.permissions.includes('sample:record:update')) ? button('edit', '编辑', s.id) : '') +
+          (s.canEdit && (!state!.permissions || state!.permissions.includes(SencheWeb.permissionCode.sampleRecordUpdate)) ? button('edit', '编辑', s.id) : '') +
             ' ' +
             (state!.user.sampleExport ? button('single', '导出', s.id) + ' ' : '') +
-            ((state!.permissions ? state!.permissions.includes('sample:record:delete') : state!.user.role === 'admin') ? button('archive', '归档', s.id, 'danger') : ''),
+            ((state!.permissions ? state!.permissions.includes(SencheWeb.permissionCode.sampleRecordDelete) : state!.user.role === 'admin') ? button('archive', '归档', s.id, 'danger') : ''),
         ),
       ),
     );

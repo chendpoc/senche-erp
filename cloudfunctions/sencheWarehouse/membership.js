@@ -1,3 +1,4 @@
+const { maskPhoneDigits } = require('@senche/utils/phone');
 const { createHash, createHmac, randomBytes } = require('node:crypto');
 const { assert, log, canTakeDuty } = require('./warehouse');
 
@@ -16,7 +17,7 @@ function phoneNumberFields(number, secret) {
   assert(/^1[3-9]\d{9}$/.test(digits), '目前仅支持中国大陆手机号');
   return {
     phoneHmac: createHmac('sha256', secret).update('+86' + digits).digest('hex'),
-    phoneMasked: digits.slice(0, 3) + '****' + digits.slice(-4),
+    phoneMasked: maskPhoneDigits(digits),
   };
 }
 

@@ -1,4 +1,4 @@
-import { parseDefinition, validatePublished, type Definition } from '../../../cloudfunctions/sencheWarehouse/workflow/definition.ts';
+import { parseDefinition, validatePublished, type Definition } from '@senche/warehouse/workflow/definition';
 import { edgeId, nodeTitle, readDiagram, type Diagram, type DiagramLink, type DiagramNode } from './diagram.ts';
 import type { TemplateLibrary } from './form-designer/library.ts';
 import { nodeForms } from './form-designer/nodeBinding.ts';

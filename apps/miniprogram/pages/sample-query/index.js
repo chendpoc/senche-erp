@@ -1,3 +1,4 @@
+const { sampleStatus, sampleStatusLabels, onsitePhaseLabels, deliveryMode } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const warehouse = require('../../services/warehouse-api');
 const { sampleThumbnail, cameraAttempt, recordResolvedScan, resumableScan, withScanIntent, isAdmissionDenied } = require('../../services/page-utils');
 
@@ -6,15 +7,15 @@ const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
-  { value: 'pending', label: '待寄出' },
-  { value: 'transit', label: '运输中' },
-  { value: 'stored', label: '核收结算' },
-  { value: 'onsite', label: '现场提报 · 未入库' },
+  { value: sampleStatus.pending, label: sampleStatusLabels.pending },
+  { value: sampleStatus.transit, label: sampleStatusLabels.transit },
+  { value: sampleStatus.stored, label: sampleStatusLabels.stored },
+  { value: sampleStatus.onsite, label: sampleStatusLabels.onsite },
   { value: 'onsiteAll', label: '全部现场批次' },
-  { value: 'awaitingReceipt', label: '待管理员收样' },
-  { value: 'awaitingStock', label: '已收样，未入库' },
-  { value: 'needsReview', label: '待核对' },
-  { value: 'stocked', label: '现场已入库' },
+  { value: 'awaitingReceipt', label: onsitePhaseLabels.awaitingReceipt },
+  { value: 'awaitingStock', label: onsitePhaseLabels.awaitingStock },
+  { value: 'needsReview', label: onsitePhaseLabels.needsReview },
+  { value: 'stocked', label: onsitePhaseLabels.stocked },
 ];
 
 const emptyFilters = () => ({ keyword: '', status: '', shelf: '', owner: '', type: '' });
@@ -27,7 +28,7 @@ const exactMatch = (sample, keyword) => Boolean(keyword) && (
 
 function matchesStatus(sample, status) {
   if (!status) return true;
-  if (status === 'onsiteAll') return sample.deliveryMode === 'onsite' || Boolean(sample.onsiteProgress) || sample.status === 'onsite';
+  if (status === 'onsiteAll') return sample.deliveryMode === deliveryMode.onsite || Boolean(sample.onsiteProgress) || sample.status === 'onsite';
   if (status === 'awaitingReceipt') return sample.onsiteProgress ? sample.onsiteProgress.phase === status : sample.status === 'onsite';
   return sample.status === status || sample.onsiteProgress?.phase === status;
 }

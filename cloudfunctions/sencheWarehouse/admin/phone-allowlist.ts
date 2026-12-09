@@ -1,3 +1,4 @@
+const { maskPhoneDigits } = require('@senche/utils/phone');
 const { randomBytes } = require('node:crypto');
 const { phoneLookupKey, revokePhoneConsent } = require('../membership');
 
@@ -56,7 +57,7 @@ function grantPhoneAccess(data: PhoneWarehouse, phone: unknown, secret: string, 
   const now = new Date().toISOString();
   const entry: PhoneEntry = previous || {
     id: randomBytes(12).toString('hex'), name, active: false,
-    maskedPhone: phone.slice(0, 3) + '****' + phone.slice(-4), createdAt: now, updatedAt: now,
+    maskedPhone: maskPhoneDigits(phone), createdAt: now, updatedAt: now,
   };
   entry.role = role;
   entry.active = true;

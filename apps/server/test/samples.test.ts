@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
-import {createPool} from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import {migrate} from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import {createPool} from '@senche/warehouse/postgres/database';
+import {migrate} from '@senche/warehouse/postgres/migrate';
 
 test('sample submission, SELF scope, freight, pool transitions and atomic reassignment preserve original attribution',
   {skip:!process.env.PG_TEST_URL},async()=>{

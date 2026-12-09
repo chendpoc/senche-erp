@@ -2,14 +2,15 @@ import { Controller, Get, Inject, Module } from '@nestjs/common';
 import { HealthCheck, HealthCheckService, HealthIndicatorService, TerminusModule } from '@nestjs/terminus';
 import { createHash } from 'node:crypto';
 import { readdir,readFile } from 'node:fs/promises';
-import { transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { assertDatabaseWorkspace } from '../../../cloudfunctions/sencheWarehouse/postgres/workspace.ts';
+import { migrationDirectory } from '@senche/warehouse/postgres/migrate';
+import { transaction } from '@senche/warehouse/postgres/database';
+import { assertDatabaseWorkspace } from '@senche/warehouse/postgres/workspace';
 import type { Runtime } from './runtime.js';
 import { sharedReadiness } from './shared-admin.js';
 import { Public } from './auth.guard.js';
 
 async function requiredMigrations(shared = false) {
-  const directory = new URL('../../../cloudfunctions/sencheWarehouse/postgres/' + (shared ? 'shared-sql/' : 'sql/'),import.meta.url);
+  const directory = migrationDirectory(shared);
   const names = (await readdir(directory)).filter(name => /^\d+_[a-z_]+\.sql$/.test(name));
   if (!names.length) throw new Error('Missing migration bundle');
   return Promise.all(names.map(async name => [(shared ? 'shared/' : '') + name,createHash('sha256').update(await readFile(new URL(name,directory))).digest('hex')] as const));

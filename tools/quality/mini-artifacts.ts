@@ -1,0 +1,29 @@
+import compiler from 'typescript';
+
+// Explicit entries keep server modules and local credentials outside the client bundle.
+const entries = {
+  'utils/form-schema': 'packages/utils/src/form-schema.ts',
+  'constants/error-codes': 'packages/constants/src/error-codes.ts',
+  'constants/permissions': 'packages/constants/src/permissions.ts',
+  'constants/actions': 'packages/constants/src/actions.ts',
+  'constants/sample-status': 'packages/constants/src/sample-status.ts',
+  'utils/calendar': 'packages/utils/src/calendar.ts',
+  'utils/sample-view': 'packages/utils/src/sample-view.ts',
+  'request/index': 'packages/request/src/index.ts',
+  'behaviors/page': 'apps/miniprogram/behaviors/page.ts',
+  'mini-request/cloud': 'apps/miniprogram/request/cloud.ts',
+} as const;
+
+export function miniArtifacts(read: (file: string) => string) {
+  const files = new Map<string, string>();
+  const compilerOptions = {
+    target: compiler.ScriptTarget.ES2020, module: compiler.ModuleKind.CommonJS, rewriteRelativeImportExtensions: true,
+  };
+  for (const [entry, path] of Object.entries(entries)) {
+    const source = read(path);
+    const output = 'apps/miniprogram/miniprogram_npm/@senche/' + entry;
+    files.set(output + '.js', compiler.transpileModule(source, { compilerOptions }).outputText);
+    files.set(output + '.d.ts', compiler.transpileDeclaration(source, { compilerOptions }).outputText);
+  }
+  return files;
+}

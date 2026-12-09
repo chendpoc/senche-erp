@@ -4,9 +4,9 @@ import { Inject, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { createHash } from 'node:crypto';
-import { AuthError, authenticate } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
-import { transaction, type TransactionContext } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { assertDatabaseWorkspace } from '../../../cloudfunctions/sencheWarehouse/postgres/workspace.ts';
+import { AuthError, authenticate } from '@senche/warehouse/postgres/auth';
+import { transaction, type TransactionContext } from '@senche/warehouse/postgres/database';
+import { assertDatabaseWorkspace } from '@senche/warehouse/postgres/workspace';
 import { sharedAuth } from './shared-auth.js';
 import type { Runtime } from './runtime.js';
 

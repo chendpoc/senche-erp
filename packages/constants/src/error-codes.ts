@@ -1,4 +1,5 @@
 export const errorCode = {
+  scope: 'SCOPE',
   sessionRevoked: 'SESSION_REVOKED',
   forbidden: 'FORBIDDEN',
   invalidArgument: 'INVALID_ARGUMENT',

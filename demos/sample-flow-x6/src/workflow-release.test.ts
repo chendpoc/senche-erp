@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseRoute, nodeActions, nodeForm, parseDefinition, validatePublished } from '../../../cloudfunctions/sencheWarehouse/workflow/definition.ts';
+import { chooseRoute, nodeActions, nodeForm, parseDefinition, validatePublished } from '@senche/warehouse/workflow/definition';
 import { mockApprovalMembers, previewApproval } from './approval-preview.ts';
 import { defaultDiagram, editNode, linkProblem, placeNode, readDiagram, setNodeKind, type Diagram } from './diagram.ts';
 import type { FormSchema } from './form-designer/schema.ts';

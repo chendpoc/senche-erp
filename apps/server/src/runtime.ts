@@ -2,9 +2,9 @@ import { createAuthCache } from './store-cache.js';
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { parseEnvironment } from '../config/env.ts';
-import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { approvedDemoWorkspaceId } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
-import { targetEnvironment } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts';
+import { createPool } from '@senche/warehouse/postgres/database';
+import { approvedDemoWorkspaceId } from '@senche/warehouse/postgres/rbac-access';
+import { targetEnvironment } from '@senche/warehouse/postgres/shared-rpc';
 
 export function createRuntime(env:NodeJS.ProcessEnv) {
   const cfg = parseEnvironment(env);
