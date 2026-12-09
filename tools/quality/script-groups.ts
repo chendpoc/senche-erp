@@ -29,8 +29,9 @@ export function scriptGroups(scripts: string[], read: Read, entries: Record<stri
 // to the original file so the preexisting per-file debt checks stay effective.
 export async function lintGroup(eslint: ESLint, parts: ReturnType<typeof scriptGroups>[number]) {
   const [result] = await eslint.lintText(parts.map(part => part.content).join('\n'), { filePath: parts[0].file });
+  const descending = [...parts].reverse();
   for (const { line = 1, column = 1, message, ruleId } of result.messages) {
-    const part = parts.findLast(item => item.first <= line) ?? parts[0];
+    const part = descending.find(item => item.first <= line) ?? parts[0];
     part.messages.push(`${line - part.first + 1}:${column} ${message}${ruleId ? ` (${ruleId})` : ''}`);
   }
 }
