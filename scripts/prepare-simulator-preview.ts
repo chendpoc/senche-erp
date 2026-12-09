@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packageWorkspaceModules } from './package-workspace.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = 'scripts/simulator-preview/warehouse-api.cts';
@@ -33,10 +34,19 @@ for (const path of new Set(files)) {
     const input = readFileSync(source(path), 'utf8');
     const javascript = path.endsWith('.ts') ? stripTypeScriptTypes(input) : input;
     const statuses = relative(dirname(target), join(output, 'miniprogram_npm/@senche/constants/sample-status.js')).split(sep).join('/');
-    const bundled = javascript.replaceAll("require('@senche/constants')", `require('${statuses}')`);
+    const dateTime = relative(dirname(target), join(output, 'miniprogram_npm/@senche/utils/date-time.js')).split(sep).join('/');
+    const bundled = javascript.replaceAll("require('@senche/constants')", `require('${statuses}')`)
+      .replaceAll("require('@senche/utils/date-time')", `require('${dateTime}')`);
     writeFileSync(target, bundled.replace(/(require\(\s*['"]\.{1,2}\/[^'"]+?)\.ts(['"]\s*\))/g, '$1.js$2'));
   }
 }
+const workspacePackages = join(output, '.workspace');
+packageWorkspaceModules(root, workspacePackages);
+const dateTimeTarget = join(output, 'miniprogram_npm/@senche/utils/date-time.js');
+mkdirSync(dirname(dateTimeTarget), { recursive: true });
+copyFileSync(join(workspacePackages, '@senche/utils/src/date-time.js'), dateTimeTarget);
+cpSync(source('packages/utils/node_modules/dayjs'), join(output, 'node_modules/dayjs'), { recursive: true, dereference: true });
+rmSync(workspacePackages, { recursive: true, force: true });
 const previewService = stripTypeScriptTypes(readFileSync(source(fixture), 'utf8'));
 writeFileSync(join(output, 'services', 'warehouse-api.js'), previewService);
 writeFileSync(join(output, 'app.js'), `App({
