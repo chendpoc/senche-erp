@@ -1,3 +1,4 @@
+const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const api = require('../../services/warehouse-api');
 const { PHOTO_KINDS, photoSections, backToList } = require('../../services/page-utils');
 
@@ -9,10 +10,10 @@ Page({
     this.requestedIndex = Number(options.index);
   },
   async onShow() {
-    const read = this.read = (this.read || 0) + 1;
+    const currentRead = beginPageRead(this);
     try {
       const result = await api.getSample(this.sampleId);
-      if (read !== this.read) return;
+      if (!currentRead()) return;
       const sample = result?.sample;
       const group = sample && photoSections(sample.images || [], sample.imageKinds, sample.imageUrls)
         .find(item => item.name === this.groupName);
@@ -21,13 +22,13 @@ Page({
       this.setData({ name: this.groupName, photos, current, loading: false, error: photos.length ? '' : '本组暂无可查看图片' });
       this.showCount();
     } catch {
-      if (read === this.read) this.setData({ loading: false, error: '暂时无法查看图片，请返回档案重试' });
+      if (currentRead()) this.setData({ loading: false, error: '暂时无法查看图片，请返回档案重试' });
     }
   },
   onHide() { this.clearPhotos(); },
   onUnload() { this.clearPhotos(); },
   clearPhotos() {
-    this.read = (this.read || 0) + 1;
+    cancelPageRead(this);
     this.requestedIndex = this.data.photos[this.data.current]?.index ?? this.requestedIndex;
     this.setData({ photos: [], current: 0, loading: true, error: '' });
   },

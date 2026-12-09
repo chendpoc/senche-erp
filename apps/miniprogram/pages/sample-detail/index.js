@@ -1,3 +1,4 @@
+const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { formatDatasetEntries } = require('../../miniprogram_npm/@senche/utils/sample-view.js');
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
@@ -395,10 +396,8 @@ Page(guardPage({
   },
   toggleUnit(e) { const id = e.currentTarget.dataset.id; this.setData({units:this.data.units.map((u) => ({...u,selected:u.id === id ? !u.selected : u.selected}))}); },
   async withWrite(action, retry = false) {
-    if (this.unloaded || this.data.busy || this.data.flowBusy || this.data.onsiteBusy || (this.data.retryWrite && !retry)) return;
-    this.setData({ busy: true });
-    try { await action(); }
-    finally { if (!this.unloaded) this.setData({ busy: false }); }
+    if (this.unloaded || this.data.flowBusy || this.data.onsiteBusy || (this.data.retryWrite && !retry)) return;
+    await withSubmitLock(this, action, {}, () => !this.unloaded);
   },
   async sendDetailOperation(action, args, message) {
     if (this.unloaded) return;

@@ -13,4 +13,6 @@ interface BusyPage {
     setData(patch: Record<string, unknown>): void;
 }
 export declare function withSubmitLock(page: BusyPage, submit: () => Promise<void>, opening?: Record<string, unknown>, current?: () => boolean): Promise<void>;
+export declare function beginPageRead(page: object): () => boolean;
+export declare function cancelPageRead(page: object): void;
 export {};

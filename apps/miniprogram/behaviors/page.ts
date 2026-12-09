@@ -24,3 +24,15 @@ export async function withSubmitLock(
   try { await submit(); }
   finally { if (current()) page.setData({ busy: false }); }
 }
+
+const activeReads = new WeakMap<object, object>();
+
+export function beginPageRead(page: object): () => boolean {
+  const token = {};
+  activeReads.set(page, token);
+  return () => activeReads.get(page) === token;
+}
+
+export function cancelPageRead(page: object): void {
+  activeReads.delete(page);
+}

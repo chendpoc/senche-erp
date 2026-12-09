@@ -1,3 +1,4 @@
+const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const api = require("../../services/warehouse-api");
 const buckets = [
   { id: "", label: "全部" },
@@ -21,11 +22,11 @@ Page({
     return this.load(false);
   },
   onHide() {
-    this.request = null;
+    cancelPageRead(this);
     this.setData({ rows: [] });
   },
   onUnload() {
-    this.request = null;
+    cancelPageRead(this);
   },
   select(event) {
     this.setData({ index: Number(event.detail.value), page: 1, rows: [] });
@@ -38,7 +39,7 @@ Page({
     return this.load(false);
   },
   async load(append: boolean) {
-    const request = (this.request = {});
+    const currentRead = beginPageRead(this);
     const page = append ? this.data.page + 1 : 1;
     const bucket = buckets[this.data.index].id;
     this.setData({ loading: true, error: "" });
@@ -48,16 +49,16 @@ Page({
         pageSize: 25,
         ...(bucket ? { bucket } : {}),
       });
-      if (request !== this.request) return;
+      if (!currentRead()) return;
       this.setData({
         page,
         rows: append ? [...this.data.rows, ...result.rows] : result.rows,
         hasMore: result.hasMore,
       });
     } catch (e) {
-      if (request === this.request) this.setData({ error: e.message });
+      if (currentRead()) this.setData({ error: e.message });
     } finally {
-      if (request === this.request) this.setData({ loading: false });
+      if (currentRead()) this.setData({ loading: false });
     }
   },
   open(event) {

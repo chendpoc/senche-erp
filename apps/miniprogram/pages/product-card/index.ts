@@ -1,3 +1,4 @@
+const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const warehouse = require("../../services/warehouse-api");
 Page({
   data: {
@@ -11,14 +12,14 @@ Page({
     this.code = options.code;
   },
   async onShow() {
-    const request = (this.request = {});
+    const currentRead = beginPageRead(this);
     this.setData({ sample: null, parameters: [], loading: true, error: "" });
     try {
       const result = await warehouse.flowRequest("qrcode.resolve", {
         code: this.code,
         mode: "presentation",
       });
-      if (request !== this.request) return;
+      if (!currentRead()) return;
       if (!result.available) throw new Error(result.message);
       const s = result.sample;
       this.setData({
@@ -30,16 +31,16 @@ Page({
         })),
       });
     } catch (e) {
-      if (request === this.request) this.setData({ error: e.message });
+      if (currentRead()) this.setData({ error: e.message });
     } finally {
-      if (request === this.request) this.setData({ loading: false });
+      if (currentRead()) this.setData({ loading: false });
     }
   },
   onHide() {
-    this.request = null;
+    cancelPageRead(this);
     this.setData({ sample: null, parameters: [], progress: "" });
   },
   onUnload() {
-    this.request = null;
+    cancelPageRead(this);
   },
 });
