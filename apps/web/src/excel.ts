@@ -49,10 +49,7 @@ interface ExcelHistory {
   created_at: string;
   total: number;
 }
-interface ExcelPage<T> {
-  rows: T[];
-  hasMore: boolean;
-}
+type ExcelPage<T> = import('@senche/types').PageResult<T>;
 const excelNodeNames: Record<string, string> = {
   N1_SUBMIT: "买手提报",
   N2_WAREHOUSE_IN: "收样入库",

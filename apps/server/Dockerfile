@@ -2,6 +2,7 @@ FROM node:24.18.0-bookworm-slim AS dependencies
 WORKDIR /app
 RUN npm install -g pnpm@9.15.9
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/ packages/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY cloudfunctions/sencheWarehouse/package.json cloudfunctions/sencheWarehouse/

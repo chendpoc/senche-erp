@@ -1,3 +1,4 @@
+import { errorCode, deliveryMode } from '@senche/constants';
 import { Body, Controller, Get, Inject, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -17,12 +18,12 @@ const listing=z.strictObject({
 const files=z.array(z.string().min(1).max(512)).max(20);
 const notes=z.string().trim().max(4000);
 const sample=z.strictObject({
-  name:shortText,supplierId:id,categoryId:id,deliveryMode:z.enum(['courier','onsite']),
+  name:shortText,supplierId:id,categoryId:id,deliveryMode:z.enum([deliveryMode.courier,deliveryMode.onsite]),
   carrier:shortText.optional(),trackingNumber:shortText.optional(),
   material:z.strictObject({quantity:z.number().int().min(1).max(100000),referencePrice:z.number().nonnegative().max(1000000000).optional(),
     productImages:files.optional(),parameters:notes.optional(),factoryEndorsement:notes.optional(),
     qualifications:files.optional(),capacity:notes.optional(),notes:notes.optional()}),
-}).refine(v=>(v.carrier===undefined)===(v.trackingNumber===undefined) && (v.deliveryMode==='courier'||!v.carrier));
+}).refine(v=>(v.carrier===undefined)===(v.trackingNumber===undefined) && (v.deliveryMode===deliveryMode.courier||!v.carrier));
 const transfer=z.strictObject({
   fromUserId:id,toUserId:id,
   samples:z.array(revision.extend({id})).min(1).max(200),
@@ -30,7 +31,7 @@ const transfer=z.strictObject({
 
 function parse<T>(schema:z.ZodType<T>,input:unknown):T {
   const parsed=schema.safeParse(input);
-  if (!parsed.success) throw new AuthError('INVALID_ARGUMENT','样品字段无效',400);
+  if (!parsed.success) throw new AuthError(errorCode.invalidArgument,'样品字段无效',400);
   return parsed.data;
 }
 

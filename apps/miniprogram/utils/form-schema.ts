@@ -1,3 +1,4 @@
+import { isCalendarDate } from '../miniprogram_npm/@senche/utils/calendar.js';
 export const fieldLabels = {
   text: '单行文本', textarea: '多行文本', number: '数字', date: '日期', select: '下拉选择',
   radio: '单选', checkbox: '多选', file: '附件', repeat: '明细表',
@@ -124,8 +125,7 @@ export function fieldError(field: ScalarField, values: (string | { name: string 
   if (field.type === 'file') return entries.every((entry) => typeof entry !== 'string') ? undefined : '请选择有效附件。';
   if (field.type === 'date') {
     const day = String(entries[0]);
-    const parsed = new Date(day + 'T00:00:00Z');
-    if (!/^\d{4,}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(+parsed) || parsed.toISOString().split('T')[0] !== day) return '请选择有效日期。';
+    if (!isCalendarDate(day)) return '请选择有效日期。';
   }
   if (field.type === 'number') {
     const input = String(entries[0]).trim();

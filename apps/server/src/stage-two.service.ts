@@ -1,3 +1,4 @@
+import { httpHeader } from '@senche/constants';
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
@@ -13,7 +14,7 @@ export class StageTwoService {
   constructor(@Inject('SENCHE_RUNTIME') private readonly rt:Runtime) {}
   async run(req:AuthRequest,operation:string,input:Record<string,unknown>) {
     const read=req.method==='GET';
-    const key=read?null:req.get('X-Idempotency-Key');
+    const key=read?null:req.get(httpHeader.idempotencyKey);
     if (!read && (!key || !/^[A-Za-z0-9._:-]{1,128}$/.test(key))) throw new AuthError('INVALID_IDEMPOTENCY_KEY','请提供有效的幂等键',400);
     const payload={workspace:this.rt.workspace,access_hash:createHash('sha256').update(req.auth.accessToken).digest('hex'),
       client:req.auth.client,operation,input,request_key:key??null,fingerprint:read?null:writeFingerprint(input,this.rt.phoneSecret)};

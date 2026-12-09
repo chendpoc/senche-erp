@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { Catch, HttpException } from '@nestjs/common';
 import type { ExceptionFilter, ArgumentsHost } from '@nestjs/common';
 import type { Response } from 'express';
@@ -15,7 +16,7 @@ export class ApiErrors implements ExceptionFilter {
       const body = error.getResponse();
       res.status(error.getStatus()).json(typeof body === 'object' ? body : {ok:false,message:body});
     } else {
-      res.status(500).json({ok:false,code:'INTERNAL_ERROR'});
+      res.status(500).json({ok:false,code:errorCode.internalError});
     }
   }
 }

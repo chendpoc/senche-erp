@@ -1,3 +1,5 @@
+import { errorCode, httpHeader } from '@senche/constants';
+import { normalizeListQuery } from '@senche/utils';
 import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiHeader, ApiParam, ApiTags } from '@nestjs/swagger';
 import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
@@ -6,7 +8,7 @@ import { StageTwoModule, StageTwoService } from './stage-two.service.js';
 
 const entities = { categories:'categories', shelves:'shelves', suppliers:'suppliers' } as const;
 type Entity = keyof typeof entities;
-function invalid(): never { throw new AuthError('INVALID_ARGUMENT','请求字段无效',400); }
+function invalid(): never { throw new AuthError(errorCode.invalidArgument,'请求字段无效',400); }
 function entity(value: string): Entity {
   if (!Object.hasOwn(entities,value)) invalid();
   return value as Entity;
@@ -21,16 +23,10 @@ function identified(id: string, value: unknown) {
   return { ...fields, id };
 }
 function listing(query: unknown) {
-  const converted = { ...record(query) };
-  for (const field of ['page','pageSize']) {
-    if (typeof converted[field] === 'string' && /^\d+$/.test(converted[field])) converted[field] = Number(converted[field]);
-  }
-  if (converted.enabled === 'true') converted.enabled = true;
-  if (converted.enabled === 'false') converted.enabled = false;
-  return converted;
+  return normalizeListQuery(record(query), 'enabled');
 }
 
-const WriteKey = () => ApiHeader({ name:'X-Idempotency-Key', required:true, description:'Stable key for retries of the same write.' });
+const WriteKey = () => ApiHeader({ name:httpHeader.idempotencyKey, required:true, description:'Stable key for retries of the same write.' });
 const EntityParam = () => ApiParam({ name:'entity', enum:Object.keys(entities) });
 
 @ApiTags('Master data')

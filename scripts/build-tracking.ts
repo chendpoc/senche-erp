@@ -154,6 +154,8 @@ execFileSync(process.execPath, [
 execFileSync(process.execPath, [
   tsc, '-p', join(root, 'tools', 'tsconfig.workflow-package.json'), '--outDir', packageDir,
 ], { stdio: 'inherit' });
+const calendarBundle = 'apps/miniprogram/miniprogram_npm/@senche/utils/calendar.js';
+cpSync(join(root, calendarBundle), join(packageDir, calendarBundle));
 const postgresDir = join(packageDir, 'postgres');
 const postgresBuild = mkdtempSync(join(packageDir, '.postgres-'));
 try {

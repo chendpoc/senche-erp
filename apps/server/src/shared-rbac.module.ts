@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { hashPassword } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
@@ -21,10 +22,10 @@ export async function sharedRbac(resource: Resource,operation: string,input: unk
     operation === 'delete' ? z.strictObject(revision) :
     operation === 'resetPassword' && resource === 'users' ? z.strictObject({...revision,password:z.string().min(10).max(128)}) : undefined;
   const parsed = schema?.safeParse(input);
-  if (!parsed?.success) return failure('INVALID_ARGUMENT');
+  if (!parsed?.success) return failure(errorCode.invalidArgument);
   const payload:Record<string,unknown> = {...parsed.data};
   if (typeof payload.password === 'string') {
-    if (operation === 'update') return failure('INVALID_ARGUMENT');
+    if (operation === 'update') return failure(errorCode.invalidArgument);
     payload.password_hash = await hashPassword(payload.password);
     delete payload.password;
   }

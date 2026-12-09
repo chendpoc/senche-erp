@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AuthError, challengeDigest, phoneNumberFields, verifyPassword } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
@@ -83,7 +84,7 @@ export async function sharedAuth(rt:Runtime,op:Op,input:unknown,rateKey?:string)
   if (op==='profile') return profile(await call(op,{client:c.client,access:hash(c.token)}),c.client);
   if (op==='refresh') return issue('refresh',c.client,{previous:hash(c.token)});
   if (op==='issue') {
-    if(c.client!=='miniprogram') throw new AuthError('FORBIDDEN','须从小程序领取',403);
+    if(c.client!=='miniprogram') throw new AuthError(errorCode.forbidden,'须从小程序领取',403);
     const code=token();
     await call(op,{access:hash(c.token),code:hash(code)});
     return {token:code,expires_in:60};

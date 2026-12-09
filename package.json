@@ -6,6 +6,7 @@
     "node": "24.18.0"
   },
   "scripts": {
+    "build:mini-packages": "node scripts/sync-mini-packages.ts",
     "db:bootstrap": "node scripts/postgres-bootstrap.ts",
     "db:migrate": "node cloudfunctions/sencheWarehouse/postgres/migrate.ts",
     "test:postgres": "node scripts/test-postgres.ts",

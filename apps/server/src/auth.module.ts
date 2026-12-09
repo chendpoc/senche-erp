@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { Body, Controller, Get, HttpCode, Inject, Module, Post, Req, Res } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ApiBody, ApiTags } from '@nestjs/swagger';
@@ -68,7 +69,7 @@ export class AuthController {
   }
   @Post('web-code') @HttpCode(200)
   async issue(@Req() req:AuthRequest) {
-    if(req.auth.client!=='miniprogram') throw new AuthError('FORBIDDEN','须从小程序领取',403);
+    if(req.auth.client!=='miniprogram') throw new AuthError(errorCode.forbidden,'须从小程序领取',403);
     const ctx:AuthContext={...req.auth};
     return {ok:true,data:this.rt.shared ? await sharedAuth(this.rt,'issue',{client:'miniprogram',token:req.auth.accessToken})
       : await this.local('issueWebLogin',[],ctx,async tx=>{ctx.sessionIdentityDigest=await ticketIdentity(tx,req.auth.accessToken);})};

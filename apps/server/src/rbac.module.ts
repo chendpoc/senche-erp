@@ -1,3 +1,5 @@
+import { permissionCode, httpHeader } from '@senche/constants';
+import { normalizeListQuery } from '@senche/utils';
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Injectable, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiHeader, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
@@ -12,7 +14,7 @@ import { EntityBody, GovernanceBody, ListQuery } from './rbac-openapi.js';
 import { DataScopeProvider } from './rbac-scope.js';
 import { idempotentWrite } from './store.js';
 
-const resources = { departments:'sys:user:manage', users:'sys:user:manage', roles:'sys:role:manage', menus:'sys:menu:manage' } as const;
+const resources = { departments:permissionCode.sysUserManage, users:permissionCode.sysUserManage, roles:permissionCode.sysRoleManage, menus:permissionCode.sysMenuManage } as const;
 type Resource = keyof typeof resources;
 function resource(value: string): Resource {
   if (!Object.hasOwn(resources, value)) invalid();
@@ -28,13 +30,7 @@ function identified(id: string, value: unknown) {
   return {...fields,id};
 }
 function listing(query: unknown) {
-  const converted = {...record(query)};
-  for (const field of ['page','pageSize']) {
-    if (typeof converted[field] === 'string' && /^\d+$/.test(converted[field])) converted[field] = Number(converted[field]);
-  }
-  if (converted.active === 'true') converted.active = true;
-  if (converted.active === 'false') converted.active = false;
-  return converted;
+  return normalizeListQuery(record(query), 'active');
 }
 
 const menuType = {M:'directory',C:'menu',F:'action'} as const;
@@ -61,7 +57,7 @@ export class GovernanceService {
   async dispatch(req: AuthRequest, entity: Resource | 'allowlist', op: string, input: unknown, key?: string) {
     const action = entity === 'allowlist' ? 'allowlist.' + op : 'rbac.' + entity + '.' + op;
     const read = op === 'list' || op === 'options';
-    const permission = entity === 'allowlist' ? (op === 'list' ? 'mp:allowlist:view' : 'mp:allowlist:manage') : resources[entity];
+    const permission = entity === 'allowlist' ? (op === 'list' ? permissionCode.mpAllowlistView : permissionCode.mpAllowlistManage) : resources[entity];
     if (this.runtime.shared) {
       if (req.auth?.client !== 'web' || !req.auth.accessToken || !req.principal?.permissions.includes(permission)) denied();
       const {apiKey,request} = this.runtime.shared;
@@ -87,7 +83,7 @@ export class GovernanceService {
   }
 }
 
-const WriteKey = () => ApiHeader({name:'X-Idempotency-Key',required:true,description:'Stable key for retries of the same write.'});
+const WriteKey = () => ApiHeader({name:httpHeader.idempotencyKey,required:true,description:'Stable key for retries of the same write.'});
 
 @ApiTags('RBAC')
 @Controller('rbac')
@@ -105,23 +101,23 @@ export class RbacController {
   }
   @Post(':resource') @WriteKey() @EntityBody('create')
   @ApiParam({name:'resource',enum:Object.keys(resources)})
-  create(@Req() req:AuthRequest,@Param('resource') value:string,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  create(@Req() req:AuthRequest,@Param('resource') value:string,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     const entity = resource(value);
     return this.governance.dispatch(req,entity,'create',menuInput(entity,body),key);
   }
   @Patch(':resource/:id') @WriteKey() @EntityBody('update')
   @ApiParam({name:'resource',enum:Object.keys(resources)})
-  update(@Req() req:AuthRequest,@Param('resource') value:string,@Param('id') id:string,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  update(@Req() req:AuthRequest,@Param('resource') value:string,@Param('id') id:string,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     const entity = resource(value);
     return this.governance.dispatch(req,entity,'update',identified(id,menuInput(entity,body)),key);
   }
   @Delete(':resource/:id') @WriteKey() @GovernanceBody('version')
   @ApiParam({name:'resource',enum:Object.keys(resources)})
-  remove(@Req() req:AuthRequest,@Param('resource') value:string,@Param('id') id:string,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  remove(@Req() req:AuthRequest,@Param('resource') value:string,@Param('id') id:string,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     return this.governance.dispatch(req,resource(value),'delete',identified(id,body),key);
   }
   @Post('users/:id/reset-password') @HttpCode(200) @WriteKey() @GovernanceBody('password')
-  resetPassword(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  resetPassword(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     return this.governance.dispatch(req,'users','resetPassword',identified(id,body),key);
   }
 }
@@ -138,27 +134,27 @@ export class AllowlistController {
   @Get('options')
   options(@Req() req:AuthRequest) { return this.governance.dispatch(req,'allowlist','options',{}); }
   @Post() @WriteKey() @GovernanceBody('create')
-  create(@Req() req:AuthRequest,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  create(@Req() req:AuthRequest,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     return this.governance.dispatch(req,'allowlist','create',record(body),key);
   }
   @Patch(':id') @WriteKey() @GovernanceBody('update')
-  update(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  update(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     return this.governance.dispatch(req,'allowlist','update',identified(id,body),key);
   }
   @Post('batch-import') @HttpCode(200) @WriteKey() @GovernanceBody('import')
-  import(@Req() req:AuthRequest,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  import(@Req() req:AuthRequest,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     return this.governance.dispatch(req,'allowlist','batchImport',record(body),key);
   }
   @Post(':id/revoke') @HttpCode(200) @WriteKey() @GovernanceBody('version')
-  revoke(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  revoke(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     return this.governance.dispatch(req,'allowlist','revoke',identified(id,body),key);
   }
   @Post(':id/unbind-wechat') @HttpCode(200) @WriteKey() @GovernanceBody('version')
-  unbind(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  unbind(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     return this.governance.dispatch(req,'allowlist','unbindWechat',identified(id,body),key);
   }
   @Post(':id/rebind-phone') @HttpCode(200) @WriteKey() @GovernanceBody('rebind')
-  rebind(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers('x-idempotency-key') key?:string) {
+  rebind(@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown,@Headers(httpHeader.idempotencyKeyLowercase) key?:string) {
     return this.governance.dispatch(req,'allowlist','rebindPhone',identified(id,body),key);
   }
 }

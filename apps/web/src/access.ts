@@ -15,10 +15,7 @@ interface RoleRow extends Choice {
   dept_ids: string[];
   shelf_ids: string[];
 }
-interface AccessPage<T> {
-  rows: T[];
-  hasMore: boolean;
-}
+type AccessPage<T> = import('@senche/types').PageResult<T>;
 let accessPage = 1;
 let accessSearch = "";
 let accessStatus = "";

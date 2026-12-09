@@ -1,3 +1,4 @@
+import { actionName, httpHeader } from '@senche/constants';
 import { Body, Controller, Get, HttpCode, Inject, Module, Post, Query, Req } from '@nestjs/common';
 import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { AuthRequest } from './auth.guard.js';
@@ -10,27 +11,27 @@ class InboundController {
 
   @Get('unclaimed')
   pool(@Req() req:AuthRequest,@Query() query:Record<string,unknown>) {
-    return this.service.run(req,'inbound.unclaimed',query);
+    return this.service.run(req,actionName.inboundUnclaimed,query);
   }
 
   @Get('receipts')
   batches(@Req() req:AuthRequest,@Query() query:Record<string,unknown>) {
-    return this.service.run(req,'inbound.batches',query);
+    return this.service.run(req,actionName.inboundBatches,query);
   }
 
-  @Post('receipts') @HttpCode(200) @ApiHeader({name:'X-Idempotency-Key',required:true})
+  @Post('receipts') @HttpCode(200) @ApiHeader({name:httpHeader.idempotencyKey,required:true})
   receive(@Req() req:AuthRequest,@Body() input:Record<string,unknown>) {
-    return this.service.run(req,'inbound.receipts',input);
+    return this.service.run(req,actionName.inboundReceipts,input);
   }
 
-  @Post('claim') @HttpCode(200) @ApiHeader({name:'X-Idempotency-Key',required:true})
+  @Post('claim') @HttpCode(200) @ApiHeader({name:httpHeader.idempotencyKey,required:true})
   claim(@Req() req:AuthRequest,@Body() input:Record<string,unknown>) {
-    return this.service.run(req,'inbound.claim',input);
+    return this.service.run(req,actionName.inboundClaim,input);
   }
 
-  @Post('confirm') @HttpCode(200) @ApiHeader({name:'X-Idempotency-Key',required:true})
+  @Post('confirm') @HttpCode(200) @ApiHeader({name:httpHeader.idempotencyKey,required:true})
   confirm(@Req() req:AuthRequest,@Body() input:Record<string,unknown>) {
-    return this.service.run(req,'inbound.confirm',input);
+    return this.service.run(req,actionName.inboundConfirm,input);
   }
 }
 @Module({controllers:[InboundController]})

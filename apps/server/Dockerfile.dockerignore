@@ -1,4 +1,6 @@
 **
+!packages/
+!packages/**
 !package.json
 !tsconfig.base.json
 !pnpm-lock.yaml

@@ -220,7 +220,7 @@ async function api<T>(action: string, args: unknown[] = [], rev?: number, retry 
     cache: 'no-store',
     body: JSON.stringify({ action, args, revision: rev }),
   });
-  const result = await response.json();
+  const result: import('@senche/types').ApiResponse<T> = await response.json();
   if (!result.ok) {
     if (retry && response.status === 401 && result.code === 'UNAUTHORIZED' &&
         !action.startsWith('auth.') && !['webLogin','webLogout'].includes(action)) {
@@ -232,7 +232,7 @@ async function api<T>(action: string, args: unknown[] = [], rev?: number, retry 
       (result.code === 'SCOPE' && ['workflow.saveDraft', 'workflow.publish'].includes(action))) clearDesk();
     throw Object.assign(new Error(result.message || '操作未完成，请重试'), { status: response.status, code: result.code });
   }
-  return result.data as T;
+  return result.data;
 }
 async function task(operation: () => Promise<void>) {
   if (busy) return;

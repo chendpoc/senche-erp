@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Inject, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -16,7 +17,7 @@ export interface AuthRequest extends Request {
   auth:{client:Client;accessToken:string};
   principal:Principal;
 }
-export const revoked = () => new AuthError('SESSION_REVOKED','登录已失效，请重新登录',401);
+export const revoked = () => new AuthError(errorCode.sessionRevoked,'登录已失效，请重新登录',401);
 export function cookie(req:Request,name:string) {
   const matches=(req.headers.cookie??'').split(';').map(x=>x.trim()).filter(x=>x.split('=')[0]===name);
   if (matches.length!==1) return undefined;
@@ -24,7 +25,7 @@ export function cookie(req:Request,name:string) {
   return /^[a-f0-9]{64}$/.test(value) ? value : undefined;
 }
 export function requireOrigin(req:Request,rt:Runtime) {
-  if (req.headers.origin!==rt.origin) throw new AuthError('FORBIDDEN','网页请求来源不匹配',403);
+  if (req.headers.origin!==rt.origin) throw new AuthError(errorCode.forbidden,'网页请求来源不匹配',403);
 }
 export async function ticketIdentity(tx:TransactionContext,token:string,refresh=false) {
   const field=refresh ? 'refresh_digest' : 'token_digest';
