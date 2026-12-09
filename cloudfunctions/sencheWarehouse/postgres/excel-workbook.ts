@@ -1,4 +1,5 @@
 import { errorCode } from '@senche/constants';
+import { formatUtcDate } from '@senche/utils/calendar';
 import {
   createHash,
   createHmac,
@@ -491,7 +492,7 @@ function decode(value: ExcelJS.CellValue, c: WorkbookColumn): unknown {
   if (!meaningful(value)) return null;
   if (value instanceof Date) {
     if (c.type !== "date" || !Number.isFinite(value.valueOf())) throw Error();
-    return value.toISOString().slice(0, 10);
+    return formatUtcDate(value);
   }
   if (typeof value === "object") throw Error();
   if (c.type === "number" || c.type === "decimal") {
@@ -672,7 +673,7 @@ export function parseImport(
         const v = cell.value;
         r.sourceValues![c.field_key] =
           v instanceof Date
-            ? v.toISOString().slice(0, 10)
+            ? formatUtcDate(v)
             : v == null ||
                 typeof v === "number" ||
                 typeof v === "boolean" ||

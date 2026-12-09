@@ -28,12 +28,19 @@ export function packageWorkspaceModules(root: string, modulesDir: string) {
           target: compiler.ScriptTarget.ES2022,
           module: compiler.ModuleKind.CommonJS,
           rewriteRelativeImportExtensions: true,
+          esModuleInterop: true,
         },
       }).outputText;
       writeFileSync(join(destination, 'src', file.replace(/\.ts$/, '.js')), js);
     }
     const exports = JSON.parse(JSON.stringify(manifest.exports).replaceAll('.ts"', '.js"'));
-    writeJson(join(destination, 'package.json'), { name: manifest.name, version: manifest.version, type: 'commonjs', exports });
+    writeJson(join(destination, 'package.json'), {
+      name: manifest.name,
+      version: manifest.version,
+      type: 'commonjs',
+      exports,
+      dependencies: manifest.dependencies,
+    });
   }
 }
 
@@ -60,7 +67,8 @@ export function packageFunctionWorkspace(root: string, output: string) {
     manifest.dependencies[id] = 'file:' + path;
     lock.packages[''].dependencies[id] = 'file:' + path;
     lock.packages['node_modules/' + id] = { resolved: path, link: true };
-    lock.packages[path] = { name: id, version: readJson(join(output, path, 'package.json')).version };
+    const packaged = readJson(join(output, path, 'package.json'));
+    lock.packages[path] = { name: id, version: packaged.version, dependencies: packaged.dependencies };
   }
   writeJson(join(output, 'package.json'), manifest);
   writeJson(join(output, 'package-lock.json'), lock);

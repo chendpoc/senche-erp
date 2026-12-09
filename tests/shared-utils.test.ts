@@ -47,3 +47,19 @@ test('storage-safe phone masks and measured totals retain caller precision', asy
   assert.equal(sumMeasuredValues([1, null]), null);
   assert.equal(sumMeasuredValues([]), 0);
 });
+
+test('date-time primitives preserve UTC schedules, Beijing output and host-local wall time', async () => {
+  const {
+    addUtcDays, formatBeijingDateTime, formatBeijingFileTimestamp, formatLocalDateTime, parseBeijingWallDate,
+  } = await import('../packages/utils/src/date-time.ts');
+  assert.equal(addUtcDays('2028-02-01', 29), '2028-03-01');
+  assert.equal(addUtcDays('2025-02-29', 29), '2025-03-30');
+  assert.equal(addUtcDays('not-a-date', 1), null);
+  assert.equal(formatLocalDateTime(new Date(2026, 0, 2, 3, 4, 5)), '2026-01-02 03:04:05');
+  assert.equal(formatBeijingDateTime('2025-12-31T16:15:00Z'), '2026-01-01 00:15:00');
+  assert.equal(formatBeijingFileTimestamp('2025-12-31T16:15:00Z'), '20260101001500');
+  assert.throws(() => formatBeijingDateTime('invalid'), RangeError);
+  assert.equal(parseBeijingWallDate('2026-01-01 00:15:00').toISOString(), '2026-01-01T00:15:00.000Z');
+  assert.equal(parseBeijingWallDate('2025-12-31T16:15:00Z').toISOString(), '2026-01-01T00:15:00.000Z');
+  assert.equal(Number.isNaN(parseBeijingWallDate('invalid').getTime()), true);
+});

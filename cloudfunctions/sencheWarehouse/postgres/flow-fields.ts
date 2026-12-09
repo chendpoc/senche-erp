@@ -1,5 +1,7 @@
 import { assertNever } from '@senche/utils';
 import { nonnegativeNumber as number, sumMeasuredValues } from '@senche/utils/numbers';
+import { isCalendarDate } from '@senche/utils/calendar';
+import { addUtcDays } from '@senche/utils/date-time';
 import { fieldDiff, type FieldDiff } from './audit/index.ts';
 import { isBlindReviewNode } from './projection/blind-review.ts';
 import { createRequire } from 'node:module';
@@ -323,13 +325,7 @@ function validate(f: Field, v: unknown) {
         bad();
       break;
     case 'date':
-      if (
-        typeof v !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(v) ||
-        !Number.isFinite(Date.parse(v)) ||
-        new Date(v).toISOString().slice(0, 10) !== v
-      )
-        bad();
+      if (typeof v !== 'string' || !isCalendarDate(v)) bad();
       break;
     case 'select':
       if (typeof v !== 'string' || !rules.options?.includes(v)) bad();
@@ -390,9 +386,7 @@ function computed(formula: (typeof formulas)[number], v: Values): unknown {
         number(v.total_schedule_days) === null
       )
         return null;
-      const date = new Date(v.schedule_start_date + 'T00:00:00Z');
-      date.setUTCDate(date.getUTCDate() + Number(v.total_schedule_days));
-      return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : null;
+      return addUtcDays(v.schedule_start_date, Number(v.total_schedule_days));
     }
   }
   return assertNever(formula);

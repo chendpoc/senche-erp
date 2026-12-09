@@ -1,5 +1,7 @@
 import type { Parcel, Receipt, Sample, Unit, WarehouseState, WarehouseStatus } from './types.ts';
 
+const { formatLocalDateTime } = require('@senche/utils/date-time');
+
 const int = (value: unknown) => Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= 10000;
 const text = (value: unknown) => String(value || '').trim();
 const assert: (value: unknown, message: string) => asserts value = (value, message) => { if (!value) throw new Error(message); };
@@ -28,11 +30,7 @@ const stripOperation = <Row extends Receipt | null | undefined>(receipt: Row): R
   OPERATION_FIELDS.forEach((key) => delete copy[key as keyof Receipt]);
   return copy as Row;
 };
-const now = () => {
-  const date = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-};
+const now = () => formatLocalDateTime(new Date());
 const numberPrefixes = (state: WarehouseState) => ({ sample: 'SY', type: 'YP', ...state.numberPrefixes });
 function issueNumber(state: WarehouseState, kind: 'sample' | 'type') {
   const prefix = numberPrefixes(state)[kind];

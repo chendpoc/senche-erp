@@ -7,6 +7,7 @@
     "noEmit": false,
     "allowImportingTsExtensions": false,
     "rewriteRelativeImportExtensions": true,
+    "esModuleInterop": true,
     "verbatimModuleSyntax": false,
     "erasableSyntaxOnly": true,
     "rootDir": "../cloudfunctions/sencheWarehouse/tracking",

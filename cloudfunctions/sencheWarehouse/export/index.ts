@@ -1,4 +1,6 @@
 const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
+const { formatUtcDate, isCalendarDate } = require('@senche/utils/calendar');
+const { formatBeijingFileTimestamp, parseBeijingWallDate } = require('@senche/utils/date-time');
 type ExcelLibrary = typeof import('exceljs');
 type Engine = {
   CASE_INSENSITIVE: number;
@@ -145,9 +147,7 @@ function multiple(input: unknown, valid: Set<string>) {
 }
 function day(value: string) {
   if (!value) return '';
-  check(/^\d{4}-\d{2}-\d{2}$/.test(value), '请输入有效日期');
-  const date = new Date(value + 'T00:00:00Z');
-  check(Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value, '请输入有效日期');
+  check(isCalendarDate(value), '请输入有效日期');
   return value;
 }
 function choiceNames(items: { id: string; name: string }[]) {
@@ -251,8 +251,8 @@ function filterSamples(s: Snapshot, q: Query, engine: Engine) {
       (!q.ownerIds.length || q.ownerIds.includes(r.ownerId)) &&
       (!q.shelfIds.length ||
         r.units.some((unit) => unit.status === 'stored' && q.shelfIds.includes(unit.shelfId))) &&
-      (!q.from || wallDate(r.createdAt).toISOString().slice(0, 10) >= q.from) &&
-      (!q.until || wallDate(r.createdAt).toISOString().slice(0, 10) <= q.until) &&
+      (!q.from || formatUtcDate(wallDate(r.createdAt)) >= q.from) &&
+      (!q.until || formatUtcDate(wallDate(r.createdAt)) <= q.until) &&
       test(r)
   );
   return [...new Map(rows.map((r) => [r.id, r])).values()].sort(
@@ -294,9 +294,7 @@ function labels(s: Snapshot, q: Query) {
 function wallDate(text: string) {
   // Stored warehouse timestamps are Beijing wall-clock values. ISO timestamps with an explicit
   // timezone are converted before deriving the Excel date or comparing inclusive calendar days.
-  const normalized = text.replace(' ', 'T');
-  const hasZone = /(Z|[+-]\d{2}:\d{2})$/i.test(normalized);
-  const value = new Date(hasZone ? Date.parse(normalized) + 8 * 3600000 : Date.parse(normalized + 'Z'));
+  const value = parseBeijingWallDate(text);
   if (!Number.isFinite(value.getTime())) fail('EXPORT_DATA', '样品创建时间无效，请核对原档案');
   return value;
 }
@@ -464,7 +462,7 @@ async function run(o: Options) {
     revision: o.revision,
     fileName:
       '样品台账_' +
-      new Date(record.generatedAt + 8 * 3600000).toISOString().slice(0, 19).replace(/[-:T]/g, '') +
+      formatBeijingFileTimestamp(record.generatedAt) +
       '.xlsx',
   };
 }

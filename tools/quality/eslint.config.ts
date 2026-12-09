@@ -19,6 +19,10 @@ export default [
       'no-duplicate-case': 'error',
       'no-constant-binary-expression': 'error',
       'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
+      'no-restricted-imports': ['error', {
+        paths: ['big.js', 'dayjs', 'es-toolkit'].map(name => ({ name, message: 'Use @senche/utils for shared primitives.' })),
+        patterns: [{ group: ['big.js/*', 'dayjs/*', 'es-toolkit/*'], message: 'Use @senche/utils for shared primitives.' }],
+      }],
     },
   },
   {
@@ -32,6 +36,10 @@ export default [
   {
     files: ['**/*.{mjs,mts}'],
     languageOptions: { sourceType: 'module' },
+  },
+  {
+    files: ['packages/utils/**/*.{js,ts}'],
+    rules: { 'no-restricted-imports': 'off' },
   },
   {
     files: ['**/*.{ts,tsx,cts,mts}'],

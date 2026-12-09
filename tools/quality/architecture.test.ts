@@ -50,6 +50,22 @@ test('unused imports and unused locals are errors in the active ESLint config', 
   assert.equal(result.messages.filter(message => message.ruleId === '@typescript-eslint/no-unused-vars' && message.severity === 2).length, 2);
 });
 
+test('third-party date, decimal and collection primitives stay inside the shared utils package', async () => {
+  const eslint = new ESLint({ overrideConfigFile: true, overrideConfig: config });
+  for (const source of [
+    "import Big from 'big.js';",
+    "import utc from 'dayjs/plugin/utc.js';",
+    "import { debounce } from 'es-toolkit';",
+  ]) {
+    const [result] = await eslint.lintText(source, { filePath: 'apps/web/src/example.ts' });
+    assert.equal(result.messages.some(message => message.ruleId === 'no-restricted-imports' && message.severity === 2), true);
+  }
+  const [allowed] = await eslint.lintText("import Big from 'big.js'; export const zero = new Big(0);", {
+    filePath: 'packages/utils/src/decimal.ts',
+  });
+  assert.equal(allowed.messages.some(message => message.ruleId === 'no-restricted-imports'), false);
+});
+
 test('workspace aliases resolve to the owning public entry and enforce shared dependency order', () => {
   const issues = check({
     'packages/constants/package.json': '{"name":"@senche/constants","dependencies":{"@senche/service":"workspace:local-service@*"}}',
