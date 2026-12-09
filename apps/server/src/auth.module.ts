@@ -1,4 +1,4 @@
-import { errorCode } from '@senche/constants';
+import { errorCode, sessionCookie } from '@senche/constants';
 import { Body, Controller, Get, HttpCode, Inject, Module, Post, Req, Res } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ApiBody, ApiTags } from '@nestjs/swagger';
@@ -21,8 +21,8 @@ function body<T>(schema:z.ZodType<T>,input:unknown):T {
 const cookieOptions={httpOnly:true,secure:true,sameSite:'strict' as const,path:'/api'};
 function webSession(res:Response,data:Record<string,unknown>) {
   const {access_token,refresh_token,...visible}=data;
-  res.cookie('senche_access',body(token,access_token),{...cookieOptions,maxAge:900_000});
-  res.cookie('senche_refresh',body(token,refresh_token),{...cookieOptions,maxAge:7*24*3600_000});
+  res.cookie(sessionCookie.access,body(token,access_token),{...cookieOptions,maxAge:900_000});
+  res.cookie(sessionCookie.refresh,body(token,refresh_token),{...cookieOptions,maxAge:7*24*3600_000});
   return {ok:true,data:visible};
 }
 const fields=(...names:string[])=>ApiBody({schema:{type:'object',additionalProperties:false,required:names,
@@ -83,7 +83,7 @@ export class AuthController {
   }
   @Public() @Post('refresh') @HttpCode(200)
   async refresh(@Req() req:Request,@Res({passthrough:true}) res:Response,@Body() value:unknown) {
-    const web=cookie(req,'senche_refresh');
+    const web=cookie(req,sessionCookie.refresh);
     if(web) requireOrigin(req,this.rt);
     const refresh=web ?? body(z.object({refresh_token:token}).strict(),value).refresh_token;
     const client=web?'web':'miniprogram';
@@ -106,7 +106,7 @@ export class AuthController {
       await tx.query("UPDATE sys_user_access_token SET revoked_at=now(),version=version+1 WHERE token_digest=$1 AND client_scope='miniprogram'",
         [createHash('sha256').update(req.auth.accessToken).digest('hex')]);
     });
-    if(req.auth.client==='web') for(const name of ['senche_access','senche_refresh']) res.clearCookie(name,cookieOptions);
+    if(req.auth.client==='web') for(const name of [sessionCookie.access,sessionCookie.refresh]) res.clearCookie(name,cookieOptions);
     return {ok:true,data:{}};
   }
   @Get('me')

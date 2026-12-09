@@ -1,3 +1,4 @@
+const { environmentKey } = require('@senche/constants');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
 const { createHash } = require('node:crypto');
@@ -137,7 +138,7 @@ const handler = createHandler({
     const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });
     return result.phoneInfo;
   },
-  phoneSecret: process.env.SENCHE_PHONE_BINDING_SECRET,
+  phoneSecret: process.env[environmentKey.phoneBindingSecret],
   filePrefix: process.env.SENCHE_STORAGE_PREFIX,
   report(stage, error) { console.error(stage, error.code || error.errCode || error.name); },
 });
@@ -172,7 +173,7 @@ const main = (event) => {
     if ((process.env.SENCHE_ADMIN_URL ?? (demoRelease ? adminUrl : '')) !== adminUrl) return { statusCode: 404, body: '' };
     return adminHttp(adminUrl, (command, web) => handleBusinessRequest(pgGateway,command,{
       client:'web',excelFiles,uploadAttachment,accessToken:web.credential,refreshToken:web.refreshCredential,rateKey:web.rateKey,
-      phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
+      phoneSecret:process.env[environmentKey.phoneBindingSecret],
     },()=>handler({...command,sourceSha:demoRelease?.sourceSha},
       {APPID:deployment.appId,ENV:context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE},web)))(event);
   }
@@ -183,21 +184,21 @@ const main = (event) => {
   if (event?.action === 'checkRelease') return handler(event,context);
   const credentials = {
     client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,accessToken:event?.access_token,
-    phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
+    phoneSecret:process.env[environmentKey.phoneBindingSecret],
     getPhoneNumber:async code=>(await cloud.openapi.phonenumber.getPhoneNumber({code})).phoneInfo,
   };
   if (demoRelease && process.env.SENCHE_CLOUDRUN_WEB_LOGIN === '1' && supportsSharedWebSession(demoRelease.envId,event?.action,'miniprogram'))
-    return sharedWebSession(event.action,credentials,workspaceId,process.env.CLOUDBASE_API_KEY);
+    return sharedWebSession(event.action,credentials,workspaceId,process.env[environmentKey.cloudbaseApiKey]);
   if (demoRelease && process.env.SENCHE_CLOUDRUN_AUTH_BRIDGE === '1' && isBridgeLogin(event?.action))
     return forwardBridgeLogin(event.action,event.args ?? [],credentials,context.APPID,
-      process.env.SENCHE_CLOUDRUN_ORIGIN,process.env.WX_BRIDGE_SIGNING_KEY);
+      process.env.SENCHE_CLOUDRUN_ORIGIN,process.env[environmentKey.bridgeSigningKey]);
   if (demoRelease && supportsSharedMpAuth(demoRelease.envId,event?.action))
-    return sharedMpAuth(event.action,event.args??[],credentials,workspaceId,process.env.CLOUDBASE_API_KEY);
+    return sharedMpAuth(event.action,event.args??[],credentials,workspaceId,process.env[environmentKey.cloudbaseApiKey]);
   if (demoRelease && supportsSharedCreate(demoRelease.envId,event))
-    return sharedCreate(event,credentials,workspaceId,process.env.CLOUDBASE_API_KEY,
+    return sharedCreate(event,credentials,workspaceId,process.env[environmentKey.cloudbaseApiKey],
       (read,commit)=>handler(event,context,undefined,undefined,{read,commit}));
   if (demoRelease && supportsSharedRead(demoRelease.envId,event?.action,event?.args))
-    return sharedWarehouseRead(event,credentials,workspaceId,process.env.CLOUDBASE_API_KEY,doc=>handler(event,context,undefined,doc));
+    return sharedWarehouseRead(event,credentials,workspaceId,process.env[environmentKey.cloudbaseApiKey],doc=>handler(event,context,undefined,doc));
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));
 };
 

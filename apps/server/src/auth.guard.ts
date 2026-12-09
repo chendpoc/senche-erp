@@ -1,4 +1,4 @@
-import { errorCode } from '@senche/constants';
+import { errorCode, sessionCookie } from '@senche/constants';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Inject, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -48,7 +48,7 @@ export class AuthGuard implements CanActivate {
     if(this.reflector.getAllAndOverride('public-auth-endpoint',[context.getHandler(),context.getClass()])) return true;
     const req=context.switchToHttp().getRequest<AuthRequest>();
     const bearer=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
-    const web=cookie(req,'senche_access');
+    const web=cookie(req,sessionCookie.access);
     if ((!!bearer===!!web) || (req.headers.authorization && !bearer)) throw revoked();
     req.auth={client:bearer?'miniprogram':'web',accessToken:(bearer??web)!};
     if(web && !['HEAD','GET'].includes(req.method)) requireOrigin(req,this.rt);
