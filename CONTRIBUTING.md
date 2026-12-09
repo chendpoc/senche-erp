@@ -31,11 +31,13 @@ pnpm --dir tools run check --tree HEAD --base "$target_sha"
 pnpm test:quality
 ```
 
-`business-regression` 使用相同的离线回归命令，覆盖云函数、页面、兼容性和 E2E 测试工具。`quality` 额外构建云函数检查包体接线，并运行固定版本 actionlint 校验工作流。CI 使用只读仓库权限。真实微信登录、专用云环境和真机 E2E 另行验证并记录目标和证据。
+`business-regression` 使用相同的离线回归命令，覆盖云函数、页面、兼容性和 E2E 测试工具。`quality` 额外构建云函数检查包体接线，并运行固定版本 actionlint 校验工作流。两项检查都会在目标为 `main` 的 PR 上运行，使用 PR 基线核对提交树，并在新推送后取消过时的运行。CI 使用只读仓库权限。真实微信登录、专用云环境和真机 E2E 另行验证并记录目标和证据。
+
+推送到 `main` 还会触发 `Demo function sync`：先运行上述离线检查，再以同一完整提交准备客户端和专用演示函数清单，仅更新 `sencheWarehouseDemo` 代码并下载回读清单。该任务不修改正式函数、数据库、权限或函数环境变量；所需腾讯云凭据只从 GitHub Actions secrets 注入。详见[专用演示构建与部署](docs/demo-cloud-release.md)。
 
 ## 发布前 CI
 
-推送 `release/1.0.0` 一类的发布分支或 `v1.0.0` 一类的版本标签会触发 `quality` 和 `business-regression`。本地切换分支或打标签后，将该 ref 推送到 GitHub 才会触发。日常 `main` 推送及 PR 沿用本地验证。
+推送 `release/1.0.0` 一类的发布分支或 `v1.0.0` 一类的版本标签会触发 `quality` 和 `business-regression`。目标为 `main` 的 PR 也运行这两项检查。本地切换分支或打标签后，将该 ref 推送到 GitHub 才会触发；`main` 推送另由演示同步 workflow 重跑检查并部署专用函数。
 
 1. 从已同步的 `main` 选定要发布的完整提交 SHA。推送对应的发布分支或版本标签触发检查。
 2. 在 GitHub Actions 核对候选提交的 `quality` 和 `business-regression` 均通过，确认两个检查对应本次发布所用的同一完整 SHA。也可用 `gh run list --commit "$release_sha"` 查询，其中 `release_sha` 为已选定的完整提交 SHA。
@@ -47,4 +49,4 @@ pnpm test:quality
 
 ## main 合入保护
 
-建议禁止直推，要求至少一名非作者审批，推送新提交后重新审批。按 PR 合入清单核对本地验证。将 `quality` 和 `business-regression` 的通过要求用于发布流程。 [GitHub 分支保护说明](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+建议禁止直推，要求至少一名非作者审批，推送新提交后重新审批，并把 `quality` 和 `business-regression` 设为 `main` 的必需状态检查。按 PR 合入清单核对本地验证；发布流程同样要求这两项检查通过。 [GitHub 分支保护说明](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)

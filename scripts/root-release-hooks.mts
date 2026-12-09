@@ -132,7 +132,7 @@ function install(root: string) {
     );
   }
   // An existing default hook can be owned by another tool even when core.hooksPath is unset.
-  const names = ['pre-commit', ...events];
+  const names = ['pre-commit', 'pre-push', ...events];
   const dest = join(hooks, runtime);
   const runtimeOwner = '// Senche local release hook runtime\n';
   for (const name of [...names, runtime]) {
@@ -160,8 +160,8 @@ function install(root: string) {
     for (const name of names) {
       const file = join(scratch, name);
       const command =
-        name === 'pre-commit'
-          ? 'if test -x .githooks/pre-commit; then exec ./.githooks/pre-commit "$@"; fi'
+        name === 'pre-commit' || name === 'pre-push'
+          ? `if test -x .githooks/${name}; then exec ./.githooks/${name} "$@"; fi`
           : 'exec ' +
             quote(process.platform === 'win32' ? process.execPath.replaceAll('\\', '/') : process.execPath) +
             ' --experimental-strip-types "$(dirname "$0")/' +

@@ -1,0 +1,62 @@
+name: Demo function sync
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-function-sync-main
+  cancel-in-progress: false
+
+jobs:
+  sync-demo-function:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Check workflow syntax
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.11
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: sh scripts/test-business.sh
+      - run: pnpm typecheck
+      - name: Check committed tree
+        shell: bash
+        run: |
+          base='${{ github.event.before }}'
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$base" HEAD 2>/dev/null; then
+            base=$(git rev-parse 'HEAD^')
+          fi
+          pnpm --dir tools run check --tree HEAD --base "$base"
+      - run: pnpm test:quality
+      - name: Prepare matching client and function manifests
+        run: |
+          node --experimental-strip-types scripts/root-release.mts prepare demo "$GITHUB_SHA"
+          node --experimental-strip-types scripts/root-release.mts verify demo
+      - name: Install the pinned CloudBase CLI
+        run: npm install --global @cloudbase/cli@3.10.0
+      - name: Update demo function code and verify its deployed manifest
+        env:
+          TENCENTCLOUD_SECRETID: ${{ secrets.TENCENTCLOUD_SECRETID }}
+          TENCENTCLOUD_SECRETKEY: ${{ secrets.TENCENTCLOUD_SECRETKEY }}
+          TENCENTCLOUD_SESSIONTOKEN: ${{ secrets.TENCENTCLOUD_SESSIONTOKEN }}
+        shell: bash
+        run: |
+          if [[ -z "$TENCENTCLOUD_SECRETID" || -z "$TENCENTCLOUD_SECRETKEY" ]]; then
+            echo '::error::Configure TENCENTCLOUD_SECRETID and TENCENTCLOUD_SECRETKEY for demo function sync.'
+            exit 1
+          fi
+          node --experimental-strip-types scripts/demo-function-sync.mts "$GITHUB_SHA"

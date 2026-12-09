@@ -9,7 +9,7 @@ npm --prefix tools run hooks:install
 npm --prefix tools run check
 ```
 
-`hooks:install` 把本机保护安装到此仓库 Git 公共目录下的 `hooks/`，供各工作树使用。发现自定义 `core.hooksPath`（含旧安装的 `.githooks`）或同名 hook 时会保留原配置并提示维护者串接。使用自定义 hooks 的维护者可将 `node --experimental-strip-types scripts/root-release-hooks.mts invalidate` 串接到既有 post-checkout、post-merge、post-commit 和 post-rewrite；需要兼容回退到早期提交时，存放一份该脚本到本机稳定路径再调用。如果仍使用以前的 `hooks:install`，也可以先核对各工作树及全局 hooks 均没有自定义内容，再自行运行 `git config --local --unset core.hooksPath` 并重新安装。安装到默认目录后，pre-commit 继续调用工作树已追踪的 `.githooks/pre-commit`。pre-commit 用暂存树的工具、锁文件、配置和源码执行检查，依赖安装在临时目录，复用 npm 缓存。部分暂存时，用 `git diff --cached` 核对本次提交的内容。普通 `check` 读取本地工作树。Actions 在推送发布分支或版本标签时检查对应的提交树。基线选择与发布验收见[贡献指南](../CONTRIBUTING.md)。
+`hooks:install` 把本机保护安装到此仓库 Git 公共目录下的 `hooks/`，供各工作树使用。发现自定义 `core.hooksPath`（含旧安装的 `.githooks`）或同名 hook 时会保留原配置并提示维护者串接。使用自定义 hooks 的维护者可将 `node --experimental-strip-types scripts/root-release-hooks.mts invalidate` 串接到既有 post-checkout、post-merge、post-commit 和 post-rewrite；需要兼容回退到早期提交时，存放一份该脚本到本机稳定路径再调用。如果仍使用以前的 `hooks:install`，也可以先核对各工作树及全局 hooks 均没有自定义内容，再自行运行 `git config --local --unset core.hooksPath` 并重新安装。安装到默认目录后，pre-commit 和 pre-push 分别调用工作树已追踪的 `.githooks/pre-commit`、`.githooks/pre-push`。pre-commit 用暂存树的工具、锁文件、配置和源码执行 ESLint 等质量检查，依赖安装在临时目录，复用 npm 缓存；部分暂存时，用 `git diff --cached` 核对本次提交的内容。pre-push 归档精确 HEAD，在隔离目录初始化独立 Git 元数据、安装锁定依赖并运行类型检查和完整业务回归，不把未提交文件带入结果，也不创建 worktree。普通 `check` 读取本地工作树。Actions 在目标为 `main` 的 PR、发布分支或版本标签上检查对应的提交树。基线选择与发布验收见[贡献指南](../CONTRIBUTING.md)。
 
 ```sh
 npm --prefix tools run typecheck
@@ -20,7 +20,7 @@ node --test "tests/**/*.test.{js,ts}"
 业务回归用 `node --test "tests/**/*.test.{js,ts}"`（`sh scripts/test-business.sh` 与 `business-regression` 同一条命令），同时收 `.js` 和 `.ts`。部分 TS 用例（二维码解码）通过 `tools/` 的依赖加载源码，所以同一 job 先 `npm --prefix tools ci --ignore-scripts` 再跑用例；缺依赖时那几条会带原因跳过，不计入执行。
 自有新增用例写 `.test.ts`；换测试入口时保留 `.ts`，否则新增用例会被静默漏跑。
 
-`test:quality` 在临时仓库里实际提交并验证正反例。修改检查器、规则、依赖或工作流时也跑它，并用 actionlint 1.7.11 检查工作流。CI 用锁文件干净安装，再运行 `typecheck`、提交树检查和质量回归。
+`test:quality` 在临时仓库里实际提交并验证正反例。修改检查器、规则、依赖或工作流时也跑它，并用 actionlint 1.7.11 检查工作流。CI 用锁文件干净安装，再运行 `typecheck`、提交树检查和质量回归。`main` 推送的 `Demo function sync` 也执行这些检查，全部通过后才更新专用演示函数。
 
 ## WXML
 

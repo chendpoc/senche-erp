@@ -106,6 +106,7 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   assert.equal(f.count(), 0);
   assert.equal(f.install().status, 0);
   assert.equal(f.count(), 0);
+  assert.equal(existsSync(join(f.root, '.git/hooks/pre-push')), true);
   const originalStat = statSync(join(f.root, f.client));
   f.git('switch', '-qc', 'same-sha');
   f.git('switch', '-q', 'main');

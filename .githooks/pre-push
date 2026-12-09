@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir "$scratch/source"
+git archive --output="$scratch/source.tar" HEAD
+tar -xf "$scratch/source.tar" -C "$scratch/source"
+(
+  cd "$scratch/source"
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_NAMESPACE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
+  git init -q
+  git config user.name 'Senche pre-push'
+  git config user.email 'pre-push@localhost'
+  git config core.hooksPath .git/no-hooks
+  git config commit.gpgsign false
+  git add -A
+  git commit -qm 'Verify archived HEAD'
+  pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+  pnpm typecheck
+  sh scripts/test-business.sh
+)
