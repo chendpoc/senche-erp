@@ -3,17 +3,11 @@ import { Global, Inject, Injectable, Module } from '@nestjs/common';
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { parseEnvironment } from '../config/env.ts';
 import { createPool } from '@senche/warehouse/postgres/database';
-import { approvedDemoWorkspaceId } from '@senche/warehouse/postgres/rbac-access';
-import { targetEnvironment } from '@senche/warehouse/postgres/shared-rpc';
 
-export function createRuntime(env:NodeJS.ProcessEnv) {
+export function createRuntime(env?: NodeJS.ProcessEnv) {
   const cfg = parseEnvironment(env);
-  const gateway = env.NODE_ENV === 'production' || !!env.CLOUDBASE_ENV_ID;
-  if (gateway && (env.CLOUDBASE_ENV_ID !== targetEnvironment || !env.CLOUDBASE_API_KEY ||
-      cfg.SENCHE_WORKSPACE_ID !== approvedDemoWorkspaceId || cfg.WX_APP_ID !== 'wx0d1335302a36aa18'))
-    throw new Error('Production requires the bound combined-pony gateway, warehouse and WeChat app');
-  const shared = gateway ? {apiKey:env.CLOUDBASE_API_KEY!,request:fetch} : undefined;
-  const connection = gateway ? undefined : createPool(env);
+  const shared = cfg.gatewayApiKey ? { apiKey: cfg.gatewayApiKey, request: fetch } : undefined;
+  const connection = shared ? undefined : createPool(env);
   return { get pool() {
     if (!connection) throw new Error('A direct database operation was requested in gateway mode');
     return connection;
@@ -31,5 +25,5 @@ class Shutdown implements OnApplicationShutdown {
   }
 }
 @Global()
-@Module({providers:[{provide:'SENCHE_RUNTIME',useFactory:()=>createRuntime(process.env)},Shutdown],exports:['SENCHE_RUNTIME']})
+@Module({providers:[{provide:'SENCHE_RUNTIME',useFactory:createRuntime},Shutdown],exports:['SENCHE_RUNTIME']})
 export class RuntimeModule {}

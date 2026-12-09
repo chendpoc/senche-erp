@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { approvedDemoWorkspaceId } from '@senche/warehouse/postgres/rbac-access';
+import { targetEnvironment } from '@senche/warehouse/postgres/shared-rpc';
 
 const environment = z.object({
   SENCHE_WORKSPACE_ID:z.string().regex(/^[a-f0-9]{16}$/),
@@ -14,11 +16,17 @@ const settings=z.object({SENCHE_ATTACHMENT_BUCKET:z.string().regex(/^[a-z0-9-]+-
   SENCHE_ATTACHMENT_REGION:z.string().regex(/^ap-[a-z0-9-]+$/),TENCENTCLOUD_SECRETID:z.string().min(1),
   TENCENTCLOUD_SECRETKEY:z.string().min(1),TENCENTCLOUD_SESSIONTOKEN:z.string().min(1)});
 
-export function parseEnvironment(env: NodeJS.ProcessEnv) {
+export function parseEnvironment(env: NodeJS.ProcessEnv = process.env) {
   const parsed = environment.safeParse(env);
   if (!parsed.success) throw new Error('Invalid configuration for ' +
     parsed.error.issues.map(issue => issue.path.join('.')).join(', '));
-  return parsed.data;
+  const config = parsed.data;
+  const gateway = env.NODE_ENV === 'production' || !!env.CLOUDBASE_ENV_ID;
+  if (gateway && (env.CLOUDBASE_ENV_ID !== targetEnvironment || !env.CLOUDBASE_API_KEY ||
+      config.SENCHE_WORKSPACE_ID !== approvedDemoWorkspaceId || config.WX_APP_ID !== 'wx0d1335302a36aa18')) {
+    throw new Error('Production requires the bound combined-pony gateway, warehouse and WeChat app');
+  }
+  return { ...config, gatewayApiKey: gateway ? env.CLOUDBASE_API_KEY : undefined };
 }
 
 // Temporary signing credentials may rotate after startup.
