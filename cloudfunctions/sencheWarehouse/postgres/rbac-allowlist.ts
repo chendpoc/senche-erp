@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
-import { phoneNumberFields, revokeUserSessions } from './auth.mts';
-import type { Actor } from './rbac-access.mts';
-import { denied, invalid, RbacError } from './rbac-access.mts';
+import type { TransactionContext } from './database.ts';
+import { phoneNumberFields, revokeUserSessions } from './auth.ts';
+import type { Actor } from './rbac-access.ts';
+import { denied, invalid, RbacError } from './rbac-access.ts';
 import {
   audit,
   change,
@@ -19,8 +19,8 @@ import {
   protectUser,
   revision,
   superUser,
-} from './rbac-store.mts';
-import { importRows } from './rbac-import.mts';
+} from './rbac-store.ts';
+import { importRows } from './rbac-import.ts';
 
 const time = z.iso.datetime({ offset: true }).nullable();
 const presets = {

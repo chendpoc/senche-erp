@@ -5,7 +5,7 @@ const maxBodyBytes = 16 * 1024;
 const jsonHeaders = { 'content-type': 'application/json', 'cache-control': 'no-store' };
 
 // Canonical status/message pairs mirrored from
-// cloudfunctions/sencheWarehouse/postgres/shared-rpc.mts (kept inline because
+// cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts (kept inline because
 // this module is packed at the Docker context root and cannot import it).
 const canonicalFailures = {
   PHONE_REQUIRED: [401, '请授权微信手机号'],

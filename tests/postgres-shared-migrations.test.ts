@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
-import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { loadReleaseMigrations, migrationStatement } from '../scripts/migrate-shared-demo.mts';
+import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { loadReleaseMigrations, migrationStatement } from '../scripts/migrate-shared-demo.ts';
 
 test('shared migrations require a pinned release and numeric SQL filenames', () => {
   assert.throws(() => loadReleaseMigrations('main'), /full commit SHA/);

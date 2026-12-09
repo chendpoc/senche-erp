@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import {
   authenticate,
   dispatchAuth,
   hashPassword,
   phoneNumberFields,
   revokeUserSessions,
-} from '../cloudfunctions/sencheWarehouse/postgres/auth.mts';
-import type { AuthContext, AuthResult } from '../cloudfunctions/sencheWarehouse/postgres/auth.mts';
+} from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import type { AuthContext, AuthResult } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
 
 function success(result: AuthResult | null) {
   assert.ok(result?.ok, JSON.stringify(result));

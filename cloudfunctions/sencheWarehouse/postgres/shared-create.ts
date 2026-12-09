@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { planInitialFlow } from './flow-runtime.mts';
-import { formObject, graphObject, FlowError } from './flow-fields.mts';
-import { encodeCoreRows } from './snapshot-codec.mts';
-import { materializeMpSnapshot } from './shared-warehouse-read.mts';
-import { sharedRpc, failure, targetEnvironment } from './shared-rpc.mts';
-import type { AuthContext } from './auth.mts';
+import { planInitialFlow } from './flow-runtime.ts';
+import { formObject, graphObject, FlowError } from './flow-fields.ts';
+import { encodeCoreRows } from './snapshot-codec.ts';
+import { materializeMpSnapshot } from './shared-warehouse-read.ts';
+import { sharedRpc, failure, targetEnvironment } from './shared-rpc.ts';
+import type { AuthContext } from './auth.ts';
 
 type Event = { action?: string; args?: unknown };
 type Document = ReturnType<typeof materializeMpSnapshot>;

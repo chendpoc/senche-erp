@@ -10,12 +10,12 @@ import type * as ExcelJS from "../../../tools/node_modules/exceljs" with {
   "resolution-mode": "require",
 };
 import { z } from "zod";
-import { fail } from "./flow-fields.mts";
-import type { Field } from "./flow-fields.mts";
+import { fail } from "./flow-fields.ts";
+import type { Field } from "./flow-fields.ts";
 import {
   maxWorkbookBytes,
   verifyWorkbookArchive,
-} from "./excel-workbook-archive.mts";
+} from "./excel-workbook-archive.ts";
 
 const require = createRequire(import.meta.url);
 function library(): typeof ExcelJS {

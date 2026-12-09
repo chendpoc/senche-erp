@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { TransactionContext as Tx } from './database.mts';
+import type { TransactionContext as Tx } from './database.ts';
 import {
   accessibleSampleIds,
   assertSampleAccess,
@@ -9,7 +9,7 @@ import {
   denied,
   conflict,
   type Actor,
-} from './rbac-access.mts';
+} from './rbac-access.ts';
 import {
   computeFieldPatches,
   evaluateFieldPermissions,
@@ -21,13 +21,13 @@ import {
   type FlowDefinition,
   type Values,
   type ActionType,
-} from './flow-fields.mts';
-import { claimExcelFiles, stageExcelFile, listStagedExcelFiles } from './excel-files.mts';
-import { startFlowInstance, executeFlowAction } from './flow-runtime.mts';
-import { pricingCategoryRouter } from './flow-preset.mts';
-import { visibleDiffs, scopedReceiptRow } from './excel-job-views.mts';
-import { buildWorkbook, inspectWorkbook, parseImport, createReceipt } from './excel-workbook.mts';
-import { structuredBomLayout, recomputeBom } from './excel-layout.mts';
+} from './flow-fields.ts';
+import { claimExcelFiles, stageExcelFile, listStagedExcelFiles } from './excel-files.ts';
+import { startFlowInstance, executeFlowAction } from './flow-runtime.ts';
+import { pricingCategoryRouter } from './flow-preset.ts';
+import { visibleDiffs, scopedReceiptRow } from './excel-job-views.ts';
+import { buildWorkbook, inspectWorkbook, parseImport, createReceipt } from './excel-workbook.ts';
+import { structuredBomLayout, recomputeBom } from './excel-layout.ts';
 export type ExcelFiles = {
   secret: string;
   workspaceId: string;

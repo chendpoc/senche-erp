@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { TransactionContext } from './database.mts';
+import type { TransactionContext } from './database.ts';
 
 type ObjectValue = Record<string, unknown>;
 type Fragment = { path: string; entry: string; body: unknown; position: number; version: number };

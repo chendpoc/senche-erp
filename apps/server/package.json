@@ -4,9 +4,9 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "pnpm typecheck && node build.mts",
+    "build": "pnpm typecheck && node build.ts",
     "start": "node dist/main.js",
-    "test": "node build.mts && node --test dist-test/*.test.js"
+    "test": "node build.ts && node --test dist-test/*.test.js"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",

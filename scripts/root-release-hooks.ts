@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const owner = '# Managed by senche root release hooks';
 const events = ['post-checkout', 'post-commit', 'post-merge', 'post-rewrite'];
-const runtime = 'senche-root-release-hooks.mts';
+const runtime = 'senche-root-release-hooks.ts';
 export const disabledClient = 'module.exports = null;\n';
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trimEnd();

@@ -1,20 +1,20 @@
 import { createHash } from 'node:crypto';
-import type { TransactionContext } from './database.mts';
-import type { createGateway, GatewayAccess } from './gateway.mts';
-import { authenticate, dispatchAuth } from './auth.mts';
+import type { TransactionContext } from './database.ts';
+import type { createGateway, GatewayAccess } from './gateway.ts';
+import { authenticate, dispatchAuth } from './auth.ts';
 import {
   accessibleSampleIds,
   assertSampleAccess,
   dispatchRbac,
   requirePermissions,
   resolveDataScope,
-} from './rbac.mts';
+} from './rbac.ts';
 
-import { dispatchFlowRuntime } from './flow-runtime.mts';
-import { dispatchFlowDefinition } from './flow-definition.mts';
-import { dispatchFlowInsight } from './flow-insights.mts';
+import { dispatchFlowRuntime } from './flow-runtime.ts';
+import { dispatchFlowDefinition } from './flow-definition.ts';
+import { dispatchFlowInsight } from './flow-insights.ts';
 
-import type { ExcelFiles } from './excel-service.mts';
+import type { ExcelFiles } from './excel-service.ts';
 type Client = 'web' | 'miniprogram';
 type Command = { action: string; args: unknown[]; access_token?: string };
 type Credentials = {
@@ -171,7 +171,7 @@ export async function handleBusinessRequest<T>(
       };
     };
     if (action.startsWith('excel.')) {
-      const { dispatchExcel } = await import('./excel-service.mts');
+      const { dispatchExcel } = await import('./excel-service.ts');
       return await gateway.system(async (tx) => {
         const { actor } = await actorFor(tx);
         const files = credentials.excelFiles ?? {

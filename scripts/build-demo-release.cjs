@@ -14,7 +14,7 @@ const fromCommit = (file) => JSON.parse(git('show', sourceSha + ':' + file));
 const target = fromCommit('config/demo-target.json');
 const project = fromCommit('project.config.json');
 if (project.cloudfunctionRoot === 'build/demo-functions/') {
-  throw new Error('该提交使用单根构建，请在对应提交的仓库根运行 scripts/root-release.mts。此脚本只恢复旧版候选。');
+  throw new Error('该提交使用单根构建，请在对应提交的仓库根运行 scripts/root-release.ts。此脚本只恢复旧版候选。');
 }
 if (fromCommit('cloudfunctions/sencheWarehouse/demo-release.json') !== null ||
   target.appId !== 'wxdbd4937796c689f8' || target.appId !== project.appid || target.functionName !== 'sencheWarehouseDemo' ||

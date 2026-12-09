@@ -1,5 +1,5 @@
-import { sharedRpc, failure } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.mts';
-import { sharedWebAllowlist } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.mts';
+import { sharedRpc, failure } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts';
+import { sharedWebAllowlist } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.ts';
 import { writeFingerprint } from './store.js';
 
 export async function sharedAllowlist(action: string,input: unknown,accessToken: string,workspace: string,

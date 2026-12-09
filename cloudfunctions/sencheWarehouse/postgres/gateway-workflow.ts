@@ -7,7 +7,7 @@ type Document = {
     | { sampleId: string; templateVersion: number; status: string };
   receipts: unknown[];
 };
-import type { TransactionContext } from './database.mts';
+import type { TransactionContext } from './database.ts';
 
 type Query = <T>(op: (tx: TransactionContext) => Promise<T>) => Promise<T>;
 type Guard = (op: (tx: TransactionContext) => Promise<boolean>, expected?: number) => Promise<boolean>;

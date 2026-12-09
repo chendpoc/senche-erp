@@ -1,8 +1,8 @@
-import { uploadFormAttachment } from './flow-attachment.mts';
+import { uploadFormAttachment } from './flow-attachment.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { TransactionContext as Tx } from './database.mts';
+import type { TransactionContext as Tx } from './database.ts';
 import {
   assertSampleAccess,
   accessibleSampleIds,
@@ -10,7 +10,7 @@ import {
   denied,
   conflict,
   type Actor,
-} from './rbac-access.mts';
+} from './rbac-access.ts';
 import {
   computeFieldPatches,
   evaluateCondition,
@@ -26,13 +26,13 @@ import {
   type FlowDefinition,
   type FormSchema,
   type FieldDiff,
-} from './flow-fields.mts';
+} from './flow-fields.ts';
 import {
   standardDefinitionId,
   standardJoinReady,
   standardPricing,
   pricingCategoryRouter,
-} from './flow-preset.mts';
+} from './flow-preset.ts';
 
 const live = "('active','ready','needs_rework')";
 const operation = z.object({
@@ -560,7 +560,7 @@ export async function executeFlowAction(
     const side =
       n.node_key === 'N6A_BUYER_DETAIL' ? 'buyer' : n.node_key === 'N6B_PRICING_BOM' ? 'pricing' : denied();
     const raw = JSON.parse(String(values[side + '_bom_lines'] ?? '{}'));
-    const { recomputeBom } = await import('./excel-layout.mts');
+    const { recomputeBom } = await import('./excel-layout.ts');
     const { cells, price, manufacturingQuote } = recomputeBom(bom, side, raw);
     const quote = side === 'buyer' ? 'buyer_bom_quote' : 'pricing_guidance_price';
     if (values[quote] !== manufacturingQuote) fail('BOM_PRICE_MISMATCH', '成本计算结果不一致', 409);

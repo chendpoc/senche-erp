@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool } from '../../cloudfunctions/sencheWarehouse/postgres/database.mts';
+import { createPool } from '../../cloudfunctions/sencheWarehouse/postgres/database.ts';
 
 test('preview RPCs bound synthetic writes, reject public calls, roll back and serialize concurrent retries',
   {skip:!process.env.PG_TEST_URL}, async () => {
@@ -40,7 +40,7 @@ test('preview RPCs bound synthetic writes, reject public calls, roll back and se
           return Response.json({code,message},{status:400});
         } finally { client.release(); }
       };
-      const {verify}=await import('./verify.mts');
+      const {verify}=await import('./verify.ts');
       const report=await verify('disposable-test-key',request);
       assert.equal(report.concurrentRequests,10);
       assert.equal(report.verified,true);

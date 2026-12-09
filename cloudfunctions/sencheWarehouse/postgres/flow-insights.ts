@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
+import type { TransactionContext } from './database.ts';
 import {
   accessibleSampleIds,
   assertSampleAccess,
@@ -8,8 +8,8 @@ import {
   RbacError,
   resolveDataScope,
   type Actor,
-} from './rbac-access.mts';
-import { standardPricing } from './flow-preset.mts';
+} from './rbac-access.ts';
+import { standardPricing } from './flow-preset.ts';
 
 async function lookup(tx: TransactionContext, actor: Actor, input: unknown) {
   const { code, mode } = z

@@ -13,9 +13,9 @@
  *
  * 离线约束：冒烟用注入的替身传输与合成夹具，不发起任何出站请求。
  */
-import { buildWeb } from '../apps/web/build.mts';
+import { buildWeb } from '../apps/web/build.ts';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -164,6 +164,7 @@ try {
 } finally {
   rmSync(postgresBuild, { recursive: true, force: true });
 }
+copyFileSync(join(functionSourceDir, 'postgres', 'package.json'), join(postgresDir, 'package.json'));
 cpSync(join(functionSourceDir, 'postgres', 'sql'), join(postgresDir, 'sql'), { recursive: true });
 for (const file of ['onsite-platform.js', 'onsite-release.js', 'onsite-runtime.js']) {
   cpSync(join(packageDir, 'cloudfunctions/sencheWarehouse', file), join(packageDir, file));

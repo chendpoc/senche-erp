@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
+import type { TransactionContext } from './database.ts';
 
 const identifier = z.string().min(1).max(512);
 const name = z.string().min(1);

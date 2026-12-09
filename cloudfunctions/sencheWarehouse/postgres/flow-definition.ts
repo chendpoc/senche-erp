@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
-import { requirePermissions } from './rbac-access.mts';
-import type { Actor } from './rbac-access.mts';
+import type { TransactionContext } from './database.ts';
+import { requirePermissions } from './rbac-access.ts';
+import type { Actor } from './rbac-access.ts';
 import {
   blindField,
   fail,
@@ -12,8 +12,8 @@ import {
   parseForm,
   systemField,
   versionKey,
-} from './flow-fields.mts';
-import type { Condition, Field, FormSchema, FlowDefinition } from './flow-fields.mts';
+} from './flow-fields.ts';
+import type { Condition, Field, FormSchema, FlowDefinition } from './flow-fields.ts';
 
 const label = z.string().trim().min(1).max(128),
   revision = z.number().int().nonnegative();

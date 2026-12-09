@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { phoneNumberFields } from '../cloudfunctions/sencheWarehouse/postgres/auth.mts';
-import { sharedMpAuth, supportsSharedMpAuth } from '../cloudfunctions/sencheWarehouse/postgres/shared-mp-auth.mts';
-import { approvedDemoWorkspaceId } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
+import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { phoneNumberFields } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import { sharedMpAuth, supportsSharedMpAuth } from '../cloudfunctions/sencheWarehouse/postgres/shared-mp-auth.ts';
+import { approvedDemoWorkspaceId } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
 
 test('shared WeChat RPC verifies admission, serializes refresh and never sends raw phone or tokens', {skip: !process.env.PG_TEST_URL}, async () => {
   const url = new URL(process.env.PG_TEST_URL!);

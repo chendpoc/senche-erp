@@ -1,14 +1,14 @@
-import { createBridgeHandler } from './bridge-http.mts';
-import { exchangeBridgeAssertion } from './postgres/bridge.mts';
+import { createBridgeHandler } from './bridge-http.ts';
+import { exchangeBridgeAssertion } from './postgres/bridge.ts';
 import { adminHttp } from './assets/http.js';
 import { fileURLToPath } from 'node:url';
-import { createAdminHandler } from './admin.mts';
-import { databaseReady, warehouseServer } from './server.mts';
+import { createAdminHandler } from './admin.ts';
+import { databaseReady, warehouseServer } from './server.ts';
 
-import { sharedWebSession, supportsSharedWebSession } from './postgres/shared-web-session.mts';
-import { sharedWebAllowlist, supportsSharedWebAllowlist } from './postgres/shared-web-allowlist.mts';
-import { sharedWebSnapshot } from './postgres/shared-web-snapshot.mts';
-import { targetEnvironment } from './postgres/shared-rpc.mts';
+import { sharedWebSession, supportsSharedWebSession } from './postgres/shared-web-session.ts';
+import { sharedWebAllowlist, supportsSharedWebAllowlist } from './postgres/shared-web-allowlist.ts';
+import { sharedWebSnapshot } from './postgres/shared-web-snapshot.ts';
+import { targetEnvironment } from './postgres/shared-rpc.ts';
 
 const workspace = '65bfcd63b4754c74';
 const key = process.env.CLOUDBASE_API_KEY;

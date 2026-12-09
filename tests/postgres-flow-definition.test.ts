@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import {
   dispatchFlowDefinition,
   validateFlowTopology,
-} from '../cloudfunctions/sencheWarehouse/postgres/flow-definition.mts';
+} from '../cloudfunctions/sencheWarehouse/postgres/flow-definition.ts';
 import type {
   FlowDefinition,
   FormSchema,
   NodeConfig,
-} from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.mts';
+} from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts';
 const form: FormSchema = {
   fields: [
     {

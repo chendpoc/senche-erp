@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { inflateRawSync } from 'node:zlib';
-import { invalid } from './rbac-access.mts';
+import { invalid } from './rbac-access.ts';
 
 const require = createRequire(import.meta.url);
 const maxRows = 500;

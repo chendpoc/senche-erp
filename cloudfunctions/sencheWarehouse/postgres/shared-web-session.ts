@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { AuthContext } from './auth.mts';
-import { accessFromRows } from './rbac-access.mts';
-import { failure, sharedRpc, targetEnvironment } from './shared-rpc.mts';
+import type { AuthContext } from './auth.ts';
+import { accessFromRows } from './rbac-access.ts';
+import { failure, sharedRpc, targetEnvironment } from './shared-rpc.ts';
 
 const operations: Record<string, string> = {
   issueWebLogin: 'issue',

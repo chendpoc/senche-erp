@@ -2,29 +2,29 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
-import { createTransactionContext, transaction } from './database.mts';
-import type { TransactionContext } from './database.mts';
+import { createTransactionContext, transaction } from './database.ts';
+import type { TransactionContext } from './database.ts';
 import {
   readSampleFragments,
   readScopedFragments,
   readWarehouseFragments,
   writeWarehouseFragments,
-} from './gateway-fragments.mts';
-import { assertDatabaseWorkspace, bindDatabaseWorkspace } from './workspace.mts';
-import { readCore, writeCore } from './snapshot-codec.mts';
-import { createWorkflowStore } from './gateway-workflow.mts';
+} from './gateway-fragments.ts';
+import { assertDatabaseWorkspace, bindDatabaseWorkspace } from './workspace.ts';
+import { readCore, writeCore } from './snapshot-codec.ts';
+import { createWorkflowStore } from './gateway-workflow.ts';
 type ReleaseCatalogData = {
   releases: Record<string, unknown>;
   requests: Record<string, unknown>;
 };
-export { readWarehouseFragments, writeWarehouseFragments } from './gateway-fragments.mts';
+export { readWarehouseFragments, writeWarehouseFragments } from './gateway-fragments.ts';
 
 type Fields = Record<string, unknown>;
 const object = (value: unknown) => (value ?? {}) as Fields;
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 type Scope = { sampleId: string; identity: string; webKey?: string };
-import { legacyFlowProjection, startFlowInstance } from './flow-runtime.mts';
-import { standardDefinitionId } from './flow-preset.mts';
+import { legacyFlowProjection, startFlowInstance } from './flow-runtime.ts';
+import { standardDefinitionId } from './flow-preset.ts';
 export type GatewayAccess = {
   clientScope: 'web' | 'miniprogram';
   userId: string;

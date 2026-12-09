@@ -1,6 +1,6 @@
 import { posix as path } from 'node:path';
 import { RecursiveVisitor, visitAll } from 'angular-html-parser';
-import { parseTemplate } from './wxml.mts';
+import { parseTemplate } from './wxml.ts';
 
 type TemplateElement = Extract<ReturnType<typeof parseTemplate>[number], { kind: 'element' }>;
 

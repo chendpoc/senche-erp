@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { dispatchExcel } from '../cloudfunctions/sencheWarehouse/postgres/excel-service.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { dispatchExcel } from '../cloudfunctions/sencheWarehouse/postgres/excel-service.ts';
 const Excel = createRequire(import.meta.url)('../tools/node_modules/exceljs');
 test(
   'historical XLSX permissions follow the reviewer’s current blind task, including after template changes',

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { fail } from "./flow-fields.mts";
+import { fail } from "./flow-fields.ts";
 
 export type AttachmentUpload = (path: string, data: Buffer) => Promise<string>;
 export async function uploadFormAttachment(

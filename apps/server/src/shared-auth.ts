@@ -1,11 +1,11 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { AuthError, challengeDigest, phoneNumberFields, verifyPassword } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.mts';
-import { challengeImage } from '../../../cloudfunctions/sencheWarehouse/postgres/auth-captcha.mts';
-import { exchangeBridgeAssertion } from '../../../cloudfunctions/sencheWarehouse/postgres/bridge.mts';
-import { accessFromRows } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
-import { sharedRpc } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.mts';
-import { sharedWebSession } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-web-session.mts';
+import { AuthError, challengeDigest, phoneNumberFields, verifyPassword } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import { challengeImage } from '../../../cloudfunctions/sencheWarehouse/postgres/auth-captcha.ts';
+import { exchangeBridgeAssertion } from '../../../cloudfunctions/sencheWarehouse/postgres/bridge.ts';
+import { accessFromRows } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { sharedRpc } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts';
+import { sharedWebSession } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-web-session.ts';
 import type { Runtime } from './runtime.js';
 
 const hash = (s:string) => createHash('sha256').update(s).digest('hex');

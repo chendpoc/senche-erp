@@ -1,6 +1,6 @@
-import { source } from './excel-layout-source.mts';
+import { source } from './excel-layout-source.ts';
 
-import { sourceStyles } from './excel-layout-styles.mts';
+import { sourceStyles } from './excel-layout-styles.ts';
 
 export type BomKind = 'food' | 'nonfood';
 export type BomSide = 'buyer' | 'pricing';

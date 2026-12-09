@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
+import type { TransactionContext } from './database.ts';
 
 export class FlowError extends Error {
   readonly status: number;

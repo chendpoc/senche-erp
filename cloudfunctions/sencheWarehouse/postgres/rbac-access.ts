@@ -1,4 +1,4 @@
-import type { TransactionContext } from './database.mts';
+import type { TransactionContext } from './database.ts';
 
 export type Actor = { userId: string; clientScope: 'web' | 'miniprogram' };
 type Menu = { id: string; name: string; type: string; parent_id: string | null; client_scope: string };

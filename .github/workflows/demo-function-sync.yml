@@ -44,8 +44,8 @@ jobs:
       - run: pnpm test:quality
       - name: Prepare matching client and function manifests
         run: |
-          node --experimental-strip-types scripts/root-release.mts prepare demo "$GITHUB_SHA"
-          node --experimental-strip-types scripts/root-release.mts verify demo
+          node --experimental-strip-types scripts/root-release.ts prepare demo "$GITHUB_SHA"
+          node --experimental-strip-types scripts/root-release.ts verify demo
       - name: Install the pinned CloudBase CLI
         run: npm install --global @cloudbase/cli@3.10.0
       - name: Update demo function code and verify its deployed manifest
@@ -59,4 +59,4 @@ jobs:
             echo '::error::Configure TENCENTCLOUD_SECRETID and TENCENTCLOUD_SECRETKEY for demo function sync.'
             exit 1
           fi
-          node --experimental-strip-types scripts/demo-function-sync.mts "$GITHUB_SHA"
+          node --experimental-strip-types scripts/demo-function-sync.ts "$GITHUB_SHA"

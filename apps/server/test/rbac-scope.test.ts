@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { createPool,transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { accessibleSampleIds,assertSampleAccess,dispatchRbac } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac.mts';
+import { createPool,transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { accessibleSampleIds,assertSampleAccess,dispatchRbac } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac.ts';
 
 test('custom category and bound-warehouse grants select only rows attached to that operation', {
   skip:!process.env.PG_TEST_URL,

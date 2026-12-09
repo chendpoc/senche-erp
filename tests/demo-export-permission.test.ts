@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { checkTarget, planPermission, verifyPermission } from '../scripts/demo-export-permission.mts';
+import { checkTarget, planPermission, verifyPermission } from '../scripts/demo-export-permission.ts';
 
 const doc = { _id: 'demo-20261123', revision: 3, payload: JSON.stringify({
   members: { ['a'.repeat(64)]: 'a', ['b'.repeat(64)]: 'b' }, state: {

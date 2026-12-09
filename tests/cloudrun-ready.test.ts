@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { databaseReady, warehouseServer } from '../services/warehouse-server/server.mts';
+import { databaseReady, warehouseServer } from '../services/warehouse-server/server.ts';
 
 test('cloud readiness requires an authenticated positive response from the web business RPC', async () => {
   assert.equal(await databaseReady(undefined, () => { throw new Error('unexpected call'); }), false);

@@ -4,14 +4,14 @@ import { randomUUID } from "node:crypto";
 import {
   createPool,
   transaction,
-} from "../cloudfunctions/sencheWarehouse/postgres/database.mts";
-import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.mts";
+} from "../cloudfunctions/sencheWarehouse/postgres/database.ts";
+import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.ts";
 import {
   stageExcelFile,
   listStagedExcelFiles,
   claimExcelFiles,
-} from "../cloudfunctions/sencheWarehouse/postgres/excel-files.mts";
-import type { FormSchema } from "../cloudfunctions/sencheWarehouse/postgres/flow-fields.mts";
+} from "../cloudfunctions/sencheWarehouse/postgres/excel-files.ts";
+import type { FormSchema } from "../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts";
 
 test(
   "new sample import attachments are scoped to actor, field and transaction and can be claimed once",

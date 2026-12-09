@@ -2,9 +2,9 @@ import { createAuthCache } from './store-cache.js';
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { z } from 'zod';
-import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { approvedDemoWorkspaceId } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
-import { targetEnvironment } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.mts';
+import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { approvedDemoWorkspaceId } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { targetEnvironment } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts';
 
 const environment = z.object({
   SENCHE_WORKSPACE_ID:z.string().regex(/^[a-f0-9]{16}$/),

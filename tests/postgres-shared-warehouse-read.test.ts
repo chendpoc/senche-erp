@@ -1,15 +1,15 @@
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { sharedWebSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-snapshot.mts';
-import { sharedWarehouseRead, supportsSharedRead } from '../cloudfunctions/sencheWarehouse/postgres/shared-warehouse-read.mts';
-import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
+import { sharedWebSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-snapshot.ts';
+import { sharedWarehouseRead, supportsSharedRead } from '../cloudfunctions/sencheWarehouse/postgres/shared-warehouse-read.ts';
+import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { createGateway, provisionGatewayAdmin } from '../cloudfunctions/sencheWarehouse/postgres/gateway.mts';
-import { handleBusinessRequest } from '../cloudfunctions/sencheWarehouse/postgres/bff.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { createGateway, provisionGatewayAdmin } from '../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
+import { handleBusinessRequest } from '../cloudfunctions/sencheWarehouse/postgres/bff.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 
 const require = createRequire(import.meta.url);
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler.js');

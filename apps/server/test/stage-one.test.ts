@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { readFile,readdir } from 'node:fs/promises';
-import { migrationStatement } from '../../../scripts/migrate-shared-demo.mts';
+import { migrationStatement } from '../../../scripts/migrate-shared-demo.ts';
 import { createApp } from '../src/main.js';
-import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { provisionGatewayAdmin } from '../../../cloudfunctions/sencheWarehouse/postgres/gateway.mts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { signBridgeAssertion } from '../../../cloudfunctions/sencheWarehouse/postgres/bridge.mts';
-import { challengeDigest, hashPassword, phoneNumberFields } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.mts';
-import { approvedDemoWorkspaceId } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
+import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { provisionGatewayAdmin } from '../../../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
+import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { signBridgeAssertion } from '../../../cloudfunctions/sencheWarehouse/postgres/bridge.ts';
+import { challengeDigest, hashPassword, phoneNumberFields } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import { approvedDemoWorkspaceId } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
 
 for (const gateway of [false,true]) test('Nest HTTP ' + (gateway?'shared gateway':'native PG') + ': readiness, admission and revocation', {skip:!process.env.PG_TEST_URL}, async t => {
   const target = new URL(process.env.PG_TEST_URL!);

@@ -1,4 +1,4 @@
-// Run from the project checkout: node scripts/migrate-shared-demo.mts --apply <full HEAD SHA>
+// Run from the project checkout: node scripts/migrate-shared-demo.ts --apply <full HEAD SHA>
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';

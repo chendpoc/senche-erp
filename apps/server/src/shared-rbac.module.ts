@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { hashPassword } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.mts';
-import { departmentFields, menuFields, roleFields, userFields, type Resource } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-admin.mts';
-import { id, paging, revision } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-store.mts';
-import { failure, sharedRpc } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.mts';
+import { hashPassword } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import { departmentFields, menuFields, roleFields, userFields, type Resource } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-admin.ts';
+import { id, paging, revision } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-store.ts';
+import { failure, sharedRpc } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts';
 import { writeFingerprint } from './store.js';
 
 const fields = {departments:departmentFields,roles:roleFields,menus:menuFields,users:userFields};

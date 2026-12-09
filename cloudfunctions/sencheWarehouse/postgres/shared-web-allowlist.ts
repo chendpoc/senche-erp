@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { phoneNumberFields, type AuthContext } from './auth.mts';
-import { importRows } from './rbac-import.mts';
-import { id, ids, label, paging, revision } from './rbac-store.mts';
-import { failure, sharedRpc, targetEnvironment } from './shared-rpc.mts';
+import { phoneNumberFields, type AuthContext } from './auth.ts';
+import { importRows } from './rbac-import.ts';
+import { id, ids, label, paging, revision } from './rbac-store.ts';
+import { failure, sharedRpc, targetEnvironment } from './shared-rpc.ts';
 
 const operations = new Set(['allowlist.list', 'allowlist.options', 'allowlist.create', 'allowlist.revoke',
   'allowlist.batchImport', 'allowlist.update', 'allowlist.rebindPhone', 'allowlist.unbindWechat']);

@@ -3,9 +3,9 @@
   "miniprogramRoot": "apps/miniprogram/",
   "cloudfunctionRoot": "build/demo-functions/",
   "scripts": {
-    "beforeCompile": "node --experimental-strip-types scripts/root-release.mts verify-simulator demo",
-    "beforePreview": "node --experimental-strip-types scripts/root-release.mts verify demo",
-    "beforeUpload": "node --experimental-strip-types scripts/root-release.mts verify production"
+    "beforeCompile": "node --experimental-strip-types scripts/root-release.ts verify-simulator demo",
+    "beforePreview": "node --experimental-strip-types scripts/root-release.ts verify demo",
+    "beforeUpload": "node --experimental-strip-types scripts/root-release.ts verify production"
   },
   "packOptions": {
     "ignore": [

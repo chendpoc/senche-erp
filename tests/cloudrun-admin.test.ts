@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolve } from 'node:path';
 import { adminHttp } from '../cloudfunctions/sencheWarehouse/admin/http.ts';
-import { createAdminHandler } from '../services/warehouse-server/admin.mts';
+import { createAdminHandler } from '../services/warehouse-server/admin.ts';
 
 const base = 'https://senche.space/mini';
 const directory = resolve('apps/web/src');

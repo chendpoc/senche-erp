@@ -1,11 +1,11 @@
-// Operator-only: node scripts/demo-shared-bootstrap.mts [--apply] < /private/admin-phone
+// Operator-only: node scripts/demo-shared-bootstrap.ts [--apply] < /private/admin-phone
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkTarget, demoWorkspaceId } from './demo/postgres.mts';
+import { checkTarget, demoWorkspaceId } from './demo/postgres.ts';
 
 const require = createRequire(import.meta.url);
 const { phoneNumberFields } = require('../cloudfunctions/sencheWarehouse/membership.js');

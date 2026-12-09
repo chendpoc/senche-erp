@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
-import { hashPassword, revokeUserSessions } from './auth.mts';
-import { denied, invalid, loadAccess, delegationGrants, delegableMenus } from './rbac-access.mts';
-import type { Actor } from './rbac-access.mts';
+import type { TransactionContext } from './database.ts';
+import { hashPassword, revokeUserSessions } from './auth.ts';
+import { denied, invalid, loadAccess, delegationGrants, delegableMenus } from './rbac-access.ts';
+import type { Actor } from './rbac-access.ts';
 import {
   audit,
   change,
@@ -20,7 +20,7 @@ import {
   protectUser,
   revision,
   superUser,
-} from './rbac-store.mts';
+} from './rbac-store.ts';
 
 const resources = {
   departments: { table: 'sys_dept', cols: 'e.id,e.version,e.name,e.parent_id,e.head_user_id' },

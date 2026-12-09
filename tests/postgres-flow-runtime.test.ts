@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import {
   dispatchFlowRuntime,
   assignIntakeIdentifiers,
@@ -10,8 +10,8 @@ import {
   previewFlowAction,
   startFlowInstance,
   legacyFlowProjection,
-} from '../cloudfunctions/sencheWarehouse/postgres/flow-runtime.mts';
-import type { NodeConfig, FormSchema } from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.mts';
+} from '../cloudfunctions/sencheWarehouse/postgres/flow-runtime.ts';
+import type { NodeConfig, FormSchema } from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts';
 
 test(
   'pinned runtime enforces field permissions, roles, rework, fork/join, attachment scope and concurrent version checks',

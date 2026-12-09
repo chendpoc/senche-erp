@@ -54,7 +54,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   try {
     const root = fileURLToPath(new URL('..', import.meta.url));
     const [sha, ...extra] = process.argv.slice(2);
-    if (extra.length || !sha) throw new Error('用法: node scripts/demo-function-sync.mts <完整 HEAD SHA>');
+    if (extra.length || !sha) throw new Error('用法: node scripts/demo-function-sync.ts <完整 HEAD SHA>');
     syncDemoFunction(root, sha);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

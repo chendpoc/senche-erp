@@ -24,7 +24,7 @@
 
 使用 `docker build -f apps/server/Dockerfile -t senche-erp:v1 .` 构建服务镜像。`/api/health/live` 验证 HTTP 进程；`/api/health/ready` 核对绑定仓库、迁移校验和和网关执行权限。`/api-docs/` 提供 Swagger 文档。网页状态写入使用同源 Cookie 和精确 Origin 校验。RBAC 和白名单写入带 `X-Idempotency-Key`，更新已有记录同时传入当前 version。
 
-生产迁移通过仓库的 `scripts/migrate-shared-demo.mts` 从已评审的固定提交读取。完成迁移、部署 `build/authBridge`（在微信云环境安装其声明的依赖）和隔离云托管修订后，再用浏览器与微信真机复验密码登录、微信换码、白名单撤权和旧令牌返回 401。部署前检查目标环境的迁移历史。CloudBase 当前已部署的 101/102 接口无法单独支撑此修订的业务就绪检查。
+生产迁移通过仓库的 `scripts/migrate-shared-demo.ts` 从已评审的固定提交读取。完成迁移、部署 `build/authBridge`（在微信云环境安装其声明的依赖）和隔离云托管修订后，再用浏览器与微信真机复验密码登录、微信换码、白名单撤权和旧令牌返回 401。部署前检查目标环境的迁移历史。CloudBase 当前已部署的 101/102 接口无法单独支撑此修订的业务就绪检查。
 
 ## Stage 2 物料流程
 

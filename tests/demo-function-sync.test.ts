@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { syncDemoFunction } from '../scripts/demo-function-sync.mts';
+import { syncDemoFunction } from '../scripts/demo-function-sync.ts';
 
 const demo = JSON.parse(readFileSync(new URL('../config/demo-target.json', import.meta.url), 'utf8'));
 
@@ -53,7 +53,7 @@ test('main workflow gates deployment and pins both manifests to the triggering S
   assert.match(workflow, /group: demo-function-sync-main/);
   assert.match(workflow, /cancel-in-progress: false/);
   assert.match(workflow, /prepare demo "\$GITHUB_SHA"/);
-  assert.match(workflow, /demo-function-sync\.mts "\$GITHUB_SHA"/);
+  assert.match(workflow, /demo-function-sync\.ts "\$GITHUB_SHA"/);
   assert.match(workflow, /TENCENTCLOUD_SECRETID: \$\{\{ secrets\.TENCENTCLOUD_SECRETID \}\}/);
   assert.doesNotMatch(workflow, /fn deploy|config update fn/);
 });

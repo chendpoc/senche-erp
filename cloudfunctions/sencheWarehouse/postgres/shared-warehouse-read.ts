@@ -4,12 +4,12 @@ import {
   decodeWarehouseFragments,
   decodeSampleFragments,
   decodeScopedFragments,
-} from './gateway-fragments.mts';
-import { decodeCoreRows } from './snapshot-codec.mts';
-import { decodeFlowContexts, projectLegacyContexts } from './flow-runtime.mts';
-import { sharedRpc, failure, targetEnvironment } from './shared-rpc.mts';
-import { accessFromRows } from './rbac-access.mts';
-import type { AuthContext } from './auth.mts';
+} from './gateway-fragments.ts';
+import { decodeCoreRows } from './snapshot-codec.ts';
+import { decodeFlowContexts, projectLegacyContexts } from './flow-runtime.ts';
+import { sharedRpc, failure, targetEnvironment } from './shared-rpc.ts';
+import { accessFromRows } from './rbac-access.ts';
+import type { AuthContext } from './auth.ts';
 
 const isCreatePreflight = (action: string | undefined, args: unknown) =>
   action === 'reviewCreate' || action === 'getCreateRequestResult' ||

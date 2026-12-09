@@ -1,6 +1,6 @@
-import { signBridgeAssertion } from './bridge.mts';
-import type { AuthContext } from './auth.mts';
-import { failure } from './shared-rpc.mts';
+import { signBridgeAssertion } from './bridge.ts';
+import type { AuthContext } from './auth.ts';
+import { failure } from './shared-rpc.ts';
 
 export const isBridgeLogin = (action: string) =>
   ['auth.mpSession','joinStatus','auth.mpBindPhone','loginPhone'].includes(action);

@@ -7,7 +7,7 @@ if (!process.env.PG_TEST_URL) {
 } else {
   const run = spawnSync(
     process.execPath,
-    ["--test", "--test-concurrency=1", "tests/postgres-*.test.mts"],
+    ["--test", "--test-concurrency=1", "tests/postgres-*.test.ts"],
     {
       stdio: "inherit",
     },

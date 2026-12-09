@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { approvedDemoWorkspaceId as workspace } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
-import { migrationStatement } from '../../../scripts/migrate-shared-demo.mts';
+import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { approvedDemoWorkspaceId as workspace } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { migrationStatement } from '../../../scripts/migrate-shared-demo.ts';
 import { sharedAllowlist, sharedReadiness } from '../src/shared-admin.js';
 
 test('service-role gateway checks release, admits via password-only principal, deduplicates parallel writes and rejects revoked retries', {

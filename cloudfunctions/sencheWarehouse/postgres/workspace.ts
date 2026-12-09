@@ -1,4 +1,4 @@
-import type { TransactionContext } from './database.mts';
+import type { TransactionContext } from './database.ts';
 
 export async function assertDatabaseWorkspace(tx: TransactionContext, workspaceId: string) {
   const match = await tx.query('SELECT 1 FROM gateway_workspace WHERE singleton AND workspace_id=$1', [workspaceId]);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import { writeFingerprint } from '../src/store.js';
 
 type Row = Record<string,unknown>;

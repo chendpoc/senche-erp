@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { sharedWebSession, supportsSharedWebSession } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-session.mts';
-import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
-import type { AuthContext } from '../cloudfunctions/sencheWarehouse/postgres/auth.mts';
+import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { sharedWebSession, supportsSharedWebSession } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-session.ts';
+import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import type { AuthContext } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
 
 const env = 'combined-pony-d8g6eu28363d20b29';
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');

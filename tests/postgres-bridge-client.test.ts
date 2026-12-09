@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { forwardBridgeLogin } from '../cloudfunctions/sencheWarehouse/postgres/bridge-client.mts';
-import { verifyBridgeAssertion } from '../cloudfunctions/sencheWarehouse/postgres/bridge.mts';
+import { forwardBridgeLogin } from '../cloudfunctions/sencheWarehouse/postgres/bridge-client.ts';
+import { verifyBridgeAssertion } from '../cloudfunctions/sencheWarehouse/postgres/bridge.ts';
 
 test('native bridge signs only platform identity and phone, then posts to the configured service', async () => {
   const app = 'wx0d1335302a36aa18';

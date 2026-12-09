@@ -1,8 +1,8 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { phoneNumberFields } from "./auth.mts";
-import { issueSharedMpSession } from "./shared-mp-auth.mts";
-import { failure } from "./shared-rpc.mts";
+import { phoneNumberFields } from "./auth.ts";
+import { issueSharedMpSession } from "./shared-mp-auth.ts";
+import { failure } from "./shared-rpc.ts";
 
 const context = z
   .object({

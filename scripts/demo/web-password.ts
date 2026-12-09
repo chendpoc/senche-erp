@@ -1,6 +1,6 @@
 // Keep both the supplied password and document contents off argv and out of logs.
 import { readFileSync } from 'node:fs';
-import { withDemoSession } from './postgres.mts';
+import { withDemoSession } from './postgres.ts';
 import { verifier, actorId } from '../../cloudfunctions/sencheWarehouse/admin/demo-password.ts';
 async function main() {
   const mode = process.argv[2];

@@ -10,7 +10,7 @@
 你是资深 NestJS 全栈架构师兼 TypeScript 工程师，正在基于 `chendpoc/senche-erp`（`main @ a70277e`）与 `buqiyuan/nest-admin` 架构规范，落地森澈 V1 统一业务 Server（CloudBase Run + CloudBase PostgreSQL）与物料 ERP 核心闭环。
 
 # Hard Guardrails
-1. **复用已有资产，绝不推倒重来**：开工前先读 `cloudfunctions/sencheWarehouse/postgres/`（`001`–`015` 迁移、`rbac*.mts`、`auth*.mts`、`bff.mts`）、`warehouse.js`、`export/index.ts` 及 `tests/`。完整保留并继承已验收的逐批入库对账口径（补到待上架/隔离/冲销不计、已处置仍计、缺证据标待核对）与盲审防侧信道规则（混合台账隐藏买手且拒绝按负责人筛选）。
+1. **复用已有资产，绝不推倒重来**：开工前先读 `cloudfunctions/sencheWarehouse/postgres/`（`001`–`015` 迁移、`rbac*.ts`、`auth*.ts`、`bff.ts`）、`warehouse.js`、`export/index.ts` 及 `tests/`。完整保留并继承已验收的逐批入库对账口径（补到待上架/隔离/冲销不计、已处置仍计、缺证据标待核对）与盲审防侧信道规则（混合台账隐藏买手且拒绝按负责人筛选）。
 2. **PostgreSQL 唯一数据源 & 可选 Redis**：所有持久化和新增迁移均面向 CloudBase PostgreSQL（严格遵循 Expand-Contract 向前兼容，不破坏旧列）。若环境变量未配置 `REDIS_URL`，验证码、登录限流、防重放 `jti` 与幂等键必须无缝降级至 PostgreSQL 存储，不得因无 Redis 启动失败。
 3. **零信任鉴权与并发安全**：
    - 严禁信任 JWT Payload 中的静态 `roles`，每次请求必须实时核验 PostgreSQL 中的 `sys_user.status`、`token_version`、`sys_user_access_token.revoked_at IS NULL` 及有效角色与 `data_scope`。

@@ -1,9 +1,9 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Injectable, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiHeader, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { dispatchRbac, denied, invalid } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac.mts';
-import { assertDatabaseWorkspace } from '../../../cloudfunctions/sencheWarehouse/postgres/workspace.mts';
-import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.mts';
+import { transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { dispatchRbac, denied, invalid } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac.ts';
+import { assertDatabaseWorkspace } from '../../../cloudfunctions/sencheWarehouse/postgres/workspace.ts';
+import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
 import { sharedAllowlist } from './shared-admin.js';
 import { sharedRbac } from './shared-rbac.module.js';
 import { validatePrincipal, type AuthRequest } from './auth.guard.js';

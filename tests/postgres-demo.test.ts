@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { bindDatabaseWorkspace } from '../cloudfunctions/sencheWarehouse/postgres/workspace.mts';
-import { demoSession } from '../scripts/demo/postgres.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { bindDatabaseWorkspace } from '../cloudfunctions/sencheWarehouse/postgres/workspace.ts';
+import { demoSession } from '../scripts/demo/postgres.ts';
 
 test('dedicated demo commands provision and operate the same PG warehouse and reject a different workspace', {
   skip: !process.env.PG_TEST_URL,
@@ -22,7 +22,7 @@ test('dedicated demo commands provision and operate the same PG warehouse and re
     SENCHE_INITIAL_ADMIN_OPENID: 'fixture-demo-admin-identity', SENCHE_DEMO_PHONE_BINDING_SECRET: 'fixture'.repeat(8),
   };
   const cli = (file: string, args: string[], input = '') => {
-    const result = spawnSync(process.execPath, ['scripts/' + file + '.mts', ...args], { env, input, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, ['scripts/' + file + '.ts', ...args], { env, input, encoding: 'utf8' });
     assert.ok(!result.stdout.includes(phone) && !result.stderr.includes(phone));
     assert.ok(!result.stdout.includes(env.SENCHE_INITIAL_ADMIN_OPENID) && !result.stderr.includes(env.SENCHE_DEMO_DATABASE_URL));
     return result;

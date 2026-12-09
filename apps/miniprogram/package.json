@@ -2,6 +2,6 @@
   "name": "@senche/miniprogram",
   "private": true,
   "scripts": {
-    "prepare:simulator": "node ../../scripts/prepare-simulator-preview.mts"
+    "prepare:simulator": "node ../../scripts/prepare-simulator-preview.ts"
   }
 }

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import test from 'node:test';
-import {createPool} from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import {migrate} from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import {createPool} from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import {migrate} from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import {sharedRbac} from '../src/shared-rbac.module.js';
 
 test('shared RPC authenticates every governance command, scopes delegation, protects roots, retries safely and revokes users', {skip:!process.env.PG_TEST_URL}, async()=>{

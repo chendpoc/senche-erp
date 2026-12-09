@@ -1,7 +1,7 @@
 // Lightweight WeChat trusted-runtime bridge. Signs a 60-second HMAC assertion
 // binding the verified native OPENID/UNIONID (and optionally a +86 phone from
 // getPhoneNumber) to this mini program. The unified server verifies it with
-// verifyBridgeAssertion from sencheWarehouse/postgres/bridge.mts, so the
+// verifyBridgeAssertion from sencheWarehouse/postgres/bridge.ts, so the
 // envelope algorithm below must stay byte-identical to signBridgeAssertion.
 // Deployable surface: native node:crypto plus wx-server-sdk, both required
 // lazily inside main so the injectable core stays testable in isolation.

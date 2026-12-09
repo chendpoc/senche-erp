@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import {
   accessibleSampleIds,
   assertSampleAccess,
   dispatchRbac,
   requirePermissions,
-} from '../cloudfunctions/sencheWarehouse/postgres/rbac.mts';
-import type { Actor } from '../cloudfunctions/sencheWarehouse/postgres/rbac.mts';
-import { phoneNumberFields } from '../cloudfunctions/sencheWarehouse/postgres/auth.mts';
-import { grantable } from '../cloudfunctions/sencheWarehouse/postgres/rbac-store.mts';
+} from '../cloudfunctions/sencheWarehouse/postgres/rbac.ts';
+import type { Actor } from '../cloudfunctions/sencheWarehouse/postgres/rbac.ts';
+import { phoneNumberFields } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import { grantable } from '../cloudfunctions/sencheWarehouse/postgres/rbac-store.ts';
 const require = createRequire(import.meta.url);
 test(
   'allowlist, governance, and operation-specific PostgreSQL scope checks',

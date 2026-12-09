@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import type { Pool } from 'pg';
-import { createPool, transaction } from './database.mts';
+import { createPool, transaction } from './database.ts';
 
 export async function migrate(pool: Pool) {
   const directory = new URL('./sql/', import.meta.url);

@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
-import { withDemoSession, type WarehouseDoc } from './demo/postgres.mts';
-export { checkTarget, type WarehouseDoc } from './demo/postgres.mts';
+import { withDemoSession, type WarehouseDoc } from './demo/postgres.ts';
+export { checkTarget, type WarehouseDoc } from './demo/postgres.ts';
 
 type Permission = 'grant' | 'revoke';
 type Member = { id: string; name: string; active: boolean; role: string; sampleExport?: boolean };

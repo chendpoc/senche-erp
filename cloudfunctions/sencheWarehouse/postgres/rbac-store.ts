@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
-import { conflict, denied, invalid, delegationGrants, delegableMenus, RbacError } from './rbac-access.mts';
-import type { Actor } from './rbac-access.mts';
+import type { TransactionContext } from './database.ts';
+import { conflict, denied, invalid, delegationGrants, delegableMenus, RbacError } from './rbac-access.ts';
+import type { Actor } from './rbac-access.ts';
 
 export const id = z
   .string()

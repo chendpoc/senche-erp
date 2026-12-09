@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { withDemoSession, type WarehouseDoc } from './demo/postgres.mts';
+import { withDemoSession, type WarehouseDoc } from './demo/postgres.ts';
 
 const require = createRequire(import.meta.url);
 const { emptyWarehouse } = require('../cloudfunctions/sencheWarehouse/handler.js');

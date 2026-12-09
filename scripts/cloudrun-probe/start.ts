@@ -1,5 +1,5 @@
-import { verify } from './verify.mts';
-import { databaseReady,warehouseServer } from './server.mts';
+import { verify } from './verify.ts';
+import { databaseReady,warehouseServer } from './server.ts';
 const key = process.env.CLOUDBASE_API_KEY;
 const evidence = await verify(key);
 console.log(JSON.stringify(evidence));

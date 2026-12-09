@@ -6,8 +6,8 @@ import {
   parseForm,
   projectFields,
   readFieldValues,
-} from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.mts';
-import type { Field, NodeConfig, FormSchema } from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.mts';
+} from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts';
+import type { Field, NodeConfig, FormSchema } from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts';
 
 const f = (k: string, overrides: Partial<Field> = {}): Field => ({
   field_key: k,

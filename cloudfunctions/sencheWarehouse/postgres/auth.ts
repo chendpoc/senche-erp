@@ -10,9 +10,9 @@ import {
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { challengeImage } from './auth-captcha.mts';
-import type { TransactionContext } from './database.mts';
-import { loadAccess } from './rbac-access.mts';
+import { challengeImage } from './auth-captcha.ts';
+import type { TransactionContext } from './database.ts';
+import { loadAccess } from './rbac-access.ts';
 
 type Client = 'web' | 'miniprogram';
 export interface AuthCache {

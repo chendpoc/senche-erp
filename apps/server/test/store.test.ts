@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool, transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { createPool, transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import { idempotentWrite, consumeBridgeJti } from '../src/store.js';
 import { createAuthCache } from '../src/store-cache.js';
 

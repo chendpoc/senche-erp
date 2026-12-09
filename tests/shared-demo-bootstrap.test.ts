@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bootstrapStatement } from '../scripts/demo-shared-bootstrap.mts';
+import { bootstrapStatement } from '../scripts/demo-shared-bootstrap.ts';
 
 test('operator bootstrap validates and hashes private inputs before building the transaction', () => {
   const wx='wx-test-account-123456789012';
@@ -36,7 +36,7 @@ test('private admin bootstrap uses the installed tcb and keeps operator inputs o
       writeFileSync(process.env.TEST_TRACE, JSON.stringify({launch:process.execArgv,options:process.argv.slice(2,8),inputs,hasSql:sql.startsWith('DO $bootstrap$')}));
       console.log(JSON.stringify({data:{RequestId:'test'}}));
     `, {mode:0o700});
-    const script = new URL('../scripts/demo-shared-bootstrap.mts',import.meta.url);
+    const script = new URL('../scripts/demo-shared-bootstrap.ts',import.meta.url);
     const { fileURLToPath } = await import('node:url');
     const message = execFileSync(process.execPath,[fileURLToPath(script)], {
       encoding:'utf8',input:phone,env:{...process.env,PATH:scratch+delimiter+process.env.PATH,TEST_TRACE:trace,

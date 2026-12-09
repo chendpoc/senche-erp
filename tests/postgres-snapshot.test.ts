@@ -1,15 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { readCore, writeCore } from '../cloudfunctions/sencheWarehouse/postgres/snapshot-codec.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { readCore, writeCore } from '../cloudfunctions/sencheWarehouse/postgres/snapshot-codec.ts';
 import { createRequire } from 'node:module';
-import { importSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/snapshot.mts';
+import { importSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/snapshot.ts';
 
 function fixture() {
   const identity = createHash('sha256').update('wx-fixture').digest('hex');
@@ -182,7 +182,7 @@ test('public snapshot CLI verifies a fixture without initializing the warehouse'
       await migrate(pool);
       const input = join(dir, 'synthetic.json');
       await writeFile(input, JSON.stringify(fixture()));
-      const child = spawnSync(process.execPath, ['scripts/postgres-import.mts', '--input', input], {
+      const child = spawnSync(process.execPath, ['scripts/postgres-import.ts', '--input', input], {
         encoding: 'utf8', env: { ...process.env, DATABASE_URL: uri.href },
       });
       assert.equal(child.status, 0, child.stderr);

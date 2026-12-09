@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ESLint } from 'eslint';
-import config from './eslint.config.mts';
-import { addedJavaScript, bootstrapScope, isQualitySource, sources, type ReadSource, type Scope } from './scope.mts';
-import { checkTemplate } from './wxml.mts';
+import config from './eslint.config.ts';
+import { addedJavaScript, bootstrapScope, isQualitySource, sources, type ReadSource, type Scope } from './scope.ts';
+import { checkTemplate } from './wxml.ts';
 
 type Baseline = Record<string, string>;
 type LegacyJavaScript = { anchor: string; files: Baseline };

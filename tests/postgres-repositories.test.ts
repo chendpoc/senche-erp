@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { createRepositories, RepositoryError } from '../cloudfunctions/sencheWarehouse/postgres/repositories.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { createRepositories, RepositoryError } from '../cloudfunctions/sencheWarehouse/postgres/repositories.ts';
 
 const url = process.env.PG_TEST_URL;
 test('repositories enforce row versions, rollback, stable paging, and immutable published versions', { skip: !url }, async () => {

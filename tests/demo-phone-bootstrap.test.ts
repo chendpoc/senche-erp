@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planBootstrap } from '../scripts/demo-phone-bootstrap.mts';
+import { planBootstrap } from '../scripts/demo-phone-bootstrap.ts';
 
 const makeDoc = () => ({ _id: 'demo-20261123', revision: 3, payload: JSON.stringify({
   members: { ['a'.repeat(64)]: 'admin' },

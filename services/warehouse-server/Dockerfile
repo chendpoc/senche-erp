@@ -4,4 +4,4 @@ WORKDIR /srv
 COPY --chown=node:node . .
 USER node
 EXPOSE 9000
-CMD ["node", "start.mts"]
+CMD ["node", "start.ts"]

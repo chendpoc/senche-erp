@@ -18,5 +18,5 @@ test('pull requests to main run the same read-only quality and business gates', 
 
 test('feature pushes leave full verification to pull request CI', () => {
   assert.equal(existsSync(new URL('../.githooks/pre-push', import.meta.url)), false);
-  assert.doesNotMatch(source('scripts/root-release-hooks.mts'), /pre-push/);
+  assert.doesNotMatch(source('scripts/root-release-hooks.ts'), /pre-push/);
 });

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiHeader, ApiParam, ApiTags } from '@nestjs/swagger';
-import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.mts';
+import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
 import type { AuthRequest } from './auth.guard.js';
 import { StageTwoModule, StageTwoService } from './stage-two.service.js';
 

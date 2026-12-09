@@ -5,7 +5,7 @@ import {
   issueBridgeAssertion,
   type BridgeDeps,
 } from '../../../cloudfunctions/authBridge/index.ts';
-import { verifyBridgeAssertion } from '../../../cloudfunctions/sencheWarehouse/postgres/bridge.mts';
+import { verifyBridgeAssertion } from '../../../cloudfunctions/sencheWarehouse/postgres/bridge.ts';
 
 const appid = 'wx0000000000000001';
 const signingKey = randomBytes(32).toString('hex');

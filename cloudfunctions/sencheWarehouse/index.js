@@ -13,14 +13,14 @@ const workspaceId = demoRelease
   ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)
   : WORKSPACE_ID;
 
-const { createPool } = require('./postgres/database.mjs');
-const { createGateway } = require('./postgres/gateway.mjs');
-const { forwardBridgeLogin, isBridgeLogin } = require('./postgres/bridge-client.mjs');
-const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-auth.mjs');
-const { sharedWebSession, supportsSharedWebSession } = require('./postgres/shared-web-session.mjs');
-const { sharedCreate, supportsSharedCreate } = require('./postgres/shared-create.mjs');
-const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.mjs');
-const { handleBusinessRequest } = require('./postgres/bff.mjs');
+const { createPool } = require('./postgres/database.js');
+const { createGateway } = require('./postgres/gateway.js');
+const { forwardBridgeLogin, isBridgeLogin } = require('./postgres/bridge-client.js');
+const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-auth.js');
+const { sharedWebSession, supportsSharedWebSession } = require('./postgres/shared-web-session.js');
+const { sharedCreate, supportsSharedCreate } = require('./postgres/shared-create.js');
+const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.js');
+const { handleBusinessRequest } = require('./postgres/bff.js');
 const pgGateway = createGateway(createPool, workspaceId);
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
 const { createWorkflowService } = require('./cloudfunctions/sencheWarehouse/workflow/service');
@@ -80,7 +80,7 @@ function sendJson({ url, method, body, contentType }) {
     request.end(body);
   });
 }
-// 编译后的适配层由 scripts/build-tracking.mts 装进部署包。未装入时物流查询按「服务未开通」处理，
+// 编译后的适配层由 scripts/build-tracking.ts 装进部署包。未装入时物流查询按「服务未开通」处理，
 // 不让一个可选能力把整个仓库云函数带崩。
 let tracking = null;
 try { tracking = require('./tracking'); }

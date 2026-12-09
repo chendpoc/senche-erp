@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
-import type { AuthContext } from './auth.mts';
-import { materializeWebSnapshot } from './shared-warehouse-read.mts';
-import { sharedRpc, failure } from './shared-rpc.mts';
+import type { AuthContext } from './auth.ts';
+import { materializeWebSnapshot } from './shared-warehouse-read.ts';
+import { sharedRpc, failure } from './shared-rpc.ts';
 
 const require = createRequire(import.meta.url);
 const { bindReadPrincipal, snapshot, validateState, mayViewSensitive, stripSensitiveResult } = require('../warehouse.js');

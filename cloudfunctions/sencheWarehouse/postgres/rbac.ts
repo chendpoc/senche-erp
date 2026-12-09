@@ -1,11 +1,11 @@
-import type { TransactionContext } from './database.mts';
-import { admin } from './rbac-admin.mts';
-import type { Resource } from './rbac-admin.mts';
-import { allowlist } from './rbac-allowlist.mts';
-import { conflict, invalid, requirePermissions } from './rbac-access.mts';
-import type { Actor } from './rbac-access.mts';
-import { dbError } from './rbac-store.mts';
-export * from './rbac-access.mts';
+import type { TransactionContext } from './database.ts';
+import { admin } from './rbac-admin.ts';
+import type { Resource } from './rbac-admin.ts';
+import { allowlist } from './rbac-allowlist.ts';
+import { conflict, invalid, requirePermissions } from './rbac-access.ts';
+import type { Actor } from './rbac-access.ts';
+import { dbError } from './rbac-store.ts';
+export * from './rbac-access.ts';
 
 export async function dispatchRbac(
   tx: TransactionContext,

@@ -15,13 +15,13 @@
 
 ```bash
 DATABASE_URL="${SENCHE_DEMO_DATABASE_URL:?}" pnpm db:migrate
-node scripts/demo-phone-bootstrap.mts system-bootstrap < /私有目录/管理员号码
-node scripts/demo-phone-bootstrap.mts system-bootstrap --apply 0 < /私有目录/管理员号码
+node scripts/demo-phone-bootstrap.ts system-bootstrap < /私有目录/管理员号码
+node scripts/demo-phone-bootstrap.ts system-bootstrap --apply 0 < /私有目录/管理员号码
 ```
 
 空库预览返回修订号 0。应用后脚本将数据库绑定至 `config/demo-target.json` 对应的演示工作区，预留管理员身份和手机号，并回读验证。管理员在小程序中授权微信手机号后取得访问权限。后续操作逐次验证数据库工作区绑定。
 
-授予或撤销台账导出权限使用 `node scripts/demo-export-permission.mts grant|revoke <成员ID> <授权单号>` 预览，再附加 `--apply <预览的revision>` 提交。修订号只用于精确匹配预览状态。审批记录和授权同事务写入。演示密码使用 `node scripts/demo/web-password.mts set` 从标准输入读取，`off` 关闭。
+授予或撤销台账导出权限使用 `node scripts/demo-export-permission.ts grant|revoke <成员ID> <授权单号>` 预览，再附加 `--apply <预览的revision>` 提交。修订号只用于精确匹配预览状态。审批记录和授权同事务写入。演示密码使用 `node scripts/demo/web-password.ts set` 从标准输入读取，`off` 关闭。
 
 ## 命令
 

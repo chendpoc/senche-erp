@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { importSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/snapshot.mts';
+import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { importSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/snapshot.ts';
 
 const { values } = parseArgs({
   options: { input: { type: 'string' }, 'dry-run': { type: 'boolean', default: true } },
 });
-if (!values.input) throw new Error('Usage: node scripts/postgres-import.mts --input snapshot.json [--dry-run]');
+if (!values.input) throw new Error('Usage: node scripts/postgres-import.ts --input snapshot.json [--dry-run]');
 const pool = createPool();
 try {
   const snapshot: unknown = JSON.parse(await readFile(values.input, 'utf8'));

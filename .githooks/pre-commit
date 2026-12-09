@@ -8,11 +8,4 @@ trap 'rm -rf "$scratch"' EXIT
 git archive --output="$scratch/tools.tar" "$tree" tools tsconfig.base.json package.json pnpm-lock.yaml pnpm-workspace.yaml
 tar -xf "$scratch/tools.tar" -C "$scratch"
 (cd "$scratch" && pnpm --filter senche-erp-quality install --frozen-lockfile --ignore-scripts --prefer-offline)
-# The filename-only migration still has imports ending in .mts.
-# Supply those names only inside the isolated hook runner.
-if [ ! -f "$scratch/tools/quality/check.mts" ]; then
-  for file in check eslint.config quality.test scope wxml; do
-    cp "$scratch/tools/quality/$file.ts" "$scratch/tools/quality/$file.mts"
-  done
-fi
-node --experimental-strip-types "$scratch/tools/quality/check.mts" --tree "$tree"
+node --experimental-strip-types "$scratch/tools/quality/check.ts" --tree "$tree"

@@ -6,10 +6,10 @@
     "node": "^22.13.0 || >=24"
   },
   "scripts": {
-    "build:tracking": "node --experimental-strip-types ../scripts/build-tracking.mts",
-    "check": "node --experimental-strip-types quality/check.mts",
-    "hooks:install": "node --experimental-strip-types ../scripts/root-release-hooks.mts install",
-    "test:quality": "node --experimental-strip-types --test quality/*.test.mts",
+    "build:tracking": "node --experimental-strip-types ../scripts/build-tracking.ts",
+    "check": "node --experimental-strip-types quality/check.ts",
+    "hooks:install": "node --experimental-strip-types ../scripts/root-release-hooks.ts install",
+    "test:quality": "node --experimental-strip-types --test quality/*.test.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tracking.json && tsc -p tsconfig.export-package.json --noEmit && tsc -p tsconfig.workflow-package.json --noEmit && tsc -p tsconfig.postgres-package.json --noEmit"
   },
   "devDependencies": {

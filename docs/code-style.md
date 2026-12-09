@@ -9,7 +9,7 @@ npm --prefix tools run hooks:install
 npm --prefix tools run check
 ```
 
-`hooks:install` 把本机保护安装到此仓库 Git 公共目录下的 `hooks/`，供各工作树使用。发现自定义 `core.hooksPath`（含旧安装的 `.githooks`）或同名 hook 时会保留原配置并提示维护者串接。使用自定义 hooks 的维护者可将 `node --experimental-strip-types scripts/root-release-hooks.mts invalidate` 串接到既有 post-checkout、post-merge、post-commit 和 post-rewrite；需要兼容回退到早期提交时，存放一份该脚本到本机稳定路径再调用。如果仍使用以前的 `hooks:install`，也可以先核对各工作树及全局 hooks 均没有自定义内容，再自行运行 `git config --local --unset core.hooksPath` 并重新安装。安装到默认目录后，pre-commit 调用工作树已追踪的 `.githooks/pre-commit`，用暂存树的工具、锁文件、配置和源码执行 ESLint 等质量检查，依赖安装在临时目录，复用 npm 缓存；部分暂存时，用 `git diff --cached` 核对本次提交的内容。feature 分支 push 不运行完整本地安装、类型检查或业务回归，这些完整检查统一留给目标为 `main` 的 PR CI。普通 `check` 读取本地工作树。Actions 在目标为 `main` 的 PR、发布分支或版本标签上检查对应的提交树。基线选择与发布验收见[贡献指南](../CONTRIBUTING.md)。
+`hooks:install` 把本机保护安装到此仓库 Git 公共目录下的 `hooks/`，供各工作树使用。发现自定义 `core.hooksPath`（含旧安装的 `.githooks`）或同名 hook 时会保留原配置并提示维护者串接。使用自定义 hooks 的维护者可将 `node --experimental-strip-types scripts/root-release-hooks.ts invalidate` 串接到既有 post-checkout、post-merge、post-commit 和 post-rewrite；需要兼容回退到早期提交时，存放一份该脚本到本机稳定路径再调用。如果仍使用以前的 `hooks:install`，也可以先核对各工作树及全局 hooks 均没有自定义内容，再自行运行 `git config --local --unset core.hooksPath` 并重新安装。安装到默认目录后，pre-commit 调用工作树已追踪的 `.githooks/pre-commit`，用暂存树的工具、锁文件、配置和源码执行 ESLint 等质量检查，依赖安装在临时目录，复用 npm 缓存；部分暂存时，用 `git diff --cached` 核对本次提交的内容。feature 分支 push 不运行完整本地安装、类型检查或业务回归，这些完整检查统一留给目标为 `main` 的 PR CI。普通 `check` 读取本地工作树。Actions 在目标为 `main` 的 PR、发布分支或版本标签上检查对应的提交树。基线选择与发布验收见[贡献指南](../CONTRIBUTING.md)。
 
 ```sh
 npm --prefix tools run typecheck
@@ -39,7 +39,7 @@ hook 和 CI 都按对照提交的入口及范围配置计算原检查清单。�
 
 改名后的自有源码须继续受检。Git 可能把改名并重写识别成删除加新增，或把覆盖已有文件识别成修改。删除受检路径时，先将目的地纳入检查范围，或将无关的镜像、第三方源码更新放到独立 PR。这样能区分仅删除受检文件的变更，并保留独立更新镜像和依赖的入口。
 
-JS/TS 使用 ESLint 检查未定义 JS 变量、不可达代码、重复键、未使用变量等语义规则。TS 使用专用解析器及规则。`tools/quality` 由 Node 去除类型后直接运行，并用 `tsc --noEmit` 严格检查。云函数的类型检查与编译按模块接入：`tools/tsconfig.tracking.json` 做 `noEmit` 类型检查，`scripts/build-tracking.mts` 用 `tools/` 里锁定的 tsc 编译成 CommonJS 临时包（生成物在 `build/`，不入库，见 `docs/logistics-tracking-adapter.md`）。WXML 布局和 JS/TS 语义分别检查。
+JS/TS 使用 ESLint 检查未定义 JS 变量、不可达代码、重复键、未使用变量等语义规则。TS 使用专用解析器及规则。`tools/quality` 由 Node 去除类型后直接运行，并用 `tsc --noEmit` 严格检查。云函数的类型检查与编译按模块接入：`tools/tsconfig.tracking.json` 做 `noEmit` 类型检查，`scripts/build-tracking.ts` 用 `tools/` 里锁定的 tsc 编译成 CommonJS 临时包（生成物在 `build/`，不入库，见 `docs/logistics-tracking-adapter.md`）。WXML 布局和 JS/TS 语义分别检查。
 
 新增自有源码路径使用 TypeScript。检查以目标树为准，拒绝新增的 `.js`、`.cjs`、`.mjs`、`.jsx`，也涵盖改名后产生的新路径。目标树已有的 JS 继续接受现有检查；若在存量清单中登记，还需遵守下一段的锚定要求。依赖、生成目录及目标树已登记的镜像可排除，同名自有组件脚本仍纳入检查。`cloudfunctions/` 不做目录级例外。目标树已有且未登记的 CommonJS 部署入口（`main: index.js`）和现有模块仍由 lint 检查；新增模块按 TypeScript 接入类型检查与部署包编译（首个模块见 `docs/logistics-tracking-adapter.md`）。
 

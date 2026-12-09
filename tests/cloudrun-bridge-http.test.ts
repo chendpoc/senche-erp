@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createBridgeHandler } from '../services/warehouse-server/bridge-http.mts';
+import { createBridgeHandler } from '../services/warehouse-server/bridge-http.ts';
 
 const url = 'https://senche.space/api/auth/wechat';
 const json = { 'content-type': 'application/json' };

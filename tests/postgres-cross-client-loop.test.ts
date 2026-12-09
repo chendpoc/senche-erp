@@ -3,19 +3,19 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { phoneNumberFields } from "../cloudfunctions/sencheWarehouse/postgres/auth.mts";
+import { phoneNumberFields } from "../cloudfunctions/sencheWarehouse/postgres/auth.ts";
 import {
   exchangeBridgeAssertion,
   signBridgeAssertion,
-} from "../cloudfunctions/sencheWarehouse/postgres/bridge.mts";
-import { createPool } from "../cloudfunctions/sencheWarehouse/postgres/database.mts";
-import { provisionGatewayAdmin } from "../cloudfunctions/sencheWarehouse/postgres/gateway.mts";
-import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.mts";
-import { approvedDemoWorkspaceId as workspace } from "../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts";
-import { sharedCreate } from "../cloudfunctions/sencheWarehouse/postgres/shared-create.mts";
-import { sharedWebAllowlist } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.mts";
-import { sharedWebSession } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-session.mts";
-import { sharedWebSnapshot } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-snapshot.mts";
+} from "../cloudfunctions/sencheWarehouse/postgres/bridge.ts";
+import { createPool } from "../cloudfunctions/sencheWarehouse/postgres/database.ts";
+import { provisionGatewayAdmin } from "../cloudfunctions/sencheWarehouse/postgres/gateway.ts";
+import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.ts";
+import { approvedDemoWorkspaceId as workspace } from "../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts";
+import { sharedCreate } from "../cloudfunctions/sencheWarehouse/postgres/shared-create.ts";
+import { sharedWebAllowlist } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.ts";
+import { sharedWebSession } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-session.ts";
+import { sharedWebSnapshot } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-snapshot.ts";
 
 const { createHandler, APP_ID, WORKSPACE_ID } = createRequire(import.meta.url)(
   "../cloudfunctions/sencheWarehouse/handler.js",

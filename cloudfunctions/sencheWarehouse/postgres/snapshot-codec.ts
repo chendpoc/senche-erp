@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
+import type { TransactionContext } from './database.ts';
 
 type Fields = Record<string, unknown>;
 type RecordWithId = Fields & { id: string };

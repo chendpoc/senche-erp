@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { createPool, transaction } from '../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { createGateway, provisionGatewayAdmin } from '../../cloudfunctions/sencheWarehouse/postgres/gateway.mts';
-import { assertDatabaseWorkspace } from '../../cloudfunctions/sencheWarehouse/postgres/workspace.mts';
+import { createPool, transaction } from '../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { createGateway, provisionGatewayAdmin } from '../../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
+import { assertDatabaseWorkspace } from '../../cloudfunctions/sencheWarehouse/postgres/workspace.ts';
 
-import {approvedDemoWorkspaceId,loadPermissions} from '../../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
+import {approvedDemoWorkspaceId,loadPermissions} from '../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
 
 const require = createRequire(import.meta.url);
 const { phoneNumberFields } = require('../../cloudfunctions/sencheWarehouse/membership.js');

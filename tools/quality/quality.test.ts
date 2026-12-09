@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { sources, type Scope } from './scope.mts';
-import { checkTemplate } from './wxml.mts';
+import { sources, type Scope } from './scope.ts';
+import { checkTemplate } from './wxml.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
@@ -179,7 +179,7 @@ test('new first-party JS is rejected while legacy JS edits, TypeScript and exclu
   const base = commitWithoutHook('Existing JS and mirror configuration');
 
   write('config/legacy.js', 'module.exports = { ready: true };\n');
-  write('tools/probe.mts', 'export const ready: boolean = true;\n');
+  write('tools/probe.ts', 'export const ready: boolean = true;\n');
   write('tools/dist/generated.js', 'generatedCode();\n');
   write('vendor/library.js', 'thirdPartyLibrary();\n');
   write('pages/mirror/example.cjs', 'thirdPartyExample();\n');

@@ -6,17 +6,17 @@
     "node": "24.18.0"
   },
   "scripts": {
-    "db:bootstrap": "node scripts/postgres-bootstrap.mts",
-    "db:migrate": "node cloudfunctions/sencheWarehouse/postgres/migrate.mts",
-    "test:postgres": "node scripts/test-postgres.mts",
+    "db:bootstrap": "node scripts/postgres-bootstrap.ts",
+    "db:migrate": "node cloudfunctions/sencheWarehouse/postgres/migrate.ts",
+    "test:postgres": "node scripts/test-postgres.ts",
     "typecheck": "pnpm --filter senche-erp-quality run typecheck && pnpm --filter @senche/web run typecheck && pnpm --filter @senche/server typecheck",
-    "test:business": "node --test \"tests/**/*.test.{js,ts}\"",
+    "test:business": "node --test \"tests/**/!(postgres-*|shared-demo-bootstrap).test.{js,ts}\"",
     "test:quality": "pnpm --filter senche-erp-quality run test:quality",
     "build:function": "pnpm --filter senche-erp-quality run build:tracking",
     "test:server": "pnpm --filter @senche/server test",
-    "build:auth-bridge": "node scripts/build-auth-bridge.mts",
+    "build:auth-bridge": "node scripts/build-auth-bridge.ts",
     "build:server": "pnpm --filter @senche/server build",
     "build:web": "pnpm --filter @senche/web run build",
-    "dev:web": "pnpm build:function && node scripts/demo/web-admin.mts"
+    "dev:web": "pnpm build:function && node scripts/demo/web-admin.ts"
   }
 }

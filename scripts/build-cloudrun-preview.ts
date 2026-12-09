@@ -8,8 +8,8 @@ mkdirSync(build, { recursive: true });
 const probeOnly = process.argv[2] === '--probe';
 const output = mkdtempSync(join(build, probeOnly ? 'cloudrun-probe-' : 'cloudrun-preview-'));
 if (probeOnly) {
-  for (const name of ['Dockerfile','server.mts']) cpSync(join(root,'services/warehouse-server',name),join(output,name));
-  for (const name of ['start.mts','verify.mts']) cpSync(join(root,'scripts/cloudrun-probe',name),join(output,name));
+  for (const name of ['Dockerfile','server.ts']) cpSync(join(root,'services/warehouse-server',name),join(output,name));
+  for (const name of ['start.ts','verify.ts']) cpSync(join(root,'scripts/cloudrun-probe',name),join(output,name));
   console.log(output);
   process.exit(0);
 }
@@ -24,13 +24,13 @@ execFileSync(process.execPath, [join(root,'tools/node_modules/typescript/bin/tsc
   join(root,'cloudfunctions/sencheWarehouse/admin/http.ts'), '--target','ES2022','--module','commonjs',
   '--skipLibCheck','--typeRoots',join(root,'tools/node_modules/@types'),'--outDir',assets], {stdio:'inherit'});
 writeFileSync(join(assets,'package.json'), '{"type":"commonjs"}\n');
-for (const file of ['Dockerfile','start.mts','server.mts','admin.mts','bridge-http.mts']) {
+for (const file of ['Dockerfile','start.ts','server.ts','admin.ts','bridge-http.ts']) {
   cpSync(join(root,'services/warehouse-server',file), join(output,file));
 }
 const source = join(root,'cloudfunctions/sencheWarehouse');
 mkdirSync(join(output,'postgres'));
 for (const name of ['bridge','shared-mp-auth','shared-web-snapshot','shared-warehouse-read','gateway-fragments','snapshot-codec','flow-runtime','flow-fields','flow-preset','flow-attachment','shared-web-session','shared-web-allowlist','shared-rpc','rbac-access','rbac-store','rbac-import','auth','auth-captcha']) {
-  cpSync(join(source,'postgres',name+'.mts'), join(output,'postgres',name+'.mts'));
+  cpSync(join(source,'postgres',name+'.ts'), join(output,'postgres',name+'.ts'));
 }
 for (const name of ['membership.js','warehouse.js']) cpSync(join(source,name),join(output,name));
 mkdirSync(join(output,'export'));

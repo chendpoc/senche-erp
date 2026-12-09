@@ -4,7 +4,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { disabledClient, invalidate, withClientLock } from './root-release-hooks.mts';
+import { disabledClient, invalidate, withClientLock } from './root-release-hooks.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const build = join(root, 'build');
@@ -50,7 +50,7 @@ async function run() {
   const [command, mode, pin, ...extra] = process.argv.slice(2);
   if ((!['prepare', 'verify', 'verify-simulator'].includes(command) || (command === 'verify-simulator' && mode !== 'demo')) || (mode !== 'demo' && mode !== 'production') ||
     extra.length || (command === 'prepare' ? !completeSha.test(pin ?? '') : pin !== undefined)) {
-    throw new Error('用法: node --experimental-strip-types scripts/root-release.mts prepare <demo|production> <完整 HEAD SHA>，或 verify <demo|production>、verify-simulator demo');
+    throw new Error('用法: node --experimental-strip-types scripts/root-release.ts prepare <demo|production> <完整 HEAD SHA>，或 verify <demo|production>、verify-simulator demo');
   }
   if (command === 'verify-simulator' && !existsSync(lock) && existsSync(client) && readFileSync(client, 'utf8') === disabledClient) {
     const sourceSha = git('rev-parse', 'HEAD').trim();
@@ -69,7 +69,7 @@ async function run() {
       throw new Error(`缺少、过时或不匹配的 ${mode} 清单，请先用完整 HEAD SHA 重新准备。`);
     }
     if (mode === 'production') {
-      const { verifyProductionReleaseCi } = await import('./release-ci.mts');
+      const { verifyProductionReleaseCi } = await import('./release-ci.ts');
       const ref = await verifyProductionReleaseCi(root, sourceSha);
       if (checkTree() !== sourceSha || existsSync(lock) || !existsSync(client) || readFileSync(client, 'utf8') !== clientSource) {
         throw new Error('检查期间本地提交或发布清单已变化，请重新核对发布版本。');
@@ -90,7 +90,7 @@ async function run() {
     const stagedFunction = join(scratch, 'sencheWarehouseDemo');
     if (mode === 'demo') {
       execFileSync(process.execPath, [
-        '--experimental-strip-types', join(root, 'scripts', 'build-tracking.mts'), stagedFunction,
+        '--experimental-strip-types', join(root, 'scripts', 'build-tracking.ts'), stagedFunction,
       ], { cwd: root, stdio: 'inherit' });
       writeFileSync(join(stagedFunction, 'demo-release.json'), functionSource);
     }

@@ -1,11 +1,11 @@
 import { z } from "zod";
-import type { TransactionContext } from "./database.mts";
+import type { TransactionContext } from "./database.ts";
 import {
   denied,
   loadAccess,
   requirePermissions,
   type Actor,
-} from "./rbac-access.mts";
+} from "./rbac-access.ts";
 import {
   fail,
   key,
@@ -14,11 +14,11 @@ import {
   type NodeConfig,
   type FormSchema,
   type Values,
-} from "./flow-fields.mts";
+} from "./flow-fields.ts";
 import {
   uploadFormAttachment,
   type AttachmentUpload,
-} from "./flow-attachment.mts";
+} from "./flow-attachment.ts";
 
 export async function stageExcelFile(
   tx: TransactionContext,

@@ -1,5 +1,5 @@
 import { inflateRawSync } from "node:zlib";
-import { fail } from "./flow-fields.mts";
+import { fail } from "./flow-fields.ts";
 
 const bad = (): never =>
   fail("WORKBOOK_INVALID", "文件结构无效或超出模板处理上限", 400);

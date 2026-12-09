@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { phoneNumberFields, type AuthContext } from './auth.mts';
-import { accessFromRows } from './rbac-access.mts';
+import { phoneNumberFields, type AuthContext } from './auth.ts';
+import { accessFromRows } from './rbac-access.ts';
 
-import { sharedRpc, failure, targetEnvironment } from './shared-rpc.mts';
+import { sharedRpc, failure, targetEnvironment } from './shared-rpc.ts';
 const digest = (input: string) => createHash('sha256').update(input).digest('hex');
 const token = () => randomBytes(32).toString('hex');
 const operations = new Map([

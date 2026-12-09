@@ -16,7 +16,7 @@
 
 ## 复验入口
 
-在可创建临时数据库的 PostgreSQL 16 实例上设置 `PG_TEST_URL`，执行 `pnpm test:postgres`。其中 `tests/postgres-excel-service.test.mts` 计时从上传工作簿开始，包含签名、解包、逐行权限与差异、生成回执以及 PostgreSQL 作业和行日志写入。测试输出毫秒数；实际云存储的网络耗时需在部署环境测量。
+在可创建临时数据库的 PostgreSQL 16 实例上设置 `PG_TEST_URL`，执行 `pnpm test:postgres`。其中 `tests/postgres-excel-service.test.ts` 计时从上传工作簿开始，包含签名、解包、逐行权限与差异、生成回执以及 PostgreSQL 作业和行日志写入。测试输出毫秒数；实际云存储的网络耗时需在部署环境测量。
 
 Web 从「样品台账 → 下载模板或导入」进入；小程序从「工作台 → Excel 模板与台账」进入。管理员在「节点与表单」管理版本，在「模板与导入」配置列绑定。样品的新节点办理入口为小程序「我的流程待办」。
 

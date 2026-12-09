@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { TransactionContext } from './database.mts';
-import { readCore, summarizeCore, writeCore } from './snapshot-codec.mts';
-import { readWarehouseFragments, writeWarehouseFragments } from './gateway-fragments.mts';
+import type { TransactionContext } from './database.ts';
+import { readCore, summarizeCore, writeCore } from './snapshot-codec.ts';
+import { readWarehouseFragments, writeWarehouseFragments } from './gateway-fragments.ts';
 
 const require = createRequire(import.meta.url);
 const { validateState } = require('../warehouse.js') as { validateState(state: unknown): unknown };

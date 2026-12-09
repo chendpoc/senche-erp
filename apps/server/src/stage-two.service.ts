@@ -1,9 +1,9 @@
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.mts';
-import { transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { assertDatabaseWorkspace } from '../../../cloudfunctions/sencheWarehouse/postgres/workspace.mts';
-import { databaseFailure, sharedRpc } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.mts';
+import { AuthError } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.ts';
+import { transaction } from '../../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { assertDatabaseWorkspace } from '../../../cloudfunctions/sencheWarehouse/postgres/workspace.ts';
+import { databaseFailure, sharedRpc } from '../../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts';
 import { validatePrincipal, type AuthRequest } from './auth.guard.js';
 import type { Runtime } from './runtime.js';
 import { writeFingerprint } from './store.js';

@@ -3,10 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.mts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
-import { sharedWebAllowlist } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.mts';
-import { approvedDemoWorkspaceId } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
+import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { sharedWebAllowlist } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.ts';
+import { approvedDemoWorkspaceId } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
 
 test('shared web allowlist grants bounded roles, lists masked phones, revokes sessions atomically and prevents stale updates',
   { skip: !process.env.PG_TEST_URL }, async () => {

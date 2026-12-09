@@ -1,4 +1,4 @@
-import type { ParsedRow } from './excel-workbook.mts';
+import type { ParsedRow } from './excel-workbook.ts';
 
 export type StoredExcelRow = Pick<
   ParsedRow,

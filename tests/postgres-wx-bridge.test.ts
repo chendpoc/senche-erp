@@ -6,11 +6,11 @@ import {
   exchangeBridgeAssertion,
   signBridgeAssertion,
   verifyBridgeAssertion,
-} from "../cloudfunctions/sencheWarehouse/postgres/bridge.mts";
-import { createPool } from "../cloudfunctions/sencheWarehouse/postgres/database.mts";
-import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.mts";
-import { phoneNumberFields } from "../cloudfunctions/sencheWarehouse/postgres/auth.mts";
-import { approvedDemoWorkspaceId } from "../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts";
+} from "../cloudfunctions/sencheWarehouse/postgres/bridge.ts";
+import { createPool } from "../cloudfunctions/sencheWarehouse/postgres/database.ts";
+import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.ts";
+import { phoneNumberFields } from "../cloudfunctions/sencheWarehouse/postgres/auth.ts";
+import { approvedDemoWorkspaceId } from "../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts";
 
 const appid = "wx0000000000000001";
 const signingKey = randomBytes(32).toString("hex");

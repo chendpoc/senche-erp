@@ -11,10 +11,10 @@
 * **远端仓库与分支**：[chendpoc/senche-erp](https://github.com/chendpoc/senche-erp)，默认分支 `main`。  
 * **最新核实提交**：`a70277e`（`Resolve warehouse identity from CloudBase runtime metadata (#106)`），以及近期关联提交 `#97`–`#105`（覆盖上海 `combined-pony` 演示环境配置、私有/共享 PostgreSQL 迁移与会话鉴权、一致性共享快照读取、首次管理员手机号预留匹配、PG 环境 `wx-server-sdk` 打包等）。  
 * **已核实的核心代码与测试资产**：  
-  * 根配置与脚本：`package.json`、`pnpm-workspace.yaml`、`cloudbaserc.json`、`scripts/postgres-{bootstrap,import}.mts`、`scripts/migrate-shared-demo.mts`；  
+  * 根配置与脚本：`package.json`、`pnpm-workspace.yaml`、`cloudbaserc.json`、`scripts/postgres-{bootstrap,import}.ts`、`scripts/migrate-shared-demo.ts`；
   * 小程序端（`apps/miniprogram`，原生 \+ TDesign，13 个页面）：`samples`、`auth-gate`、`my-tasks`、`product-card`、`sample-query`、`sample-export`、`sample-detail`、`sample-gallery`、`sample-form`、`sample-receive`、`membership`、`categories`、`shelves`；  
   * Web 后台端（`apps/web`，原生 TS 5.9 \+ HTML/CSS）：`src/{access,client,excel,flow}.ts`，目前由云函数 `adminHttp` 托管并通过 Cloudflare 暴露于 `https://senche.space/mini`；  
-  * 服务端与 PostgreSQL 模块（`cloudfunctions/sencheWarehouse`）：`index.js`、`handler.js`、`warehouse.js`、`membership.js`、`admin/http.ts`、`export/index.ts`、`postgres/001_schema.sql`–`015_excel_job_snapshot.sql`、`postgres/{database,migrate,repositories,snapshot,workspace,bff,auth,auth-captcha,rbac*,shared-mp-auth,shared-warehouse-read,flow-*,excel-*}.mts`；  
+  * 服务端与 PostgreSQL 模块（`cloudfunctions/sencheWarehouse`）：`index.js`、`handler.js`、`warehouse.js`、`membership.js`、`admin/http.ts`、`export/index.ts`、`postgres/001_schema.sql`–`015_excel_job_snapshot.sql`、`postgres/{database,migrate,repositories,snapshot,workspace,bff,auth,auth-captcha,rbac*,shared-mp-auth,shared-warehouse-read,flow-*,excel-*}.ts`；
   * 原稿引用的历史业务基线（本轮未复测 PG）：隔离 PG 测试 `31/31` 全绿；P0 已核实并收口"旧批次逐批累计入库/待核对"与"导出经办人及盲审防侧信道筛选"两项缺口；  
   * 真实业务表单与流程图：`样品小程序环节表格.xlsx`（`总节点`、`买手&小心`、`非食品BOM表`、`食品BOM表`）与样品状态示意图；  
   * 官方技术文档：[CloudBase PG 模式概述](https://docs.cloudbase.net/quick-start/pg-overview)、[CloudBase PostgreSQL 连接指南](https://docs.cloudbase.net/database/postgresql/connecting-to-postgresql)、[CloudBase PostgreSQL HTTP API](https://docs.cloudbase.net/http-api/pgdb/postgresql-restful-api)、[CloudBase 云托管介绍](https://docs.cloudbase.net/run/introduction)、[微信小程序订阅消息开发指南](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/subscribe-message.html)。
@@ -42,7 +42,7 @@
 | **流程与动态表单** | 买手、样品管理、核价、品控、设计、仓配、总办、赵总 | 会前串行准入（样品管理/初筛核价/产品会决策）；定品后 5 路并行会签；阶段内 `supplement` 补录 / `update` 更新 / `submit` 提交 / `reject` 退回；跨表单自动算式（重量/体积/排期） | `flow.ts`（流程版本发布、节点表单、权限矩阵） | `pages/my-tasks`、`pages/sample-detail`、`pages/sample-form` | 按「节点 × 角色 × 字段」五态权限控制；核价/品控对买手字段强制 `hidden` 盲审 | `flow-*` 引擎与 `009`–`011` 迁移已落仓；需按《样品小程序环节表格.xlsx》做 P1 规则对齐 | 并行会签、盲审接口不含买手字段、跨表单重量/排期自动重算测试全绿 |
 | **库存与领用追溯** | 仓管、管理员、人事、总办 | 货架调整、领用/归还/处置、临期提醒、产品库资源池留痕、人事月度劳务买手入库统计 | 库存台账、处置记录、总办/人事统计视图 | `pages/shelves`、`pages/sample-detail` | 人事仅看月度入库聚合数；仓管与管理员管库存明细 | 货架与处置基础逻辑已在仓内；人事/总办聚合看板需按新流程图复核补齐 | 领用/处置流水与现存量对账一致；人事视图不泄露无关明细 |
 | **扫码双模式** | 买手、仓管、管理员、产品会汇报人 | **普通扫码**：查样品/收样；**产品会汇报模式（转产品卡）**：大屏投屏 \+ 手机扫码看进度/核价/价格 | 电脑端产品卡投屏联动（待接通） | `pages/product-card`、`resolveCode` 扫码入口 | 未过「样品管理+核价」初审普通扫码不显信息，且仅管理员/本人可扫；产品卡需汇报权限 | `pages/product-card` 已建页；初审门槛与双模式权限需 P1 真机复核 | 未过初审样品普通扫码被拒；过审样品在汇报模式展示产品卡 |
-| **附件管理** | 买手、品控、设计、仓管 | 样品图、资质照、验厂报告、设计图签名直传与回显 | 附件预览与下载 | `pages/sample-gallery`、`reserveSamplePhoto` | 随所属样品 `data_scope` 与字段可见性受控 | `photo-upload.js` 与 `flow-attachment.mts` 已落地，\#102 已剔除本地签名密钥 | 真机上传附件至 COS/云存储并在网页端正常鉴权预览 |
+| **附件管理** | 买手、品控、设计、仓管 | 样品图、资质照、验厂报告、设计图签名直传与回显 | 附件预览与下载 | `pages/sample-gallery`、`reserveSamplePhoto` | 随所属样品 `data_scope` 与字段可见性受控 | `photo-upload.js` 与 `flow-attachment.ts` 已落地，\#102 已剔除本地签名密钥 | 真机上传附件至 COS/云存储并在网页端正常鉴权预览 |
 | **Excel 导入导出** | 买手、核价、仓管、管理员 | 台账筛选导出（含原提报人/现负责人/收样经办人）；受保护固定字段模板导出；食品/非食品 BOM 双角色分区锁定；两阶段零信任导入（预检 \+ 落库） | `excel.ts`（模板管理、下载、预检、错误回执、确认导入） | `pages/sample-export`（台账导出与模板链接） | 需 `sample:export:xlsx` / `sample:import:xlsx` \+ `data_scope`；盲审混合导出隐藏买手并拒绝负责人筛选 | `excel-*` 模块、`012`–`015` 迁移与 P0 盲审导出已落地；BOM 双栏与服务端重算待 P2 核验 | 篡改只读列/BOM 公式格被拦截；盲审导出买手列全空；导入生成完整 `field_diffs` |
 | **审计与留痕** | 超级管理员、审计/总办 | 登录/撤权/角色变更审计（`sys_audit_log`）、表单补录更新留痕（`wf_form_submission`）、导入任务明细日志 | 审计日志查询与导出 | 样品详情变更时间轴 | 仅管理员/审计只读，不可删改 | PG 审计表与写入点已建；需验证统一 Server 下所有写接口 100% 落审计 | 每次白名单变更、提报、入库、导入均有可追溯操作人、时间与 diff |
 
@@ -52,11 +52,11 @@
 
 * **可直接复用的既有代码能力（高成熟度）**：  
   * PostgreSQL 完整 Schema 迁移（`001_schema.sql`–`015_excel_job_snapshot.sql`）、`pg.Pool` 连接配置、Repository 与乐观锁事务封装；  
-  * `postgres/bff.mts` 内部业务分发器（`dispatchAuth`、`dispatchRbac`、`dispatchFlow*`、`ExcelFiles`、`createGateway`）；  
+  * `postgres/bff.ts` 内部业务分发器（`dispatchAuth`、`dispatchRbac`、`dispatchFlow*`、`ExcelFiles`、`createGateway`）；
   * RBAC 权限、手机号 HMAC 白名单、逐批入库/待核对对账、盲审导出口径（P0 已收口）；  
   * 小程序 13 个页面与 Web 后台 `access.ts`/`flow.ts`/`excel.ts` 前端视图层。  
 * **属于部署与链路接入缺口（架构演进主战场，对应 Issue \#107 核心）**：  
-  * 将现有打入云函数包的 `admin/http.ts` 与 `postgres/bff.mts` 抽离并容器化部署为 **CloudBase Run 统一 Node.js Server**；  
+  * 将现有打入云函数包的 `admin/http.ts` 与 `postgres/bff.ts` 抽离并容器化部署为 **CloudBase Run 统一 Node.js Server**；
   * 打通 Cloudflare（`senche.space`）-\> CloudBase Run 的生产路由、TLS、同源 Cookie（`HttpOnly; Secure; SameSite=Strict`）与真实管理员端到端登录；  
   * 打通 **微信云函数（身份桥接）-\> CloudBase Run（统一 Server）** 的可信身份签发与验签链路；  
   * 核实并打通 **CloudBase Run \-\> 共享型 `combined-pony` PostgreSQL** 的生产级事务写通路（当前云端仅核对到 `senche_mp_auth_v1`、`senche_mp_read_v1` 两个只读/鉴权 RPC）。  
@@ -161,7 +161,7 @@
 
 * **仓库隔离**：业务目标为 combined-pony。由服务端绑定仓库和凭据；上线前逐项验证会话、名单、样品、附件和 RPC 的隔离边界。
 * **「已有样品/成员/白名单是否迁入正式仓」决策的影响面**：  
-  * **受该决策直接阻塞的步骤**：① 正式仓初始化方式（空库执行 Seed 冷启动 vs. 运行 `scripts/postgres-import.mts` 迁入旧快照并核对行数/哈希）；② 首批管理员与存量买手白名单的初始化路径；③ 历史已贴纸质二维码的存量样品在正式仓是否需要继续可扫。  
+  * **受该决策直接阻塞的步骤**：① 正式仓初始化方式（空库执行 Seed 冷启动 vs. 运行 `scripts/postgres-import.ts` 迁入旧快照并核对行数/哈希）；② 首批管理员与存量买手白名单的初始化路径；③ 历史已贴纸质二维码的存量样品在正式仓是否需要继续可扫。
   * **决策前即可 100% 并行推进的工作（零阻塞）**：  
     1\. CloudBase Run 容器化打包、`combined-pony` 写通路探针（WP-0）；  
     2\. 微信云函数身份桥接 \+ 第一条跨端闭环在演示仓端到端跑通（WP-1）；  
@@ -189,11 +189,11 @@
 | 工作包 | 目标 | 前置依赖 | 改动范围 | 可观察结果 | 测试要求 | 回退方式 |
 | :---- | :---- | :---- | :---- | :---- | :---- | :---- |
 | **WP-0：底座探针与隔离基线** | 验证 CloudBase Run \-\> `combined-pony` 写通路（受控事务 RPC），固化环境与仓库绑定规范 | 无 | CloudBase Run Dockerfile、健康探针脚本、环境配置模板 | `/api/health/ready` 在上海云托管稳定返回 200，确认并发请求的提交、回滚结果与耗时 | 云端探针实测报告 \+ 并发写回滚日志 | 销毁测试云托管实例，不影响现有 `/mini` |
-| **WP-1：第一条跨端闭环（核心里程碑）** | 落地统一 Node.js Server 骨架、微信身份桥接签发/验签、网页白名单增删撤权、买手提报与网页读取 | WP-0 确定数据库写通路 | 新增统一 HTTP Server 入口（复用 `postgres/bff.mts`）、微信轻量 `authBridge` 云函数、`apps/web` 对接新 API | 跑通「网页加白名单 \-\> 真机微信授权提报 \-\> 网页读到同一样品 \-\> 网页撤权 \-\> 旧会话再提交 401」完整闭环 | 隔离 PG \+ 共享云实例 \+ 浏览器 \+ 微信真机 4 层验收全绿 | Cloudflare 保持 `/mini` 指向旧云函数，零影响关闭新测试路由 |
+| **WP-1：第一条跨端闭环（核心里程碑）** | 落地统一 Node.js Server 骨架、微信身份桥接签发/验签、网页白名单增删撤权、买手提报与网页读取 | WP-0 确定数据库写通路 | 新增统一 HTTP Server 入口（复用 `postgres/bff.ts`）、微信轻量 `authBridge` 云函数、`apps/web` 对接新 API | 跑通「网页加白名单 \-\> 真机微信授权提报 \-\> 网页读到同一样品 \-\> 网页撤权 \-\> 旧会话再提交 401」完整闭环 | 隔离 PG \+ 共享云实例 \+ 浏览器 \+ 微信真机 4 层验收全绿 | Cloudflare 保持 `/mini` 指向旧云函数，零影响关闭新测试路由 |
 | **WP-2：收样/确认入库解耦与附件直传** | 将收样登记与确认入库拆分为独立事务接口上云，接入逐批累计对账与签名附件直传 | WP-1 | `warehouse.js` / `postgres/gateway` 入库事务拆解、`photo-upload.js` 迁移至统一 Server、小程序 `sample-receive` 对接 | 网页与小程序完整区分「已收样待入库」与「已确认入库」，附件直传与回显稳定 | 多次收样/入库/冲销/幂等重试/超时回查测试 \+ 真机拍照上传验证 | 路由回退至 WP-1 稳定修订版，保留兼容 Schema |
 | **WP-3：RBAC 完整治理与扫码双模式** | 打通网页端角色/菜单/数据权限管理、小程序按权限码裁剪入口、扫码普通门槛 vs. 产品卡汇报模式 | WP-1 | `apps/web/src/access.ts`、`apps/miniprogram` 权限裁剪与 `product-card` 汇报鉴权 | 外部买手仅见本人样品、内部买手按授权看同仓；未过初审普通扫码拦截，过审汇报模式正常展示 | RBAC 越权测试、双模式扫码接口与真机测试 | 回滚至 WP-2 镜像，权限表向前兼容 |
-| **WP-4：自定义流程与 P1 业务规则对齐** | 对照《样品小程序环节表格.xlsx》核验并补齐定品后 5 路并行会签/汇合闸口、盲审脱敏、跨表单算式与动态排期 | WP-2, WP-3 | `postgres/flow-*.mts`、`apps/web/src/flow.ts`、`pages/my-tasks`、`pages/sample-detail` | 定品后自动派生 5 路任务；核价/品控接口彻底隐藏买手；重量/体积/排期自动重算 | 状态机并行 Fork/Join、盲审脱敏与跨表单算式测试全绿 | 流程版本冻结机制保证老版本实例不受影响，可停用新版本模板 |
-| **WP-5：受保护 Excel 模板与 BOM 零信任导入（P2）** | 落地固定字段受保护模板导出、食品/非食品 BOM 双角色分区锁定与服务端公式重算防篡改 | WP-4 | `postgres/excel-*.mts`、`apps/web/src/excel.ts`、`pages/sample-export` | 买手与核价师导出 BOM 解锁区互斥；篡改只读列/公式格上传 100% 拦截；盲审混合导出买手列全空 | `exceljs` 锁格回读断言、篡改拦截测试、1,000 行预检性能测试 | 关闭 Excel 导入入口开关，保留只读台账导出 |
+| **WP-4：自定义流程与 P1 业务规则对齐** | 对照《样品小程序环节表格.xlsx》核验并补齐定品后 5 路并行会签/汇合闸口、盲审脱敏、跨表单算式与动态排期 | WP-2, WP-3 | `postgres/flow-*.ts`、`apps/web/src/flow.ts`、`pages/my-tasks`、`pages/sample-detail` | 定品后自动派生 5 路任务；核价/品控接口彻底隐藏买手；重量/体积/排期自动重算 | 状态机并行 Fork/Join、盲审脱敏与跨表单算式测试全绿 | 流程版本冻结机制保证老版本实例不受影响，可停用新版本模板 |
+| **WP-5：受保护 Excel 模板与 BOM 零信任导入（P2）** | 落地固定字段受保护模板导出、食品/非食品 BOM 双角色分区锁定与服务端公式重算防篡改 | WP-4 | `postgres/excel-*.ts`、`apps/web/src/excel.ts`、`pages/sample-export` | 买手与核价师导出 BOM 解锁区互斥；篡改只读列/公式格上传 100% 拦截；盲审混合导出买手列全空 | `exceljs` 锁格回读断言、篡改拦截测试、1,000 行预检性能测试 | 关闭 Excel 导入入口开关，保留只读台账导出 |
 | **WP-6：生产灰度切流与独立通知里程碑** | 1\) 完成 `/mini` 灰度切流与正式仓初始化；2) 【独立子包】接入微信订阅消息模板、订阅采集与 Outbox 异步发送 | WP-1\~WP-5 通过 \+ 负责人明确迁移决策 | Cloudflare 路由规则、正式仓备份/迁移脚本；独立通知 Outbox 表与 `subscribeMessage.send` 服务 | 正式仓稳定运行 7 天无回滚；通知子包真机收到订阅卡片并准确跳回样品详情页 | 切换演练、回滚演练；通知子包单独真机送达验收 | `/mini` 按 4.4 节安全回退四步法切回；通知功能独立开关降级不影响仓储主流程 |
 
 # **6\. 验收体系与第一条跨端闭环方案**
@@ -229,7 +229,7 @@
 
 ## **7.2 已有充分证据支撑的技术建议（可直接采纳）**
 
-6. **统一 Server 托管形态**：采用 CloudBase Run 单容器同源托管统一 Node.js Server \+ `apps/web` 静态资源，直接复用意图清晰的 `postgres/bff.mts` 模块与同源 `HttpOnly` Cookie 安全模型。  
+6. **统一 Server 托管形态**：采用 CloudBase Run 单容器同源托管统一 Node.js Server \+ `apps/web` 静态资源，直接复用意图清晰的 `postgres/bff.ts` 模块与同源 `HttpOnly` Cookie 安全模型。
 7. **微信身份零信任桥接**：微信云函数只做极薄的身份取证与 60 秒短时签名断言签发，所有业务权限、仓库绑定、事务写入与审计收口至 CloudBase Run Server，彻底杜绝客户端自报身份。  
 8. **共享 PG 写入**：优先在隔离仓验证受控事务 RPC 的授权、提交、回滚与重试。
 9. **工程基线故障独立治理**：附件所述其他环境中的 4 项历史故障（1 项模拟云 UI 命令、3 项 Windows Git hook 测试）在对应环境复现后再决定是否建 Issue，不阻塞且不混入统一后端演进工作包。
