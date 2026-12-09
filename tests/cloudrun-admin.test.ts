@@ -16,9 +16,11 @@ test('Cloud Run serves the warehouse page and preserves asset, HEAD and path han
   const page = await serve(new Request(base));
   assert.equal(page.status, 200);
   assert.match(await page.text(), /森澈/);
-  const head = await serve(new Request(base + '/?asset=client', { method: 'HEAD' }));
-  assert.match(head.headers.get('content-type') ?? '', /javascript/);
-  assert.equal(await head.text(), '');
+  for (const asset of ['client', 'x6']) {
+    const head = await serve(new Request(base + '/?asset=' + asset, { method: 'HEAD' }));
+    assert.match(head.headers.get('content-type') ?? '', /javascript/);
+    assert.equal(await head.text(), '');
+  }
   assert.equal((await serve(new Request(base + '/subpath'))).status, 404);
 });
 

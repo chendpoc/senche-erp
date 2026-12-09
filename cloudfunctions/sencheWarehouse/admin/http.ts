@@ -7,6 +7,7 @@ const assets = {
   style: ['style.css', 'text/css'],
   client: ['client.js', 'text/javascript'],
   access: ['access.js', 'text/javascript'],
+  x6: ['x6.js', 'text/javascript'],
   flow: ['flow.js', 'text/javascript'],
   excel: ['excel.js', 'text/javascript'],
 } as const;

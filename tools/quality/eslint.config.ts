@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 const readOnly = (...names: string[]) => Object.fromEntries(names.map((name) => [name, 'readonly' as const]));
 const wechat = readOnly('App', 'Page', 'Component', 'Behavior', 'getApp', 'getCurrentPages', 'wx');
-const common = readOnly('console', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval');
+const common = readOnly('console', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'SencheX6');
 const node = readOnly(...Object.keys(common), 'process', 'Buffer', 'URL', 'URLSearchParams',
   'setImmediate', 'clearImmediate', 'structuredClone', 'fetch', 'AbortController', 'TextEncoder', 'TextDecoder');
 

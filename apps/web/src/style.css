@@ -252,6 +252,17 @@ dialog::backdrop {
 dialog .sectionhead {
   margin-bottom: 20px;
 }
+#flow-canvas {
+  margin: 16px 0 8px;
+  overflow: hidden;
+  border: 1px solid #d5e1d9;
+  border-radius: 10px;
+  background: #f8fbf9;
+}
+.canvas-help {
+  color: #60766b;
+  font-size: 13px;
+}
 #notice:not(:empty) {
   position: fixed;
   bottom: 24px;

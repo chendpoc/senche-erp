@@ -131,6 +131,8 @@ async function renderDesign() {
         "</h3><p>已发布版本 " +
         escapeText(versions.map((v) => "v" + v.number).join("、") || "无") +
         "</p>" +
+        '<div id="flow-canvas" aria-label="流程画布"></div>' +
+        '<p class="canvas-help">拖拽节点调整位置；从节点右侧圆点拖到另一节点左侧圆点创建连线。条件与退回规则请在下方表单配置。</p>' +
         d.draft.nodes
           .map((n) => button("flow3-node", escapeText(n.title), n.node_key))
           .join(" ") +
@@ -140,15 +142,7 @@ async function renderDesign() {
         labeledSelect(
           "kind",
           "类型",
-          codeChoices([
-            "start",
-            "task",
-            "approval",
-            "decision",
-            "parallel_fork",
-            "parallel_join",
-            "end",
-          ]),
+          codeChoices(Object.values(SencheWeb.flowNodeKind)),
           node?.kind || "task",
         ) +
         input("stage", "阶段编码", node?.stage_code, true) +
@@ -254,6 +248,7 @@ async function renderDesign() {
           : "")
       : "") +
     "</section>";
+  renderFlowCanvas(d);
   const matrix = document.getElementById("flow3-matrix");
   if (matrix)
     matrix.dataset.keys = JSON.stringify(fields.map((f) => f.field_key));

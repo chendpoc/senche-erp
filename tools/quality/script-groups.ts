@@ -13,7 +13,7 @@ export function scriptGroups(scripts: string[], read: Read, entries: Record<stri
     groups.push(files);
   }
   groups.push(...[...checked].map(file => [file]));
-  return groups.map(files => {
+  return groups.filter(files => files.length > 0).map(files => {
     let next = 1;
     const parts = files.map(file => {
       const content = read(file);

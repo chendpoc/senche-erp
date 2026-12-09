@@ -11,8 +11,10 @@
     "pages/export",
     "client"
   ],
+  "x6": [],
   "flow": [
     "pages/flow/model",
+    "pages/flow/canvas",
     "pages/flow/design",
     "pages/flow/actions",
     "flow"

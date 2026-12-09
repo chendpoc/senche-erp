@@ -17,7 +17,7 @@ if (probeOnly) {
 const assets = join(output, 'assets');
 mkdirSync(assets);
 execFileSync('pnpm', ['build:web'], { cwd: root, stdio: 'inherit' });
-for (const file of ['index.html','style.css','client.js','access.js','flow.js','excel.js']) {
+for (const file of ['index.html','style.css','client.js','access.js','x6.js','flow.js','excel.js']) {
   cpSync(join(root,'apps/web/dist',file), join(assets,file));
 }
 // The admin adapter has no runtime imports outside the Node standard library.

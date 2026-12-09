@@ -17,14 +17,21 @@ export async function compileBrowserScripts() {
     write: false,
   });
   const prelude = bundle.output[0].code;
-  // Preserve the four classic script URLs and their shared browser scope.
+  const x6 = await build({
+    input: join(webRoot, 'src/flow-x6.ts'),
+    platform: 'browser',
+    output: { format: 'iife', name: 'SencheX6' },
+    write: false,
+  });
+  const x6Prelude = x6.output[0].code;
+  // Preserve the classic script URLs and their shared browser scope.
   const entries = JSON.parse(readFileSync(join(webRoot, 'browser-entries.json'), 'utf8')) as Record<string, string[]>;
   return Object.fromEntries(Object.entries(entries).map(([name, files]) => {
     const body = files.map(file => readFileSync(join(webRoot, 'src', file + '.ts'), 'utf8')).join('\n');
     const script = ts.transpileModule(body, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
     }).outputText;
-    return [name, name === 'client' ? prelude + '\n' + script : script];
+    return [name, name === 'client' ? prelude + '\n' + script : name === 'x6' ? x6Prelude : script];
   }));
 }
 

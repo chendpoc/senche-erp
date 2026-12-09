@@ -15,4 +15,5 @@ test('classic-script lint follows the build manifest and reports unused bindings
   assert.equal(parts[1].messages.length, 1);
   assert.match(parts[1].messages[0], /^2:7 'unused'.*no-unused-vars/);
   assert.throws(() => scriptGroups(Object.keys(sources), file => sources[file], { client: ['view', 'view'] }), /repeated/);
+  assert.deepEqual(scriptGroups([], () => '', { x6: [] }), []);
 });
