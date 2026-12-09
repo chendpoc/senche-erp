@@ -12,6 +12,9 @@ importers:
 
   apps/server:
     dependencies:
+      cos-nodejs-sdk-v5:
+        specifier: 2.15.4
+        version: 2.15.4
       '@nestjs/common':
         specifier: 12.6.3
         version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)

@@ -12,10 +12,16 @@ import { HealthModule } from './health.js';
 import { AuthModule } from './auth.module.js';
 import { AllowlistModule, RbacModule } from './rbac.module.js';
 
+import { StageTwoModule } from './stage-two.service.js';
+import { UploadModule } from './upload.module.js';
+import { MasterDataModule } from './master-data.module.js';
+import { SampleModule } from './sample.module.js';
+import { InboundModule } from './inbound.module.js';
+
 @Module({imports:[LoggerModule.forRoot({pinoHttp:{
   serializers:{req:(req: {method:string})=>({method:req.method}),res:(res:{statusCode:number})=>({statusCode:res.statusCode}),
     err:()=>({message:'Request failed'})},
-}}),RuntimeModule,AuthModule,RbacModule,AllowlistModule,HealthModule]})
+}}),RuntimeModule,AuthModule,RbacModule,AllowlistModule,HealthModule,StageTwoModule,UploadModule,MasterDataModule,SampleModule,InboundModule]})
 class ServerModule {}
 
 export async function createApp() {

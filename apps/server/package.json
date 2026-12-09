@@ -20,6 +20,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "4.6.7",
+    "cos-nodejs-sdk-v5": "2.15.4",
     "ioredis": "^5.8.2"
   },
   "devDependencies": {

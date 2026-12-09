@@ -58,7 +58,7 @@ test('shared web allowlist grants bounded roles, lists masked phones, revokes se
       assert.deepEqual((await pool.query("SELECT id,data_scope FROM senche.sys_role WHERE id IN ('external_buyer','internal_buyer') ORDER BY id")).rows,
         [{id:'external_buyer',data_scope:'SELF'},{id:'internal_buyer',data_scope:'SELF'}]);
       assert.deepEqual((await pool.query("SELECT menu_id FROM senche.sys_role_menu WHERE role_id='external_buyer' ORDER BY menu_id")).rows.map(i=>i.menu_id),
-        ['sample:list:view','sample:record:create','warehouse']);
+        ['inbound:claim','sample:list:view','sample:record:create','sample:record:supplement','warehouse']);
       assert.equal((await pool.query("SELECT count(*)::int AS n FROM senche.sys_user_role WHERE role_id='external_buyer'")).rows[0].n,0);
       assert.ok(data.roles.some(r=>r.id==='warehouse_sample_reader'));
       assert.equal((await pool.query("SELECT count(*)::int AS n FROM senche.sys_user_role WHERE role_id='warehouse_sample_reader'")).rows[0].n,0);

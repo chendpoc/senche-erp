@@ -25,3 +25,9 @@
 使用 `docker build -f apps/server/Dockerfile -t senche-erp:v1 .` 构建服务镜像。`/api/health/live` 验证 HTTP 进程；`/api/health/ready` 核对绑定仓库、迁移校验和和网关执行权限。`/api-docs/` 提供 Swagger 文档。网页状态写入使用同源 Cookie 和精确 Origin 校验。RBAC 和白名单写入带 `X-Idempotency-Key`，更新已有记录同时传入当前 version。
 
 生产迁移通过仓库的 `scripts/migrate-shared-demo.mts` 从已评审的固定提交读取。完成迁移、部署 `build/authBridge`（在微信云环境安装其声明的依赖）和隔离云托管修订后，再用浏览器与微信真机复验密码登录、微信换码、白名单撤权和旧令牌返回 401。部署前检查目标环境的迁移历史。CloudBase 当前已部署的 101/102 接口无法单独支撑此修订的业务就绪检查。
+
+## Stage 2 物料流程
+
+生产沿用上述共享 PostgreSQL 网关。所有写操作使用 X-Idempotency-Key。采购人员先提交样品，仓储人员登记收样批次，再单独确认入库。收样成功只产生批次。食品类确认入库须填写有效日期。产品库归档和批量转派保留原提报人。
+
+附件使用 POST /api/attachments/sign，提交 mime 和 bytes（单文件最多 10 MiB）。服务生成专属 object_key 和 120 秒的 COS PUT 地址，客户端按响应中的 headers 上传后，将 object_key 填入提报的 productImages 或 qualifications。浏览器发送 Blob 时自动设置 Content-Length。配置 SENCHE_ATTACHMENT_BUCKET、SENCHE_ATTACHMENT_REGION 和运行角色临时凭据 TENCENTCLOUD_SECRETID、TENCENTCLOUD_SECRETKEY、TENCENTCLOUD_SESSIONTOKEN，授权目标桶 material 前缀写入。浏览器直传需要该桶允许后台 origin 的 PUT 与签名请求头。

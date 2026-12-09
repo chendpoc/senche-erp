@@ -31,6 +31,7 @@ for (const gateway of [false,true]) test('Nest HTTP ' + (gateway?'shared gateway
   if (gateway) {
     Object.assign(process.env,{CLOUDBASE_ENV_ID:'combined-pony-d8g6eu28363d20b29',CLOUDBASE_API_KEY:'fixture-gateway'});
     const routes:Record<string,string[]> = {
+      senche_material_v1:['workspace','access_hash','client','operation','input','request_key','fingerprint'],
       senche_stage_one_ready_v1:['workspace','required'],
       senche_mp_bridge_v1:['workspace','operation','identity_hash','union_hash','phone_hash','masked_phone','access_hash','refresh_hash','jti','issued_at','expires_at'],
       senche_stage_auth_v1:['workspace','operation','input'],
@@ -110,6 +111,39 @@ for (const gateway of [false,true]) test('Nest HTTP ' + (gateway?'shared gateway
     assert.equal(buyerLogin.body.ok,true,buyerLogin.body.code);
     const bearer = {authorization:'Bearer '+buyerLogin.body.data.access_token};
     assert.equal((await fetch(base+'/api/auth/me',{headers:bearer})).status,200);
+    Object.assign(process.env,{SENCHE_ATTACHMENT_BUCKET:'fixtures-1234567890',SENCHE_ATTACHMENT_REGION:'ap-shanghai',
+      TENCENTCLOUD_SECRETID:'fixture',TENCENTCLOUD_SECRETKEY:'fixture',TENCENTCLOUD_SESSIONTOKEN:'temporary'});
+    const uploadHeaders={...bearer,'x-idempotency-key':randomUUID()};
+    const blob={mime:'image/jpeg',bytes:1024};
+    const upload=await post('attachments/sign',blob,uploadHeaders);
+    assert.ok(upload.body.ok,upload.body.code);
+    const signed=new URL(upload.body.data.url);
+    assert.equal(signed.hostname,'fixtures-1234567890.cos.ap-shanghai.myqcloud.com');
+    assert.equal(signed.pathname,'/'+upload.body.data.object_key);
+    assert.match(signed.searchParams.get('q-header-list')??'',/content-length/);
+    assert.equal((await post('attachments/sign',blob,uploadHeaders)).body.data.object_key,upload.body.data.object_key);
+    assert.equal((await post('attachments/sign',{...blob,bytes:32},uploadHeaders)).res.status,409);
+    for (const [resource,fields] of [
+      ['suppliers',{id:'http-factory',name:'Factory'}],['categories',{id:'http-cat',name:'HTTP',codePrefix:'HTTP'}],
+      ['shelves',{id:'http-shelf',code:'HTTP',name:'Shelf'}],
+    ] as const) {
+      const created=await post('master/'+resource,fields,{cookie,'x-idempotency-key':randomUUID()});
+      assert.ok(created.body.ok,resource+': '+created.body.code);
+    }
+    const sample=await post('samples',{name:'HTTP sample',categoryId:'http-cat',supplierId:'http-factory',deliveryMode:'onsite',
+      material:{quantity:2,productImages:[upload.body.data.object_key]}},{...bearer,'x-idempotency-key':randomUUID()});
+    assert.ok(sample.body.ok,sample.body.code);
+    const sampleId=sample.body.data.id;
+    const receipt=await post('inbound/receipts',{sampleId,quantity:2},{cookie,'x-idempotency-key':randomUUID()});
+    assert.ok(receipt.body.ok,receipt.body.code);
+    const detail=async()=> (await (await fetch(base+'/api/samples/'+sampleId,{headers:bearer})).json()).data;
+    assert.equal((await detail()).reconciliation.stockedQuantity,0);
+    const confirm={receiptBatchId:receipt.body.data.id,version:1,shelfId:'http-shelf'};
+    const confirmHeaders={cookie,'x-idempotency-key':randomUUID()};
+    const confirmed=await post('inbound/confirm',confirm,confirmHeaders);
+    assert.ok(confirmed.body.ok,confirmed.body.code);
+    assert.deepEqual((await post('inbound/confirm',confirm,confirmHeaders)).body,confirmed.body);
+    assert.equal((await detail()).reconciliation.stockedQuantity,2);
     const list = await fetch(base+'/api/allowlist?search=13800000002',{headers:{cookie}});
     const {data:{rows}} = await list.json();
     assert.equal(rows.length,1);

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 export const targetEnvironment = 'combined-pony-d8g6eu28363d20b29';
 const reasons = {
+  NOT_FOUND:[404,'记录不可见或不存在'],
+  VERSION_CONFLICT:[409,'记录已更新，请刷新后重试'],
+  IMMUTABLE_SUBMITTER:[409,'原提报人不可修改'],
   INVALID_IDEMPOTENCY_KEY: [400, '请提供有效的 X-Idempotency-Key'],
   IDEMPOTENCY_CONFLICT: [409, '同一请求编号的内容已变化'],
   SESSION_REVOKED: [401,'登录已失效，请重新登录'],
@@ -25,8 +28,16 @@ export function failure(code: keyof typeof reasons) {
   return { ok: false as const, status, code, message };
 }
 
+export function databaseFailure(code:string,message:string) {
+  const state=code.replace(/^DATABASE_/,'');
+  if(state==='P0001' && Object.hasOwn(reasons,message)) return failure(message as keyof typeof reasons);
+  if(state==='23505') return failure('ALREADY_EXISTS');
+  if(['23503','23514','23502','22P02','22007','22008','22003'].includes(state)) return failure('INVALID_ARGUMENT');
+  return failure('UNAVAILABLE');
+}
+
 export async function sharedRpc(
-  name: 'senche_stage_rbac_v1' | 'senche_stage_one_ready_v1' | 'senche_allowlist_command_v1' | 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1' | 'senche_stage_auth_v1',
+  name: 'senche_material_v1' | 'senche_stage_rbac_v1' | 'senche_stage_one_ready_v1' | 'senche_allowlist_command_v1' | 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1' | 'senche_stage_auth_v1',
   parameters: Record<string, unknown>,
   apiKey: string,
   request: typeof fetch,
@@ -46,6 +57,7 @@ export async function sharedRpc(
     if (!response.ok) {
       const error = z.object({ code: z.string(), message: z.string() }).safeParse(body);
       if (error.success) {
+        if (name==='senche_material_v1') return databaseFailure(error.data.code,error.data.message);
         if (error.data.code === '23505' || error.data.code === 'DATABASE_23505')
           return failure('IDENTITY_CONFLICT');
         if (
