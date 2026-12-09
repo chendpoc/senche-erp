@@ -167,7 +167,6 @@ Object.assign(api, {
     try { wx.removeStorageSync(key); }
     catch { throw Object.assign(new Error('无法清理本机草稿'), { code: 'DRAFT_STORAGE' }); }
   },
-  // `admin` 不是 warehouse 的导出：这里用同一判定的等价写法，顺手清掉基线条目里记录的 no-undef
   reset: async () => { const s = db(); assert(current(s).role === 'admin', '仅管理员可操作'); const next = importV1(seedV1(), true); next.userId = 'admin'; wx.setStorageSync(STORAGE_KEY, clone(next)); memory = next; return snapshot(next); },
 });
 // 建档写入的回包同样带本轮范围：页面在落地前会核对

@@ -65,5 +65,5 @@
 ## 来源
 
 - [首期总议题 #70](https://github.com/chendpoc/senche-erp/issues/70) · [登记收样 #75](https://github.com/chendpoc/senche-erp/issues/75) · [确认入库 #76](https://github.com/chendpoc/senche-erp/issues/76) · [扫码与历史 #77](https://github.com/chendpoc/senche-erp/issues/77) · [端到端验收 #78](https://github.com/chendpoc/senche-erp/issues/78)
-- [批次已有验收](../../docs/issue-73-acceptance.md) · [发布和运行](../sample-state-nodes/web-publish-mobile-runtime.md) · [流程数据与提交约定](../sample-state-nodes/configurable-workflow-design.md)
+- [批次已有验收](../../docs/archive/issue-73-acceptance.md) · [发布和运行](../sample-state-nodes/web-publish-mobile-runtime.md) · [流程数据与提交约定](../sample-state-nodes/configurable-workflow-design.md)
 - [建档、权限与事务提交](../../cloudfunctions/sencheWarehouse/handler.js) · [流程运行](../../cloudfunctions/sencheWarehouse/workflow/service.ts) · [仓库事实和库存](../../cloudfunctions/sencheWarehouse/warehouse.js)
