@@ -57,7 +57,7 @@ const functionFiles = isolatedOutput
   : readdirSync(functionSourceDir).sort();
 for (const entry of functionFiles) {
   const source = join(functionSourceDir, entry);
-  if (!statSync(source).isFile() || entry.endsWith('.ts')) continue;
+  if (!statSync(source).isFile() || entry.endsWith('.ts') || entry.startsWith('tsconfig')) continue;
   cpSync(source, join(packageDir, entry));
   copied.push(entry);
 }
