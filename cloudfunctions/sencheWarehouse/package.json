@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "main": "index.js",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.postgres.json --noEmit && tsc -p tsconfig.admin.json --noEmit && tsc -p tsconfig.export.json --noEmit && tsc -p tsconfig.tracking.json --noEmit",
+    "lint": "eslint -c eslint.config.ts ."
+  },
   "dependencies": {
     "@senche/constants": "workspace:*",
     "@senche/utils": "workspace:*",
@@ -12,8 +16,13 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/node": "22.20.5",
     "@types/pg": "8.20.0",
-    "exceljs": "4.4.0"
+    "eslint": "10.15.0",
+    "exceljs": "4.4.0",
+    "jiti": "^2.7.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.73.0"
   },
   "exports": {
     ".": "./index.js",

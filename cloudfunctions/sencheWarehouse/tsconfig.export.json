@@ -1,0 +1,6 @@
+{
+  "extends": "../../tools/tsconfig.export-package.json",
+  "compilerOptions": {
+    "noEmit": true
+  }
+}
