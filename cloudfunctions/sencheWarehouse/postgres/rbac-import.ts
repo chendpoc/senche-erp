@@ -1,83 +1,27 @@
 import { createRequire } from 'node:module';
-import { inflateRawSync } from 'node:zlib';
+import Papa from 'papaparse';
+import { readZipEntries } from './archive.ts';
 import { invalid } from './rbac-access.ts';
 
 const require = createRequire(import.meta.url);
 const maxRows = 500;
 function csv(content: string) {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let quoted = false;
-  let closed = false;
-  for (let i = 0; i < content.length; i++) {
-    const c = content[i];
-    if (quoted) {
-      if (c === '"' && content[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (c === '"') {
-        quoted = false;
-        closed = true;
-      } else field += c;
-    } else if (c === ',') {
-      row.push(field);
-      field = '';
-      closed = false;
-    } else if (c === '\r' || c === '\n') {
-      if (c === '\r' && content[i + 1] === '\n') i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
-      closed = false;
-      if (rows.length > maxRows + 1) invalid();
-    } else if (c === '"' && field === '' && !closed) quoted = true;
-    else {
-      if (closed || c === '"') invalid();
-      field += c;
-    }
-  }
-  if (quoted) invalid();
-  if (row.length || field || closed) rows.push([...row, field]);
-  return rows;
+  const parsed = Papa.parse<string[]>(content, { delimiter: ',', skipEmptyLines: false });
+  if (parsed.data.at(-1)?.length === 1 && parsed.data.at(-1)![0] === '') parsed.data.pop();
+  if (parsed.errors.length || parsed.data.length > maxRows + 1) invalid();
+  return parsed.data;
 }
 function boundWorkbook(data: Buffer) {
   // Check archived AND actual expanded sizes before ExcelJS builds its workbook object graph.
   if (data.length < 22 || data.length > 1024 * 1024) invalid();
-  const end = data.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  if (end < 0 || end + 22 > data.length) invalid();
-  const entries = data.readUInt16LE(end + 10);
-  if (entries < 1 || entries > 80) invalid();
-  let offset = data.readUInt32LE(end + 16);
+  const files = readZipEntries(data);
+  const names = Object.keys(files);
+  if (names.length < 1 || names.length > 80) invalid();
   let remaining = 8 * 1024 * 1024;
-  for (let n = 0; n < entries; n++) {
-    if (offset + 46 > end || data.readUInt32LE(offset) !== 0x02014b50) invalid();
-    const method = data.readUInt16LE(offset + 10);
-    const packed = data.readUInt32LE(offset + 20);
-    const size = data.readUInt32LE(offset + 24);
-    const local = data.readUInt32LE(offset + 42);
-    if (
-      size > remaining ||
-      size > 4 * 1024 * 1024 ||
-      local + 30 > end ||
-      data.readUInt32LE(local) !== 0x04034b50
-    )
-      invalid();
-    const start = local + 30 + data.readUInt16LE(local + 26) + data.readUInt16LE(local + 28);
-    if (start + packed > end) invalid();
-    if (method === 0) {
-      if (packed !== size) invalid();
-    } else if (method === 8) {
-      if (
-        inflateRawSync(data.subarray(start, start + packed), { maxOutputLength: Math.max(1, size) })
-          .length !== size
-      )
-        invalid();
-    } else invalid();
-    remaining -= size;
-    offset +=
-      46 + data.readUInt16LE(offset + 28) + data.readUInt16LE(offset + 30) + data.readUInt16LE(offset + 32);
+  for (const name of names) {
+    const bytes = files[name];
+    if (bytes.length > remaining || bytes.length > 4 * 1024 * 1024) invalid();
+    remaining -= bytes.length;
   }
 }
 export async function importRows(format: 'csv' | 'xlsx', content: string) {

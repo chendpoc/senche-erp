@@ -1,4 +1,4 @@
-import { inflateRawSync } from "node:zlib";
+import { readZipEntries } from "./archive.ts";
 import { fail } from "./flow-fields.ts";
 
 const bad = (): never =>
@@ -73,43 +73,13 @@ function inspectXml(name: string, bytes: Buffer) {
 export function verifyWorkbookArchive(data: Buffer) {
   try {
     if (data.length < 22 || data.length > maxWorkbookBytes) bad();
-    const end = data.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
-    if (
-      end < 0 ||
-      end + 22 > data.length ||
-      end + 22 + data.readUInt16LE(end + 20) !== data.length ||
-      data.readUInt32LE(end + 4) !== 0
-    )
-      bad();
-    const count = data.readUInt16LE(end + 10),
-      dir = data.readUInt32LE(end + 16);
-    if (
-      count < 3 ||
-      count > 96 ||
-      end !== dir + data.readUInt32LE(end + 12) ||
-      count !== data.readUInt16LE(end + 8)
-    )
-      bad();
-    const names = new Set<string>();
-    let offset = dir,
-      budget = unpackBudget;
-    for (let i = 0; i < count; i++) {
-      if (offset + 46 > end || data.readUInt32LE(offset) !== 0x02014b50) bad();
-      const method = data.readUInt16LE(offset + 10),
-        packed = data.readUInt32LE(offset + 20),
-        size = data.readUInt32LE(offset + 24),
-        local = data.readUInt32LE(offset + 42);
-      const nameLen = data.readUInt16LE(offset + 28);
+    const files = readZipEntries(data);
+    const names = Object.keys(files);
+    if (names.length < 3 || names.length > 96) bad();
+    let budget = unpackBudget;
+    for (const name of names) {
       if (
-        nameLen > 300 ||
-        !nameLen ||
-        offset + 46 + nameLen > end ||
-        local + 30 > dir
-      )
-        bad();
-      const name = data.toString("utf8", offset + 46, offset + 46 + nameLen);
-      if (
-        names.has(name) ||
+        name.length > 300 ||
         name.includes("..") ||
         name.startsWith("/") ||
         name.includes("\\") ||
@@ -117,48 +87,12 @@ export function verifyWorkbookArchive(data: Buffer) {
         /vbaProject|externalLinks|embeddings|activeX/i.test(name)
       )
         bad();
-      names.add(name);
-      if (
-        size > maxPart ||
-        size > budget ||
-        data.readUInt16LE(offset + 8) & 1 ||
-        data.readUInt32LE(local) !== 0x04034b50 ||
-        data.readUInt16LE(local + 8) !== method ||
-        data.toString(
-          "utf8",
-          local + 30,
-          local + 30 + data.readUInt16LE(local + 26),
-        ) !== name
-      )
-        bad();
-      const start =
-        local +
-        30 +
-        data.readUInt16LE(local + 26) +
-        data.readUInt16LE(local + 28);
-      if (start + packed > dir) bad();
-      const compressed = data.subarray(start, start + packed);
-      const bytes =
-        method === 0
-          ? compressed
-          : method === 8
-            ? inflateRawSync(compressed, { maxOutputLength: Math.max(1, size) })
-            : bad();
-      if (bytes.length !== size) bad();
-      budget -= size;
-      if (/\.(xml|rels)$/.test(name)) inspectXml(name, bytes);
-      offset +=
-        46 +
-        nameLen +
-        data.readUInt16LE(offset + 30) +
-        data.readUInt16LE(offset + 32);
+      const bytes = files[name];
+      if (bytes.length > maxPart || bytes.length > budget) bad();
+      budget -= bytes.length;
+      if (/\.(xml|rels)$/.test(name)) inspectXml(name, Buffer.from(bytes));
     }
-    if (
-      offset !== end ||
-      !names.has("[Content_Types].xml") ||
-      !names.has("xl/workbook.xml")
-    )
-      bad();
+    if (!files["[Content_Types].xml"] || !files["xl/workbook.xml"]) bad();
   } catch {
     return bad();
   }
