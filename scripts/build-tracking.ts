@@ -91,59 +91,6 @@ function rewrite(dir: string) {
 rewrite(trackingDir);
 if (modules.length === 0) fail('编译产物为空，检查 tools/tsconfig.tracking-package.json 的 include。');
 
-// 冒烟：只加载编译产物，用合成夹具与替身传输验证契约，不触达供应商。
-const requireBuilt = createRequire(import.meta.url);
-const tracking = requireBuilt(join(trackingDir, 'index.js')) as TrackingFacade;
-const delivered = readFileSync(join(fixtures, 'kuaidi100-delivered.json'), 'utf8');
-const calls: OutboundRequest[] = [];
-const query = tracking.createTrackingService({
-  config: { provider: 'kuaidi100', credentials: { customer: 'smoke-customer', key: 'smoke-key' }, timeoutMs: 50 },
-  http: (request: OutboundRequest): OutboundResponse => {
-    calls.push(request);
-    return { status: 200, body: delivered };
-  },
-  clock: () => new Date('2026-11-23T05:00:00.000Z'),
-  nextRequestId: () => 'smoke-request',
-});
-
-const found = await query({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' }, { verification: { phone: '13800001234' } });
-if (found.outcome !== 'FOUND' || found.status !== 'delivered' || found.events.length !== 4) {
-  fail(`冒烟失败：期望 FOUND/delivered/4 条轨迹，实际 ${found.outcome}/${found.status}/${found.events.length}。`);
-}
-if (JSON.stringify(found).includes('SF0000000000000')) fail('冒烟失败：回包泄露了完整运单号。');
-if (calls.length !== 1) fail(`冒烟失败：期望一次出站，实际 ${calls.length} 次。`);
-
-const before = calls.length;
-let rejected = '';
-try {
-  await query({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' });
-} catch (error) {
-  rejected = (error as { code?: string }).code ?? '';
-}
-if (rejected !== 'VERIFICATION_REQUIRED') fail(`冒烟失败：缺核验字段应在前置拒绝，实际 ${rejected || '未抛错'}。`);
-if (calls.length !== before) fail('冒烟失败：前置拒绝仍然发起了出站。');
-
-// 有数据但轨迹全部不可校验属于上游数据问题，不能呈现为供应商确认的无轨迹。
-const invalidQuery = tracking.createTrackingService({
-  config: { provider: 'kuaidi100', credentials: { customer: 'smoke-customer', key: 'smoke-key' }, timeoutMs: 50 },
-  http: (): OutboundResponse => ({
-    status: 200,
-    body: JSON.stringify({ state: '3', data: [{ ftime: '2026-02-30 10:00:00', context: '不存在的日期' }] }),
-  }),
-  nextRequestId: () => 'smoke-invalid',
-});
-let invalidCode = '';
-let invalidProviderCode = '';
-try {
-  await invalidQuery({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' }, { verification: { phone: '13800001234' } });
-} catch (error) {
-  invalidCode = (error as { code?: string }).code ?? '';
-  invalidProviderCode = (error as { providerCode?: string }).providerCode ?? '';
-}
-if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE') {
-  fail(`冒烟失败：全部无效轨迹应归为 UPSTREAM_ERROR/NO_VALID_TRACE，实际 ${invalidCode || '未抛错'}/${invalidProviderCode}。`);
-}
-
 // XLSX 的写入库与有界匹配器只部署在 FaaS，由工具锁文件固定版本。
 const adminDir = join(packageDir, 'admin');
 execFileSync(process.execPath, [tsc, '-p', join(root, 'tools', 'tsconfig.admin-package.json'), '--outDir', adminDir], { stdio: 'inherit' });
@@ -207,6 +154,60 @@ try {
   rmSync(dependencyBuild, { recursive: true, force: true });
 }
 packageFunctionWorkspace(root, packageDir);
+// Node caches package exports on the first require beneath the output directory.
+// 冒烟：只加载编译产物，用合成夹具与替身传输验证契约，不触达供应商。
+const requireBuilt = createRequire(import.meta.url);
+const tracking = requireBuilt(join(trackingDir, 'index.js')) as TrackingFacade;
+const delivered = readFileSync(join(fixtures, 'kuaidi100-delivered.json'), 'utf8');
+const calls: OutboundRequest[] = [];
+const query = tracking.createTrackingService({
+  config: { provider: 'kuaidi100', credentials: { customer: 'smoke-customer', key: 'smoke-key' }, timeoutMs: 50 },
+  http: (request: OutboundRequest): OutboundResponse => {
+    calls.push(request);
+    return { status: 200, body: delivered };
+  },
+  clock: () => new Date('2026-11-23T05:00:00.000Z'),
+  nextRequestId: () => 'smoke-request',
+});
+
+const found = await query({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' }, { verification: { phone: '13800001234' } });
+if (found.outcome !== 'FOUND' || found.status !== 'delivered' || found.events.length !== 4) {
+  fail(`冒烟失败：期望 FOUND/delivered/4 条轨迹，实际 ${found.outcome}/${found.status}/${found.events.length}。`);
+}
+if (JSON.stringify(found).includes('SF0000000000000')) fail('冒烟失败：回包泄露了完整运单号。');
+if (calls.length !== 1) fail(`冒烟失败：期望一次出站，实际 ${calls.length} 次。`);
+
+const before = calls.length;
+let rejected = '';
+try {
+  await query({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' });
+} catch (error) {
+  rejected = (error as { code?: string }).code ?? '';
+}
+if (rejected !== 'VERIFICATION_REQUIRED') fail(`冒烟失败：缺核验字段应在前置拒绝，实际 ${rejected || '未抛错'}。`);
+if (calls.length !== before) fail('冒烟失败：前置拒绝仍然发起了出站。');
+
+// 有数据但轨迹全部不可校验属于上游数据问题，不能呈现为供应商确认的无轨迹。
+const invalidQuery = tracking.createTrackingService({
+  config: { provider: 'kuaidi100', credentials: { customer: 'smoke-customer', key: 'smoke-key' }, timeoutMs: 50 },
+  http: (): OutboundResponse => ({
+    status: 200,
+    body: JSON.stringify({ state: '3', data: [{ ftime: '2026-02-30 10:00:00', context: '不存在的日期' }] }),
+  }),
+  nextRequestId: () => 'smoke-invalid',
+});
+let invalidCode = '';
+let invalidProviderCode = '';
+try {
+  await invalidQuery({ carrier: '顺丰速运', trackingNo: 'SF0000000000000' }, { verification: { phone: '13800001234' } });
+} catch (error) {
+  invalidCode = (error as { code?: string }).code ?? '';
+  invalidProviderCode = (error as { providerCode?: string }).providerCode ?? '';
+}
+if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE') {
+  fail(`冒烟失败：全部无效轨迹应归为 UPSTREAM_ERROR/NO_VALID_TRACE，实际 ${invalidCode || '未抛错'}/${invalidProviderCode}。`);
+}
+
 const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
 const sourceManifest = JSON.parse(readFileSync(join(functionSourceDir, 'package.json'), 'utf8'));
 for (const subpath of Object.keys(sourceManifest.exports)) {
