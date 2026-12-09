@@ -1,8 +1,9 @@
 {
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
+    "baseUrl": ".",
+    "paths": { "@/*": ["./quality/*"] },
     "module": "NodeNext",
-    "strict": true,
     "noEmit": true,
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,

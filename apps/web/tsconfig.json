@@ -1,9 +1,9 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
+    "baseUrl": ".",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "none",
-    "strict": true,
     "types": [],
     "rootDir": "src",
     "outDir": "dist"

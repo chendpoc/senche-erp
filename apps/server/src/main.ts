@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { ApiErrors } from './errors.js';
+import { ApiErrors } from '@/errors.js';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { Request, Response, NextFunction } from 'express';

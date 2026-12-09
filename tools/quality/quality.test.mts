@@ -103,7 +103,7 @@ function isolatedRepository(t: TestContext) {
 
   function installQualityFiles() {
     const dependencies = join(root, 'tools', 'node_modules');
-    for (const file of ['tools', '.githooks', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
+    for (const file of ['tools', '.githooks', 'tsconfig.base.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
       cpSync(join(root, file), join(repo, file), { recursive: true, filter: (source) => source !== dependencies });
     }
     // pnpm packages resolve through the original virtual store outside tools/.
