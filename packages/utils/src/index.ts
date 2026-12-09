@@ -8,3 +8,7 @@ export function normalizeListQuery(input: Record<string, unknown>, flag: 'active
   if (fields[flag] === 'false') fields[flag] = false;
   return fields;
 }
+
+export function assertNever(value: never): never {
+  throw new Error('Unexpected variant: ' + String(value));
+}

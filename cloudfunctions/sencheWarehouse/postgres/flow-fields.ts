@@ -1,3 +1,4 @@
+import { assertNever } from '@senche/utils';
 import { nonnegativeNumber as number, sumMeasuredValues } from '@senche/utils/numbers';
 import { fieldDiff, type FieldDiff } from './audit/index.ts';
 import { isBlindReviewNode } from './projection/blind-review.ts';
@@ -394,6 +395,7 @@ function computed(formula: (typeof formulas)[number], v: Values): unknown {
       return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : null;
     }
   }
+  return assertNever(formula);
 }
 export function readFieldValues(forms: FormSchema[], sample: Values): Values {
   const extra = z.record(z.string(), z.unknown()).parse(sample.extra_data ?? {});
