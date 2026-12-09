@@ -1,5 +1,6 @@
 packages:
   - apps/miniprogram
+  - apps/server
   - apps/web
   - cloudfunctions/sencheWarehouse
   - demos/sample-flow-x6

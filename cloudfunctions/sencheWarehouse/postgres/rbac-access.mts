@@ -125,7 +125,10 @@ const sampleSql = `WITH RECURSIVE grants AS (SELECT r.id,r.data_scope,u.dept_id 
        AND i.status IN ('active','in_progress','running') AND i.deleted_at IS NULL AND t.deleted_at IS NULL)))
  OR owner.dept_id IN (SELECT dept_id FROM grants WHERE data_scope='DEPT') OR owner.dept_id IN (SELECT id FROM departments)
  OR EXISTS (SELECT 1 FROM grants g JOIN sys_role_data_scope ds ON ds.role_id=g.id AND ds.deleted_at IS NULL
-     WHERE g.data_scope='CUSTOM' AND (ds.dept_id=owner.dept_id OR EXISTS (
+     WHERE g.data_scope='CUSTOM' AND (ds.dept_id=owner.dept_id
+       OR EXISTS (SELECT 1 FROM gateway_workspace gw WHERE gw.singleton AND gw.workspace_id=ds.workspace_id)
+       OR EXISTS (SELECT 1 FROM biz_category c WHERE c.id=s.category_id AND c.id=ds.category_id AND c.deleted_at IS NULL)
+       OR EXISTS (
        SELECT 1 FROM biz_sample_unit unit JOIN biz_shelf shelf ON shelf.id=unit.shelf_id AND shelf.deleted_at IS NULL WHERE unit.sample_id=s.id AND unit.shelf_id=ds.shelf_id AND unit.deleted_at IS NULL))))`;
 export async function accessibleSampleIds(tx: TransactionContext, actor: Actor, permission: string, candidateIds?: string[]) {
   const scope = await resolveDataScope(tx, actor, permission);

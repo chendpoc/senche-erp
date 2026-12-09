@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { readFile,readdir } from 'node:fs/promises';
+import { migrationStatement } from '../../../scripts/migrate-shared-demo.mts';
+import { createApp } from '../src/main.js';
+import { createPool } from '../../../cloudfunctions/sencheWarehouse/postgres/database.mts';
+import { provisionGatewayAdmin } from '../../../cloudfunctions/sencheWarehouse/postgres/gateway.mts';
+import { migrate } from '../../../cloudfunctions/sencheWarehouse/postgres/migrate.mts';
+import { signBridgeAssertion } from '../../../cloudfunctions/sencheWarehouse/postgres/bridge.mts';
+import { challengeDigest, hashPassword, phoneNumberFields } from '../../../cloudfunctions/sencheWarehouse/postgres/auth.mts';
+import { approvedDemoWorkspaceId } from '../../../cloudfunctions/sencheWarehouse/postgres/rbac-access.mts';
+
+for (const gateway of [false,true]) test('Nest HTTP ' + (gateway?'shared gateway':'native PG') + ': readiness, admission and revocation', {skip:!process.env.PG_TEST_URL}, async t => {
+  const target = new URL(process.env.PG_TEST_URL!);
+  const control = createPool({DATABASE_URL:target.href});
+  const db = 'nest_loop_' + randomUUID().replaceAll('-','');
+  await control.query('CREATE DATABASE ' + db);
+  target.pathname = '/' + db;
+  const pool = createPool({DATABASE_URL:target.href});
+  t.after(async () => {await pool.end(); await control.query('DROP DATABASE ' + db); await control.end();});
+  const phoneSecret = randomBytes(32).toString('hex');
+  const signingKey = randomBytes(32).toString('hex');
+  const origin = 'https://preview.example.test';
+  const appid = 'wx0d1335302a36aa18';
+  delete process.env.REDIS_URL;
+  Object.assign(process.env,{DATABASE_URL:target.href,SENCHE_WORKSPACE_ID:approvedDemoWorkspaceId,
+    SENCHE_PUBLIC_ORIGIN:origin,WX_APP_ID:appid,SENCHE_PHONE_BINDING_SECRET:phoneSecret,WX_BRIDGE_SIGNING_KEY:signingKey});
+  // Use the production transport and real gateway role without touching the live warehouse.
+  const http = globalThis.fetch;
+  if (gateway) {
+    Object.assign(process.env,{CLOUDBASE_ENV_ID:'combined-pony-d8g6eu28363d20b29',CLOUDBASE_API_KEY:'fixture-gateway'});
+    const routes:Record<string,string[]> = {
+      senche_stage_one_ready_v1:['workspace','required'],
+      senche_mp_bridge_v1:['workspace','operation','identity_hash','union_hash','phone_hash','masked_phone','access_hash','refresh_hash','jti','issued_at','expires_at'],
+      senche_stage_auth_v1:['workspace','operation','input'],
+      senche_web_session_v1:['workspace','operation','presented_hash','identity_hash','new_access_hash','new_refresh_hash'],
+      senche_allowlist_command_v1:['workspace','access_hash','operation','input','request_key','fingerprint'],
+    };
+    globalThis.fetch=async (url,init) => {
+      const endpoint=new URL(String(url));
+      if(endpoint.hostname==='127.0.0.1') return http(url,init);
+      assert.equal(endpoint.hostname,'combined-pony-d8g6eu28363d20b29.api.tcloudbasegateway.com');
+      assert.equal(new Headers(init?.headers).get('authorization'),'Bearer fixture-gateway');
+      const name=endpoint.pathname.split('/').at(-1)!;
+      assert.ok(Object.hasOwn(routes,name));
+      const keys=routes[name], data=JSON.parse(String(init?.body));
+      assert.deepEqual(Object.keys(data).sort(),[...keys].sort());
+      const client=await pool.connect();
+      try {
+        await client.query('BEGIN'); await client.query('SET LOCAL ROLE service_role');
+        const out=await client.query('SELECT public.'+name+'('+keys.map((_,i)=>'$'+(i+1)).join(',')+') AS data',
+          keys.map(k=>['input','required'].includes(k)?JSON.stringify(data[k]):data[k]));
+        await client.query('COMMIT'); return Response.json(out.rows[0].data);
+      } catch(e) {
+        await client.query('ROLLBACK');
+        const error=e as {code:string;message:string};
+        return Response.json({code:error.code,message:error.message},{status:400});
+      } finally {client.release();}
+    };
+  }
+  const app = await createApp();
+  try {
+    await app.listen(0,'127.0.0.1');
+    const base = await app.getUrl();
+    async function post(path:string,body:unknown,headers:Record<string,string>={}) {
+      const res = await fetch(base+'/api/'+path,{method:'POST',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify(body)});
+      return {res,body:await res.json()};
+    }
+    assert.equal((await fetch(base+'/api/health/live')).status,200);
+    assert.equal((await fetch(base+'/api/health/ready')).status,503);
+    await migrate(pool);
+    if (gateway) {
+      const dir=new URL('../../../cloudfunctions/sencheWarehouse/postgres/shared-sql/',import.meta.url);
+      for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())
+        await pool.query(migrationStatement({name:'shared/'+file,sql:await readFile(new URL(file,dir),'utf8')}));
+    }
+    const admin = 'trusted-stage-one-administrator';
+    const buyer = 'trusted-stage-one-external-buyer';
+    const fields = phoneNumberFields('13800000001',phoneSecret);
+    await provisionGatewayAdmin(pool,{identityDigest:createHash('sha256').update(admin).digest('hex'),
+      phoneHmac:fields.phoneHmac,maskedPhone:fields.phoneMasked},approvedDemoWorkspaceId);
+    assert.equal((await fetch(base+'/api/health/ready')).status,200);
+    assert.equal((await fetch(base+'/api-docs/')).status,200);
+    const login = (openid:string,phone:string) => post('auth/wechat',{assertion:signBridgeAssertion(
+      {operation:'bind',openid,appid,phone_e164:'+86'+phone},signingKey)});
+    const adminLogin = await login(admin,'13800000001');
+    assert.equal(adminLogin.body.ok,true,JSON.stringify(adminLogin.body.code));
+    const password='fixture-'+randomUUID();
+    await pool.query("UPDATE senche.sys_user SET username='stage-admin',password_hash=$1 WHERE id=$2",[await hashPassword(password),adminLogin.body.data.user.id]);
+    const challenge=await post('auth/captcha',{});
+    assert.match(challenge.body.data.image,/^data:image\/png;base64,/);
+    const id=challenge.body.data.challengeId;
+    await pool.query('UPDATE senche.sys_login_challenge SET answer_digest=$2 WHERE id=$1',[id,challengeDigest(id,'123456',phoneSecret)]);
+    const credentials={account:'stage-admin',password,challengeId:id,answer:'123456'};
+    const logged=await post('auth/password',credentials);
+    assert.ok(logged.body.ok,logged.body.code);
+    assert.equal(logged.body.data.access_token,undefined);
+    assert.equal((await post('auth/password',credentials)).body.code,'INVALID_CAPTCHA');
+    const code = await post('auth/web-code',{}, {authorization:'Bearer '+adminLogin.body.data.access_token});
+    assert.ok(code.body.data.token);
+    const web = await post('auth/exchange',{code:code.body.data.token});
+    const cookies = web.res.headers.getSetCookie();
+    assert.ok(cookies.length && cookies.every(s=>/HttpOnly/i.test(s) && /Secure/i.test(s) && /SameSite=Strict/i.test(s)));
+    const cookie = cookies.map(s=>s.split(';')[0]).join('; ');
+    const admit = await post('allowlist',{phone:'13800000002',dept_id:'root',name:'外部买手',preset_role_ids:['external_buyer']},
+      {cookie,'x-idempotency-key':randomUUID()});
+    assert.equal(admit.body.ok,true,admit.body.code);
+    const buyerLogin = await login(buyer,'13800000002');
+    assert.equal(buyerLogin.body.ok,true,buyerLogin.body.code);
+    const bearer = {authorization:'Bearer '+buyerLogin.body.data.access_token};
+    assert.equal((await fetch(base+'/api/auth/me',{headers:bearer})).status,200);
+    const list = await fetch(base+'/api/allowlist?search=13800000002',{headers:{cookie}});
+    const {data:{rows}} = await list.json();
+    assert.equal(rows.length,1);
+    const revoke = await post('allowlist/'+rows[0].id+'/revoke',{version:rows[0].version},{cookie,'x-idempotency-key':randomUUID()});
+    assert.equal(revoke.body.ok,true,revoke.body.code);
+    const denied = await fetch(base+'/api/auth/me',{headers:bearer});
+    assert.equal(denied.status,401);
+    assert.equal((await denied.json()).code,'SESSION_REVOKED');
+  } finally { await app.close(); globalThis.fetch=http; delete process.env.CLOUDBASE_ENV_ID; delete process.env.CLOUDBASE_API_KEY; }
+});

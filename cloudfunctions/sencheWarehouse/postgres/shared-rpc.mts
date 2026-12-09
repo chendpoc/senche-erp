@@ -1,6 +1,9 @@
 import { z } from 'zod';
 export const targetEnvironment = 'combined-pony-d8g6eu28363d20b29';
 const reasons = {
+  INVALID_IDEMPOTENCY_KEY: [400, '请提供有效的 X-Idempotency-Key'],
+  IDEMPOTENCY_CONFLICT: [409, '同一请求编号的内容已变化'],
+  SESSION_REVOKED: [401,'登录已失效，请重新登录'],
   UNAUTHORIZED: [401, '登录已失效，请重新登录'],
   ACCOUNT_DISABLED: [401, '账号已停用或移除'],
   ALLOWLIST_NOT_FOUND: [401, '手机号未在登录白名单'],
@@ -23,7 +26,7 @@ export function failure(code: keyof typeof reasons) {
 }
 
 export async function sharedRpc(
-  name: 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1',
+  name: 'senche_stage_rbac_v1' | 'senche_stage_one_ready_v1' | 'senche_allowlist_command_v1' | 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1' | 'senche_stage_auth_v1',
   parameters: Record<string, unknown>,
   apiKey: string,
   request: typeof fetch,

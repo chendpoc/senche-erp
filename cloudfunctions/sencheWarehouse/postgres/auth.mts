@@ -15,9 +15,16 @@ import type { TransactionContext } from './database.mts';
 import { loadAccess } from './rbac-access.mts';
 
 type Client = 'web' | 'miniprogram';
+export interface AuthCache {
+  attempts(bucket: string, seconds: number): Promise<number>;
+  putChallenge(id: string, source: string, digest: string): Promise<void>;
+  takeChallenge(id: string, source: string): Promise<string | undefined>;
+}
 export interface AuthContext {
+  authCache?: AuthCache;
   client: Client;
   openId?: string;
+  sessionIdentityDigest?: string;
   unionId?: string;
   accessToken?: string;
   refreshToken?: string;
@@ -55,7 +62,7 @@ export async function hashPassword(password: string) {
   const key = (await derive(password, salt, 64)) as Buffer;
   return 'scrypt1$' + salt + '$' + key.toString('hex');
 }
-async function verifyPassword(password: string, stored?: string | null) {
+export async function verifyPassword(password: string, stored?: string | null) {
   const match = stored?.match(/^scrypt1\$([a-f0-9]{32})\$([a-f0-9]{128})$/);
   const candidate = (await derive(password, match?.[1] ?? '0'.repeat(32), 64)) as Buffer;
   return timingSafeEqual(candidate, Buffer.from(match?.[2] ?? '0'.repeat(128), 'hex')) && Boolean(match);
@@ -220,6 +227,7 @@ export async function revokeUserSessions(tx: TransactionContext, userId: string,
   );
 }
 function native(ctx: AuthContext) {
+  if (ctx.client === 'miniprogram' && ctx.sessionIdentityDigest && hex.test(ctx.sessionIdentityDigest)) return ctx.sessionIdentityDigest;
   if (ctx.client !== 'miniprogram' || !ctx.openId) return invalid();
   return digest(ctx.openId);
 }
@@ -325,7 +333,11 @@ async function bindPhone(tx: TransactionContext, ctx: AuthContext, code: string)
   return issue(tx, await userRow(tx, userId), 'miniprogram', identity);
 }
 
-async function consumeBudget(tx: TransactionContext, key: string, maximum: number, seconds: number) {
+async function consumeBudget(tx: TransactionContext, key: string, maximum: number, seconds: number, cache?: AuthCache) {
+  if (cache) {
+    if (await cache.attempts(digest(key),seconds) > maximum) deny('RATE_LIMIT', '尝试次数过多，请稍后重试', 429);
+    return;
+  }
   const { rows } = await tx.query<{ attempts: number }>(
     `INSERT INTO sys_login_rate(bucket,attempts,resets_at)
     VALUES($1,1,clock_timestamp()+make_interval(secs=>$2))
@@ -337,7 +349,7 @@ async function consumeBudget(tx: TransactionContext, key: string, maximum: numbe
   );
   if (rows[0].attempts > maximum) deny('RATE_LIMIT', '尝试次数过多，请稍后重试', 429);
 }
-function challengeDigest(id: string, answer: string, secret: string) {
+export function challengeDigest(id: string, answer: string, secret: string) {
   return createHmac('sha256', secret)
     .update('captcha/' + id + '/' + answer)
     .digest('hex');
@@ -352,16 +364,18 @@ async function makeChallenge(tx: TransactionContext, ctx: AuthContext) {
   webOnly(ctx);
   if (!ctx.phoneSecret || ctx.phoneSecret.length < 32) deny('AUTH_SETUP', '登录验证未配置', 503);
   const source = rateSource(ctx);
-  await consumeBudget(tx, 'captcha/' + source, 60, 300);
+  await consumeBudget(tx, 'captcha/' + source, 60, 300, ctx.authCache);
   const id = randomUUID(),
     answer = String(randomInt(1000000)).padStart(6, '0');
   await tx.query('DELETE FROM sys_login_challenge WHERE expires_at<=now()');
   await tx.query('DELETE FROM sys_web_login_code WHERE expires_at<=now()');
   await tx.query("DELETE FROM sys_login_rate WHERE resets_at<=now()-interval '1 hour'");
-  await tx.query(
+  const answerDigest = challengeDigest(id, answer, ctx.phoneSecret!);
+  if (ctx.authCache) await ctx.authCache.putChallenge(id,source,answerDigest);
+  else await tx.query(
     `INSERT INTO sys_login_challenge(id,answer_digest,source_digest,expires_at)
     VALUES($1,$2,$3,clock_timestamp()+interval '2 minutes')`,
-    [id, challengeDigest(id, answer, ctx.phoneSecret!), source],
+    [id, answerDigest, source],
   );
   return { challengeId: id, image: challengeImage(answer) };
 }
@@ -378,18 +392,18 @@ async function passwordLogin(tx: TransactionContext, ctx: AuthContext, values: z
   webOnly(ctx);
   if (!ctx.phoneSecret || ctx.phoneSecret.length < 32) deny('AUTH_SETUP', '登录验证未配置', 503);
   const source = rateSource(ctx);
-  await consumeBudget(tx, 'password-source/' + source, 80, 900);
-  const challenge = (
+  await consumeBudget(tx, 'password-source/' + source, 80, 900, ctx.authCache);
+  const answerDigest = ctx.authCache ? await ctx.authCache.takeChallenge(values.challengeId,source) : (
     await tx.query<{ answer_digest: string }>(
       `DELETE FROM sys_login_challenge WHERE id=$1 AND source_digest=$2
     AND expires_at>clock_timestamp() RETURNING answer_digest`,
       [values.challengeId, source],
     )
-  ).rows[0];
+  ).rows[0]?.answer_digest;
   if (
-    !challenge ||
+    !answerDigest ||
     !timingSafeEqual(
-      Buffer.from(challenge.answer_digest, 'hex'),
+      Buffer.from(answerDigest, 'hex'),
       Buffer.from(challengeDigest(values.challengeId, values.answer, ctx.phoneSecret!), 'hex'),
     )
   )
@@ -400,7 +414,7 @@ async function passwordLogin(tx: TransactionContext, ctx: AuthContext, values: z
   } catch {
     /* Username login. */
   }
-  await consumeBudget(tx, 'password-account/' + (phoneHmac ?? values.account), 10, 900);
+  await consumeBudget(tx, 'password-account/' + (phoneHmac ?? values.account), 10, 900, ctx.authCache);
   const found = await tx.query<{ id: string; password_hash: string | null }>(
     'SELECT id,password_hash FROM sys_user WHERE deleted_at IS NULL AND ' +
       (phoneHmac ? 'phone_hmac=$1' : 'username=$1') +

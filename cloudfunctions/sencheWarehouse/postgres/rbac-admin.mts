@@ -29,7 +29,9 @@ const resources = {
     cols: `e.id,e.version,e.name,e.data_scope,
     ARRAY(SELECT menu_id FROM sys_role_menu WHERE role_id=e.id AND deleted_at IS NULL ORDER BY menu_id) AS menu_ids,
     ARRAY(SELECT dept_id FROM sys_role_data_scope WHERE role_id=e.id AND deleted_at IS NULL AND dept_id IS NOT NULL ORDER BY dept_id) AS dept_ids,
-    ARRAY(SELECT shelf_id FROM sys_role_data_scope WHERE role_id=e.id AND deleted_at IS NULL AND shelf_id IS NOT NULL ORDER BY shelf_id) AS shelf_ids`,
+    ARRAY(SELECT shelf_id FROM sys_role_data_scope WHERE role_id=e.id AND deleted_at IS NULL AND shelf_id IS NOT NULL ORDER BY shelf_id) AS shelf_ids,
+    ARRAY(SELECT category_id FROM sys_role_data_scope WHERE role_id=e.id AND deleted_at IS NULL AND category_id IS NOT NULL ORDER BY category_id) AS category_ids,
+    ARRAY(SELECT workspace_id FROM sys_role_data_scope WHERE role_id=e.id AND deleted_at IS NULL AND workspace_id IS NOT NULL ORDER BY workspace_id) AS workspace_ids`,
   },
   menus: { table: 'sys_menu', cols: 'e.id,e.version,e.name,e.parent_id,e.type,e.client_scope' },
   users: {
@@ -39,14 +41,16 @@ const resources = {
   },
 } as const;
 export type Resource = keyof typeof resources;
-const roleFields = {
+export const roleFields = {
   name: label,
   data_scope: choice,
   menu_ids: ids,
   dept_ids: ids.optional(),
   shelf_ids: ids.optional(),
+  category_ids: ids.optional(),
+  workspace_ids: ids.optional(),
 };
-const userFields = {
+export const userFields = {
   name: label,
   dept_id: id.nullable(),
   status: z.enum(['disabled', 'active']),
@@ -54,12 +58,13 @@ const userFields = {
   username: label.nullable().optional(),
   password: z.string().min(10).max(128).optional(),
 };
-const menuFields = {
+export const menuFields = {
   name: label,
   parent_id: id.nullable(),
   type: z.enum(['action', 'menu', 'directory']),
   client_scope: z.enum(['web', 'miniprogram', 'both']),
 };
+export const departmentFields = { name: label, parent_id: id.nullable(), head_user_id: id.nullable().optional() };
 async function validateParent(tx: TransactionContext, table: string, node: string, parent?: string | null) {
   if (!parent) return;
   await existing(tx, table, [parent]);
@@ -99,12 +104,13 @@ export async function admin(
     }
     if (!root) {
       const menus = delegableMenus(await delegationGrants(tx, actor.userId), scope, roleId);
-      return { menus: [...menus.values()], departments: [], shelves: [], canSetScope: false };
+      return { menus: [...menus.values()], departments: [], shelves: [], categories: [], workspaces: [], canSetScope: false };
     }
-    const choices = async (table: 'sys_menu' | 'sys_dept' | 'biz_shelf') =>
+    const choices = async (table: 'sys_menu' | 'sys_dept' | 'biz_shelf' | 'biz_category') =>
       (await tx.query('SELECT id,name FROM ' + table + ' WHERE deleted_at IS NULL ORDER BY id')).rows;
     return { menus: await choices('sys_menu'), departments: await choices('sys_dept'),
-      shelves: await choices('biz_shelf'), canSetScope: true };
+      shelves: await choices('biz_shelf'), categories: await choices('biz_category'),
+      workspaces: (await tx.query('SELECT workspace_id AS id FROM gateway_workspace WHERE singleton')).rows, canSetScope: true };
   }
   if (operation === 'list') {
     const { page, pageSize } = parse(z.strictObject(paging), input);
@@ -172,6 +178,8 @@ export async function admin(
   let menus: string[] | undefined;
   let departments: string[] | undefined;
   let shelves: string[] | undefined;
+  let categories: string[] | undefined;
+  let workspaces: string[] | undefined;
   const modify = <T extends z.ZodRawShape>(shape: T) => {
     const schema = z.strictObject(shape);
     if (creating) return parse(schema.extend({ id: id.optional() }), input);
@@ -187,7 +195,7 @@ export async function admin(
       client_scope: data.client_scope,
     });
   } else if (resource === 'departments') {
-    const data = modify({ name: label, parent_id: id.nullable(), head_user_id: id.nullable().optional() });
+    const data = modify(departmentFields);
     await validateParent(tx, table, key.id, data.parent_id);
     if (key.id === 'root' && data.parent_id) invalid();
     if (data.head_user_id) {
@@ -199,6 +207,8 @@ export async function admin(
     menus = data.menu_ids;
     departments = data.dept_ids;
     shelves = data.shelf_ids;
+    categories = data.category_ids;
+    workspaces = data.workspace_ids;
     if (!root) {
       const scope = data.data_scope ?? current?.data_scope;
       if (data.data_scope && data.data_scope !== 'SELF' && data.data_scope !== current?.data_scope) denied();
@@ -210,17 +220,22 @@ export async function admin(
         scope === current?.data_scope ? key.id : undefined);
       if (effectiveMenus.some(permission => !allowed.has(permission))) denied();
       // Scoped role editors may preserve an existing custom selector, never replace it.
-      if (scope === 'CUSTOM' && (departments || shelves)) denied();
-      if (departments?.length || shelves?.length) denied();
+      if (scope === 'CUSTOM' && (departments || shelves || categories || workspaces)) denied();
+      if (departments?.length || shelves?.length || categories?.length || workspaces?.length) denied();
     }
     if (menus) await existing(tx, 'sys_menu', menus);
     if (departments) await existing(tx, 'sys_dept', departments);
     if (shelves) await existing(tx, 'biz_shelf', shelves);
-    if ((data.data_scope ?? current?.data_scope) !== 'CUSTOM' && (departments?.length || shelves?.length))
+    if (categories) await existing(tx, 'biz_category', categories);
+    if (workspaces?.length && (await tx.query('SELECT workspace_id FROM gateway_workspace WHERE singleton AND workspace_id=ANY($1) FOR SHARE',[workspaces])).rowCount !== workspaces.length)
+      invalid();
+    if ((data.data_scope ?? current?.data_scope) !== 'CUSTOM' && (departments?.length || shelves?.length || categories?.length || workspaces?.length))
       invalid();
     if (data.data_scope && data.data_scope !== 'CUSTOM') {
       departments = [];
       shelves = [];
+      categories = [];
+      workspaces = [];
     }
     Object.assign(fields, { name: data.name, data_scope: data.data_scope });
   } else {
@@ -242,7 +257,7 @@ export async function admin(
     if (data.password) fields.password_hash = await hashPassword(data.password);
   }
   const supplied = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-  if (!Object.keys(supplied).length && ![roles, menus, departments, shelves].some(Boolean)) invalid();
+  if (!Object.keys(supplied).length && ![roles, menus, departments, shelves, categories, workspaces].some(Boolean)) invalid();
   let result;
   if (creating) {
     const keys = ['id', ...Object.keys(supplied)];
@@ -264,6 +279,8 @@ export async function admin(
   for (const [col, items] of [
     ['dept_id', departments],
     ['shelf_id', shelves],
+    ['category_id', categories],
+    ['workspace_id', workspaces],
   ] as const)
     if (items) {
       await tx.query('DELETE FROM sys_role_data_scope WHERE role_id=$1 AND ' + col + ' IS NOT NULL', [

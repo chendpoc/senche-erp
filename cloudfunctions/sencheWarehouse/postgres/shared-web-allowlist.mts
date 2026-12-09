@@ -20,20 +20,25 @@ const create = presets.extend({phone:phoneField});
 const update = presets.partial().extend({...revision, active:z.boolean().optional(),sync_user:z.boolean().optional()});
 const batch = presets.extend({format:z.enum(['csv','xlsx']),content:z.string().min(1).max(1400000)});
 export async function sharedWebAllowlist(action: string, args: unknown, ctx: AuthContext,
-  workspace: string, apiKey: string | undefined, request: typeof fetch = fetch) {
+  workspace: string, apiKey: string | undefined, request: typeof fetch = fetch,
+  stage?: {requestKey: string | null; fingerprint: string | null}) {
   if (!operations.has(action) || !Array.isArray(args) || args.length > 1) return failure('INVALID_INPUT');
   if (ctx.client !== 'web' || !ctx.accessToken || !/^[a-f0-9]{64}$/.test(ctx.accessToken)) return failure('UNAUTHORIZED');
   if (!apiKey) return failure('AUTH_SETUP');
   const input = args.length ? args[0] : {};
+  const invoke = (operation: string, fields: Record<string,unknown>) => {
+    const parameters = {workspace,access_hash:createHash('sha256').update(ctx.accessToken!).digest('hex'),operation,input:fields};
+    return stage ? sharedRpc('senche_allowlist_command_v1',{
+      ...parameters,request_key:stage.requestKey,fingerprint:stage.fingerprint,
+    },apiKey,request) : sharedRpc('senche_web_allowlist_v1',parameters,apiKey,request);
+  };
   let fields: Record<string, unknown>;
   if (action === 'allowlist.batchImport') {
     const parsed = batch.safeParse(input);
     if (!parsed.success) return failure('INVALID_ARGUMENT');
     if (!ctx.phoneSecret || ctx.phoneSecret.length < 32) return failure('AUTH_SETUP');
     // Confirm the management grant before decoding a potentially expensive workbook.
-    const authorized = await sharedRpc('senche_web_allowlist_v1', {
-      workspace, access_hash: createHash('sha256').update(ctx.accessToken).digest('hex'), operation:'options', input:{},
-    }, apiKey, request);
+    const authorized = await invoke('options',{});
     if (!authorized.ok) return authorized;
     const { format, content, ...preset } = parsed.data;
     const rows = [];
@@ -79,10 +84,7 @@ export async function sharedWebAllowlist(action: string, args: unknown, ctx: Aut
     if (!parsed.success) return failure('INVALID_ARGUMENT');
     fields = parsed.data;
   }
-  const reply = await sharedRpc('senche_web_allowlist_v1', {
-    workspace, access_hash: createHash('sha256').update(ctx.accessToken).digest('hex'),
-    operation: action.slice('allowlist.'.length), input: fields,
-  }, apiKey, request);
+  const reply = await invoke(action.slice('allowlist.'.length),fields);
   if (!reply.ok) return reply;
-  return { ok: true, data: reply.body };
+  return { ok: true as const, data: reply.body };
 }

@@ -1,0 +1,5 @@
+{
+  "extends":"../../tools/tsconfig.json",
+  "compilerOptions":{"experimentalDecorators":true,"emitDecoratorMetadata":true,"erasableSyntaxOnly":false,"skipLibCheck":true},
+  "include":["src/**/*.ts","test/**/*.ts"]
+}
