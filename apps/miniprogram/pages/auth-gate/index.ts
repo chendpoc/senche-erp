@@ -1,3 +1,4 @@
+const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const warehouse = require("../../services/warehouse-api");
 const { phoneAuthorizationMessage } = require("../../services/page-utils");
 
@@ -21,17 +22,15 @@ Page({
     });
   },
   async enter(code?: string) {
-    if (this.data.busy) return;
-    this.setData({ busy: true });
-    try {
-      if (code) await warehouse.bindSession(code);
-      else await warehouse.startSession();
-      wx.reLaunch({ url: "/pages/samples/index" });
-    } catch (err) {
-      this.showReason(err.code, err.message);
-    } finally {
-      this.setData({ busy: false });
-    }
+    return withSubmitLock(this, async () => {
+      try {
+        if (code) await warehouse.bindSession(code);
+        else await warehouse.startSession();
+        wx.reLaunch({ url: "/pages/samples/index" });
+      } catch (err) {
+        this.showReason(err.code, err.message);
+      }
+    });
   },
   retry() {
     return this.enter();

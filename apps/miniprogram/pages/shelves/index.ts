@@ -1,3 +1,4 @@
+const { withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const warehouse = require('../../services/warehouse-api');
 const { backToList, detail, guardPage, sampleThumbnail, toast } = require('../../services/page-utils');
 
@@ -25,7 +26,7 @@ Page(guardPage({
     try {
       const state = await warehouse.getSnapshot();
       if (this.gone || token !== this.token) return;
-      const admin = (Array.isArray(state.permissions) || warehouse.usesRbac?.() ? warehouse.hasPerm('warehouse:shelf:manage', state) : state.user.role === 'admin');
+      const admin = withAuthGuard(warehouse, state)('warehouse:shelf:manage', () => state.user.role === 'admin');
       const shelves: Shelf[] = state.shelves;
       if (!admin) this.setData({ menu: null, removing: null, edit: '' });
       const shelf = shelves.find(item => item.id === this.shelfId) || null;
@@ -104,18 +105,19 @@ Page(guardPage({
       : { operation: 'add', name });
   },
   async write(command) {
-    if (!this.data.admin || this.data.busy) return;
-    this.setData({ busy: true, editError: '', error: '' });
-    try {
-      await warehouse.maintainShelf(command);
-      if (this.gone) return;
-      this.setData({ edit: '', removing: null });
-      await this.refresh();
-      toast('货架已更新');
-    } catch (error) {
-      if (this.gone) return;
-      await this.refresh();
-      this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
-    } finally { if (!this.gone) this.setData({ busy: false }); }
+    if (!this.data.admin) return;
+    return withSubmitLock(this, async () => {
+      try {
+        await warehouse.maintainShelf(command);
+        if (this.gone) return;
+        this.setData({ edit: '', removing: null });
+        await this.refresh();
+        toast('货架已更新');
+      } catch (error) {
+        if (this.gone) return;
+        await this.refresh();
+        this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
+      }
+    }, { editError: '', error: '' }, () => !this.gone);
   },
 }));

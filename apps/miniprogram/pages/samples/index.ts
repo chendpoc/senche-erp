@@ -1,3 +1,4 @@
+const { withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const api = require('../../services/warehouse-api');
 const { phoneAuthorizationMessage, cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, resumableScan, withScanIntent, takeRedirectedScan, detailQuery } = require('../../services/page-utils');
 
@@ -108,8 +109,7 @@ Page(guardPage({
     const matchCategory = (index: number) => categoryOptions.findIndex(option => option.id === this.data.categoryOptions[index]?.id);
     const categoryIndex = Math.max(0, matchCategory(this.data.categoryIndex));
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
-    const allowed = (code: string, offline: boolean) => Array.isArray(state.permissions) || api.usesRbac?.()
-      ? api.hasPerm(code, state) : offline;
+    const allowed = withAuthGuard(api, state);
     const admin = state.user.role === 'admin';
     const access = { tasks: allowed('workflow:node:submit', false) || allowed('workflow:node:approve', false), categories: allowed('warehouse:category:manage', admin), shelves: allowed('warehouse:shelf:manage', admin),
       members: allowed('sys:user:manage', admin), export: allowed('sample:export:xlsx', admin && state.user.sampleExport) || allowed('excel:template:download', false),

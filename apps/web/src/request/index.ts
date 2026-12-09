@@ -18,3 +18,4 @@ export function createWebApi(clearDesk: () => void) {
 
 export { formatUtcDate } from '@senche/utils/calendar';
 export { excelTemplateNodes, formatDatasetEntries } from '@senche/utils/sample-view';
+export { withPagedList } from '@senche/request';

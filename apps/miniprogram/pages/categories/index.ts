@@ -1,3 +1,4 @@
+const { withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const api = require('../../services/warehouse-api');
 const { backToList, catalogOptions, guardPage, toast } = require('../../services/page-utils');
 
@@ -28,7 +29,7 @@ Page(guardPage({
     try {
       const state = await api.getSnapshot();
       if (this.gone || revision !== this.revision) return;
-      const allowed = this.data.picking || (Array.isArray(state.permissions) || api.usesRbac?.() ? api.hasPerm('warehouse:category:manage', state) : state.user.role === 'admin');
+      const allowed = this.data.picking || withAuthGuard(api, state)('warehouse:category:manage', () => state.user.role === 'admin');
       this.nodes = allowed ? catalogOptions(state) : [];
       if (!allowed) this.setData({ menu: null, removing: null, edit: '' });
       this.setData({ allowed, loading: false, error: allowed ? '' : '仅管理员可维护分类' });
@@ -106,18 +107,19 @@ Page(guardPage({
       : { operation: 'add', parentId: node?.id || '', name });
   },
   async write(command) {
-    if (!this.data.allowed || this.data.picking || this.data.busy) return;
-    this.setData({ busy: true, editError: '', error: '' });
-    try {
-      await api.maintainCategory(command);
-      if (this.gone) return;
-      this.setData({ edit: '', removing: null });
-      await this.refresh();
-      toast('分类已更新');
-    } catch (error) {
-      if (this.gone) return;
-      await this.refresh();
-      this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
-    } finally { if (!this.gone) this.setData({ busy: false }); }
+    if (!this.data.allowed || this.data.picking) return;
+    return withSubmitLock(this, async () => {
+      try {
+        await api.maintainCategory(command);
+        if (this.gone) return;
+        this.setData({ edit: '', removing: null });
+        await this.refresh();
+        toast('分类已更新');
+      } catch (error) {
+        if (this.gone) return;
+        await this.refresh();
+        this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
+      }
+    }, { editError: '', error: '' }, () => !this.gone);
   },
 }));

@@ -8,6 +8,7 @@ const entries = {
   'utils/calendar': 'packages/utils/src/calendar.ts',
   'utils/sample-view': 'packages/utils/src/sample-view.ts',
   'request/index': 'packages/request/src/index.ts',
+  'behaviors/page': 'apps/miniprogram/behaviors/page.ts',
   'mini-request/cloud': 'apps/miniprogram/request/cloud.ts',
 } as const;
 

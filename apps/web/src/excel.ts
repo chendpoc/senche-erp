@@ -193,16 +193,9 @@ async function renderExcel() {
   const owner = scopeOf(),
     manage = excelCan("workflow:def:manage"),
     canImport = excelCan("sample:import:xlsx");
-  let page = 1,
-    templates: ExcelTemplate[] = [];
-  for (;;) {
-    const part = await excelApi.listTemplates<ExcelPage<ExcelTemplate>>([
-      { page, pageSize: 100, includeDisabled: !!manage },
-    ]);
-    templates = templates.concat(part.rows);
-    if (!part.hasMore) break;
-    page++;
-  }
+  const templates = await SencheWeb.withPagedList(page => excelApi.listTemplates<ExcelPage<ExcelTemplate>>([
+    { page, pageSize: 100, includeDisabled: !!manage },
+  ]));
   const history = canImport
     ? await excelApi.listJobs<ExcelPage<ExcelHistory>>([
         { page: excelHistoryPage, pageSize: 20 },

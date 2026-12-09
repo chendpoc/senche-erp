@@ -1,3 +1,4 @@
+import { isBlindReviewNode } from './projection/blind-review.ts';
 import { assertVersionMatch, pageWindow, paginate } from './db/query.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -211,7 +212,7 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
         if ((systemField(f) || f.computed) && mode !== 'hidden' && mode !== 'readonly')
           fail('FIELD_READONLY', '系统或计算字段不可配置为可写');
       }
-    if (['N6B_PRICING_BOM', 'N6C_QC_AUDIT'].includes(n.node_key))
+    if (isBlindReviewNode(n.node_key))
       for (const f of own.values()) {
         if (f.conditional_rules?.some((rule) => blindField(n.node_key, all.get(rule.when.field)!)))
           fail('BLIND_DEPENDENCY', '盲审展示规则不可依赖买手身份');

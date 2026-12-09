@@ -1,3 +1,4 @@
+import { AppError } from './actions/app-error.ts';
 import {
   createHash,
   createHmac,
@@ -32,13 +33,9 @@ export interface AuthContext {
   getPhoneNumber?: (code: string) => Promise<{ countryCode: string | number; purePhoneNumber: string }>;
   rateKey?: string;
 }
-export class AuthError extends Error {
-  readonly code: string;
-  readonly status: number;
+export class AuthError extends AppError {
   constructor(code: string, message: string, status = 401) {
-    super(message);
-    this.code = code;
-    this.status = status;
+    super(code, message, status);
   }
 }
 const deny = (code: string, message: string, status = 401): never => {

@@ -1,3 +1,4 @@
+import { AppError } from './actions/app-error.ts';
 import { applyDataScope, effective } from './db/sample-scope.ts';
 export { approvedDemoWorkspaceId } from './db/sample-scope.ts';
 import { pageWindow, paginate } from './db/query.ts';
@@ -6,13 +7,9 @@ import type { TransactionContext } from './database.ts';
 export type Actor = { userId: string; clientScope: 'web' | 'miniprogram' };
 type Menu = { id: string; name: string; type: string; parent_id: string | null; client_scope: string };
 type Scope = 'ALL' | 'SELF' | 'DEPT' | 'DEPT_AND_CHILD' | 'CUSTOM';
-export class RbacError extends Error {
-  readonly status: number;
-  readonly code: string;
+export class RbacError extends AppError {
   constructor(status: number, code: string) {
-    super(code);
-    this.status = status;
-    this.code = code;
+    super(code, code, status);
   }
 }
 export function denied(): never {

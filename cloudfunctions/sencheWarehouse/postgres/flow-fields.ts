@@ -1,3 +1,5 @@
+import { fieldDiff, type FieldDiff } from './audit/index.ts';
+import { isBlindReviewNode } from './projection/blind-review.ts';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -135,7 +137,7 @@ export const graphObject = z.strictObject({
 });
 export type NodeConfig = z.infer<typeof nodeObject>;
 export type FlowDefinition = z.infer<typeof graphObject>;
-export type FieldDiff = { field_key: string; old_value: unknown; new_value: unknown };
+export type { FieldDiff } from './audit/index.ts';
 const require = createRequire(import.meta.url);
 type Pattern = { matcher: (value: string) => { find: () => boolean } };
 type Engine = { compile: (pattern: string) => Pattern };
@@ -259,7 +261,7 @@ const blindNames = new Set([
 ]);
 export function blindField(nodeKey: string, f: Field) {
   return (
-    ['N6B_PRICING_BOM', 'N6C_QC_AUDIT'].includes(nodeKey) &&
+    isBlindReviewNode(nodeKey) &&
     [f.field_key, f.storage_target.split(':')[1]].some((v) =>
       blindNames.has(v.replaceAll('_', '').toLowerCase()),
     )
@@ -407,10 +409,11 @@ function patches() {
   return { sampleColumnUpdates: {} as Values, extraDataPatch: {} as Values, field_diffs: [] as FieldDiff[] };
 }
 function addPatch(out: ReturnType<typeof patches>, f: Field, old: unknown, next: unknown) {
-  if (isDeepStrictEqual(old ?? null, next ?? null)) return;
+  const diff = fieldDiff(f.field_key, old, next);
+  if (!diff) return;
   const [kind, key] = f.storage_target.split(':');
   (kind === 'column' ? out.sampleColumnUpdates : out.extraDataPatch)[key] = next ?? null;
-  out.field_diffs.push({ field_key: f.field_key, old_value: old ?? null, new_value: next ?? null });
+  out.field_diffs.push(diff);
 }
 export function computeFieldPatches(forms: FormSchema[], current: Values) {
   const values = { ...current },

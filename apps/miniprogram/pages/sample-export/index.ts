@@ -1,3 +1,5 @@
+const { withPagedList } = require('../../miniprogram_npm/@senche/request/index.js');
+const { withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { excelTemplateNodes: nodesForTemplate } = require("../../miniprogram_npm/@senche/utils/sample-view.js");
 const warehouse = require("../../services/warehouse-api");
 const statuses = [
@@ -26,9 +28,7 @@ const blankQuery = () => ({
 });
 const isAllowed = (state) =>
   state?.user?.active === true &&
-  (Array.isArray(state.permissions) || warehouse.usesRbac?.()
-    ? warehouse.hasPerm("sample:export:xlsx", state)
-    : state.user.role === "admin" && state.user.sampleExport === true);
+  withAuthGuard(warehouse, state)("sample:export:xlsx", state.user.role === "admin" && state.user.sampleExport === true);
 function scopeKey(scope) {
   const parts = [scope?.id, scope?.memberId, scope?.accountId];
   if (
@@ -179,18 +179,12 @@ Page({
         allowed: true,
       });
       if (Array.isArray(state.permissions)) {
-        let page = 1;
-        const templates = [];
-        do {
-          const result = await warehouse.flowRequest("excel.listTemplates", {
-            page,
-            pageSize: 100,
-          });
-          if (this.seq !== round) return;
-          templates.push(...result.rows.filter((row) => row.enabled !== false));
-          if (!result.hasMore) break;
-          page++;
-        } while (true);
+        const all = await withPagedList(
+          page => warehouse.flowRequest("excel.listTemplates", { page, pageSize: 100 }),
+          () => this.seq === round,
+        );
+        if (this.seq !== round) return;
+        const templates = all.filter(row => row.enabled !== false);
         this.setData({
           templates,
           templateNodes: nodesForTemplate(templates[0]),

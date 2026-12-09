@@ -1,6 +1,8 @@
+import { isBlindReviewNode } from './projection/blind-review.ts';
 import { assertVersionMatch, pageWindow } from './db/query.ts';
 import { uploadFormAttachment } from './flow-attachment.ts';
-import { isDeepStrictEqual } from 'node:util';
+import { fieldDiff } from './audit/index.ts';
+import { projectSampleForActor } from './projection/index.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from './database.ts';
@@ -204,7 +206,7 @@ function selectNode(c: Context, actor: Actor, roles: string[], key?: string) {
       denied();
     return node(c, key);
   }
-  const blind = assigned.find((t) => ['N6B_PRICING_BOM', 'N6C_QC_AUDIT'].includes(t.node_id));
+  const blind = assigned.find((t) => isBlindReviewNode(t.node_id));
   return node(c, blind?.node_id ?? assigned[0]?.node_id ?? c.instance.current_node_key);
 }
 async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
@@ -222,7 +224,7 @@ async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
     [c.instance.id],
   );
   const assigned = c.tasks.find((t) => t.node_id === n.node_key && ownerTask(t, actor, access.roleIds));
-  const blind = ['N6B_PRICING_BOM', 'N6C_QC_AUDIT'].includes(n.node_key);
+  const blind = isBlindReviewNode(n.node_key);
   return {
     sampleId: c.sample.id,
     instanceId: c.instance.id,
@@ -573,9 +575,10 @@ export async function executeFlowAction(
         manufacturing_quote: manufacturingQuote,
       };
     const previous = c.sample.extra_data[field] ?? null;
-    if (!isDeepStrictEqual(previous, summary)) {
+    const diff = fieldDiff(field, previous, summary);
+    if (diff) {
       extra[field] = summary;
-      diffs.push({ field_key: field, old_value: previous, new_value: summary });
+      diffs.push(diff);
     }
   }
   const state = c.instance.state;
@@ -850,33 +853,9 @@ export function projectLegacyContexts(managed:Context[],actor:Actor,roles:string
       f = form(c, n);
     if (c.sample.extra_data.typeId) privateTypes.add(c.sample.extra_data.typeId);
     if (c.sample.extra_data.parcelId) privateParcels.add(c.sample.extra_data.parcelId);
-    const keys = new Map(f.fields.map((f) => [f.field_key, f.storage_target.split(':')[1]]));
-    const record: Values = {
-      id: c.sample.id,
-      status: c.sample.status,
-      workflowManaged: true,
-      images: [],
-      units: [],
-      exceptions: [],
-      receipts: [],
-      arrivalSummary: {},
-      category: [],
-    };
-    for (const field of projectFields(
-      n,
-      f,
-      computeFieldPatches([...c.forms.values()], c.values).values,
-      roles,
-    )) {
-      const target = keys.get(field.field_key)!;
-      const legacy: Record<string, string> = {
-        category_id: 'categoryId',
-        owner_id: 'ownerId',
-        delivery_mode: 'deliveryMode',
-      };
-      record[legacy[target] ?? target] = field.value;
-    }
-    projections.set(c.sample.id, record);
+    projections.set(c.sample.id, projectSampleForActor(c.sample, {
+      node: n, form: f, roleIds: roles, values: computeFieldPatches([...c.forms.values()], c.values).values,
+    }));
   }
   return (out: Values, kind: string) => {
     if (!projections.size || !out) return out;
@@ -912,7 +891,7 @@ export function projectLegacyContexts(managed:Context[],actor:Actor,roles:string
       Array.isArray(out.users) &&
       ((!roles.includes('super_admin') && !roles.includes('warehouse_manager')) ||
         managed.some((c) =>
-          ['N6B_PRICING_BOM', 'N6C_QC_AUDIT'].includes(selectNode(c, actor, roles).node_key),
+          isBlindReviewNode(selectNode(c, actor, roles).node_key),
         ))
     )
       result.users = out.users.filter((u) => u.id === actor.userId);

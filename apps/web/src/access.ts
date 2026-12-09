@@ -39,14 +39,9 @@ document
   });
 
 async function roleChoices(): Promise<Choice[]> {
-  const list: Choice[] = [];
-  for (let page = 1; ; page++) {
-    const result = await access.rbacRolesList<AccessPage<Choice>>([
-      { page, pageSize: 100 },
-    ]);
-    list.push(...result.rows);
-    if (!result.hasMore) return list;
-  }
+  return SencheWeb.withPagedList(page => access.rbacRolesList<AccessPage<Choice>>([
+    { page, pageSize: 100 },
+  ]));
 }
 function checkboxes(
   key: string,

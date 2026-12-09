@@ -15,3 +15,16 @@ export function parseApiResponse<T>(
 ): T | Promise<T> {
   return envelope.ok ? envelope.data : onFailure(envelope);
 }
+
+export async function withPagedList<T>(
+  read: (page: number) => Promise<{ rows: T[]; hasMore: boolean }>,
+  current?: () => boolean,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let page = 1; ; page++) {
+    const result = await read(page);
+    if (current && !current()) return [];
+    rows.push(...result.rows);
+    if (!result.hasMore) return rows;
+  }
+}
