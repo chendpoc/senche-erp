@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 const compiler = createRequire(new URL('../tools/package.json', import.meta.url))('typescript') as typeof import('../tools/node_modules/typescript');
 const root = new URL('../', import.meta.url);
 // Explicit entries keep server modules and local credentials outside the client bundle.
-const entries = ['utils/calendar'] as const;
+const entries = ['utils/calendar', 'utils/sample-view'] as const;
 
 export function syncMiniPackages(check: boolean) {
   for (const entry of entries) {

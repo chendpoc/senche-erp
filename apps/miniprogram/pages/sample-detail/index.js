@@ -1,3 +1,4 @@
+const { formatDatasetEntries } = require('../../miniprogram_npm/@senche/utils/sample-view.js');
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
@@ -165,8 +166,7 @@ Page(guardPage({
     try {
       const rows = await api.getWorkflowDatasetRows(sample.id);
       if (current()) this.setData({ datasetRows: rows.map((row, index) => ({
-        index, datasetId: row.datasetId, at: row.at, details: Object.entries(row.values).map(([key, value]) =>
-          key + '：' + (typeof value === 'object' ? JSON.stringify(value) : String(value))).join(' · '),
+        index, datasetId: row.datasetId, at: row.at, details: formatDatasetEntries(row.values).join(' · '),
       })), datasetRowsMessage: rows.length ? '' : '此样品暂无填报记录' });
     } catch (error) {
       if (current()) this.setData({ datasetRowsMessage: error.message || '填报记录加载失败，请重试' });

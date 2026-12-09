@@ -1,0 +1,25 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.excelTemplateNodes = excelTemplateNodes;
+exports.formatDatasetEntries = formatDatasetEntries;
+const nodeLabels = {
+    N2_WAREHOUSE_IN: "收样入库",
+    N3_SAMPLE_AUDIT: "样品初审",
+    N4_PRE_PRICING: "初筛核价",
+    N6A_BUYER_DETAIL: "买手补录与报价",
+    N6C_QC_AUDIT: "品控验厂",
+    N6D_DESIGN: "设计打样",
+    N6E_LOGISTICS: "仓配测算",
+    N7_EXEC_OFFICE: "总办排期",
+};
+function excelTemplateNodes(template, additionalLabels) {
+    if (template?.layout_type !== 'list_table' || !template.fields?.node_keys?.length)
+        return [];
+    return [template.target_node_key, ...template.fields.node_keys].map(id => ({
+        id,
+        name: additionalLabels?.[id] || nodeLabels[id] || id,
+    }));
+}
+function formatDatasetEntries(values) {
+    return Object.entries(values).map(([key, value]) => key + '：' + (typeof value === 'object' ? JSON.stringify(value) : String(value)));
+}

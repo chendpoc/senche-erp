@@ -1,3 +1,4 @@
+import { excelTemplateNodes, formatDatasetEntries } from '../packages/utils/src/sample-view.ts';
 import { syncMiniPackages } from '../scripts/sync-mini-packages.ts';
 import { formatUtcDate, isCalendarDate } from '../packages/utils/src/calendar.ts';
 import assert from 'node:assert/strict';
@@ -21,4 +22,18 @@ test('calendar validation rejects normalized overflow and respects UTC day bound
 
 test('WeChat runtime packages match the canonical workspace sources', () => {
   syncMiniPackages(true);
+});
+
+test('Excel target choices preserve order, repeated nodes and client-specific labels', () => {
+  const template = { layout_type: 'list_table', target_node_key: 'N2_WAREHOUSE_IN',
+    fields: { node_keys: ['N1_SUBMIT', 'N2_WAREHOUSE_IN'] } };
+  assert.deepEqual(excelTemplateNodes(template).map(node => node.name), ['收样入库', 'N1_SUBMIT', '收样入库']);
+  assert.equal(excelTemplateNodes(template, { N1_SUBMIT: '买手提报' })[1].name, '买手提报');
+  assert.deepEqual(excelTemplateNodes({ ...template, fields: {} }), []);
+  assert.deepEqual(excelTemplateNodes({ ...template, layout_type: 'bom' }), []);
+});
+
+test('dataset rows preserve value order and wire values when formatted', () => {
+  assert.deepEqual(formatDatasetEntries({ a: null, b: [1], c: false, d: 'x' }),
+    ['a：null', 'b：[1]', 'c：false', 'd：x']);
 });
