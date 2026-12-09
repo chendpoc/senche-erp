@@ -131,6 +131,21 @@ test(
       assert.equal(edit.ok, true, JSON.stringify(edit));
       const exp = await call(buyer, token, 'previewSampleExport', [{ scope: 'all' }]);
       assert.deepEqual(exp.data.ids, ['own']);
+      await transaction(pool, tx => tx.query(
+        "INSERT INTO sys_user_role(id,user_id,role_id) VALUES('list-add-on',$1,'warehouse_sample_reader')",[uid]));
+      const wider = await call(buyer,token,'getSnapshot');
+      assert.ok(wider.ok, JSON.stringify(wider));
+      assert.deepEqual(wider.data.samples.map((s:{id:string})=>s.id).sort(), ['other','own']);
+      const foreign = wider.data.samples.find((s:{id:string})=>s.id==='other');
+      assert.equal(foreign.canEdit,false);
+      assert.equal(foreign.trackingNo,undefined);
+      assert.equal((await call(buyer, token, 'getSample', ['other'])).ok,true);
+      assert.equal((await call(buyer, token, 'saveSample', [{ name: 'forbidden' }, 'other'])).status,403);
+      assert.equal((await call(buyer, token, 'previewSampleExport', [{scope:'single', sampleId:'other'}])).status,403);
+      const ownExport = await call(buyer, token, 'previewSampleExport', [{scope:'all'}]);
+      assert.deepEqual(ownExport.data.ids,['own']);
+      await transaction(pool, tx => tx.query("DELETE FROM sys_user_role WHERE id='list-add-on'"));
+      assert.equal((await call(buyer,token,'getSample',['other'])).status,403);
       const code = await call(buyer, token, 'issueWebLogin');
       assert.equal(code.ok, true, JSON.stringify(code));
       const httpHandler = createHandler({

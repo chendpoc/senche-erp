@@ -261,23 +261,25 @@ function outgoing(c: Context, n: NodeConfig, values: Values, rework = false) {
   return selected.map((e) => e.to);
 }
 async function assignment(tx: Tx, n: NodeConfig, c: Context) {
+  const head = n.assignee_policy.kind === 'department_head' ? (
+    await tx.query(
+      'SELECT d.head_user_id FROM sys_dept d JOIN sys_user u ON u.dept_id=d.id WHERE u.id=$1 AND d.deleted_at IS NULL',
+      [c.sample.owner_id],
+    )
+  ).rows[0]?.head_user_id : null;
+  return resolveAssignment(n, c.values, c.sample.owner_id, head);
+}
+function resolveAssignment(n: NodeConfig, values: Values, owner: string | null, head: string | null) {
   const policy = n.assignee_policy;
   if (policy.kind === 'role') return [null, policy.id];
-  if (policy.kind === 'category_role')
-    return [null, policy.routes?.[String(c.values.category_family)] ?? policy.id];
+  if (policy.kind === 'category_role') return [null, policy.routes?.[String(values.category_family)] ?? policy.id];
   if (policy.kind === 'user') return [policy.id, null];
   if (policy.kind === 'department_head') {
-    const head = (
-      await tx.query(
-        'SELECT d.head_user_id FROM sys_dept d JOIN sys_user u ON u.dept_id=d.id WHERE u.id=$1 AND d.deleted_at IS NULL',
-        [c.sample.owner_id],
-      )
-    ).rows[0]?.head_user_id;
     if (!head) fail('ASSIGNEE_MISSING', '所属部门尚未指定负责人');
     return [head, null];
   }
-  if (!c.sample.owner_id) fail('ASSIGNEE_MISSING', '样品缺少负责人');
-  return [c.sample.owner_id, null];
+  if (!owner) fail('ASSIGNEE_MISSING', '样品缺少负责人');
+  return [owner, null];
 }
 export async function assignIntakeIdentifiers(tx: Tx, sampleId: string, categoryId: string) {
   const existing = await tx.query('SELECT id FROM biz_sample WHERE id=$1 FOR UPDATE', [sampleId]);
@@ -331,7 +333,11 @@ export async function assignIntakeIdentifiers(tx: Tx, sampleId: string, category
     [sampleId, 'SENCHE:SQ1:' + token.rows[0].body],
   );
 }
-async function activate(tx: Tx, c: Context, keys: string[], values: Values, rework = false) {
+type ActivationEffect =
+  | { kind: 'complete'; nodes: string[] }
+  | { kind: 'intake'; categoryId: string }
+  | { kind: 'task'; node: NodeConfig };
+function* advanceFlow(c: Context, keys: string[], values: Values): Generator<ActivationEffect> {
   const state = c.instance.state;
   const queue = [...keys];
   let count = 0;
@@ -347,11 +353,7 @@ async function activate(tx: Tx, c: Context, keys: string[], values: Values, rewo
           ? standardJoinReady(state.completedNodes, values)
           : inbound.every((k) => state.completedNodes.includes(k));
       if (!ready || state.completedNodes.includes(n.node_key)) continue;
-      await tx.query(
-        "UPDATE wf_task SET status='completed',updated_at=now(),version=version+1 WHERE instance_id=$1 AND node_id=ANY($2::text[]) AND status IN " +
-          live,
-        [c.instance.id, inbound],
-      );
+      yield { kind: 'complete', nodes: inbound };
       state.activeNodes = state.activeNodes.filter((k) => !inbound.includes(k));
     }
     if (n.kind === 'end') {
@@ -362,17 +364,9 @@ async function activate(tx: Tx, c: Context, keys: string[], values: Values, rewo
     }
     if (n.allowed_actions.length) {
       if (c.instance.definition_id === standardDefinitionId && n.node_key === 'N2_WAREHOUSE_IN')
-        await assignIntakeIdentifiers(
-          tx,
-          c.sample.id,
-          String(values.category_id ?? c.sample.category_id ?? ''),
-        );
+        yield { kind: 'intake', categoryId: String(values.category_id ?? c.sample.category_id ?? '') };
       if (state.activeNodes.includes(n.node_key)) continue;
-      const [user, role] = await assignment(tx, n, c);
-      await tx.query(
-        'INSERT INTO wf_task(id,instance_id,node_id,assignee_user_id,assignee_role_id,status) VALUES($1,$2,$3,$4,$5,$6)',
-        [randomUUID(), c.instance.id, n.node_key, user, role, rework ? 'needs_rework' : 'active'],
-      );
+      yield { kind: 'task', node: n };
       state.activeNodes.push(n.node_key);
     } else {
       if (!state.completedNodes.includes(n.node_key)) state.completedNodes.push(n.node_key);
@@ -380,10 +374,46 @@ async function activate(tx: Tx, c: Context, keys: string[], values: Values, rewo
     }
   }
   c.instance.current_node_key = state.activeNodes[0] ?? c.instance.current_node_key;
+}
+async function activate(tx: Tx, c: Context, keys: string[], values: Values, rework = false) {
+  for (const effect of advanceFlow(c, keys, values)) {
+    if (effect.kind === 'complete') {
+      await tx.query(
+        "UPDATE wf_task SET status='completed',updated_at=now(),version=version+1 WHERE instance_id=$1 AND node_id=ANY($2::text[]) AND status IN " + live,
+        [c.instance.id, effect.nodes],
+      );
+    } else if (effect.kind === 'intake') {
+      await assignIntakeIdentifiers(tx, c.sample.id, effect.categoryId);
+    } else {
+      const [user, role] = await assignment(tx, effect.node, c);
+      await tx.query(
+        'INSERT INTO wf_task(id,instance_id,node_id,assignee_user_id,assignee_role_id,status) VALUES($1,$2,$3,$4,$5,$6)',
+        [randomUUID(), c.instance.id, effect.node.node_key, user, role, rework ? 'needs_rework' : 'active'],
+      );
+    }
+  }
   await tx.query(
     'UPDATE wf_instance SET current_node_key=$2,state=$3,status=$4,updated_at=now(),version=version+1 WHERE id=$1',
-    [c.instance.id, c.instance.current_node_key, JSON.stringify(state), c.instance.status],
+    [c.instance.id, c.instance.current_node_key, JSON.stringify(c.instance.state), c.instance.status],
   );
+}
+// PostgREST commits a closed set of first-activation effects in one SQL statement.
+export function planInitialFlow(data: Parameters<typeof decodeFlowContexts>[0], head: string | null) {
+  const [c] = decodeFlowContexts(data);
+  const start = c.instance.graph.nodes.find(n => n.kind === 'start')!;
+  const tasks: {node: string; user?: string | null; role?: string | null; status: string}[] = [];
+  let intakeCategory: string | undefined;
+  for (const effect of advanceFlow(c, [start.node_key], c.values)) {
+    if (effect.kind === 'task') {
+      const [user, role] = resolveAssignment(effect.node, c.values, c.sample.owner_id, head);
+      tasks.push({ node: effect.node.node_key, user, role, status: 'active' });
+    } else if (effect.kind === 'complete') {
+      for (const task of tasks) if (effect.nodes.includes(task.node)) task.status = 'completed';
+    } else intakeCategory = effect.categoryId;
+  }
+  return { version: c.instance.version_id, node: c.instance.current_node_key,
+    stage: node(c, c.instance.current_node_key).stage_code, status: c.instance.status,
+    state: c.instance.state, tasks, intakeCategory };
 }
 export async function startFlowInstance(tx: Tx, actor: Actor, input: unknown, creating = false) {
   const p = parse(

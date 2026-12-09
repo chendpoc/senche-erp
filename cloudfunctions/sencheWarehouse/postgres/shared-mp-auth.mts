@@ -45,16 +45,30 @@ export async function sharedMpAuth(
     refresh = digest(args[0].refresh_token);
   }
 
+  return issueSharedMpSession({workspace,operation,openId:ctx.openId,unionId:ctx.unionId,fields,refresh},apiKey,request);
+}
+
+export async function issueSharedMpSession(proof: {
+  workspace: string; operation: string; openId: string; unionId?: string;
+  fields?: ReturnType<typeof phoneNumberFields>; refresh?: string;
+  bridgeReceipt?: { jti: string; issued_at: number; expires_at: number };
+}, apiKey: string, request: typeof fetch) {
+  const { workspace, operation, openId, unionId, fields, refresh, bridgeReceipt } = proof;
   const accessToken = token();
   const refreshToken = token();
   try {
-    const reply = await sharedRpc('senche_mp_auth_v1',{
-        workspace, operation, identity_hash: digest(ctx.openId), union_hash: ctx.unionId ? digest(ctx.unionId) : null,
+    const reply = await sharedRpc(bridgeReceipt ? 'senche_mp_bridge_v1' : 'senche_mp_auth_v1',{
+        workspace, operation, identity_hash: digest(openId), union_hash: unionId ? digest(unionId) : null,
         phone_hash: fields?.phoneHmac ?? null, masked_phone: fields?.phoneMasked ?? null,
-        previous_refresh_hash: refresh ?? null, access_hash: digest(accessToken), refresh_hash: digest(refreshToken),
+        ...(bridgeReceipt ?? { previous_refresh_hash: refresh ?? null }), access_hash: digest(accessToken), refresh_hash: digest(refreshToken),
       },apiKey,request);
     if (!reply.ok) return reply;
     const body = reply.body;
+    if (bridgeReceipt) {
+      const denied = z.object({bridgeDenied:z.enum(['TARGET','UNAUTHORIZED','PHONE_REQUIRED','ACCOUNT_DISABLED',
+        'ALLOWLIST_NOT_FOUND','ALLOWLIST_EXPIRED','FORBIDDEN','IDENTITY_CONFLICT','INVALID_INPUT'])}).safeParse(body);
+      if (denied.success) return failure(denied.data.bridgeDenied);
+    }
     const parsed = rpcResult.safeParse(body);
     if (!parsed.success) return failure('UNAVAILABLE');
     const { menus, permissions } = accessFromRows(parsed.data.access);

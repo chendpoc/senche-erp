@@ -1,5 +1,5 @@
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
-const { canReadSample, mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, stripSensitiveResult, onsiteOperationId, onsitePhase } = require('./warehouse');
+const { bindReadPrincipal, canReadSample, mayViewSensitive, sheetName, selectedCategory, categoryCatalog, createWarehouseApi, validateState, typeShared, typeVisible, typeSelectable, typeCategory, batchTypeReadable, stripSensitiveResult, onsiteOperationId, onsitePhase } = require('./warehouse');
 const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone } = require('./membership');
 const { createPhotoUpload } = require('./photo-upload');
 const { handleOnsite, bindOnsite, boundCreateResult } = require('./onsite-runtime.ts');
@@ -378,7 +378,7 @@ function actualTarget(context) {
   return { functionName: FUNCTION_NAME, envId: context.ENV || '', collection: COLLECTION, document: DOCUMENT };
 }
 
-function createHandler({ read, commit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
+function createHandler({ read: defaultRead, commit: defaultCommit, upload, download, temporaryUrls, filePrefix, getPhoneNumber, phoneSecret,
   imageDirectory = DEFAULT_IMAGE_DIRECTORY, demoRelease, allowLegacyEnrollment = false,
   tracking = null, http = null, quotaStore = null, exportService = null, exportJournal = null, workflow = null, onsite = null,
   publishOnsite = null, warehousePayloadLimit = SEAL_LIMITS.payloadBytes,
@@ -480,12 +480,17 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       return { ok: false, code, message: tracking.MESSAGES[code], requestId: (error && error.requestId) || '' };
     }
   }
-  return async function handle(event, context, web, readDocument) {
+  return async function handle(event, context, web, readDocument, store) {
+    const read = store?.read ?? defaultRead;
+    const commit = store?.commit ?? defaultCommit;
     const { OPENID, APPID } = context;
     if (!web && (APPID !== APP_ID || !validOpenId(OPENID))) {
       return { ok: false, code: 'IDENTITY', message: '微信身份校验失败' };
     }
     const { action, args = [] } = event || {};
+    const projectedRead = ['getSnapshot', 'getSample', CREATE_READ, CREATE_REVIEW].includes(action) ||
+      ([PHOTO_RESERVE, PHOTO_FINALIZE].includes(action) && args?.[1] === '') ||
+      (action === 'uploadSampleSheet' && args?.[3] === '');
     const webEnabled = (env.SENCHE_ADMIN_URL ?? (demoRelease?.functionName === 'sencheWarehouseDemo' ? ADMIN_URL : '')) === ADMIN_URL;
     if (web && action === 'webDemoLogin') return webDenied();
     if (web && (!webEnabled || !WEB_ACTIONS.has(action) || !Array.isArray(args) ||
@@ -519,7 +524,7 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
       let phoneKey;
       const nativeIdentity = web ? null : memberKey(OPENID);
       for (let attempt = 0; attempt < 4; attempt += 1) {
-        const doc = readDocument && !web && (action === 'getSnapshot' || action === 'getSample')
+        const doc = readDocument && !web && projectedRead
           ? readDocument
           : await read(action, args, nativeIdentity, web ? memberKey(web.credential) : undefined);
         if (!doc || !Number.isSafeInteger(doc.revision) || doc.revision < 0) {
@@ -590,6 +595,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
         }
         if (denied) return denied;
         data.state.userId = userId;
+        if (doc.principal && (projectedRead || store))
+          bindReadPrincipal(data.state, member, doc.principal);
         validateState(data.state);
         const writeScope = () => memberKey(JSON.stringify([target(context), APPID, identity, userId]));
         if (ONSITE_MANAGEMENT.has(action)) {
@@ -692,6 +699,12 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           }
         }
         const scopeMismatch = (expected) => (sameScope(expected, scope) ? null : SCOPE_ERROR);
+        function newAttachmentDenied(requestId) {
+          if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员' };
+          const previous = createRequestState(data, userId, requestId);
+          if (previous.status !== 'pending' || previous.reason === 'unverifiable')
+            return { ok: false, code: 'CONFLICT', message: '请先核对原提交编号' };
+        }
         if (stagingPhoto) {
           if (!directPhotoUpload || initial) return { ok: false, code: 'SETUP', message: '演示仓库直传尚未启用' };
           const [requestId, sampleId, expected, stagedId] = args;
@@ -706,11 +719,8 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
             const sample = await api.getSample(sampleId);
             if (!sample?.sample.canEdit) return { ok: false, code: 'REJECTED', message: '当前样品不可编辑' };
           } else {
-            if (createPaused(env)) return { ok: false, code: 'PAUSE', message: '建档已暂停，请联系管理员' };
-            const previous = createRequestState(data, userId, requestId);
-            if (previous.status !== 'pending' || previous.reason === 'unverifiable') {
-              return { ok: false, code: 'CONFLICT', message: '请先核对原提交编号' };
-            }
+            const deniedUpload = newAttachmentDenied(requestId);
+            if (deniedUpload) return deniedUpload;
           }
           if (action === PHOTO_RESERVE) return { ok: true, data: photoUpload.reserve(scope, sampleId, requestId) };
           const fileId = await photoUpload.finalize(scope, sampleId, requestId, stagedId);
@@ -850,6 +860,10 @@ function createHandler({ read, commit, upload, download, temporaryUrls, filePref
           const mismatch = scopeMismatch(expected); if (mismatch) return mismatch;
           if (!sheetName(name) || !REQUEST_ID.test(requestId || '') || (sampleId && !isSampleId(sampleId))) {
             return { ok: false, code: 'REJECTED', message: '商品信息表文件或提交编号无效' };
+          }
+          if (!sampleId) {
+            const deniedUpload = newAttachmentDenied(requestId);
+            if (deniedUpload) return deniedUpload;
           }
           if (sampleId && !data.state.samples.some((v) => v.id === sampleId && !v.deleted &&
             (member.role === 'admin' || (v.ownerId === userId && v.submitterId === userId && !v.handoverPending)))) {
