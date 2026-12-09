@@ -1,18 +1,18 @@
 import type { TransactionContext } from '../database.ts';
 
-type Transaction = <T>(run: (tx: TransactionContext) => Promise<T>) => Promise<T>;
+type Transaction<Context> = <T>(run: (tx: Context) => Promise<T>) => Promise<T>;
 
-type ActionPolicy<Actor, Input, Result> = {
-  tx: Transaction;
-  auth: (tx: TransactionContext) => Promise<Actor>;
-  perm?: (tx: TransactionContext, actor: Actor) => Promise<void>;
+type ActionPolicy<Actor, Input, Result, Context> = {
+  tx: Transaction<Context>;
+  auth: (tx: Context) => Promise<Actor>;
+  perm?: (tx: Context, actor: Actor) => Promise<void>;
   schema?: { parse: (value: unknown) => Input };
-  audit?: (tx: TransactionContext, actor: Actor, result: Result) => Promise<void>;
+  audit?: (tx: Context, actor: Actor, result: Result) => Promise<void>;
 };
 
-export function defineAction<Actor, Input, Result>(
-  policy: ActionPolicy<Actor, Input, Result>,
-  handler: (tx: TransactionContext, actor: Actor, input: Input) => Promise<Result>,
+export function defineAction<Actor, Input, Result, Context = TransactionContext>(
+  policy: ActionPolicy<Actor, Input, Result, Context>,
+  handler: (tx: Context, actor: Actor, input: Input) => Promise<Result>,
 ) {
   return (input: Input) => policy.tx(async (tx) => {
     const actor = await policy.auth(tx);

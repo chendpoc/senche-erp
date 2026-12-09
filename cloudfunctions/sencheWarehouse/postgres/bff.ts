@@ -334,8 +334,13 @@ export async function handleBusinessRequest<T>(
         scopeIds: scope.all ? undefined : await accessibleSampleIds(tx, actor, permission),
       };
     };
-    await gateway.system((tx) => authorize(tx, false));
-    return await gateway.withAccess(authorize, execute);
+    return await defineAction({
+      tx: async <T,>(run: (context: void) => Promise<T>) => {
+        await gateway.system((tx) => authorize(tx, false));
+        return gateway.withAccess(authorize, () => run(undefined));
+      },
+      auth: async () => gateway.system(async (tx) => (await actorFor(tx)).actor),
+    }, async () => execute())(input);
   } catch (error) {
     return asBusinessFailure(error);
   }

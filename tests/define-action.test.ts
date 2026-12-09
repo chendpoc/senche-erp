@@ -41,3 +41,20 @@ test('action policies reject inside the transaction and stop subsequent stages',
     }
   }
 });
+
+test('action policies support legacy adapters without weakening authentication order', async () => {
+  const calls: string[] = [];
+  const invoke = defineAction({
+    tx: async <T,>(run: (context: void) => Promise<T>) => {
+      calls.push('legacy-tx');
+      return run(undefined);
+    },
+    auth: async () => { calls.push('auth'); return 'legacy-actor'; },
+  }, async (_context, actor, input: string) => {
+    calls.push('handler');
+    assert.equal(actor, 'legacy-actor');
+    return input.toUpperCase();
+  });
+  assert.equal(await invoke('legacy'), 'LEGACY');
+  assert.deepEqual(calls, ['legacy-tx', 'auth', 'handler']);
+});
