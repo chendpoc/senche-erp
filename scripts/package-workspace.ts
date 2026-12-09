@@ -44,11 +44,12 @@ export function packageFunctionWorkspace(root: string, output: string) {
   const lock = readJson(join(output, 'package-lock.json'));
   delete manifest.devDependencies;
   delete lock.packages[''].devDependencies;
-  manifest.exports = {
-    ...manifest.exports,
-    './postgres/*.ts': './postgres/*.js',
-    './workflow/*.ts': './cloudfunctions/sencheWarehouse/workflow/*.js',
-  };
+  const sourceExports: Record<string, string> = manifest.exports;
+  manifest.exports = Object.fromEntries(Object.entries(sourceExports).map(([key, source]) => {
+    const target = source.replace(/\.ts$/, '.js');
+    const deployed = target.replace(/^\.\/workflow\//, './cloudfunctions/sencheWarehouse/workflow/');
+    return [key, deployed];
+  }));
   packageWorkspaceModules(root, vendor);
   for (const name of packageNames) {
     const id = '@senche/' + name;

@@ -157,6 +157,8 @@ execFileSync(process.execPath, [
 ], { stdio: 'inherit' });
 renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/storage'), join(packageDir, 'storage'));
 renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/warehouse'), join(packageDir, 'warehouse'));
+// TypeScript reads the legacy JS boundaries when checking actions; their runtime copies already live at package root.
+for (const name of ['warehouse.js', 'membership.js']) rmSync(join(packageDir, 'cloudfunctions/sencheWarehouse', name));
 const postgresDir = join(packageDir, 'postgres');
 const postgresBuild = mkdtempSync(join(packageDir, '.postgres-'));
 try {
@@ -206,6 +208,14 @@ try {
 }
 packageFunctionWorkspace(root, packageDir);
 const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
+const sourceManifest = JSON.parse(readFileSync(join(functionSourceDir, 'package.json'), 'utf8'));
+for (const subpath of Object.keys(sourceManifest.exports)) {
+  resolveFromIndex.resolve(sourceManifest.name + subpath.slice(1));
+}
+if (typeof resolveFromIndex('senche-warehouse/postgres/auth').authenticate !== 'function' ||
+    typeof resolveFromIndex('senche-warehouse/workflow/definition').parseDefinition !== 'function') {
+  fail('部署包的鉴权或流程公共模块无法加载。');
+}
 if (typeof resolveFromIndex('./index.js').main !== 'function') fail('部署入口未导出 main 函数。');
 const exportPackage = resolveFromIndex('./export');
 if (typeof resolveFromIndex('./handler').createHandler !== 'function' ||

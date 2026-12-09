@@ -3,7 +3,6 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSy
 import { stripTypeScriptTypes } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packageWorkspaceModules } from './package-workspace.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = 'scripts/simulator-preview/warehouse-api.cts';
@@ -38,7 +37,6 @@ for (const path of new Set(files)) {
     writeFileSync(target, bundled.replace(/(require\(\s*['"]\.{1,2}\/[^'"]+?)\.ts(['"]\s*\))/g, '$1.js$2'));
   }
 }
-packageWorkspaceModules(root, join(output, 'node_modules'));
 const previewService = stripTypeScriptTypes(readFileSync(source(fixture), 'utf8'));
 writeFileSync(join(output, 'services', 'warehouse-api.js'), previewService);
 writeFileSync(join(output, 'app.js'), `App({
