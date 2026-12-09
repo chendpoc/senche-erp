@@ -53,10 +53,10 @@ test(
           url: async (id: string) => id,
         };
       const actor = createTestActor();
-      const call = (action: string, input: unknown, user = actor) =>
+      const call = <T = TestResult>(action: string, input: unknown, user = actor) =>
         transaction(pool, (tx) =>
           dispatchExcel(tx, user, 'excel.' + action, input, storage),
-        ) as Promise<TestResult>;
+        ) as Promise<T>;
       const name = {
         field_key: 'name',
         label: '名称',
@@ -150,7 +150,23 @@ test(
         }),
         { code: 'COLUMN_FORBIDDEN' },
       );
-      await call('saveTemplate', args);
+      const savedTemplate = await call<{ version: number }>('saveTemplate', args);
+      const templates = await call<{ rows: { id: string }[] }>('listTemplates', { page: 1, pageSize: 100 });
+      assert.ok(templates.rows.some((template) => template.id === 'bench'));
+      const disabled = await call<{ enabled: boolean; version: number }>('toggleTemplate', {
+        id: 'bench', expectedVersion: savedTemplate.version, enabled: false,
+      });
+      assert.equal(disabled.enabled, false);
+      const enabledTemplates = await call<{ rows: { id: string }[] }>('listTemplates', { page: 1, pageSize: 100 });
+      assert.ok(!enabledTemplates.rows.some((template) => template.id === 'bench'));
+      const allTemplates = await call<{ rows: { id: string; enabled: boolean }[] }>('listTemplates', {
+        page: 1, pageSize: 100, includeDisabled: true,
+      });
+      assert.equal(allTemplates.rows.find((template) => template.id === 'bench')?.enabled, false);
+      const enabled = await call<{ enabled: boolean }>('toggleTemplate', {
+        id: 'bench', expectedVersion: disabled.version, enabled: true,
+      });
+      assert.equal(enabled.enabled, true);
       async function edited(
         templateId: string,
         sampleIds: string[] | undefined,
@@ -199,6 +215,8 @@ test(
       const result = await call('previewImport', { templateId: 'bench', contentBase64: tampered });
       assert.equal(result.failed, 1);
       assert.ok(result.rows[0].errors.includes('READONLY_COLUMN_TAMPERED'));
+      const jobs = await call<{ rows: { jobId: string; status: string }[] }>('listJobs', { page: 1, pageSize: 100 });
+      assert.equal(jobs.rows.find((job) => job.jobId === result.jobId)?.status, 'previewed');
       await assert.rejects(call('commitImport', { jobId: result.jobId, commitMode: 'atomic' }), {
         code: 'INVALID_ROWS',
       });
