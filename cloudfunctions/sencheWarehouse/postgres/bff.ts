@@ -1,3 +1,5 @@
+import { AppError } from './actions/app-error.ts';
+import { defineAction } from './actions/define-action.ts';
 import { createHash } from 'node:crypto';
 import type { TransactionContext } from './database.ts';
 import type { createGateway, GatewayAccess } from './gateway.ts';
@@ -35,10 +37,7 @@ const obj = (v: unknown) =>
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const digest = (v: string) => createHash('sha256').update(v).digest('hex');
 function denied(code = 'FORBIDDEN', status = 403): never {
-  throw Object.assign(new Error(status === 401 ? '登录已失效，请重新登录' : '没有此操作权限'), {
-    code,
-    status,
-  });
+  throw new AppError(code, status === 401 ? '登录已失效，请重新登录' : '没有此操作权限', status);
 }
 const permissions: Record<string, string> = Object.create(null);
 function register(code: string, names: string) {
@@ -170,18 +169,22 @@ export async function handleBusinessRequest<T>(
         actor: { userId: principal.userId, clientScope: credentials.client },
       };
     };
+    const policy = {
+      tx: gateway.system,
+      auth: async (tx: TransactionContext) => (await actorFor(tx)).actor,
+    };
+    const input = args[0] ?? {};
     if (action.startsWith('excel.')) {
       const { dispatchExcel } = await import('./excel-service.ts');
-      return await gateway.system(async (tx) => {
-        const { actor } = await actorFor(tx);
+      return await defineAction(policy, async (tx, actor, payload) => {
         const files = credentials.excelFiles ?? {
           workspaceId: '',
           secret: '',
           upload: async () => denied('EXCEL_SETUP', 409),
           url: async () => denied('EXCEL_SETUP', 409),
         };
-        return { ok: true, data: await dispatchExcel(tx, actor, action, args[0] ?? {}, files) };
-      });
+        return { ok: true, data: await dispatchExcel(tx, actor, action, payload, files) };
+      })(input);
     }
     const definition =
       action.startsWith('form.') ||
@@ -200,9 +203,7 @@ export async function handleBusinessRequest<T>(
     ].includes(action);
     const oldQr = action === 'resolveCode' && /^SENCHE:SQ1:/.test(text(args[0]));
     if (definition || runtime || oldQr || action === 'qrcode.resolve' || action.startsWith('stats.')) {
-      return await gateway.system(async (tx) => {
-        const { actor } = await actorFor(tx),
-          input = args[0] ?? {};
+      return await defineAction(policy, async (tx, actor, input) => {
         const data = definition
           ? await dispatchFlowDefinition(tx, actor, action, input)
           : runtime
@@ -214,7 +215,7 @@ export async function handleBusinessRequest<T>(
                 oldQr ? { code: args[0], mode: 'normal' } : input,
               );
         return { ok: true, data };
-      });
+      })(input);
     }
     if (
       action.startsWith('rbac.') ||
@@ -223,10 +224,8 @@ export async function handleBusinessRequest<T>(
         action,
       )
     ) {
-      return await gateway.system(async (tx) => {
-        const { actor } = await actorFor(tx);
+      return await defineAction(policy, async (tx, actor, input) => {
         let name = action;
-        let input: unknown = args[0] ?? {};
         if (action === 'listPhoneAllowlist') {
           name = 'allowlist.list';
           input = {};
@@ -280,7 +279,7 @@ export async function handleBusinessRequest<T>(
           };
         }
         return { ok: true, data: value };
-      });
+      })(input);
     }
     const authorize = async (tx: TransactionContext, lock: boolean): Promise<GatewayAccess> => {
       const { principal, actor } = await actorFor(tx);
