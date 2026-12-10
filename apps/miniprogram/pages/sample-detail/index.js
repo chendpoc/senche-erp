@@ -5,7 +5,7 @@ const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const onsiteSlotKey = (scope, sampleId) => 'senche.onsite.v1:' + scope + ':' + sampleId;
-const { prompt, choose, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
+const { prompt, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
   data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'progress', label: '流程进度' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }],
     onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
@@ -72,7 +72,7 @@ Page(guardPage({
       if (!sample.receipt) timeline.push(sample.settled
         ? { title: '核收已结清', text: `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件`, time: '' }
         : { title: '运输中', text: `仍待管理员核收 ${sample.remainingQuantity} 件`, time: '' });
-      timeline.push({ title: '已寄出', text: '已在仓库确认寄出', time: sample.shippedAt });
+      timeline.push({ title: '寄样信息已登记', text: '快递与样品资料已登记', time: sample.createdAt });
     }
     const submissionTitle = sample.onsiteProgress ? '现场提报' : (sample.deliveryMode === 'onsite' ? '现场提报 · 未入库' : '待寄出');
     timeline.push({ title: submissionTitle, text: sample.deliveryMode === 'onsite' ? `${sample.submitterName || ''}已登记本批样品` : (sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息'), time: sample.createdAt });
@@ -363,10 +363,6 @@ Page(guardPage({
   },
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
-  ship() {
-    if (this.data.sample?.canShip && !this.data.sample.deleted && this.data.sample.status === 'pending' && !this.data.busy && !this.data.retryWrite)
-      this.setData({ actionDialog: 'ship' });
-  },
   dismissAction(event) {
     if (this.data.busy || event?.detail?.visible === true) return;
     const returnToReceipt = this.receiptException && this.data.actionDialog === 'exception';
@@ -376,20 +372,11 @@ Page(guardPage({
   confirmAction() {
     const action = this.data.actionDialog;
     const sample = this.data.sample;
-    if (!sample || sample.deleted || !(action === 'ship' ? sample.canShip : action === 'archive' && sample.canEdit)) return;
-    if (action === 'ship' && this.data.sample.status !== 'pending') return;
+    if (!sample || sample.deleted || action !== 'archive' || !sample.canEdit) return;
     return this.withWrite(async () => {
       this.setData({ actionDialog: '' });
-      if (action === 'archive') {
-        await api.deleteSample(this.id);
-        if (!this.unloaded) backToList();
-        return;
-      }
-      await api.shipSample(this.id);
-      if (this.unloaded) return;
-      await this.refresh();
-      if (!this.unloaded && this.data.tabs?.some(tab => tab.value === 'logistics')) this.setData({ tab: 'logistics' });
-      toast('已记录寄出');
+      await api.deleteSample(this.id);
+      if (!this.unloaded) backToList();
     });
   },
   addSampleNote() {
@@ -403,7 +390,6 @@ Page(guardPage({
     if (this.data.sample?.canEdit && !this.data.sample.deleted && !this.data.busy && !this.data.retryWrite)
       this.setData({ actionDialog: 'archive' });
   },
-  toggleUnit(e) { const id = e.currentTarget.dataset.id; this.setData({units:this.data.units.map((u) => ({...u,selected:u.id === id ? !u.selected : u.selected}))}); },
   async withWrite(action, retry = false) {
     if (this.unloaded || this.data.flowBusy || this.data.onsiteBusy || (this.data.retryWrite && !retry)) return;
     await withSubmitLock(this, action, {}, () => !this.unloaded);
@@ -473,17 +459,6 @@ Page(guardPage({
     }
   },
   retryDetailOperation() { return this.withWrite(() => this.replayDetailOperation(), true); },
-  dispose() { return this.withWrite(() => this.performDispose()); },
-  async performDispose() {
-    const ids = this.data.units.filter((u) => u.selected && u.status === 'stored').map((u) => u.id);
-    if (!ids.length) { toast('请先选择在库单件'); return; }
-    const action = await choose('处置 ' + ids.length + ' 件实物',[{label:'消耗',id:'consumed'},{label:'退样',id:'returned'},{label:'报废',id:'scrapped'}]); if (!action) return;
-    const reason = await prompt('填写处置原因'); if (!reason) return;
-    let destination = '';
-    if (action.id === 'returned') { destination = await prompt('退样去向 / 收件人及运单说明'); if (!destination) return; }
-    if (!await confirm('确认处置单件', '本次选择 ' + ids.length + ' 件，确认后减少在库数量。')) return;
-    await this.sendDetailOperation('disposeUnits', [this.id, ids, action.id, reason, destination], '实物处置已记录');
-  },
   async exceptionOpen() {
     const { sample, user, busy, retryWrite } = this.data;
     if (!sample || busy || retryWrite || (!sample.canEdit && user.role !== 'admin')) return;
@@ -532,42 +507,6 @@ Page(guardPage({
       shortClose = true;
     }
     await this.sendDetailOperation('resolveException', [ex.id, { resolution, shortClose }], '异常已结案');
-  },
-  receiveLateArrival() {
-    return this.withWrite(async () => {
-      const evidenceRef = await prompt('本批到货凭据', '填写拆包或交接记录编号');
-      if (!evidenceRef) return;
-      const quantity = await prompt('本次实际到货件数');
-      if (!quantity) return;
-      const source = await choose('到货来源', [{ label: '原运单迟到', id: 'original' }, { label: '新运单补寄', id: 'new' }]);
-      if (!source) return;
-      const fields = { evidenceRef, quantity: Number(quantity) };
-      if (source.id === 'new') {
-        fields.carrier = await prompt('新运单快递公司');
-        if (!fields.carrier) return;
-        fields.trackingNo = await prompt('新运单号');
-        if (!fields.trackingNo) return;
-      }
-      if (!await confirm('登记后补到货', evidenceRef + ' · 实到 ' + quantity + ' 件')) return;
-      await this.sendDetailOperation('receiveLateArrival', [this.id, fields], '后补到货已登记');
-    });
-  },
-  shelveLateUnit(e) {
-    const { id } = e.currentTarget.dataset;
-    return this.withWrite(async () => {
-      const shelf = await choose('选择上架库位', this.data.shelves.map(item => ({ label: item.name, id: item.id })));
-      if (shelf) await this.sendDetailOperation('shelveLateUnit', [this.id, id, shelf.id], '单件已上架');
-    });
-  },
-  correctLateUnit(e) {
-    const { id } = e.currentTarget.dataset;
-    const unit = this.data.units.find(item => item.id === id);
-    if (!unit) return;
-    return this.withWrite(async () => {
-      const reason = await prompt('填写误录冲销原因');
-      if (!reason || !await confirm('冲销误录单件', unit.code + ' 冲销后保留原单件编号与批次记录。')) return;
-      await this.sendDetailOperation('correctLateUnit', [this.id, id, unit.status, reason], '误录已冲销');
-    });
   },
   copyCode() { wx.setClipboardData({ data: this.data.sample.code }); },
   copyTracking() { wx.setClipboardData({ data: this.data.sample.trackingNo }); },

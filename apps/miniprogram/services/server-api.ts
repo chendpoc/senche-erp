@@ -113,10 +113,24 @@ async function uploadAttachment({ mime, bytes, base64 }) {
   return grant.object_key;
 }
 async function download(path, fileName) {
-  const response = await wx.downloadFile({
-    url: origin() + '/api/' + path,
-    header: { Authorization: 'Bearer ' + session?.access_token },
-  });
+  if (!session) await startSession();
+  if (session?.expiresAt <= Date.now()) await startSession();
+  const fetchFile = async () => {
+    try {
+      return await wx.downloadFile({
+        url: origin() + '/api/' + path,
+        header: { Authorization: 'Bearer ' + session?.access_token },
+      });
+    } catch {
+      throw failure('无法连接统一服务，请检查网络后重试', 'UNAVAILABLE');
+    }
+  };
+  let response = await fetchFile();
+  if (response.statusCode === 401) {
+    await startSession();
+    response = await fetchFile();
+  }
+  if (response.statusCode === 401) openGate(errorCode.sessionRevoked);
   if (response.statusCode !== 200) throw failure('文件下载失败', 'UNAVAILABLE', response.statusCode);
   if (!response.tempFilePath) throw failure('文件下载失败', 'UNAVAILABLE');
   return { path: response.tempFilePath, fileName };

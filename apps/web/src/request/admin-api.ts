@@ -35,9 +35,12 @@ export async function request<T>(
     body?: unknown;
     params?: Record<string, unknown>;
     retry?: boolean;
+    idempotencyKey?: string;
   } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
+  const idempotencyKey =
+    method !== 'GET' ? (options.idempotencyKey ?? crypto.randomUUID()) : undefined;
   const response = await fetch('/api/' + path + query(options.params ?? {}), {
     method,
     credentials: 'same-origin',
@@ -46,7 +49,7 @@ export async function request<T>(
       Accept: 'application/json',
       Origin: window.location.origin,
       ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(method !== 'GET' ? { [httpHeader.idempotencyKey]: crypto.randomUUID() } : {}),
+      ...(idempotencyKey ? { [httpHeader.idempotencyKey]: idempotencyKey } : {}),
     },
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   });
@@ -54,7 +57,7 @@ export async function request<T>(
   if (response.status === 401 && options.retry !== false) {
     try {
       await request('auth/refresh', { method: 'POST', body: {}, retry: false });
-      return request<T>(path, { ...options, retry: false });
+      return request<T>(path, { ...options, idempotencyKey, retry: false });
     } catch {
       unauthorized?.();
     }
@@ -66,11 +69,21 @@ export async function request<T>(
   return result.data;
 }
 export async function download(path: string, params: Record<string, unknown>, fallback: string) {
-  const response = await fetch('/api/' + path + query(params), {
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { Origin: window.location.origin },
-  });
+  const fetchFile = () =>
+    fetch('/api/' + path + query(params), {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { Origin: window.location.origin },
+    });
+  let response = await fetchFile();
+  if (response.status === 401) {
+    try {
+      await request('auth/refresh', { method: 'POST', body: {}, retry: false });
+      response = await fetchFile();
+    } catch {
+      unauthorized?.();
+    }
+  }
   if (!response.ok) {
     const result = (await response.json()) as Envelope<unknown>;
     if (response.status === 401) unauthorized?.();

@@ -10,7 +10,9 @@ const role = (roles, current) => roles.includes('super_admin') || roles.includes
   ? 'admin' : roles.includes('internal_buyer') ? 'internalBuyer' : 'buyer';
 function currentUser() {
   const user = server.currentUser() || { id: '', name: '' };
-  return { ...user, role: role(server.roleIds(), user), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx) };
+  const roles = server.roleIds();
+  return { ...user, role: role(roles, user), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
+    sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
   const material = row.material || {};
@@ -20,7 +22,7 @@ function mapSample(row) {
     id: row.id, code: row.productCode || row.code, productCode: row.productCode, qrCode: row.qrCode,
     name: row.name, status: row.status, deliveryMode: row.deliveryMode, categoryId: row.categoryId,
     category: category ? [category.name] : [], typeId: row.categoryId, typeCode: category?.codePrefix || category?.code || '',
-    submitterId: row.submitterId || '', ownerId: row.ownerId || '', submitterName: row.submitterId || '', ownerName: row.ownerId || '',
+    submitterId: row.submitterId || '', ownerId: row.ownerId || '', submitterName: row.submitterName || row.submitterId || '', ownerName: row.ownerName || row.ownerId || '',
     supplierId: row.supplierId, supplier: row.supplier || snapshot?.suppliers?.find(item => item.id === row.supplierId)?.name || '',
     quantity: material.quantity ?? 0, cost: material.referencePrice, spec: material.parameters || '',
     description: material.notes || '', sellingPoints: material.parameters || '', factoryEndorsement: material.factoryEndorsement || '',
@@ -29,12 +31,34 @@ function mapSample(row) {
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
     canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
+    canLocation: server.hasPerm(permissionCode.sampleLocationUpdate),
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
     canVerify: server.hasPerm(permissionCode.sampleVerify) && ['stored', 'sealed'].includes(row.status),
     deleted: Boolean(row.archivedAt), archived: Boolean(row.archivedAt),
     remainingQuantity: row.status === 'stored' || row.status === 'sealed' ? 0 : (material.quantity ?? 0),
     stockQuantity: row.status === 'stored' ? (material.quantity ?? 0) : 0,
     logisticsVisible: false, shortCloseSnapshot: false, units: [], receipts: [], exceptions: [],
+  };
+}
+async function receiptRows(sampleId) {
+  const result = await server.call('inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=200');
+  return result.rows.map(row => ({
+    ...row, shelfId: row.original_shelf_id || '',
+    shelfName: snapshot?.shelves?.find(shelf => shelf.id === row.original_shelf_id)?.name || '',
+    receivedAt: row.confirmed_at || row.received_at,
+    receiver: row.confirmed_by || row.received_by || '',
+  }));
+}
+function withReceiptSummary(sample, receipts) {
+  const confirmed = receipts.filter(row => row.state === 'confirmed')
+    .sort((a, b) => String(a.receivedAt).localeCompare(String(b.receivedAt)));
+  const receivedQuantity = confirmed.reduce((total, row) => total + Number(row.quantity || 0), 0);
+  const latest = confirmed.at(-1);
+  return {
+    ...sample, receipts, receivedQuantity,
+    remainingQuantity: Math.max(0, Number(sample.quantity || 0) - receivedQuantity),
+    stockQuantity: receivedQuantity,
+    receipt: latest ? { ...latest, quantity: latest.quantity } : undefined,
   };
 }
 async function getSnapshot() {
@@ -45,6 +69,7 @@ async function getSnapshot() {
     server.call('master/shelves/lookup'),
   ]);
   const user = currentUser();
+  if (!server.hasPerm(permissionCode.sampleRecordCreate)) clearPrivateSlots(user.id);
   const base = { categories: categories.rows, suppliers: suppliers.rows };
   const shelfRows = shelves.rows.map(shelf => ({ ...shelf, count: 0, stockQuantity: 0 }));
   snapshot = { ...base, shelves: shelfRows };
@@ -64,7 +89,7 @@ async function getSnapshot() {
   }
   const state = {
     user, permissions: server.permissions(), samples, archivedSamples,
-    shelves: shelfRows, suppliers: suppliers.rows, types: categories.rows.map(category => ({
+    shelves: shelfRows, categories: categories.rows, suppliers: suppliers.rows, types: categories.rows.map(category => ({
       ...category, spec: '', selectable: true, archived: false, visibility: 'public', ownerId: user.id,
     })),
     categoryNodes: categories.rows.map(category => ({ ...category, label: category.name, path: [category.name] })),
@@ -83,8 +108,10 @@ async function getSnapshot() {
   return state;
 }
 async function getSample(sampleId) {
-  const row = await server.call('samples/' + encodeURIComponent(sampleId));
-  const sample = mapSample(row);
+  const [row, receipts] = await Promise.all([
+    server.call('samples/' + encodeURIComponent(sampleId)), receiptRows(sampleId),
+  ]);
+  const sample = withReceiptSummary(mapSample(row), receipts);
   const user = currentUser();
   let logs = [];
   if (server.hasPerm(permissionCode.auditLogView)) {
@@ -92,7 +119,7 @@ async function getSample(sampleId) {
     logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action,
       time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
-  return { ...sample, sample, user, logs, shelves: snapshot?.shelves || [], units: [], exceptions: [], receipts: [] };
+  return { ...sample, sample, user, logs, shelves: snapshot?.shelves || [], units: [], exceptions: [], receipts };
 }
 function createBody(fields) {
   const supplier = snapshot?.suppliers?.find(row => row.id === fields.supplierId || row.name === fields.supplier);
@@ -113,10 +140,14 @@ async function saveSample(fields, sampleId, requestId) {
   const body = createBody(fields);
   const data = sampleId
     ? await server.call('samples/' + encodeURIComponent(sampleId), { method: 'PATCH', key: requestId, body: {
-      version: fields.version, name: fields.name, shelfId: fields.shelfId || undefined,
-      ...(fields.status && ['stored', 'sealed'].includes(fields.status) ? { status: fields.status } : {}),
-      tags: fields.tags || [], parameters: fields.spec || '', notes: fields.notes || fields.description || '',
-      ...(fields.verified === true ? { verified: true } : {}),
+      version: fields.version, name: body.name, supplierId: body.supplierId, categoryId: body.categoryId,
+      ...(body.carrier ? { carrier: body.carrier, trackingNumber: body.trackingNumber } : {}),
+      ...body.material,
+      ...(server.hasPerm(permissionCode.sampleLocationUpdate) ? {
+        shelfId: fields.shelfId || undefined,
+        ...(fields.status && ['stored', 'sealed'].includes(fields.status) ? { status: fields.status } : {}),
+      } : {}),
+      tags: fields.tags || [], ...(fields.verified === true ? { verified: true } : {}),
     } })
     : await server.call('samples', { method: 'POST', key: requestId, body });
   return { id: data.id, status: 'committed', canOpen: true, scope: snapshot?.workspace, createProtocol: 2 };
@@ -124,17 +155,19 @@ async function saveSample(fields, sampleId, requestId) {
 async function registerReceipts(rows, commandId) {
   const result = [];
   for (const row of rows) {
-    const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + '/' + row.id,
+    const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + ':' + row.id,
       body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending' } });
-    result.push({ id: row.id, receiptBatchId: receipt.id, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity });
+    result.push({ id: row.id, receiptBatchId: receipt.id, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
+      manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn });
   }
   return result;
 }
 async function confirmReceipts(rows, commandId) {
   const result = [];
   for (const row of rows) {
-    await server.call('inbound/confirm', { method: 'POST', key: commandId + '/' + row.id + '/confirm',
-      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId } });
+    await server.call('inbound/confirm', { method: 'POST', key: commandId + ':' + row.id + ':confirm',
+      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId,
+        manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn } });
     result.push({ id: row.id, remainingQuantity: 0, stockQuantity: row.quantity });
   }
   return result;
@@ -185,25 +218,72 @@ async function uploadImages(paths, uploaded, beforeSend, getCanvas) {
   }
   return files;
 }
+function draftKey(expected) {
+  return 'senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || '');
+}
+function withoutSensitive(form) {
+  if (!form) return form;
+  const safe = { ...form };
+  delete safe.cost; delete safe.contact; delete safe.sheet; delete safe.sheetChange;
+  safe.sensitiveVisible = false;
+  return safe;
+}
+function clearPrivateSlots(userId) {
+  if (!userId) return;
+  try {
+    const keys = wx.getStorageInfoSync().keys;
+    for (const key of keys) {
+      if (key.startsWith('senche.draft.' + userId + '.') || key.startsWith('senche.pending.') && key.includes('.' + userId + '.'))
+        wx.removeStorageSync(key);
+    }
+  } catch { /* Storage cleanup is retried on the next authorized snapshot. */ }
+}
+function draftAccess(expected) {
+  const current = currentUser();
+  if (expected?.user?.id !== current.id || !server.hasPerm(permissionCode.sampleRecordCreate)) {
+    if (expected?.user?.id) clearPrivateSlots(expected.user.id);
+    return false;
+  }
+  return true;
+}
 function pendingKey(scope) {
   return 'senche.pending.' + [scope.appId || config.appId, scope.id, scope.memberId, scope.accountId].join('.');
 }
 function pendingEntry(scope) {
-  try { return wx.getStorageSync(pendingKey(scope)) || null; } catch { return null; }
+  if (!scope || scope.memberId !== currentUser().id || !server.hasPerm(permissionCode.sampleRecordCreate)) return null;
+  try {
+    const entry = wx.getStorageSync(pendingKey(scope)) || null;
+    if (!entry || currentUser().sensitiveView) return entry;
+    return { ...entry, fields: withoutSensitive(entry.fields),
+      sensitiveHidden: Boolean(entry.fields?.cost || entry.fields?.contact || entry.fields?.sheet || entry.fields?.sheetChange) };
+  } catch { return null; }
+}
+async function operationResult(requestId) {
+  return server.call('operations/' + encodeURIComponent(requestId));
 }
 const api = {
   ...server, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
   loginPhone: code => server.bindSession(code),
-  receiptResult: async () => ({ status: 'absent' }),
+  receiptResult: async (commandId, rows = []) => {
+    if (!rows.length) return { status: 'absent' };
+    const registered = await Promise.all(rows.map(row => operationResult(commandId + ':' + row.id)));
+    const found = registered.filter(row => row.status === 'found');
+    if (!found.length) return { status: 'absent' };
+    if (found.length !== rows.length) return { status: 'inconsistent' };
+    const batches = registered.map((reply, index) => ({
+      id: rows[index].id, receiptBatchId: reply.result.id, version: reply.result.version,
+      shelfId: rows[index].shelfId, quantity: reply.result.quantity,
+      manufacturedOn: rows[index].manufacturedOn, expiresOn: rows[index].expiresOn,
+    }));
+    const confirmed = await Promise.all(rows.map(row => operationResult(commandId + ':' + row.id + ':confirm')));
+    if (confirmed.every(row => row.status === 'found')) return { status: 'found', phase: 'done',
+      result: batches.map(row => ({ ...row, remainingQuantity: 0, stockQuantity: row.quantity })) };
+    return { status: 'found', phase: 'registered', result: batches };
+  },
   deleteSample: async sampleId => {
     const current = await getSample(sampleId);
     return server.call('samples/' + sampleId + '/archive', { method: 'POST', body: { version: current.version } });
   },
-  shipSample: unsupported,
-  disposeUnits: unsupported,
-  receiveLateArrival: unsupported,
-  shelveLateUnit: unsupported,
-  correctLateUnit: unsupported,
   addExceptionNote: unsupported,
   getSampleSheet: unsupported,
   queryTracking: unsupported,
@@ -263,12 +343,21 @@ const api = {
   logScan: async () => ({}),
   recordCameraScan: async () => ({}),
   getDraft: async expected => {
-    try { return wx.getStorageSync('senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || '')) || null; }
-    catch { return null; }
+    if (!draftAccess(expected)) return null;
+    try {
+      const form = wx.getStorageSync(draftKey(expected)) || null;
+      return currentUser().sensitiveView ? form : withoutSensitive(form);
+    } catch { return null; }
   },
-  saveDraft: async (form, expected) => { wx.setStorageSync('senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || ''), form); },
-  cacheBatchDraft: async (form, expected) => { wx.setStorageSync('senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || ''), form); },
-  clearDraft: async expected => { wx.removeStorageSync('senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || '')); },
+  saveDraft: async (form, expected) => {
+    if (!draftAccess(expected)) throw Object.assign(new Error('当前账号不能保存样品草稿'), { code: 'DRAFT_STORAGE' });
+    wx.setStorageSync(draftKey(expected), currentUser().sensitiveView ? form : withoutSensitive(form));
+  },
+  cacheBatchDraft: async (form, expected) => {
+    if (!draftAccess(expected)) throw Object.assign(new Error('当前账号不能保存样品草稿'), { code: 'DRAFT_STORAGE' });
+    wx.setStorageSync(draftKey(expected), currentUser().sensitiveView ? form : withoutSensitive(form));
+  },
+  clearDraft: async expected => { wx.removeStorageSync(draftKey(expected)); },
   readPendingMarker: () => {
     const keys = wx.getStorageInfoSync().keys.filter(key => key.startsWith('senche.pending.'));
     return { exists: keys.length > 0, count: keys.length };
@@ -276,18 +365,29 @@ const api = {
   readPendingCreate: scope => pendingEntry(scope),
   savePendingCreate: entry => {
     const scope = entry.workspace;
-    const data = { ...entry, scope, verifiable: true };
+    if (scope.memberId !== currentUser().id || !server.hasPerm(permissionCode.sampleRecordCreate))
+      throw Object.assign(new Error('当前账号不能提交样品'), { code: 'FORBIDDEN' });
+    const sensitiveHidden = !currentUser().sensitiveView && Boolean(
+      entry.fields?.cost || entry.fields?.contact || entry.fields?.sheet || entry.fields?.sheetChange,
+    );
+    const data = { ...entry, scope, verifiable: true,
+      fields: sensitiveHidden ? withoutSensitive(entry.fields) : entry.fields, sensitiveHidden };
     wx.setStorageSync(pendingKey(scope), data);
     return data;
   },
   clearPendingCreate: (scope, requestId) => {
     if (!requestId || pendingEntry(scope)?.requestId === requestId) wx.removeStorageSync(pendingKey(scope));
   },
-  getCreateRequestResult: async (requestId, scope) => ({ status: 'pending', reason: '结果尚未确认', requestId,
-    scope, createProtocol: 2 }),
+  getCreateRequestResult: async (requestId, scope) => {
+    const reply = await operationResult(requestId);
+    if (reply.status === 'found' && reply.operation === 'samples.create' && reply.result?.id)
+      return { status: 'committed', id: reply.result.id, canOpen: reply.canOpen === true,
+        requestId, scope, createProtocol: 2 };
+    return { status: 'pending', reason: '结果尚未确认', requestId, scope, createProtocol: 2 };
+  },
   sealCreateRequest: async (requestId, scope) => {
-    wx.removeStorageSync(pendingKey(scope));
-    return { status: 'rejectedFinal', scope, createProtocol: 2 };
+    if (pendingEntry(scope)?.requestId === requestId) wx.removeStorageSync(pendingKey(scope));
+    return { status: 'cleared', requestId, scope, createProtocol: 2 };
   },
   reviewCreate: async (fields, requestId, options) => ({ status: 'pending', candidates: [], scope: options.scope, createProtocol: 2 }),
 };

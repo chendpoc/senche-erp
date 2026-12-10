@@ -96,7 +96,6 @@ const Shell = defineComponent({
             <template #icon><component :is="item.icon" /></template>{{ item.title }}
           </a-menu-item>
         </a-menu>
-        <a class="legacy-link" href="/mini/legacy.html">兼容旧版</a>
       </a-layout-sider>
       <a-layout>
         <a-layout-header class="admin-header">

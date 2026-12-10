@@ -26,7 +26,7 @@ export default defineComponent({
       carrier: '',
       trackingNumber: '',
       quantity: 1,
-      referencePrice: undefined as number | undefined,
+      referencePrice: undefined as number | null | undefined,
       parameters: '',
       notes: '',
       shelfId: undefined as string | undefined,
@@ -94,7 +94,7 @@ export default defineComponent({
                 : {}),
               material: {
                 quantity: form.quantity,
-                referencePrice: form.referencePrice,
+                referencePrice: form.referencePrice ?? undefined,
                 productImages: images.value,
                 parameters: form.parameters || undefined,
                 factoryEndorsement: form.factoryEndorsement || undefined,
@@ -110,8 +110,20 @@ export default defineComponent({
             body: {
               version: props.sample!.version,
               name: form.name,
-              shelfId: form.shelfId,
-              ...(form.status ? { status: form.status } : {}),
+              supplierId: form.supplierId,
+              categoryId: form.categoryId,
+              ...(form.deliveryMode === 'courier' && form.carrier && form.trackingNumber
+                ? { carrier: form.carrier, trackingNumber: form.trackingNumber }
+                : {}),
+              quantity: form.quantity,
+              referencePrice: form.referencePrice,
+              productImages: images.value,
+              factoryEndorsement: form.factoryEndorsement,
+              qualifications: qualifications.value,
+              capacity: form.capacity,
+              ...(session.can(permissionCode.sampleLocationUpdate)
+                ? { shelfId: form.shelfId, ...(form.status ? { status: form.status } : {}) }
+                : {}),
               tags: form.tags
                 .split(/[，,]/)
                 .map((tag) => tag.trim())
@@ -141,6 +153,7 @@ export default defineComponent({
       upload,
       save,
       canVerify: computed(() => session.can(permissionCode.sampleVerify)),
+      canLocation: computed(() => session.can(permissionCode.sampleLocationUpdate)),
     };
   },
   template: `
@@ -150,25 +163,23 @@ export default defineComponent({
         <div class="form-grid">
           <a-form-item label="产品名称" required><a-input v-model:value="form.name" :maxlength="200" required /></a-form-item>
           <a-form-item v-if="creating" label="提报方式"><a-radio-group v-model:value="form.deliveryMode"><a-radio-button value="courier">快递寄样</a-radio-button><a-radio-button value="onsite">现场提报</a-radio-button></a-radio-group></a-form-item>
-          <a-form-item v-if="creating" label="关联供应商" required><a-select v-model:value="form.supplierId" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择供应商" /></a-form-item>
-          <a-form-item v-if="creating" label="品类" required><a-select v-model:value="form.categoryId" :options="categories.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择品类" /></a-form-item>
-          <template v-if="creating && form.deliveryMode === 'courier'">
+          <a-form-item label="关联供应商" required><a-select v-model:value="form.supplierId" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择供应商" /></a-form-item>
+          <a-form-item label="品类" required><a-select v-model:value="form.categoryId" :options="categories.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择品类" /></a-form-item>
+          <template v-if="form.deliveryMode === 'courier'">
             <a-form-item label="快递公司"><a-input v-model:value="form.carrier" /></a-form-item>
             <a-form-item label="快递单号"><a-input v-model:value="form.trackingNumber" /></a-form-item>
           </template>
-          <a-form-item v-if="creating" label="样品数量" required><a-input-number v-model:value="form.quantity" :min="1" :max="100000" /></a-form-item>
-          <a-form-item v-if="creating" label="参考价格"><a-input-number v-model:value="form.referencePrice" :min="0" /></a-form-item>
-          <a-form-item v-if="!creating" label="货位"><a-select v-model:value="form.shelfId" allow-clear :options="shelves.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
-          <a-form-item v-if="!creating" label="状态"><a-select v-model:value="form.status" allow-clear :options="[{ value: 'stored', label: '已入库' }, { value: 'sealed', label: '已封存' }]" placeholder="不改变当前状态" /></a-form-item>
+          <a-form-item label="样品数量" required><a-input-number v-model:value="form.quantity" :min="1" :max="100000" /></a-form-item>
+          <a-form-item label="参考价格"><a-input-number v-model:value="form.referencePrice" :min="0" /></a-form-item>
+          <a-form-item v-if="!creating && canLocation" label="货位"><a-select v-model:value="form.shelfId" allow-clear :options="shelves.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
+          <a-form-item v-if="!creating && canLocation" label="状态"><a-select v-model:value="form.status" allow-clear :options="[{ value: 'stored', label: '已入库' }, { value: 'sealed', label: '已封存' }]" placeholder="不改变当前状态" /></a-form-item>
           <a-form-item v-if="!creating" label="标签"><a-input v-model:value="form.tags" placeholder="多个标签用逗号分隔，最多 20 个" /></a-form-item>
           <a-form-item label="产品参数"><a-textarea v-model:value="form.parameters" :rows="3" :maxlength="4000" /></a-form-item>
           <a-form-item label="补充说明"><a-textarea v-model:value="form.notes" :rows="3" :maxlength="4000" /></a-form-item>
-          <template v-if="creating">
-            <a-form-item label="工厂背书"><a-textarea v-model:value="form.factoryEndorsement" :rows="2" /></a-form-item>
-            <a-form-item label="产能"><a-input v-model:value="form.capacity" /></a-form-item>
-            <a-form-item label="产品图片"><input type="file" accept="image/jpeg,image/png,image/webp" multiple @change="upload($event, 'images')" /><span class="field-hint">{{ images.length }} 个已上传</span></a-form-item>
-            <a-form-item label="资质附件"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple @change="upload($event, 'qualifications')" /><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
-          </template>
+          <a-form-item label="工厂背书"><a-textarea v-model:value="form.factoryEndorsement" :rows="2" /></a-form-item>
+          <a-form-item label="产能"><a-input v-model:value="form.capacity" /></a-form-item>
+          <a-form-item label="产品图片"><input type="file" accept="image/jpeg,image/png,image/webp" multiple @change="upload($event, 'images')" /><span class="field-hint">{{ images.length }} 个已上传</span></a-form-item>
+          <a-form-item label="资质附件"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple @change="upload($event, 'qualifications')" /><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
           <a-form-item v-if="!creating && !sample?.verified && canVerify" label="人工核实"><a-checkbox v-model:checked="form.verified">保存时标记为“已核实”</a-checkbox></a-form-item>
         </div>
       </a-form>

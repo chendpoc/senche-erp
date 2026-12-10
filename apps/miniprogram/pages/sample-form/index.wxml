@@ -307,6 +307,27 @@
           maxlength="80"
         />
       </view>
+      <view class="field">
+        <text class="field-label">工厂背书</text>
+        <textarea
+          data-field="factoryEndorsement"
+          value="{{form.factoryEndorsement}}"
+          bindinput="input"
+          placeholder="供应商能力与履约说明"
+          maxlength="500"
+          auto-height
+        />
+      </view>
+      <view class="field">
+        <text class="field-label">产能</text>
+        <input
+          data-field="capacity"
+          value="{{form.capacity}}"
+          bindinput="input"
+          placeholder="例如：每日 100 件"
+          maxlength="200"
+        />
+      </view>
     </view>
     <view class="form-card">
       <view class="form-heading"><text>商品卖点</text></view>

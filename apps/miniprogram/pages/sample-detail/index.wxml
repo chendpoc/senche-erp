@@ -62,7 +62,7 @@
   </view>
   <block wx:else>
     <view
-      wx:if="{{!sample.canEdit && !sample.canShip}}"
+      wx:if="{{!sample.canEdit}}"
       class="readonly-note"
     >
       <text>正在查看 {{sample.ownerName}} 的样品档案</text>
@@ -377,57 +377,6 @@
           wx:key="id"
           class="field"
         >{{item.evidenceRef}} · 到货 {{item.quantity}} 件<view class="muted small">{{item.parcel.carrier}} {{item.parcel.trackingNo}} · {{item.receivedAt}}</view></view>
-        <t-button
-          wx:if="{{user.role === 'admin' && sample.shortCloseSnapshot}}"
-          bind:tap="receiveLateArrival"
-          disabled="{{busy || retryWrite}}"
-        >登记后补到货</t-button>
-      </view>
-      <view class="section-title">单件实物</view>
-      <view class="panel">
-        <view
-          wx:for="{{units}}"
-          wx:key="id"
-          class="menu-row"
-          data-id="{{item.id}}"
-          bindtap="toggleUnit"
-        >
-          <view class="grow">
-            <view>{{item.selected ? '✓ ' : ''}}{{item.code}}</view>
-            <view class="muted small">{{item.label}} · {{item.shelfName}}</view>
-          </view>
-          <view
-            wx:if="{{user.role === 'admin' && item.arrivalId}}"
-            class="row"
-          >
-            <t-button
-              wx:if="{{item.status === 'pendingShelf'}}"
-              size="small"
-              data-id="{{item.id}}"
-              bind:tap="shelveLateUnit"
-              disabled="{{busy || retryWrite}}"
-            >上架</t-button>
-            <t-button
-              wx:if="{{item.status === 'pendingShelf' || item.status === 'stored' || item.status === 'quarantined'}}"
-              size="small"
-              variant="outline"
-              data-id="{{item.id}}"
-              bind:tap="correctLateUnit"
-              disabled="{{busy || retryWrite}}"
-            >误录冲销</t-button>
-          </view>
-        </view>
-        <view
-          wx:if="{{!units.length}}"
-          class="muted"
-        >{{sample.onsiteProgress ? (sample.onsiteProgress.stockedQuantity ? '暂无可查看的单件' : '确认入库后生成单件编号') : '实际收货后生成单件编号'}}</view>
-        <t-button
-          wx:if="{{user.role === 'admin' && units.length}}"
-          id="dispose-units"
-          variant="outline"
-          bind:tap="dispose"
-          disabled="{{busy || retryWrite}}"
-        >处置选中单件</t-button>
       </view>
       <view class="section-title row between">
         <text>异常跟进</text>
@@ -778,7 +727,7 @@
       >返回档案</t-button>
     </view>
     <view
-      wx:elif="{{sample.canEdit || sample.canShip || sample.canReceive || (sample.canVerify && !sample.verified)}}"
+      wx:elif="{{sample.canEdit || sample.canReceive || (sample.canVerify && !sample.verified)}}"
       class="footer-actions"
     >
       <t-button
@@ -795,15 +744,6 @@
           loading="{{busy}}"
           bind:tap="verifySample"
         >标记为已核实</t-button>
-        <t-button
-          wx:elif="{{sample.canShip}}"
-          id="ship-sample"
-          theme="primary"
-          block
-          bind:tap="ship"
-          loading="{{busy}}"
-          disabled="{{busy || flowBusy || onsiteBusy}}"
-        >确认已寄出</t-button>
         <t-button
           wx:elif="{{sample.canReceive}}"
           theme="primary"

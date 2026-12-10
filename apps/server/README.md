@@ -28,7 +28,7 @@
 
 ## Stage 2 物料流程
 
-生产沿用上述共享 PostgreSQL 网关。所有写操作使用 X-Idempotency-Key。采购人员先提交样品，仓储人员登记收样批次，再单独确认入库。收样成功只产生批次。食品类确认入库须填写有效日期。产品库归档和批量转派保留原提报人。
+生产沿用上述共享 PostgreSQL 网关。所有写操作使用 X-Idempotency-Key。采购人员先提交样品，仓储人员登记收样批次，再单独确认入库。收样成功只产生批次。所有品类共用同一样品入库契约；生产日期和到期日期仅是可选的批次扩展字段，提供时必须成对且顺序有效。产品库归档和批量转派保留原提报人。
 
 附件使用 POST /api/attachments/sign，提交 mime 和 bytes（单文件最多 10 MiB）。服务生成专属 object_key 和 120 秒的 COS PUT 地址，客户端按响应中的 headers 上传后，将 object_key 填入提报的 productImages 或 qualifications。浏览器发送 Blob 时自动设置 Content-Length。配置 SENCHE_ATTACHMENT_BUCKET、SENCHE_ATTACHMENT_REGION 和运行角色临时凭据 TENCENTCLOUD_SECRETID、TENCENTCLOUD_SECRETKEY、TENCENTCLOUD_SESSIONTOKEN，授权目标桶 material 前缀写入。浏览器直传需要该桶允许后台 origin 的 PUT 与签名请求头。
 
@@ -37,7 +37,8 @@
 本阶段只提供样品资料、货位、状态、标签、人工核实、扫码、受保护台账和审计查询。借还、处置、冲销、自动对账和食品临期预警均不在当前范围内。
 
 - `PATCH /api/samples/:id`：统一更新资料、货位、封存状态、标签和核实信息，必须携带当前 version 与 `X-Idempotency-Key`。
-- `GET /api/qrcode/resolve`：按角色与数据范围解析样品或单件编码。
+- `GET /api/qrcode/resolve`：按角色与数据范围解析样品编码，并按权限返回编辑、收样、确认和核实动作。
+- `GET /api/operations/:key`：按当前操作人与原幂等键读取真实写入结果，供断网恢复核查。
 - `GET /api/excel/ledger`、`GET /api/excel/template`：下载台账和固定模板；`POST /api/excel/preview`、`POST /api/excel/commit` 完成两阶段导入。
 - `GET /api/audit`、`GET /api/audit/export`：查询和导出操作日志。
 
@@ -45,7 +46,7 @@ Excel 文件使用服务端配置的 COS 桶保存。`SENCHE_WAREHOUSE_SIGNING_K
 
 ## Stage 4 双端与发布
 
-Web 管理壳位于 `apps/web/src/admin/`，使用 Vue 3、Vue Router 和 Ant Design Vue。新入口为 `/mini/#/samples`，旧页面仅保留 `/mini/legacy.html` 作为兼容入口。小程序 `services/server-api.js` 统一访问 `/api/*`，`services/warehouse-api.js` 只负责页面契约映射；旧仓库云函数不再作为运行依赖。`authBridge` 仅负责微信可信身份断言。
+Web 管理壳位于 `apps/web/src/admin/`，使用 Vue 3、Vue Router 和 Ant Design Vue。入口为 `/mini/#/samples`，不再提供旧版管理壳入口。小程序 `services/server-api.ts` 统一访问 `/api/*`，`services/warehouse-api.js` 只负责页面契约映射；旧仓库云函数不再作为运行依赖。`authBridge` 仅负责微信可信身份断言。
 
 从仓库根目录执行：
 
@@ -65,7 +66,7 @@ docker build -f apps/server/Dockerfile -t senche-erp:v1 .
 2. **小程序准入**：通过 authGate 授权手机号登录，新建或编辑样品；Web 刷新后能看到同一条记录。后台撤权后，旧小程序会话下一次请求必须返回 `401 SESSION_REVOKED` 并回到 authGate。
 3. **样品编辑**：修改名称、货位、标签和备注，随后封存；详情、扫码和 XLSX 均显示新状态。重复提交同一幂等键不得产生重复变更，旧 version 必须返回冲突。
 4. **人工核实**：有确认入库批次后点击“已核实”，检查 `verifiedBy`、`verifiedAt` 和“已核实”标签；无入库批次时按钮不可用。
-5. **两步入库**：第一步只创建收样批次，第二步确认入库；食品类缺生产日期或到期日期必须被拦截。Web 与小程序操作后显示同一货位和状态。
+5. **两步入库**：第一步只创建收样批次，第二步确认入库；普通品类和食品品类均走同一流程。可选日期成对填写时校验顺序，不设置临期预警。Web 与小程序操作后显示同一货位和状态。
 6. **扫码隔离**：管理员扫码可查看并编辑；外部买手扫描他人样品必须返回无权限提示。
 7. **受保护台账**：导出 XLSX 并核对三经办人和盲审列；下载模板后修改只读列，预检必须返回 `READONLY_COLUMN_TAMPERED`。修正后先预检，再分别验证整批提交和跳过错误行提交。
 8. **审计**：按人员、动作、对象和时间查询样品更新与核实记录，导出 XLSX，确认变更字段与实际操作一致。

@@ -77,7 +77,7 @@ test('mini compatibility maps samples and separates receipt registration from co
     currentUser: () => ({ id: 'admin', name: '管理员' }),
     roleIds: () => ['super_admin'],
     permissions: () => ['sample:list:view', 'sample:record:update', 'sample:verify'],
-    hasPerm: () => false,
+    hasPerm: (code: string) => code === 'sample:location:update',
   });
   delete require.cache[require.resolve('../apps/miniprogram/services/warehouse-api.js')];
   const warehouse = require('../apps/miniprogram/services/warehouse-api.js');
@@ -87,12 +87,144 @@ test('mini compatibility maps samples and separates receipt registration from co
   assert.deepEqual(state.samples[0].units, []);
   await warehouse.saveSample({ ...state.samples[0], verified: true }, 'sample', 'request-1');
   const update = calls.find(row => row.path === 'samples/sample' && row.options.method === 'PATCH');
-  assert.deepEqual(update?.options.body, { version: 3, name: '样品', shelfId: 'shelf', status: 'sealed', tags: ['已核实'], parameters: '参数', notes: '', verified: true });
+  const updateBody = update?.options.body as Record<string, unknown>;
+  assert.equal(updateBody.version, 3);
+  assert.equal(updateBody.shelfId, 'shelf');
+  assert.equal(updateBody.status, 'sealed');
+  assert.equal(updateBody.supplierId, 'supplier');
+  assert.equal(updateBody.categoryId, 'cat');
+  assert.equal(updateBody.quantity, 2);
+  assert.deepEqual(updateBody.tags, ['已核实']);
+  assert.equal(updateBody.parameters, '参数');
+  assert.equal(updateBody.verified, true);
   const batches = await warehouse.registerReceipts([{ id: 'sample', quantity: 2, shelfId: 'shelf' }], 'receive-1');
   assert.equal(calls.some(row => row.path === 'inbound/confirm'), false);
   assert.equal(batches[0].receiptBatchId, 'receipt');
   await warehouse.confirmReceipts(batches, 'receive-1');
   assert.equal(calls.filter(row => row.path === 'inbound/confirm').length, 1);
-  assert.equal(calls.find(row => row.path === 'inbound/receipts')?.options.key, 'receive-1/sample');
-  assert.equal(calls.find(row => row.path === 'inbound/confirm')?.options.key, 'receive-1/sample/confirm');
+  assert.equal(calls.find(row => row.path === 'inbound/receipts')?.options.key, 'receive-1:sample');
+  assert.equal(calls.find(row => row.path === 'inbound/confirm')?.options.key, 'receive-1:sample:confirm');
+});
+
+
+test('mini downloads refresh an expired token and retry the same file', async () => {
+  loadConfig();
+  const downloads: { url: string; header: Record<string, string> }[] = [];
+  Object.assign(globalThis, { wx: {
+    cloud: { callFunction: async () => ({ result: { assertion: 'signed-proof' } }) },
+    request: async (input: { url: string }) => {
+      if (input.url.endsWith('/auth/wechat') || input.url.endsWith('/auth/refresh'))
+        return { statusCode: 200, data: JSON.stringify({ ok: true, data: sessionData() }) };
+      throw new Error('unexpected request ' + input.url);
+    },
+    downloadFile: async (input: { url: string; header: Record<string, string> }) => {
+      downloads.push(input);
+      if (downloads.length === 1) return { statusCode: 401 };
+      return { statusCode: 200, tempFilePath: '/tmp/ledger.xlsx' };
+    },
+    reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
+  } });
+  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
+  delete require.cache[path];
+  const server = require(path);
+  try {
+    await server.startSession();
+    const file = await server.download('excel/ledger', '样品台账.xlsx');
+    assert.equal(file.path, '/tmp/ledger.xlsx');
+    assert.equal(downloads.length, 2);
+    assert.equal(downloads[0].url, downloads[1].url);
+    assert.equal(downloads[1].header.Authorization, 'Bearer ' + 'a'.repeat(64));
+  } finally { Reflect.deleteProperty(globalThis, 'wx'); }
+});
+
+test('mini detail sums confirmed batches and recovers real operation results', async () => {
+  loadConfig();
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
+  delete require.cache[serverPath];
+  const server = require(serverPath);
+  const calls: string[] = [];
+  Object.assign(server, {
+    call: async (path: string) => {
+      calls.push(path);
+      if (path === 'samples/sample') return {
+        id: 'sample', code: 'S1', name: '通用样品', status: 'stored', categoryId: 'cat', version: 4,
+        ownerId: 'owner', ownerName: '负责人', submitterId: 'buyer', submitterName: '买手',
+        material: { quantity: 10 },
+      };
+      if (path.startsWith('inbound/receipts?sampleId=sample')) return { rows: [
+        { id: 'r1', state: 'confirmed', quantity: 2, original_shelf_id: 'a', confirmed_at: '2026-01-01', confirmed_by: 'operator' },
+        { id: 'r2', state: 'pending', quantity: 3 },
+        { id: 'r3', state: 'confirmed', quantity: 4, original_shelf_id: 'b', confirmed_at: '2026-01-02', confirmed_by: 'operator' },
+      ] };
+      if (path === 'operations/create-1') return {
+        status: 'found', operation: 'samples.create', canOpen: false, result: { id: 'sample', version: 1 },
+      };
+      if (path === 'operations/receive-1%3Asample') return {
+        status: 'found', operation: 'inbound.receipts', result: { id: 'r1', version: 1, quantity: 2 },
+      };
+      if (path === 'operations/receive-1%3Asample%3Aconfirm') return { status: 'absent' };
+      throw new Error('unexpected ' + path);
+    },
+    currentUser: () => ({ id: 'admin', name: '管理员' }),
+    roleIds: () => ['super_admin'], permissions: () => [], hasPerm: () => false,
+  });
+  delete require.cache[require.resolve('../apps/miniprogram/services/warehouse-api.js')];
+  const warehouse = require('../apps/miniprogram/services/warehouse-api.js');
+  const scope = { id: 'workspace', memberId: 'admin', accountId: 'admin' };
+  try {
+    const detail = await warehouse.getSample('sample');
+    assert.equal(detail.sample.receivedQuantity, 6);
+    assert.equal(detail.sample.remainingQuantity, 4);
+    assert.equal(detail.sample.stockQuantity, 6);
+    assert.equal(detail.sample.receipts.length, 3);
+    assert.equal(detail.sample.ownerName, '负责人');
+    assert.equal(detail.sample.submitterName, '买手');
+    assert.deepEqual(detail.sample.units, []);
+    const created = await warehouse.getCreateRequestResult('create-1', scope);
+    assert.equal(created.status, 'committed');
+    assert.equal(created.id, 'sample');
+    assert.equal(created.canOpen, false);
+    const receipt = await warehouse.receiptResult('receive-1', [{ id: 'sample', quantity: 2, shelfId: 'a' }]);
+    assert.equal(receipt.status, 'found');
+    assert.equal(receipt.phase, 'registered');
+    assert.equal(receipt.result[0].receiptBatchId, 'r1');
+    assert.ok(calls.includes('operations/receive-1%3Asample%3Aconfirm'));
+  } finally { Reflect.deleteProperty(globalThis, 'wx'); }
+});
+
+
+test('mini drafts hide sensitive fields and clear local slots after create permission is revoked', async () => {
+  loadConfig();
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
+  delete require.cache[serverPath];
+  const server = require(serverPath);
+  let canCreate = true;
+  Object.assign(server, {
+    currentUser: () => ({ id: 'admin', name: '管理员' }),
+    roleIds: () => ['warehouse_operator'],
+    permissions: () => [],
+    hasPerm: (code: string) => code === 'sample:record:create' && canCreate,
+  });
+  delete require.cache[require.resolve('../apps/miniprogram/services/warehouse-api.js')];
+  const warehouse = require('../apps/miniprogram/services/warehouse-api.js');
+  const values = new Map<string, unknown>();
+  Object.assign(globalThis, { wx: {
+    setStorageSync: (key: string, value: unknown) => { values.set(key, value); },
+    getStorageSync: (key: string) => values.get(key),
+    removeStorageSync: (key: string) => { values.delete(key); },
+    getStorageInfoSync: () => ({ keys: [...values.keys()] }),
+  } });
+  const expected = { user: { id: 'admin' }, draftTypeId: '' };
+  const scope = { id: 'workspace', memberId: 'admin', accountId: 'admin' };
+  try {
+    await warehouse.saveDraft({ name: '样品', cost: 10, contact: '保密' }, expected);
+    assert.equal((await warehouse.getDraft(expected)).cost, undefined);
+    assert.equal((await warehouse.getDraft(expected)).contact, undefined);
+    const pending = warehouse.savePendingCreate({ workspace: scope, requestId: 'create-1', fields: { name: '样品', cost: 10 } });
+    assert.equal(pending.sensitiveHidden, true);
+    assert.equal(warehouse.readPendingCreate(scope).fields.cost, undefined);
+    canCreate = false;
+    assert.equal(await warehouse.getDraft(expected), null);
+    assert.equal(values.size, 0);
+  } finally { Reflect.deleteProperty(globalThis, 'wx'); }
 });

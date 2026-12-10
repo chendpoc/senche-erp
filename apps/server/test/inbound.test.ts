@@ -66,9 +66,14 @@ test(
           .summary;
       assert.equal((await recon()).stockedQuantity, 0);
       const base = { receiptBatchId: receipt.id, version: 2, shelfId: 'shelf' };
-      await assert.rejects(command(admin, 'confirm', {
-        ...base, manufacturedOn: '2026-12-01', expiresOn: '2025-12-01',
-      }), /INVALID_ARGUMENT/);
+      await assert.rejects(
+        command(admin, 'confirm', {
+          ...base,
+          manufacturedOn: '2026-12-01',
+          expiresOn: '2025-12-01',
+        }),
+        /INVALID_ARGUMENT/,
+      );
       const dates = { manufacturedOn: '2026-12-01', expiresOn: '2027-12-01' };
       await assert.rejects(
         command(admin, 'confirm', { ...base, ...dates, receiptBatchId: isolated.id, version: 1 }),

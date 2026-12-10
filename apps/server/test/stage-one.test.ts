@@ -276,12 +276,24 @@ for (const gateway of [false, true])
         );
         assert.ok(sample.body.ok, sample.body.code);
         const sampleId = sample.body.data.id;
+        const receiptKey = 'receive:http';
         const receipt = await post(
           'inbound/receipts',
           { sampleId, quantity: 2 },
-          { cookie, 'x-idempotency-key': randomUUID() },
+          { cookie, 'x-idempotency-key': receiptKey },
         );
         assert.ok(receipt.body.ok, receipt.body.code);
+        const operation = await fetch(base + '/api/operations/' + encodeURIComponent(receiptKey), {
+          headers: { cookie },
+        });
+        assert.equal(operation.status, 200);
+        const operationBody = await operation.json();
+        assert.equal(operationBody.data.status, 'found');
+        assert.equal(operationBody.data.result.id, receipt.body.data.id);
+        const otherActor = await fetch(base + '/api/operations/' + encodeURIComponent(receiptKey), {
+          headers: bearer,
+        });
+        assert.equal((await otherActor.json()).data.status, 'absent');
         const detail = async () =>
           (await (await fetch(base + '/api/samples/' + sampleId, { headers: bearer })).json()).data;
         assert.equal((await detail()).status, 'pending');
