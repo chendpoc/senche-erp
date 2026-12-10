@@ -7,7 +7,13 @@ const environment = z.object({
   SENCHE_WORKSPACE_ID: z.string().regex(/^[a-f0-9]{16}$/),
   SENCHE_PUBLIC_ORIGIN: z
     .url()
-    .refine((value) => value === new URL(value).origin && value.startsWith('https://')),
+    .refine(
+      (value) =>
+        value === new URL(value).origin &&
+        (value.startsWith('https://') ||
+          (process.env.NODE_ENV !== 'production' &&
+            /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value))),
+    ),
   [environmentKey.phoneBindingSecret]: z.string().min(32),
   [environmentKey.bridgeSigningKey]: z.string().min(32),
   [environmentKey.wechatAppId]: z.string().regex(/^wx[a-f0-9]{16}$/),
@@ -16,6 +22,7 @@ const environment = z.object({
     .url()
     .regex(/^rediss?:\/\//)
     .optional(),
+  SENCHE_WAREHOUSE_SIGNING_KEY: z.string().min(32).optional(),
 });
 
 const settings = z.object({

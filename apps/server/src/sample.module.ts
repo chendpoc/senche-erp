@@ -1,4 +1,4 @@
-import { errorCode, deliveryMode } from '@senche/constants';
+import { errorCode, deliveryMode, httpHeader } from '@senche/constants';
 import {
   Body,
   Controller,
@@ -11,7 +11,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AuthError } from '@senche/warehouse/postgres/auth';
 import type { AuthRequest } from './auth.guard.js';
@@ -62,6 +62,32 @@ const sample = z
       (v.carrier === undefined) === (v.trackingNumber === undefined) &&
       (v.deliveryMode === deliveryMode.courier || !v.carrier),
   );
+const update = revision
+  .extend({
+    name: shortText.optional(),
+    supplierId: id.optional(),
+    categoryId: id.optional(),
+    carrier: shortText.optional(),
+    trackingNumber: shortText.optional(),
+    shelfId: id.optional(),
+    status: z.enum(['stored', 'sealed']).optional(),
+    tags: z
+      .array(z.string().trim().min(1).max(30))
+      .max(20)
+      .refine((tags) => new Set(tags).size === tags.length)
+      .optional(),
+    verified: z.literal(true).optional(),
+    quantity: z.number().int().min(1).max(100000).optional(),
+    referencePrice: z.number().nonnegative().max(1000000000).nullable().optional(),
+    productImages: files.optional(),
+    parameters: notes.optional(),
+    factoryEndorsement: notes.optional(),
+    qualifications: files.optional(),
+    capacity: notes.optional(),
+    notes: notes.optional(),
+  })
+  .refine((value) => Object.keys(value).some((key) => key !== 'version'))
+  .refine((value) => (value.carrier === undefined) === (value.trackingNumber === undefined));
 const transfer = z
   .strictObject({
     fromUserId: id,
@@ -99,6 +125,14 @@ class SampleController {
   }
   @Post() submit(@Req() req: AuthRequest, @Body() input: unknown) {
     return this.service.run(req, 'samples.create', parse(sample, input));
+  }
+  @Patch(':id')
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  update(@Req() req: AuthRequest, @Param('id') target: string, @Body() input: unknown) {
+    return this.service.run(req, 'samples.update', {
+      id: parse(id, target),
+      ...parse(update, input),
+    });
   }
   @Patch(':id/supplement') supplement(
     @Req() req: AuthRequest,

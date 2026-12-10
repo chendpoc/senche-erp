@@ -4,6 +4,7 @@ import compiler from 'typescript';
 const entries = {
   'utils/form-schema': 'packages/utils/src/form-schema.ts',
   'constants/error-codes': 'packages/constants/src/error-codes.ts',
+  'constants/http': 'packages/constants/src/http.ts',
   'constants/permissions': 'packages/constants/src/permissions.ts',
   'constants/actions': 'packages/constants/src/actions.ts',
   'constants/sample-status': 'packages/constants/src/sample-status.ts',
@@ -21,6 +22,7 @@ export function miniArtifacts(read: (file: string) => string) {
   };
   const aliases: Record<string, string> = {
     '@senche/constants/error-codes': '../constants/error-codes',
+    '@senche/constants/http': '../constants/http',
     '@senche/constants/permissions': '../constants/permissions',
     '@senche/constants/actions': '../constants/actions',
     '@senche/constants/sample-status': '../constants/sample-status',

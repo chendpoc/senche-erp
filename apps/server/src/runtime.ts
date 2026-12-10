@@ -20,6 +20,7 @@ export function createRuntime(env?: NodeJS.ProcessEnv) {
     phoneSecret: cfg.SENCHE_PHONE_BINDING_SECRET,
     signingKey: cfg.WX_BRIDGE_SIGNING_KEY,
     appid: cfg.WX_APP_ID,
+    excelSecret: cfg.SENCHE_WAREHOUSE_SIGNING_KEY ?? cfg.SENCHE_PHONE_BINDING_SECRET,
     authCache: createAuthCache(cfg.REDIS_URL, cfg.SENCHE_WORKSPACE_ID),
   };
 }

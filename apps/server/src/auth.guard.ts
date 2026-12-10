@@ -12,7 +12,10 @@ import type { Runtime } from './runtime.js';
 
 export const Public = () => SetMetadata('public-auth-endpoint', true);
 type Client = 'web' | 'miniprogram';
-type Principal = Awaited<ReturnType<typeof authenticate>> & { clientScope: Client };
+type Principal = Awaited<ReturnType<typeof authenticate>> & {
+  clientScope: Client;
+  user: { id: string; name: string; dept_id: string | null };
+};
 export interface AuthRequest extends Request {
   auth: { client: Client; accessToken: string };
   principal: Principal;
@@ -49,7 +52,12 @@ export async function validatePrincipal(
   const { client, accessToken } = req.auth;
   try {
     const identity = client === 'miniprogram' ? await ticketIdentity(tx, accessToken) : undefined;
-    return { ...(await authenticate(tx, accessToken, client, identity)), clientScope: client };
+    const principal = await authenticate(tx, accessToken, client, identity);
+    const user = await tx.query<{ id: string; name: string; dept_id: string | null }>(
+      'SELECT id,name,dept_id FROM sys_user WHERE id=$1',
+      [principal.userId],
+    );
+    return { ...principal, user: user.rows[0], clientScope: client };
   } catch (e) {
     if (e instanceof AuthError && e.status === 401) throw revoked();
     throw e;

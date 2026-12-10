@@ -279,7 +279,8 @@ for (const gateway of [false, true])
         assert.ok(receipt.body.ok, receipt.body.code);
         const detail = async () =>
           (await (await fetch(base + '/api/samples/' + sampleId, { headers: bearer })).json()).data;
-        assert.equal((await detail()).reconciliation.stockedQuantity, 0);
+        assert.equal((await detail()).reconciliation, undefined);
+        assert.equal((await detail()).shelfId, null);
         const confirm = { receiptBatchId: receipt.body.data.id, version: 1, shelfId: 'http-shelf' };
         const confirmHeaders = { cookie, 'x-idempotency-key': randomUUID() };
         const confirmed = await post('inbound/confirm', confirm, confirmHeaders);
@@ -288,7 +289,8 @@ for (const gateway of [false, true])
           (await post('inbound/confirm', confirm, confirmHeaders)).body,
           confirmed.body,
         );
-        assert.equal((await detail()).reconciliation.stockedQuantity, 2);
+        assert.equal((await detail()).status, 'stored');
+        assert.equal((await detail()).shelfId, 'http-shelf');
         const list = await fetch(base + '/api/allowlist?search=13800000002', {
           headers: { cookie },
         });

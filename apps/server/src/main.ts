@@ -17,6 +17,10 @@ import { UploadModule } from './upload.module.js';
 import { MasterDataModule } from './master-data.module.js';
 import { SampleModule } from './sample.module.js';
 import { InboundModule } from './inbound.module.js';
+import { QrcodeModule } from './qrcode.module.js';
+import { ExcelModule } from './excel.module.js';
+import { AuditModule } from './audit.module.js';
+import { OperationModule } from './operation.module.js';
 
 @Module({
   imports: [
@@ -39,6 +43,10 @@ import { InboundModule } from './inbound.module.js';
     MasterDataModule,
     SampleModule,
     InboundModule,
+    QrcodeModule,
+    ExcelModule,
+    AuditModule,
+    OperationModule,
   ],
 })
 class ServerModule {}
@@ -52,7 +60,7 @@ export async function createApp() {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  app.useBodyParser('json', { limit: '2mb' });
+  app.useBodyParser('json', { limit: '12mb' });
   const staticRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   const assets = new Map([
     ['style', 'style.css'],
@@ -60,6 +68,9 @@ export async function createApp() {
     ['access', 'access.js'],
     ['flow', 'flow.js'],
     ['excel', 'excel.js'],
+    ['admin', 'admin.js'],
+    ['admin-style', 'admin.css'],
+    ['antd', 'antd.css'],
   ]);
   app.use('/mini', (req: Request, res: Response, next: NextFunction) => {
     if (!['GET', 'HEAD'].includes(req.method) || req.path !== '/' || req.query.asset === undefined)

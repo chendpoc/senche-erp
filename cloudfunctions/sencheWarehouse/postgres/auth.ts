@@ -207,6 +207,7 @@ async function issue(tx: TransactionContext, user: User, client: Client, wx?: st
     user: { id: user.id, name: user.name, dept_id: user.dept_id },
     permissions: p.permissions,
     menus: p.menus,
+    roleIds: p.roleIds,
   };
 }
 export async function revokeUserSessions(tx: TransactionContext, userId: string, clientScope?: Client) {

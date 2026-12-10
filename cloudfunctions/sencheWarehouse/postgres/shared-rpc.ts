@@ -2,6 +2,7 @@ import { z } from 'zod';
 export const targetEnvironment = 'combined-pony-d8g6eu28363d20b29';
 const reasons = {
   NOT_FOUND:[404,'记录不可见或不存在'],
+  QR_NOT_FOUND:[404,'二维码不存在或已失效'],
   VERSION_CONFLICT:[409,'记录已更新，请刷新后重试'],
   IMMUTABLE_SUBMITTER:[409,'原提报人不可修改'],
   INVALID_IDEMPOTENCY_KEY: [400, '请提供有效的 X-Idempotency-Key'],
@@ -16,6 +17,12 @@ const reasons = {
   IDENTITY_CONFLICT: [409, '手机号或微信已绑定其他成员'],
   INVALID_ARGUMENT: [400, '请求字段无效'],
   CONFLICT_VERSION_MISMATCH: [409, '记录已有更新，请刷新重试'],
+  INVALID_ROWS: [409, '整批提交须先修正所有错误行'],
+  TEMPLATE_MISMATCH: [409, '模板、账号或导出版本不匹配'],
+  SIGNATURE_INVALID: [400, '模板签名无效'],
+  WORKBOOK_INVALID: [400, '工作簿内容无效'],
+  READONLY_COLUMN_TAMPERED: [400, '只读列已被修改'],
+  EXCEL_SETUP: [503, 'Excel 服务尚未配置'],
   ALREADY_EXISTS: [409, '该记录已存在'],
   INVALID_INPUT: [400, '请求字段无效'],
   TARGET: [403, '演示云函数版本或目标不一致'],

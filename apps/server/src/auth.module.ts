@@ -217,8 +217,8 @@ export class AuthController {
   }
   @Get('me')
   me(@Req() req: AuthRequest) {
-    const { userId, deptId, permissions, menus, roleIds, clientScope } = req.principal;
-    return { ok: true, data: { userId, deptId, permissions, menus, roleIds, clientScope } };
+    const { userId, deptId, permissions, menus, roleIds, clientScope, user } = req.principal;
+    return { ok: true, data: { userId, deptId, permissions, menus, roleIds, clientScope, user } };
   }
 }
 @Module({ controllers: [AuthController], providers: [{ provide: APP_GUARD, useClass: AuthGuard }] })

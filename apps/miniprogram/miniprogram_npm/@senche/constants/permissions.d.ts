@@ -3,6 +3,9 @@ export declare const permissionCode: {
     readonly inboundClaim: "inbound:claim";
     readonly inboundConfirm: "inbound:confirm";
     readonly inboundReceive: "inbound:receive";
+    readonly sampleVerify: "sample:verify";
+    readonly auditLogView: "audit:log:view";
+    readonly auditLogExport: "audit:log:export";
     readonly mpAllowlistManage: "mp:allowlist:manage";
     readonly mpAllowlistView: "mp:allowlist:view";
     readonly sampleExportXlsx: "sample:export:xlsx";
@@ -14,6 +17,7 @@ export declare const permissionCode: {
     readonly sampleRecordReassign: "sample:record:reassign";
     readonly sampleRecordSupplement: "sample:record:supplement";
     readonly sampleRecordUpdate: "sample:record:update";
+    readonly sampleLocationUpdate: "sample:location:update";
     readonly statsExecView: "stats:exec:view";
     readonly statsHrView: "stats:hr:view";
     readonly sysMenuManage: "sys:menu:manage";

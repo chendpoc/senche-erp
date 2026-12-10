@@ -202,6 +202,7 @@ export async function sharedAuth(rt: Runtime, op: Op, input: unknown, rateKey?: 
       user: p.user,
       permissions: p.permissions,
       menus: p.menus,
+      roleIds: p.roleIds,
     };
   }
 }

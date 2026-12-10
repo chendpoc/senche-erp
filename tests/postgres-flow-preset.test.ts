@@ -33,7 +33,7 @@ test('business gate waits for submitted BOM, QC, design and complete selected-ro
   assert.equal(pricingCategoryRouter('custom', ['非食品']), 'pricing_nonfood');
 });
 test(
-  'native PG standard flows, QR modes, first receipt history, scopes and four Excel presets',
+  'native PG standard flows, QR modes, first receipt history, scopes and five Excel presets',
   { skip: !process.env.PG_TEST_URL },
   async () => {
     const uri = new URL(process.env.PG_TEST_URL!),
@@ -54,7 +54,7 @@ test(
             'SELECT count(*)::int AS n FROM biz_excel_template WHERE enabled AND template_code IS NOT NULL',
           )
         ).rows[0].n,
-        4,
+        5,
       );
       await query("UPDATE sys_user SET status='active' WHERE id='system-bootstrap'");
       await query("INSERT INTO sys_user(id,name,status) VALUES ('clerk','测试员','active')");
