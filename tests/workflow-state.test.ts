@@ -424,7 +424,7 @@ test('trusted Web session publishes JSON while the same native admin cannot', as
   const { adminHttp, adminUrl } = require('../cloudfunctions/sencheWarehouse/admin/http.ts');
   const { webFixture } = require('../scripts/demo/web-admin-fixture.cts');
   const fixture = await webFixture(undefined, createWorkflowService(memoryStore()));
-  const http = adminHttp(adminUrl, fixture.web, '.');
+  const http = adminHttp(adminUrl, fixture.web);
   const post = (action: string, args: unknown[], cookie?: string) => http({
     path: '/mini', httpMethod: 'POST',
     headers: { origin: 'https://senche.space', 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
