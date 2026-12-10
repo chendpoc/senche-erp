@@ -1,68 +1,58 @@
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
 
-test("mini launch waits for admission, attaches the issued token and redirects when a session is revoked", async (t) => {
-  const file = require.resolve("../apps/miniprogram/services/warehouse-api");
-  delete require.cache[file];
-  const { initialize } = require("../apps/miniprogram/services/cloudbase");
-  assert.equal(typeof initialize, "function");
-  t.mock.method(
-    require("../apps/miniprogram/services/cloudbase"),
-    "initialize",
-    () => ({ state: "initialized" }),
-  );
-  const config = require("../apps/miniprogram/config/cloudbase");
-  const page = { route: "pages/samples/index" };
-  const calls = [];
-  const routes = [];
+test('mini launch waits for admission, attaches the issued token and redirects when a session is revoked', async t => {
+  const configPath = require.resolve('../apps/miniprogram/config/cloudbase.js');
+  const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
+  const original = new Map([configPath, apiPath, serverPath].map(path => [path, require.cache[path]]));
+  require.cache[configPath] = { exports: {
+    appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29',
+    apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'production',
+  } };
+  for (const path of [apiPath, serverPath]) delete require.cache[path];
+  const calls = [], routes = [];
   let revoked = false;
+  const session = {
+    access_token: 'proof', refresh_token: 'refresh', expires_in: 900,
+    user: { id: 'u', name: 'User' }, permissions: ['sample:list:view'], menus: [], roleIds: ['internal_buyer'],
+  };
   Object.assign(globalThis, {
-    getCurrentPages: () => [page],
+    getCurrentPages: () => [{ route: 'pages/samples/index' }],
     wx: {
       reLaunch: ({ url }) => routes.push(url),
-      cloud: {
-        callFunction: async ({ data }) => {
-          calls.push(data);
-          if (data.action === "checkRelease")
-            return { result: { ok: true, data: config } };
-          if (data.action === "auth.mpSession")
-            return {
-              result: {
-                ok: true,
-                data: {
-                  user: { id: "u" },
-                  permissions: ["sample:list:view"],
-                  expires_in: 900,
-                  access_token: "proof",
-                  refresh_token: "refresh",
-                },
-              },
-            };
-          return {
-            result: revoked
-              ? { ok: false, status: 401, code: "ACCOUNT_DISABLED" }
-              : { ok: true, data: { user: { id: "u" } } },
-          };
-        },
+      cloud: { callFunction: async () => ({ result: { assertion: 'signed' } }) },
+      request: async ({ url, data, header }) => {
+        calls.push({ url, data, header });
+        if (url.endsWith('/auth/wechat') || url.endsWith('/auth/refresh')) {
+          if (revoked) return { statusCode: 401, data: JSON.stringify({ ok: false, code: 'ACCOUNT_DISABLED', message: 'disabled' }) };
+          return { statusCode: 200, data: JSON.stringify({ ok: true, data: session }) };
+        }
+        if (revoked) return { statusCode: 401, data: JSON.stringify({ ok: false, code: 'ACCOUNT_DISABLED', message: 'disabled' }) };
+        if (url.endsWith('/samples?pageSize=200')) return { statusCode: 200, data: JSON.stringify({ ok: true, data: { rows: [] } }) };
+        if (url.endsWith('/master/categories/lookup') || url.endsWith('/master/suppliers/lookup') || url.endsWith('/master/shelves/lookup'))
+          return { statusCode: 200, data: JSON.stringify({ ok: true, data: { rows: [] } }) };
+        throw new Error('unexpected ' + url);
       },
     },
   });
   t.after(() => {
     delete globalThis.wx;
     delete globalThis.getCurrentPages;
-    delete require.cache[file];
+    for (const path of [apiPath, serverPath]) delete require.cache[path];
+    for (const [path, module] of original) {
+      if (module) require.cache[path] = module;
+      else delete require.cache[path];
+    }
   });
-  const api = require(file);
+  const api = require(apiPath);
   await Promise.all([api.startSession(), api.getSnapshot()]);
-  assert.equal(calls.filter((v) => v.action === "auth.mpSession").length, 1);
-  assert.equal(
-    calls.find((v) => v.action === "getSnapshot").access_token,
-    "proof",
-  );
-  assert.equal(api.hasPerm("sample:list:view"), true);
+  assert.equal(calls.filter(call => call.url.endsWith('/auth/wechat')).length, 1);
+  assert.equal(calls.find(call => call.url.endsWith('/samples?pageSize=200')).header.Authorization, 'Bearer proof');
+  assert.equal(api.hasPerm('sample:list:view'), true);
   revoked = true;
-  await assert.rejects(api.getSnapshot(), { code: "ACCOUNT_DISABLED" });
-  assert.equal(api.hasPerm("sample:list:view"), false);
-  assert.equal(api.authReason(), "ACCOUNT_DISABLED");
-  assert.deepEqual(routes, ["/pages/auth-gate/index"]);
+  await assert.rejects(api.getSnapshot(), { code: 'ACCOUNT_DISABLED' });
+  assert.equal(api.hasPerm('sample:list:view'), false);
+  assert.equal(api.authReason(), 'ACCOUNT_DISABLED');
+  assert.deepEqual(routes, ['/pages/auth-gate/index']);
 });

@@ -1,408 +1,294 @@
-const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
-const { webAction, warehouseAction } = require('../miniprogram_npm/@senche/constants/actions');
-const cloudbase = require('./cloudbase');
+const server = require('./server-api');
 const config = require('../config/cloudbase');
 const { preparePhoto } = require('./sample-photo');
-const { activePage, showAdmission } = require('./page-utils');
+const { permissionCode } = require('../miniprogram_npm/@senche/constants/permissions');
+const { deliveryMode } = require('../miniprogram_npm/@senche/constants/sample-status');
 
-let firstCloudFailure;
-let session;
-let signingIn;
-let authEnabled = false;
-let gateReason = '';
-let authGeneration = 0;
-
-function clearSession(reason) {
-  authGeneration++;
-  session = null;
-  gateReason = reason;
+let snapshot;
+const unsupported = () => { throw Object.assign(new Error('该操作已移出当前样品台账范围'), { code: 'ACTION_UNKNOWN', status: 400 }); }
+const role = (roles, current) => roles.includes('super_admin') || roles.includes('warehouse_manager') || roles.includes('warehouse_operator')
+  ? 'admin' : roles.includes('internal_buyer') ? 'internalBuyer' : 'buyer';
+function currentUser() {
+  const user = server.currentUser() || { id: '', name: '' };
+  return { ...user, role: role(server.roleIds(), user), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx) };
 }
-function openGate(reason) {
-  clearSession(reason);
-  const page = activePage();
-  if (page?.route !== 'pages/auth-gate/index' && !page?.admissionRedirecting) {
-    if (page) page.admissionRedirecting = true;
-    wx.reLaunch({ url: '/pages/auth-gate/index', fail: () => { if (page) page.admissionRedirecting = false; } });
-  }
-}
-async function signIn(code, refreshToken) {
-  const generation = ++authGeneration;
-  let data;
-  if (code) data = await invoke(warehouseAction.authMpBindPhone, [{ code }]);
-  else if (refreshToken) data = await invoke(warehouseAction.authRefresh, [{ refresh_token: refreshToken }]);
-  else data = await invoke(warehouseAction.authMpSession, []);
-  if (generation !== authGeneration) throw new Error('登录状态已变化');
-  if (!data?.access_token || !Array.isArray(data.permissions)) throw new Error('登录凭据无效');
-  session = { ...data, expiresAt: Date.now() + Number(data.expires_in) * 1000 };
-  gateReason = '';
-  return data.user;
-}
-function startSession() {
-  authEnabled = true;
-  if (signingIn) return signingIn;
-  signingIn = signIn(undefined, session?.refresh_token).catch(error => {
-    openGate(error.code || errorCode.unavailable);
-    throw error;
-  }).finally(() => { signingIn = null; });
-  return signingIn;
-}
-function hasPerm(code, snapshot) {
-  const permissions = snapshot?.permissions ?? session?.permissions;
-  return Array.isArray(permissions) && permissions.includes(code);
-}
-const errorKinds = [
-  ['function-not-found', /FUNCTION_NOT_FOUND|FunctionName parameter|function not found|\b404\b/i, 'function not found'],
-  ['permission', /permission denied|PERMISSION_DENIED|unauthori[sz]ed|forbidden/i, 'permission denied'],
-  ['timeout', /timed? ?out|timeout/i, 'timeout'],
-  ['network', /network|连接失败|请求失败/i, 'network failure'],
-  ['target-mismatch', /\bTARGET\b/, 'release target mismatch'],
-];
-function describeFailure(action, error, origin) {
-  const details = String(error?.errMsg || error?.message || '').slice(0, 2048);
-  const rawCode = String(error?.errCode ?? error?.code ?? '').trim();
-  const [kind, , errMsg] = errorKinds.find(([, pattern]) => pattern.test(rawCode + ' ' + details)) ||
-    [origin, null, origin === 'business' ? 'warehouse rejected the request' : 'unclassified Cloud SDK failure'];
-  // SDK messages can contain inputs, credentials or URLs. Keep only a fixed category and known code shapes.
-  const knownCode = /^-?\d{1,9}$|^(?:FUNCTION(?:S)?|NETWORK|TIMEOUT|DATABASE|PERMISSION|WX|TCB)_[A-Z0-9_]{1,35}$|^(?:TARGET|SIGNING|SETUP|UNAVAILABLE|IMAGE|IMAGE_SIZE|IMAGE_COMPRESS|SCOPE)$/.test(rawCode);
-  const errCode = knownCode ? rawCode : '';
-  const rawId = error?.requestId || error?.requestID || details.match(/\brequest\s*id\s*[:=]\s*([\w-]+)/i)?.[1];
-  const requestId = typeof rawId === 'string' && /^(?:[a-f0-9]{16,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(rawId) ? rawId : '';
+function mapSample(row) {
+  const material = row.material || {};
+  const category = snapshot?.categories?.find(item => item.id === row.categoryId);
+  const shelf = snapshot?.shelves?.find(item => item.id === row.shelfId);
   return {
-    at: new Date().toISOString(), action, functionName: config.functionName, envId: config.envId,
-    sourceSha: config.sourceSha || '', origin, kind, errCode, errMsg, requestId,
+    id: row.id, code: row.productCode || row.code, productCode: row.productCode, qrCode: row.qrCode,
+    name: row.name, status: row.status, deliveryMode: row.deliveryMode, categoryId: row.categoryId,
+    category: category ? [category.name] : [], typeId: row.categoryId, typeCode: category?.codePrefix || category?.code || '',
+    submitterId: row.submitterId || '', ownerId: row.ownerId || '', submitterName: row.submitterId || '', ownerName: row.ownerId || '',
+    supplierId: row.supplierId, supplier: row.supplier || snapshot?.suppliers?.find(item => item.id === row.supplierId)?.name || '',
+    quantity: material.quantity ?? 0, cost: material.referencePrice, spec: material.parameters || '',
+    description: material.notes || '', sellingPoints: material.parameters || '', factoryEndorsement: material.factoryEndorsement || '',
+    capacity: material.capacity || '', images: material.productImages || [], imageUrls: material.productImages || [],
+    qualifications: material.qualifications || [], shelfId: row.shelfId || '', shelfName: shelf?.name || '',
+    tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
+    carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
+    canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
+    canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
+    canVerify: server.hasPerm(permissionCode.sampleVerify) && ['stored', 'sealed'].includes(row.status),
+    deleted: Boolean(row.archivedAt), archived: Boolean(row.archivedAt),
+    remainingQuantity: row.status === 'stored' || row.status === 'sealed' ? 0 : (material.quantity ?? 0),
+    stockQuantity: row.status === 'stored' ? (material.quantity ?? 0) : 0,
+    logisticsVisible: false, shortCloseSnapshot: false, units: [], receipts: [], exceptions: [],
   };
 }
-
-function retainFirstCloudFailure(diagnostic) {
-  if (!firstCloudFailure) {
-    firstCloudFailure = diagnostic;
-    console.warn('senche.cloud.firstFailure', { ...firstCloudFailure });
+async function getSnapshot() {
+  const [samplePage, categories, suppliers, shelves] = await Promise.all([
+    server.call('samples?pageSize=200'),
+    server.call('master/categories/lookup'),
+    server.call('master/suppliers/lookup'),
+    server.call('master/shelves/lookup'),
+  ]);
+  const user = currentUser();
+  const base = { categories: categories.rows, suppliers: suppliers.rows };
+  const shelfRows = shelves.rows.map(shelf => ({ ...shelf, count: 0, stockQuantity: 0 }));
+  snapshot = { ...base, shelves: shelfRows };
+  const samples = samplePage.rows.map(mapSample);
+  for (const shelf of shelfRows) {
+    shelf.count = samples.filter(sample => sample.shelfId === shelf.id).length;
+    shelf.stockQuantity = shelf.count;
   }
+  let archivedSamples = [];
+  if (server.hasPerm(permissionCode.sampleRecordDelete))
+    archivedSamples = (await server.call('samples/pool?pageSize=200')).rows.map(mapSample);
+  let logs = [];
+  if (server.hasPerm(permissionCode.auditLogView)) {
+    const audit = await server.call('audit?pageSize=50');
+    logs = audit.rows.map(row => ({ id: row.id, sampleId: row.objectId || '', action: row.action,
+      text: row.action, time: row.createdAt, actor: row.actorName || row.actorId || '' }));
+  }
+  const state = {
+    user, permissions: server.permissions(), samples, archivedSamples,
+    shelves: shelfRows, suppliers: suppliers.rows, types: categories.rows.map(category => ({
+      ...category, spec: '', selectable: true, archived: false, visibility: 'public', ownerId: user.id,
+    })),
+    categoryNodes: categories.rows.map(category => ({ ...category, label: category.name, path: [category.name] })),
+    logs, counts: {
+      total: samples.length, pending: samples.filter(sample => sample.status === 'pending').length,
+      transit: samples.filter(sample => sample.status === 'transit').length,
+      stored: samples.filter(sample => sample.status === 'stored').length,
+      mine: samples.filter(sample => sample.ownerId === user.id).length,
+      stock: samples.filter(sample => sample.status === 'stored').length,
+    },
+    workspace: { id: config.workspaceId, memberId: user.id, accountId: user.id },
+    createProtocol: 2, presentationMode: false, batchGroups: [], typesMap: {}, tasks: [],
+    parcels: [], unclaimedExceptions: [], createPaused: false,
+  };
+  snapshot = state;
+  return state;
 }
-
-const { parseApiResponse } = require('../miniprogram_npm/@senche/request/index.js');
-const { createCloudRequest } = require('../miniprogram_npm/@senche/mini-request/cloud.js');
-const invoke = createCloudRequest({
-  config, initialize: () => cloudbase.initialize(), session: () => session,
-  describeFailure, retainFirstCloudFailure,
-}, parseApiResponse);
-
-let demoCheck;
-async function checkDemoRelease() {
-  if (config.sourceSha) {
-    demoCheck ||= invoke(warehouseAction.checkRelease, []).then((actual) => {
-      if (!actual || ['appId', 'envId', 'functionName', 'collection', 'document', 'imageDirectory', 'sourceSha']
-        .some((key) => actual[key] !== config[key])) {
-        const diagnostic = describeFailure('checkRelease', { code: 'TARGET' }, 'protocol');
-        retainFirstCloudFailure(diagnostic);
-        throw Object.assign(new Error('演示仓库版本或云端目标不一致，请联系管理员'), { diagnostic });
-      }
-      return actual;
-    }).catch((error) => {
-      demoCheck = undefined;
-      throw error;
-    });
-    return demoCheck;
+async function getSample(sampleId) {
+  const row = await server.call('samples/' + encodeURIComponent(sampleId));
+  const sample = mapSample(row);
+  const user = currentUser();
+  let logs = [];
+  if (server.hasPerm(permissionCode.auditLogView)) {
+    const audit = await server.call('audit?objectId=' + encodeURIComponent(sampleId) + '&pageSize=100');
+    logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action,
+      time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
+  return { ...sample, sample, user, logs, shelves: snapshot?.shelves || [], units: [], exceptions: [], receipts: [] };
 }
-
-async function call(action, args = [], beforeSend) {
-  const page = activePage();
-  const lookup = page?.scanIntent;
-  await checkDemoRelease();
-  try {
-    if (authEnabled && !action.startsWith('auth.')) {
-      if (signingIn) await signingIn;
-      if (!session && !gateReason) await startSession();
-      if (!session) throw Object.assign(new Error('请先完成登录'), { code: gateReason || 'PHONE_REQUIRED' });
-      if (session.expiresAt <= Date.now()) await startSession();
-    }
-    return await invoke(action, args, beforeSend);
-  } catch (error) {
-    if (authEnabled && error.status === 401) openGate(error.code || 'PHONE_REQUIRED');
-    else showAdmission(page, action, error, lookup);
-    throw error;
-  }
+function createBody(fields) {
+  const supplier = snapshot?.suppliers?.find(row => row.id === fields.supplierId || row.name === fields.supplier);
+  return {
+    name: fields.name, supplierId: supplier?.id || fields.supplierId,
+    categoryId: fields.categoryId || fields.typeId, deliveryMode: fields.deliveryMode || deliveryMode.courier,
+    ...(fields.deliveryMode !== deliveryMode.onsite && fields.carrier && fields.trackingNo
+      ? { carrier: fields.carrier, trackingNumber: fields.trackingNo } : {}),
+    material: {
+      quantity: Number(fields.quantity), referencePrice: fields.cost === '' || fields.cost === undefined ? undefined : Number(fields.cost),
+      productImages: fields.images || [], parameters: fields.spec || fields.description || undefined,
+      factoryEndorsement: fields.factoryEndorsement || undefined, qualifications: fields.qualifications || [],
+      capacity: fields.capacity || undefined, notes: fields.notes || fields.remark || undefined,
+    },
+  };
 }
-
-const api = { isCloud: true, startSession, bindSession: code => signIn(code), hasPerm,
-  authReason: () => gateReason, sessionReady: () => Boolean(session), usesRbac: () => authEnabled };
-[
-  warehouseAction.issueWebLogin,
-  warehouseAction.joinStatus,
-  webAction.access.getMembershipAdmin,
-  warehouseAction.setNumberPrefix,
-  warehouseAction.setPresentationMode,
-  warehouseAction.setSensitiveLock,
-  warehouseAction.applyMembership,
-  warehouseAction.createInvite,
-  webAction.access.revokeInvite,
-  webAction.access.reviewMembership,
-  webAction.access.setMemberActive,
-  warehouseAction.assignMemberDuty,
-  warehouseAction.loginPhone,
-  webAction.sample.getSnapshot,
-  webAction.sample.getSample,
-  warehouseAction.resolveCode,
-  webAction.sample.saveSample,
-  webAction.sample.deleteSample,
-  warehouseAction.shipSample,
-  warehouseAction.receiveSamples,
-  warehouseAction.receiptResult,
-  warehouseAction.disposeUnits,
-  warehouseAction.openException,
-  warehouseAction.addExceptionNote,
-  warehouseAction.addSampleNote,
-  warehouseAction.receiveLateArrival,
-  warehouseAction.shelveLateUnit,
-  warehouseAction.correctLateUnit,
-  warehouseAction.resolveException,
-  warehouseAction.openUnclaimedParcel,
-  warehouseAction.linkParcelException,
-  webAction.access.addUser,
-  warehouseAction.handoverUser,
-  warehouseAction.logScan,
-  warehouseAction.recordCameraScan,
-  webAction.sample.maintainCategory,
-  webAction.sample.maintainShelf,
-  warehouseAction.getOrCreateSampleQr,
-  warehouseAction.queryTracking,
-  warehouseAction.getSampleSheet,
-  webAction.sample.getCreateRequestResult,
-  webAction.sample.sealCreateRequest,
-  warehouseAction.reviewCreate,
-  webAction.excel.previewSampleExport,
-  webAction.excel.exportSamplesXlsx,
-].forEach((action) => { api[action] = (...args) => call(action, args); });
-api.flowRequest = (action, input) => call(action, [input]);
-api.scanWarehouseCode = async (code, presentation) => {
-  if (!authEnabled || !/^SENCHE:SQ1:[a-f0-9]{32}$/.test(code)) return api.resolveCode(code);
-  const resolved = await api.flowRequest(webAction.flow.qrcodeResolve, {code, mode: presentation ? 'presentation' : 'normal'});
-  if (!resolved.available) return { kind:'blocked', message:resolved.message };
-  return {kind:'sample',sampleId:resolved.sample.id,presentation:Boolean(presentation)};
-};
-api.draftOwner = () => session?.user?.id ? [config.envId, config.functionName, session.user.id].join('/') : '';
-api.getWorkflowDatasetRows = (sampleId) => call(webAction.flow.workflowGetDatasetRows, [{ sampleId }]);
-api.getWorkflowRuntime = (sampleId) => call(warehouseAction.workflowGetRuntime, [{ sampleId }]);
-api.completeWorkflow = (input) => call(warehouseAction.workflowComplete, [input]);
-api.getWorkflowProgress = (sampleId) => call(warehouseAction.workflowGetProgress, [{ sampleId }]);
-api.getOnsiteRuntime = (sampleId) => call(warehouseAction.onsiteGetRuntime, [{ sampleId }]);
-api.applyOnsiteAction = (input) => call(warehouseAction.onsiteApply, [input]);
-api.getOnsiteActionResult = (input) => call(warehouseAction.onsiteGetResult, [input]);
-api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
-
-async function uploadDirectPhoto(filePath, submission, beforeSend) {
-  const args = [submission.requestId, submission.sampleId, submission.scope];
-  const grant = await call(warehouseAction.reserveSamplePhoto, args, beforeSend);
-  if (typeof grant?.cloudPath !== 'string' || typeof grant.fileId !== 'string' ||
-      !grant.cloudPath.startsWith(config.imageDirectory + 'incoming/' + submission.scope.accountId + '/') ||
-      !grant.fileId.startsWith('cloud://' + config.envId + '.') ||
-      !grant.fileId.endsWith('/' + grant.cloudPath)) {
-    const diagnostic = describeFailure('reserveSamplePhoto', {}, 'protocol');
-    throw Object.assign(new Error('图片上传目标未通过校验'), { diagnostic });
-  }
-  beforeSend?.();
-  let uploaded;
-  try {
-    uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath, config: { env: config.envId } });
-  } catch (error) {
-    const diagnostic = describeFailure('uploadFile', error, 'sdk');
-    retainFirstCloudFailure(diagnostic);
-    throw Object.assign(new Error('图片上传失败，请重试'), { diagnostic });
-  }
-  if (uploaded?.fileID !== grant.fileId) {
-    const diagnostic = describeFailure('uploadFile', {}, 'protocol');
-    throw Object.assign(new Error('图片存储目标未通过校验'), { diagnostic });
-  }
-  return call(warehouseAction.finalizeSamplePhoto, [...args, uploaded.fileID], beforeSend);
+async function saveSample(fields, sampleId, requestId) {
+  const body = createBody(fields);
+  const data = sampleId
+    ? await server.call('samples/' + encodeURIComponent(sampleId), { method: 'PATCH', key: requestId, body: {
+      version: fields.version, name: fields.name, shelfId: fields.shelfId || undefined,
+      ...(fields.status && ['stored', 'sealed'].includes(fields.status) ? { status: fields.status } : {}),
+      tags: fields.tags || [], parameters: fields.spec || '', notes: fields.notes || fields.description || '',
+      ...(fields.verified === true ? { verified: true } : {}),
+    } })
+    : await server.call('samples', { method: 'POST', key: requestId, body });
+  return { id: data.id, status: 'committed', canOpen: true, scope: snapshot?.workspace, createProtocol: 2 };
 }
-
-api.uploadSheet = async (change, requestId, sampleId, scope) => {
-  const data = await new Promise((resolve, reject) => wx.getFileSystemManager().readFile({
-    filePath: change.path, encoding: 'base64', success: (r) => resolve(r.data), fail: reject,
-  }));
-  if (typeof data !== 'string' || data.length > 699052) throw new Error('信息表须在 512 KiB 以内');
-  return call(warehouseAction.uploadSampleSheet, [change.name, data, requestId, sampleId || '', scope]);
-};
-api.uploadImages = async (paths, uploaded, beforeSend, getCanvas, submission) => {
+async function registerReceipts(rows, commandId) {
+  const result = [];
+  for (const row of rows) {
+    const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + '/' + row.id,
+      body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending' } });
+    result.push({ id: row.id, receiptBatchId: receipt.id, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity });
+  }
+  return result;
+}
+async function confirmReceipts(rows, commandId) {
+  const result = [];
+  for (const row of rows) {
+    await server.call('inbound/confirm', { method: 'POST', key: commandId + '/' + row.id + '/confirm',
+      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId } });
+    result.push({ id: row.id, remainingQuantity: 0, stockQuantity: row.quantity });
+  }
+  return result;
+}
+async function maintainCategory(command) {
+  const body = { name: command.name, parentId: command.parentId || undefined };
+  if (command.operation === 'add') return server.call('master/categories', { method: 'POST', body });
+  const current = await server.call('master/categories/' + command.id);
+  if (command.operation === 'rename') return server.call('master/categories/' + command.id, { method: 'PATCH', body: { ...body, version: current.version } });
+  return server.call('master/categories/' + command.id, { method: 'DELETE', body: { version: current.version } });
+}
+async function maintainShelf(command) {
+  const body = { name: command.name, code: command.code || command.name.toUpperCase().replace(/[^A-Z0-9_-]/g, '-').slice(0, 64) };
+  if (command.operation === 'add') return server.call('master/shelves', { method: 'POST', body });
+  const current = await server.call('master/shelves/' + command.id);
+  if (command.operation === 'rename') return server.call('master/shelves/' + command.id, { method: 'PATCH', body: { ...body, version: current.version } });
+  return server.call('master/shelves/' + command.id, { method: 'DELETE', body: { version: current.version } });
+}
+async function resolveCode(code, presentation = false) {
+  const result = await server.call('qrcode/resolve?code=' + encodeURIComponent(code) + '&mode=' + (presentation ? 'presentation' : 'normal'));
+  return { kind: 'sample', sampleId: result.sample.id, presentation: Boolean(presentation), resolved: result };
+}
+async function exportSamplesXlsx(query) {
+  const params = [];
+  if (query?.sampleIds?.length) params.push('sampleIds=' + encodeURIComponent(query.sampleIds.join(',')));
+  if (query?.categoryId) params.push('categoryId=' + encodeURIComponent(query.categoryId));
+  if (query?.supplierId) params.push('supplierId=' + encodeURIComponent(query.supplierId));
+  const file = await server.download('excel/ledger' + (params.length ? '?' + params.join('&') : ''), '样品台账.xlsx');
+  const fs = wx.getFileSystemManager();
+  const base64 = fs.readFileSync(file.path, 'base64');
+  const bytes = fs.statSync(file.path).size;
+  const count = (snapshot?.samples || []).filter(sample =>
+    (!query?.sampleIds?.length || query.sampleIds.includes(sample.id)) &&
+    (!query?.categoryId || sample.categoryId === query.categoryId) &&
+    (!query?.supplierId || sample.supplierId === query.supplierId)).length;
+  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+  return { ...file, fileName: '样品台账_' + stamp + '.xlsx', bytes, base64, count, revision: 1 };
+}
+async function uploadImages(paths, uploaded, beforeSend, getCanvas) {
   const files = [];
-  if (paths.every((path) => path.startsWith('cloud://'))) return paths.slice();
-  const direct = (await checkDemoRelease())?.directPhotoUpload === true;
   for (const path of paths) {
-    if (path.startsWith('cloud://')) { files.push(path); continue; }
-    const cacheKey = direct ? JSON.stringify([submission.requestId, path]) : path;
-    if (uploaded.has(cacheKey)) { files.push(uploaded.get(cacheKey)); continue; }
-    let photo;
-    try {
-      photo = await preparePhoto(path, getCanvas, beforeSend, direct);
-    } catch (error) {
-      const diagnostic = error?.photoCode
-        ? describeFailure('prepareImage', { errCode: error.errCode ?? error.photoCode }, 'local')
-        : describeFailure('readImage', error, 'local');
-      const message = error?.photoCode ? error.message : '无法读取本机图片，请重新选择这张照片';
-      throw Object.assign(new Error(message), { diagnostic });
-    }
-    const result = direct ? await uploadDirectPhoto(photo, submission, beforeSend)
-      : await call(warehouseAction.uploadImage, [photo], beforeSend);
-    beforeSend?.();
-    const fileId = result?.fileId;
-    if (typeof fileId !== 'string' || !fileId.startsWith('cloud://')) {
-      const diagnostic = describeFailure(direct ? 'finalizeSamplePhoto' : 'uploadImage', {}, 'protocol');
-      throw Object.assign(new Error('云仓库未返回有效的图片编号'), { diagnostic });
-    }
-    uploaded.set(cacheKey, fileId);
-    files.push(fileId);
+    if (/^material\//.test(path)) { files.push(path); continue; }
+    if (uploaded.has(path)) { files.push(uploaded.get(path)); continue; }
+    const base64 = await preparePhoto(path, getCanvas, beforeSend, false);
+    const objectKey = await server.uploadAttachment({ mime: 'image/jpeg', bytes: wx.base64ToArrayBuffer(base64).byteLength, base64 });
+    uploaded.set(path, objectKey);
+    files.push(objectKey);
   }
   return files;
-};
-
-async function draftOwner(expected) {
-  const { user, workspace } = await api.getSnapshot();
-  if (expected) {
-    const workspaceChanged = (expected.workspace || workspace) &&
-      !sameScope(pendingScope(expected.workspace), pendingScope(workspace));
-    if (expected.user?.id !== user.id || workspaceChanged) {
-      throw Object.assign(new Error('当前账号或工作区已变化，请重新打开填报页'), { code: 'SCOPE' });
-    }
-  }
-  return { key: draftKey(user.id, expected?.draftTypeId), user };
-}
-function draftKey(userId, typeId) {
-  const scope = config.sourceSha ? [config.envId, config.functionName, config.document].join('.') : config.envId;
-  return 'senche.cloud.draft.' + scope + '.' + userId + (typeId ? '.batch.' + encodeURIComponent(typeId) : '');
-}
-function allowedDraft(form, user) {
-  if (!form || (user.role === 'admin' && user.sensitiveView === true)) return form;
-  const copy = { ...form };
-  const formerlySensitive = Boolean(copy.sensitiveVisible || copy.cost || copy.contact || copy.sheet?.visibility === 'admin');
-  delete copy.cost; delete copy.contact;
-  if (copy.sensitiveVisible) copy.sensitiveVisible = false;
-  if (copy.sheet?.visibility !== 'public') delete copy.sheet;
-  if (formerlySensitive || copy.sheetChange?.visibility === 'public') delete copy.sheetChange;
-  return copy;
-}
-api.getDraft = async (expected) => {
-  const { key, user } = await draftOwner(expected);
-  const original = wx.getStorageSync(key) || null;
-  const projected = allowedDraft(original, user);
-  if (original && JSON.stringify(original) !== JSON.stringify(projected)) wx.setStorageSync(key, projected);
-  return projected;
-};
-// Retain unsent input even when the next network check fails. Reading it again
-// still requires draftOwner to verify the current warehouse member.
-api.cacheBatchDraft = (form, expected) => {
-  if (!expected.user?.id || expected.workspace?.memberId !== expected.user.id) throw new Error('请重新确认提报身份');
-  wx.setStorageSync(draftKey(expected.user.id, expected.draftTypeId), allowedDraft(form, expected.user));
-};
-api.saveDraft = async (form, expected) => {
-  const { key, user } = await draftOwner(expected);
-  wx.setStorageSync(key, allowedDraft(form, user));
-};
-api.clearDraft = async (expected) => {
-  const { key } = await draftOwner(expected);
-  try { wx.removeStorageSync(key); }
-  catch { throw Object.assign(new Error('无法清理本机草稿'), { code: 'DRAFT_STORAGE' }); }
-};
-
-// 未核实的建档请求单独存本机槽，不依赖联网 getSnapshot：按 AppID、环境、工作区、成员与已验证账号区分
-const PENDING_VERSION = 3;
-const PENDING_PREFIX = 'senche.cloud.pending';
-const PENDING_INDEX = 'senche.cloud.pending.index';
-const PENDING_INTS = ['', 'useExisting', 'createNew'];
-const PENDING_ID = /^[A-Za-z0-9-]{16,96}$/;
-const PENDING_DIGEST = /^[0-9a-f]{64}$/;
-function miniProgramId() {
-  try { return wx.getAccountInfoSync().miniProgram.appId; } catch { return config.appId; }
-}
-function pendingScope(workspace) {
-  if (!workspace || !workspace.id || !workspace.memberId || !workspace.accountId) return null;
-  return {
-    appId: miniProgramId(), envId: config.envId,
-    workspaceId: workspace.id, memberId: workspace.memberId, accountId: workspace.accountId,
-  };
 }
 function pendingKey(scope) {
-  return [PENDING_PREFIX, scope.appId, scope.envId, scope.workspaceId, scope.memberId, scope.accountId].join('.');
+  return 'senche.pending.' + [scope.appId || config.appId, scope.id, scope.memberId, scope.accountId].join('.');
 }
-function pendingIndex() {
-  try { const list = wx.getStorageSync(PENDING_INDEX); return Array.isArray(list) ? list : []; } catch { return []; }
+function pendingEntry(scope) {
+  try { return wx.getStorageSync(pendingKey(scope)) || null; } catch { return null; }
 }
-function rememberKey(key) {
-  const list = pendingIndex();
-  if (!list.includes(key)) wx.setStorageSync(PENDING_INDEX, list.concat([key]));
-}
-function forgetKey(key) {
-  const list = pendingIndex().filter((item) => item !== key);
-  if (list.length) wx.setStorageSync(PENDING_INDEX, list);
-  else wx.removeStorageSync(PENDING_INDEX);
-}
-// 槽内记录只有协议、原号、意图、核对凭证、冻结参数与内嵌范围全部匹配本次确认时才可重放
-function sameScope(a, b) {
-  return Boolean(a && b && a.appId === b.appId && a.envId === b.envId && a.workspaceId === b.workspaceId &&
-    a.memberId === b.memberId && a.accountId === b.accountId);
-}
-function pendingEntry(entry, expected) {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
-  // 先验形状再按阶段处理：旧或损坏的槽不能借阶段标记绕过人工核对
-  const verifiable = entry.v === PENDING_VERSION && typeof entry.requestId === 'string' && PENDING_ID.test(entry.requestId) &&
-    entry.fields && typeof entry.fields === 'object' && !Array.isArray(entry.fields) &&
-    PENDING_INTS.includes(entry.intent || '') &&
-    (entry.review === undefined || entry.review === '' || PENDING_DIGEST.test(entry.review)) &&
-    entry.scope && typeof entry.scope === 'object' && sameScope(entry.scope, expected);
-  return {
-    draftTypeId: entry.draftTypeId || '', v: entry.v, requestId: entry.requestId, fields: entry.fields || {}, scope: entry.scope || null,
-    intent: entry.intent || '', review: entry.review || '',
-    submittedAsBuyer: entry.submittedAsBuyer === true,
-    attempts: Number.isSafeInteger(entry.attempts) ? entry.attempts : 0,
-    verifiable: Boolean(verifiable),
-  };
-}
-// 离线只报告存在：只看索引、不读槽内容，不带原号，避免在错误账号下展示或操作他人请求
-// 索引在写槽与清槽时同步维护，因此存在性不需要逐条打开记录也能回答；编辑页只读这条提示
-api.readPendingMarker = () => {
-  const prefix = `${PENDING_PREFIX}.${miniProgramId()}.${config.envId}.`;
-  const count = pendingIndex().filter((key) => key.startsWith(prefix)).length;
-  return { exists: count > 0, count };
-};
-// 只有与本次已验证范围（AppID／环境／工作区／成员／账号）完全匹配的槽可以展示、核实、重放、封存与清理
-api.readPendingCreate = (workspace) => {
-  const scope = pendingScope(workspace);
-  if (!scope) return null;
-  let entry = null;
-  try { entry = wx.getStorageSync(pendingKey(scope)); } catch { return null; }
-  return pendingEntry(entry, scope);
-};
-// 写槽只记录「即将发出」：内容与意图一旦带未知结果发出就不能在此处改写
-api.savePendingCreate = ({ draftTypeId, workspace, requestId, intent, review, fields, submittedAsBuyer }) => {
-  const scope = pendingScope(workspace);
-  if (!scope) throw new Error('无法确认当前工作区，请重新进入页面后再提交');
-  const key = pendingKey(scope);
-  const existing = pendingEntry(wx.getStorageSync(key), scope);
-  if (existing && existing.requestId !== requestId) throw new Error('上次寄样提交仍待核实，请先核对原编号');
-  const nextIntent = intent || '';
-  const nextReview = review || '';
-  // 核对令牌也是冻结参数：同号换令牌等于把已发出的原号指向另一份核对结果
-  const sameContent = Boolean(existing) &&
-    JSON.stringify([existing.fields, existing.intent, existing.review]) === JSON.stringify([fields, nextIntent, nextReview]);
-  // 原号一旦发出就冻结原参数：改内容、改意图或换核对令牌都必须先在服务端结束原号
-  if (existing && !sameContent) throw new Error('原编号已发出但结果未知，修改前请先按原编号核对');
-  const entry = {
-    draftTypeId: draftTypeId || '', v: PENDING_VERSION, scope, requestId, intent: nextIntent, review: nextReview, fields,
-    // 同一内容的重发累加次数：内容、意图与令牌都不变才算同一次重发，便于看出该号被发送过几次
-    submittedAsBuyer: existing ? existing.submittedAsBuyer : submittedAsBuyer === true,
-    attempts: sameContent ? existing.attempts + 1 : 1,
-  };
-  wx.setStorageSync(key, entry);
-  rememberKey(key);
-  return pendingEntry(entry, scope);
-};
-// 清理只认槽自己记录的固定范围，不用「最近一次使用」这类可变范围
-api.clearPendingCreate = (scope, requestId) => {
-  if (!scope || typeof scope !== 'object') return;
-  const key = pendingKey(scope);
-  const entry = pendingEntry(wx.getStorageSync(key), scope);
-  if (!entry || (requestId && entry.requestId !== requestId)) return;
-  wx.removeStorageSync(key);
-  forgetKey(key);
+const api = {
+  ...server, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  loginPhone: code => server.bindSession(code),
+  receiptResult: async () => ({ status: 'absent' }),
+  deleteSample: async sampleId => {
+    const current = await getSample(sampleId);
+    return server.call('samples/' + sampleId + '/archive', { method: 'POST', body: { version: current.version } });
+  },
+  shipSample: unsupported,
+  disposeUnits: unsupported,
+  receiveLateArrival: unsupported,
+  shelveLateUnit: unsupported,
+  correctLateUnit: unsupported,
+  addExceptionNote: unsupported,
+  getSampleSheet: unsupported,
+  queryTracking: unsupported,
+  getWorkflowRuntime: async () => ({ available: false }),
+  getWorkflowDatasetRows: async () => [],
+  getWorkflowProgress: async () => null,
+  getOnsiteRuntime: async () => null,
+  getOnsiteActionResult: async () => null,
+  flowRequest: async (action, input) => {
+    if (action === 'qrcode.resolve') return resolveCode(input.code, input.mode === 'presentation').then(result => result.resolved);
+    return unsupported();
+  },
+  scanWarehouseCode: (code, presentation) => resolveCode(code, presentation),
+  resolveCode: code => resolveCode(code),
+  getOrCreateSampleQr: async sampleId => {
+    const current = await getSample(sampleId);
+    return { payload: current.qrCode || current.productCode || current.code };
+  },
+  previewSampleExport: async query => ({
+    total: (snapshot?.samples || []).filter(sample =>
+      (!query?.sampleIds?.length || query.sampleIds.includes(sample.id)) &&
+      (!query?.categoryId || sample.categoryId === query.categoryId) &&
+      (!query?.supplierId || sample.supplierId === query.supplierId)).length,
+    limit: 5000, previewToken: 'v1', revision: 1,
+  }),
+  exportSamplesXlsx,
+  issueWebLogin: () => server.call('auth/web-code', { method: 'POST' }),
+  getMembershipAdmin: async () => {
+    const result = await server.call('rbac/users?pageSize=200');
+    return { users: result.rows.map(row => ({ ...row, active: row.status === 'active' })), applications: [], duties: [],
+      currentId: server.currentUser()?.id, webAdminUrl: config.apiOrigin + '/mini/', webPhoneRequired: true };
+  },
+  addUser: async fields => server.call('rbac/users', { method: 'POST', body: {
+    name: fields.name, dept_id: fields.dept_id || 'root', status: 'active',
+    role_ids: [fields.role === 'admin' ? 'warehouse_manager' : fields.role === 'internalBuyer' ? 'internal_buyer' : 'external_buyer'],
+  } }),
+  setMemberActive: async (userId, active, oldRole) => {
+    const current = await server.call('rbac/users/' + userId);
+    return server.call('rbac/users/' + userId, { method: 'PATCH', body: { version: current.version,
+      status: active ? 'active' : 'disabled', role_ids: current.role_ids } });
+  },
+  handoverUser: async (from, to) => {
+    const owned = snapshot?.samples?.filter(sample => sample.ownerId === from) || [];
+    if (!owned.length) return { ids: [] };
+    return server.call('samples/reassign', { method: 'POST', body: { fromUserId: from, toUserId: to,
+      samples: owned.map(sample => ({ id: sample.id, version: sample.version })) } });
+  },
+  openUnclaimedParcel: async fields => server.call('inbound/receipts', { method: 'POST', body: {
+    trackingNumber: fields.trackingNo, quantity: 1, state: 'pending', note: fields.note || undefined } }),
+  linkParcelException: async (receiptBatchId, sampleId) => server.call('inbound/claim', { method: 'POST', body: {
+    receiptBatchId, sampleId, version: 1 } }),
+  addSampleNote: async (sampleId, note) => {
+    const current = await getSample(sampleId);
+    return server.call('samples/' + sampleId, { method: 'PATCH', body: { version: current.version,
+      notes: [current.description, note].filter(Boolean).join('\n') } });
+  },
+  logScan: async () => ({}),
+  recordCameraScan: async () => ({}),
+  getDraft: async expected => {
+    try { return wx.getStorageSync('senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || '')) || null; }
+    catch { return null; }
+  },
+  saveDraft: async (form, expected) => { wx.setStorageSync('senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || ''), form); },
+  cacheBatchDraft: async (form, expected) => { wx.setStorageSync('senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || ''), form); },
+  clearDraft: async expected => { wx.removeStorageSync('senche.draft.' + expected.user.id + '.' + (expected.draftTypeId || '')); },
+  readPendingMarker: () => {
+    const keys = wx.getStorageInfoSync().keys.filter(key => key.startsWith('senche.pending.'));
+    return { exists: keys.length > 0, count: keys.length };
+  },
+  readPendingCreate: scope => pendingEntry(scope),
+  savePendingCreate: entry => {
+    const scope = entry.workspace;
+    const data = { ...entry, scope, verifiable: true };
+    wx.setStorageSync(pendingKey(scope), data);
+    return data;
+  },
+  clearPendingCreate: (scope, requestId) => {
+    if (!requestId || pendingEntry(scope)?.requestId === requestId) wx.removeStorageSync(pendingKey(scope));
+  },
+  getCreateRequestResult: async (requestId, scope) => ({ status: 'pending', reason: '结果尚未确认', requestId,
+    scope, createProtocol: 2 }),
+  sealCreateRequest: async (requestId, scope) => {
+    wx.removeStorageSync(pendingKey(scope));
+    return { status: 'rejectedFinal', scope, createProtocol: 2 };
+  },
+  reviewCreate: async (fields, requestId, options) => ({ status: 'pending', candidates: [], scope: options.scope, createProtocol: 2 }),
 };
 module.exports = api;

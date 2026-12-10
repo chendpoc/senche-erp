@@ -42,8 +42,12 @@ async function receiptPage(role = 'admin') {
         shelves: [{ id: 'a', name: 'A-01' }, { id: 'b', name: 'B-02' }],
       };
     },
-    async receiveSamples(rows, commandId) {
-      received.push({ rows, commandId });
+    async registerReceipts(rows, commandId) {
+      received.push({ stage: 'registered', rows, commandId });
+      return rows.map((row, index) => ({ ...row, receiptBatchId: 'receipt-' + index, version: 1 }));
+    },
+    async confirmReceipts(rows, commandId) {
+      received.push({ stage: 'confirmed', rows, commandId });
       return [{ remainingQuantity: 0 }, { remainingQuantity: 2 }];
     },
   } };
@@ -161,11 +165,16 @@ test('confirm validates in the sheet and sends the latest per-row values once', 
   await Promise.all([page.dialogAction(confirm), page.dialogAction(confirm)]);
   assert.equal(page.data.dialogVisible, false);
   assert.equal(received.length, 1);
+  assert.equal(received[0].stage, 'registered');
+  assert.equal(page.data.phase, 'registered');
   assert.match(received[0].commandId, /^receive-/);
   assert.deepEqual(received[0].rows, [
     { id: 'sample-alpha', quantity: 3, shelfId: 'a', note: '' },
     { id: 'sample-beta', quantity: 2, shelfId: 'b', note: '少两件' },
   ]);
+  await page.confirmInbound();
+  assert.equal(received.length, 2);
+  assert.equal(received[1].stage, 'confirmed');
   assert.equal(page.data.phase, 'done');
   assert.equal(page.data.partial, true);
 });

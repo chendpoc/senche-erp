@@ -778,7 +778,7 @@
       >返回档案</t-button>
     </view>
     <view
-      wx:elif="{{sample.canEdit || sample.canShip || sample.canReceive}}"
+      wx:elif="{{sample.canEdit || sample.canShip || sample.canReceive || (sample.canVerify && !sample.verified)}}"
       class="footer-actions"
     >
       <t-button
@@ -789,7 +789,14 @@
       >编辑资料</t-button>
       <view class="primary">
         <t-button
-          wx:if="{{sample.canShip}}"
+          wx:if="{{sample.canVerify && !sample.verified}}"
+          theme="primary"
+          block
+          loading="{{busy}}"
+          bind:tap="verifySample"
+        >标记为已核实</t-button>
+        <t-button
+          wx:elif="{{sample.canShip}}"
           id="ship-sample"
           theme="primary"
           block

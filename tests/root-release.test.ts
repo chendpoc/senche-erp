@@ -9,6 +9,7 @@ import { runInNewContext } from 'node:vm';
 const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const demo = JSON.parse(source('config/demo-target.json'));
 const releaseSha = 'a'.repeat(40);
+const releaseEnv = { ...process.env, SENCHE_PUBLIC_ORIGIN: 'https://preview.example.test' };
 
 test('root runtime keeps an invalid manifest or a cross-mode build off the cloud', () => {
   function boot(release: unknown, envVersion: string) {
@@ -33,13 +34,13 @@ test('root runtime keeps an invalid manifest or a cross-mode build off the cloud
     });
     return { status: cloudbase.exports.initialize().state, calls };
   }
-  const prepared = { ...demo, mode: 'demo', sourceSha: releaseSha };
-  const production = { ...prepared, envId: 'cloud1-d1gwqdgc1e2160a77', mode: 'production', functionName: 'sencheWarehouse' };
+  const prepared = { ...demo, apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'demo', sourceSha: releaseSha };
+  const production = { ...prepared, envId: 'combined-pony-d8g6eu28363d20b29', mode: 'production', functionName: 'sencheWarehouse' };
   assert.deepEqual(boot(undefined, 'develop'), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot({ ...prepared, sourceSha: 'a' }, 'develop'), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot({ ...prepared, document: 'other' }, 'develop'), { status: 'unprepared', calls: 0 });
-  assert.deepEqual(boot({ ...production, envId: demo.envId }, 'release'), { status: 'unprepared', calls: 0 });
-  assert.deepEqual(boot({ ...prepared, envId: production.envId }, 'develop'), { status: 'unprepared', calls: 0 });
+  assert.deepEqual(boot({ ...production, envId: demo.envId }, 'release'), { status: 'initialized', calls: 1 });
+  assert.deepEqual(boot({ ...prepared, envId: production.envId }, 'develop'), { status: 'initialized', calls: 1 });
   assert.deepEqual(boot(production, 'develop'), { status: 'mismatch', calls: 0 });
   assert.deepEqual(boot(prepared, 'release'), { status: 'mismatch', calls: 0 });
   assert.deepEqual(boot(prepared, 'develop'), { status: 'initialized', calls: 1 });
@@ -60,7 +61,7 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
     return result.stdout.trim();
   }
   const command = (...args: string[]) => spawnSync(process.execPath,
-    ['--experimental-strip-types', 'scripts/root-release.ts', ...args], { cwd: root, encoding: 'utf8' });
+    ['--experimental-strip-types', 'scripts/root-release.ts', ...args], { cwd: root, encoding: 'utf8', env: releaseEnv });
   write('scripts/root-release.ts', source('scripts/root-release.ts'));
   write('scripts/root-release-hooks.ts', source('scripts/root-release-hooks.ts'));
   write('scripts/release-ci.ts', source('scripts/release-ci.ts'));

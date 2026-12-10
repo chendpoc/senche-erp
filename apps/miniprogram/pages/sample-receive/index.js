@@ -61,7 +61,7 @@ Page(guardPage({
     saving: false, receiver: '', error: '', parcelQuery: '',
     phase: 'edit', pending: null, dialogVisible: false, keyboardHeight: 0, focusedField: '',
     shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
-    notice: '', conflictMessage: '', receivedCount: 0, partial: false,
+    notice: '', conflictMessage: '', receivedCount: 0, partial: false, receiptBatches: [],
   },
   onLoad(options) {
     this.sampleId = options.id || '';
@@ -199,11 +199,26 @@ Page(guardPage({
     if (!pending || this.data.saving || this.data.phase !== 'pending') return;
     this.setData({ saving: true, phase: 'submitting', error: '' });
     try {
-      const result = await api.receiveSamples(pending.rows.map((row) => ({ id: row.id, quantity: row.quantity, shelfId: row.shelfId, note: row.note })), pending.commandId);
-      if (!this.unloaded && this.data.pending === pending) this.complete(result);
+      const result = await api.registerReceipts(pending.rows.map((row) => ({ id: row.id, quantity: row.quantity, shelfId: row.shelfId, note: row.note })), pending.commandId);
+      if (!this.unloaded && this.data.pending === pending) this.registered(result);
     } catch (error) {
       if (!this.unloaded && this.data.pending === pending) await this.recover(error);
     } finally { if (!this.unloaded && (!this.data.pending || this.data.pending === pending)) this.setData({ saving: false }); }
+  },
+  registered(rows) {
+    this.verifyToken += 1;
+    this.setData({ phase: 'registered', receiptBatches: rows, receivedCount: rows.length, saving: false, error: '' });
+  },
+  async confirmInbound() {
+    const rows = this.data.receiptBatches;
+    if (this.data.saving || this.data.phase !== 'registered' || !rows.length) return;
+    this.setData({ saving: true, error: '' });
+    try {
+      const result = await api.confirmReceipts(rows, this.data.pending?.commandId || this.carryId());
+      if (!this.unloaded) this.complete(result);
+    } catch (error) {
+      if (!this.unloaded) this.setData({ saving: false, error: error.message || '确认入库失败' });
+    }
   },
   // 完成态只描述服务端结果：冲突恢复时落账的是原提交，用被驳回的本地编辑判断待收会误报
   complete(result) {

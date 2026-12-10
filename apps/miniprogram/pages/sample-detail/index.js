@@ -353,6 +353,14 @@ Page(guardPage({
       if (active()) this.setData({ onsiteBusy: false });
     }
   },
+  async verifySample() {
+    if (!this.data.sample?.canVerify || this.data.sample.verified || this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      await api.saveSample({ ...this.data.sample, verified: true }, this.id, 'verify-' + Date.now());
+      if (!this.unloaded) await this.refresh();
+    } finally { if (!this.unloaded) this.setData({ busy: false }); }
+  },
   edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
   ship() {

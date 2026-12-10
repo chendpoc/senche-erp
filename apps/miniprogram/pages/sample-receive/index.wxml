@@ -21,6 +21,31 @@
     </view>
   </view>
   <view
+    wx:elif="{{phase === 'registered'}}"
+    class="success-state"
+  >
+    <view class="success-symbol">
+      <t-icon
+        name="check-circle"
+        size="64"
+      />
+    </view>
+    <view class="page-title">收样登记已完成</view>
+    <view class="muted">{{receivedCount}} 个收样批次已创建，实物尚未正式入库</view>
+    <view class="return-button">
+      <t-button
+        theme="primary"
+        block
+        loading="{{saving}}"
+        bind:tap="confirmInbound"
+      >再次确认，正式入库</t-button>
+    </view>
+    <view
+      wx:if="{{error}}"
+      class="hint danger"
+    >{{error}}</view>
+  </view>
+  <view
     wx:elif="{{phase === 'done'}}"
     class="success-state"
   >

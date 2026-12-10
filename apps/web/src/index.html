@@ -1,60 +1,16 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>样品仓储 · 管理后台</title>
-    <link rel="stylesheet" href="?asset=style" />
-    <script defer src="?asset=excel"></script>
-    <script defer src="?asset=x6"></script>
-    <script defer src="?asset=flow"></script>
-    <script defer src="?asset=access"></script>
-    <script defer src="?asset=client"></script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#173f3a" />
+    <title>森澈物料 ERP · 管理后台</title>
+    <link rel="stylesheet" href="?asset=antd" />
+    <link rel="stylesheet" href="?asset=admin-style" />
+    <script defer src="?asset=admin"></script>
   </head>
   <body>
-    <header>
-      <b class="mark" aria-hidden="true">S</b><strong>森澈仓储</strong><span class="divider">管理后台</span
-      ><span id="account"></span><button id="logout" hidden>退出</button>
-    </header>
-    <main id="login">
-      <section class="login">
-        <h1>管理员登录</h1>
-        <p>请在小程序「成员管理」复制一次性网页登录码。</p>
-        <form id="auth">
-          <label>一次性登录码<input name="token" type="password" required maxlength="64" autocomplete="one-time-code" /></label>
-          <button class="primary">进入样品仓库</button>
-        </form>
-        <details id="passwordLogin"><summary>使用账号密码登录</summary>
-          <form id="passwordAuth">
-            <label>账号或手机号<input name="account" autocomplete="username" required /></label>
-            <label>密码<input name="password" type="password" autocomplete="current-password" required /></label>
-            <img id="captchaImage" alt="图形验证码" hidden />
-            <button type="button" data-action="captcha">换一张验证码</button>
-            <label>验证码<input name="answer" autocomplete="off" required /></label>
-            <button class="primary">登录</button>
-          </form>
-        </details>
-      </section>
-    </main>
-    <div id="desk" hidden>
-      <nav aria-label="后台导航">
-        <button id="samplesTab" data-tab="samples">样品台账</button><button id="storageTab" data-tab="storage" hidden>分类与货架</button><button id="peopleTab" data-tab="people">微信成员</button
-        ><button data-tab="roles" id="rolesTab" hidden>角色权限</button><button data-tab="exports" id="exportsTab">导出 Excel</button>
-        <button id="excelTab" data-tab="excel" hidden>模板与导入</button><button id="insightsTab" data-tab="insights" hidden>业务看板</button><button id="designTab" data-tab="design" hidden>节点与表单</button><button id="releaseTab" data-tab="workflow" hidden>流程发布</button>
-      </nav>
-      <main id="workspace"></main>
-    </div>
-    <div id="notice" role="status" aria-live="polite"></div>
-    <dialog id="editor">
-      <form id="sampleForm">
-        <div class="sectionhead">
-          <h2 id="formTitle"></h2>
-          <button type="button" id="closeForm" aria-label="关闭">×</button>
-        </div>
-        <div id="sampleFields" class="grid"></div>
-        <p id="formError" role="alert"></p>
-        <footer><button class="primary">保存样品</button></footer>
-      </form>
-    </dialog>
+    <div id="app"></div>
+    <noscript>请启用 JavaScript 后使用森澈物料 ERP 管理后台。</noscript>
   </body>
 </html>

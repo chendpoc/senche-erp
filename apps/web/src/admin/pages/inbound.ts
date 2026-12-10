@@ -1,0 +1,156 @@
+import { defineComponent, onMounted, reactive, ref } from 'vue';
+import { message } from 'ant-design-vue';
+import { permissionCode } from '@senche/constants';
+import { request } from '../../request/admin-api.ts';
+import { session } from '../session.ts';
+import type { Option, Page, Receipt, Sample } from '../model.ts';
+
+export default defineComponent({
+  setup() {
+    const samples = ref<Sample[]>([]),
+      shelves = ref<Option[]>([]),
+      unclaimed = ref<Receipt[]>([]),
+      loading = ref(false);
+    const receive = reactive({
+      sampleId: undefined,
+      trackingNumber: '',
+      quantity: 1,
+      state: 'pending',
+      note: '',
+    });
+    const confirm = reactive({
+      receiptBatchId: undefined,
+      version: 1,
+      shelfId: undefined,
+      manufacturedOn: '',
+      expiresOn: '',
+    });
+    async function load() {
+      loading.value = true;
+      try {
+        [samples.value, shelves.value, unclaimed.value] = await Promise.all([
+          request<Page<Sample>>('samples', { params: { pageSize: 200 } }).then((data) => data.rows),
+          request<{ rows: Option[] }>('master/shelves/lookup').then((data) => data.rows),
+          session.can(permissionCode.inboundClaim)
+            ? request<{ rows: Receipt[] }>('inbound/unclaimed').then((data) => data.rows)
+            : Promise.resolve([]),
+        ]);
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '入库信息加载失败');
+      } finally {
+        loading.value = false;
+      }
+    }
+    async function claim(row: Receipt) {
+      if (!receive.sampleId) return message.warning('请先在收样登记中选择关联样品');
+      const sample = samples.value.find((item) => item.id === receive.sampleId)!;
+      await request('inbound/claim', {
+        method: 'POST',
+        body: {
+          receiptBatchId: row.id,
+          sampleId: sample.id,
+          version: row.version,
+        },
+      });
+      message.success('包裹已认领');
+      receive.trackingNumber = '';
+      await load();
+    }
+    async function submitReceive() {
+      try {
+        await request('inbound/receipts', {
+          method: 'POST',
+          body: {
+            ...(receive.sampleId
+              ? { sampleId: receive.sampleId }
+              : { trackingNumber: receive.trackingNumber }),
+            quantity: receive.quantity,
+            state: receive.state,
+            note: receive.note || undefined,
+          },
+        });
+        message.success('收样登记已完成，实物尚未正式入库');
+        receive.note = '';
+        await load();
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '收样登记失败');
+      }
+    }
+    async function submitConfirm() {
+      try {
+        await request('inbound/confirm', {
+          method: 'POST',
+          body: {
+            receiptBatchId: confirm.receiptBatchId,
+            version: confirm.version,
+            shelfId: confirm.shelfId,
+            ...(confirm.manufacturedOn && confirm.expiresOn
+              ? { manufacturedOn: confirm.manufacturedOn, expiresOn: confirm.expiresOn }
+              : {}),
+          },
+        });
+        message.success('确认入库完成');
+        confirm.receiptBatchId = undefined;
+        await load();
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '确认入库失败');
+      }
+    }
+    onMounted(load);
+    return {
+      permissionCode,
+      session,
+      samples,
+      shelves,
+      unclaimed,
+      loading,
+      receive,
+      confirm,
+      can: session.can,
+      claim,
+      submitReceive,
+      submitConfirm,
+    };
+  },
+  template: `
+    <div class="page-stack">
+      <section class="page-heading"><div><span class="section-kicker">TWO-STEP INBOUND</span><h2>收样与入库</h2><p>先记录实物到达，再独立确认入库，两个动作分别留痕。</p></div><a-button @click="load">刷新</a-button></section>
+      <div class="two-column">
+        <section class="work-panel">
+          <div class="panel-heading"><span>01</span><div><h3>收样登记</h3><p>可关联已提报样品，或先登记未认领快递。</p></div></div>
+          <a-form layout="vertical" @finish="submitReceive">
+            <a-form-item label="关联样品"><a-select v-model:value="receive.sampleId" allow-clear show-search option-filter-prop="label"
+              :options="samples.map(row => ({ value: row.id, label: row.name + ' / ' + row.code }))" placeholder="选择样品；不选则按快递登记" /></a-form-item>
+            <a-form-item v-if="!receive.sampleId" label="快递单号" required><a-input v-model:value="receive.trackingNumber" placeholder="输入未认领包裹单号" /></a-form-item>
+            <a-form-item label="实收件数" required><a-input-number v-model:value="receive.quantity" :min="1" :max="10000" /></a-form-item>
+            <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[{ value: 'pending', label: '已收样待入库' }, { value: 'late', label: '补到待上架' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
+            <a-form-item label="收样备注"><a-textarea v-model:value="receive.note" :rows="3" /></a-form-item>
+            <a-button type="primary" html-type="submit" :disabled="!session.can(permissionCode.inboundReceive)">登记收样</a-button>
+          </a-form>
+        </section>
+        <section class="work-panel">
+          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>填写已收样批次的版本和货位；食品需补保质期。</p></div></div>
+          <a-form layout="vertical" @finish="submitConfirm">
+            <a-form-item label="收样批次" required><a-input v-model:value="confirm.receiptBatchId" placeholder="输入 receipt_batch_id" /></a-form-item>
+            <a-form-item label="批次版本" required><a-input-number v-model:value="confirm.version" :min="1" /></a-form-item>
+            <a-form-item label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
+            <div class="form-grid"><a-form-item label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
+              <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item></div>
+            <a-button type="primary" html-type="submit" :disabled="!session.can(permissionCode.inboundConfirm)">确认入库</a-button>
+          </a-form>
+        </section>
+      </div>
+      <section class="ledger-panel">
+        <div class="panel-title"><h3>未认领包裹</h3><span>{{ unclaimed.length }} 条</span></div>
+        <table class="data-table">
+          <thead><tr><th>快递单号</th><th>实收件数</th><th>批次</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr v-if="loading"><td colspan="4">正在加载…</td></tr>
+            <tr v-for="row in unclaimed" :key="row.id"><td>{{ row.tracking_number }}</td><td>{{ row.quantity }}</td><td>{{ row.id }}</td>
+              <td><a-button type="link" :disabled="!receive.sampleId" @click="claim(row)">认领并关联</a-button></td></tr>
+            <tr v-if="!loading && !unclaimed.length"><td colspan="4">暂无未认领包裹</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>`,
+});
