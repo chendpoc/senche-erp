@@ -20,6 +20,7 @@ import { InboundModule } from './inbound.module.js';
 import { QrcodeModule } from './qrcode.module.js';
 import { ExcelModule } from './excel.module.js';
 import { AuditModule } from './audit.module.js';
+import { OperationModule } from './operation.module.js';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { AuditModule } from './audit.module.js';
     QrcodeModule,
     ExcelModule,
     AuditModule,
+    OperationModule,
   ],
 })
 class ServerModule {}

@@ -65,6 +65,10 @@ const sample = z
 const update = revision
   .extend({
     name: shortText.optional(),
+    supplierId: id.optional(),
+    categoryId: id.optional(),
+    carrier: shortText.optional(),
+    trackingNumber: shortText.optional(),
     shelfId: id.optional(),
     status: z.enum(['stored', 'sealed']).optional(),
     tags: z
@@ -73,10 +77,17 @@ const update = revision
       .refine((tags) => new Set(tags).size === tags.length)
       .optional(),
     verified: z.literal(true).optional(),
+    quantity: z.number().int().min(1).max(100000).optional(),
+    referencePrice: z.number().nonnegative().max(1000000000).nullable().optional(),
+    productImages: files.optional(),
     parameters: notes.optional(),
+    factoryEndorsement: notes.optional(),
+    qualifications: files.optional(),
+    capacity: notes.optional(),
     notes: notes.optional(),
   })
-  .refine((value) => Object.keys(value).some((key) => key !== 'version'));
+  .refine((value) => Object.keys(value).some((key) => key !== 'version'))
+  .refine((value) => (value.carrier === undefined) === (value.trackingNumber === undefined));
 const transfer = z
   .strictObject({
     fromUserId: id,

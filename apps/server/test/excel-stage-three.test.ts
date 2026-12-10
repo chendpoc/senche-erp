@@ -107,6 +107,24 @@ test(
         rows: validRows,
       });
       assert.deepEqual([preview.total, preview.passed, preview.failed], [1, 1, 0]);
+      assert.deepEqual(
+        await act('system-bootstrap', 'excel.previewImport', {
+          jobId,
+          fileHash: hash(validBytes),
+          receiptFileId: 'test/receipt.xlsx',
+          rows: validRows,
+        }),
+        preview,
+      );
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT count(*)::int AS count FROM senche.biz_excel_import_job WHERE id=$1',
+            [jobId],
+          )
+        ).rows[0].count,
+        1,
+      );
       const committed = await act('system-bootstrap', 'excel.commitImport', {
         jobId,
         commitMode: 'atomic',
@@ -201,6 +219,9 @@ test(
       const blindLedger = await act('blind', 'excel.ledger', { sampleIds: ['sample'], limit: 10 });
       assert.equal(blindLedger.rows[0].originalSubmitter, '');
       assert.equal(blindLedger.rows[0].currentOwner, '');
+      assert.equal(blindLedger.rows[0].supplier, '');
+      assert.equal(blindLedger.rows[0].referencePrice, null);
+      await assert.rejects(act('blind', 'excel.ledger', { supplierId: 'supplier' }), /FORBIDDEN/);
       await assert.rejects(
         act('blind', 'excel.ledger', { ownerId: 'system-bootstrap' }),
         /FORBIDDEN/,

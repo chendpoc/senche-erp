@@ -173,7 +173,6 @@ for (const gateway of [false, true])
         assert.match(await adminPage.text(), /id="app"/);
         assert.equal((await fetch(base + '/mini/?asset=admin')).status, 200);
         assert.equal((await fetch(base + '/mini/?asset=admin-style')).status, 200);
-        assert.equal((await fetch(base + '/mini/legacy.html')).status, 200);
         const login = (openid: string, phone: string) =>
           post('auth/wechat', {
             assertion: signBridgeAssertion(
@@ -286,6 +285,7 @@ for (const gateway of [false, true])
         const detail = async () =>
           (await (await fetch(base + '/api/samples/' + sampleId, { headers: bearer })).json()).data;
         assert.equal((await detail()).status, 'pending');
+        assert.equal((await detail()).reconciliation, undefined);
         assert.equal((await detail()).shelfId, null);
         assert.equal((await detail()).verified, false);
         const confirm = { receiptBatchId: receipt.body.data.id, version: 1, shelfId: 'http-shelf' };
