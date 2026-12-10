@@ -41,8 +41,11 @@ function manifest(mode: 'demo' | 'production', sourceSha: string) {
     Object.entries(approvedTarget).some(([key, value]) => demo[key] !== value)) {
     throw new Error('项目或演示目标与已核准值不一致。');
   }
-  return mode === 'demo' ? { ...approvedTarget, sourceSha } : {
-    appId: approvedTarget.appId, envId: 'cloud1-d1gwqdgc1e2160a77', functionName: 'sencheWarehouse', sourceSha,
+  const apiOrigin = process.env.SENCHE_PUBLIC_ORIGIN ?? (mode === 'demo' ? 'http://127.0.0.1:9000' : undefined);
+  if (mode === 'production' && !apiOrigin) throw new Error('生产发布必须配置 SENCHE_PUBLIC_ORIGIN。');
+  return mode === 'demo' ? { ...approvedTarget, apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha } : {
+    appId: approvedTarget.appId, envId: 'combined-pony-d8g6eu28363d20b29', functionName: 'sencheWarehouse',
+    apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha,
   };
 }
 

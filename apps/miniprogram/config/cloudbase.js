@@ -7,7 +7,7 @@ const demo = {
   document: 'demo-20261123',
   imageDirectory: 'senche-demo/20261123/',
 };
-const productionEnvId = 'cloud1-d1gwqdgc1e2160a77';
+const productionEnvId = 'combined-pony-d8g6eu28363d20b29';
 let release;
 try {
   release = require('./generated/cloud-release.js');
@@ -15,11 +15,14 @@ try {
   // A fresh checkout or an incomplete package must not connect to any cloud function.
 }
 const pinned = /^[a-f0-9]{40}$/.test(release?.sourceSha || '');
-const validDemo = pinned && release.mode === 'demo' &&
+const validServer = /^https:\/\//.test(release?.apiOrigin || '') || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(release?.apiOrigin || '');
+const validWorkspace = /^[a-f0-9]{16}$/.test(release?.workspaceId || '');
+const validDemo = pinned && release.mode === 'demo' && validServer && validWorkspace &&
   Object.keys(demo).every((key) => release[key] === demo[key]);
-const validProduction = pinned && release.mode === 'production' &&
+const validProduction = pinned && release.mode === 'production' && validServer && validWorkspace &&
   release.appId === demo.appId && release.envId === productionEnvId && release.functionName === 'sencheWarehouse';
 
-module.exports = validDemo ? { ...demo, mode: 'demo', sourceSha: release.sourceSha } :
-  validProduction ? { appId: demo.appId, envId: productionEnvId, functionName: release.functionName, mode: 'production' } :
+module.exports = validDemo ? { ...demo, apiOrigin: release.apiOrigin, workspaceId: release.workspaceId, mode: 'demo', sourceSha: release.sourceSha } :
+  validProduction ? { appId: demo.appId, envId: productionEnvId, functionName: release.functionName,
+    apiOrigin: release.apiOrigin, workspaceId: release.workspaceId, mode: 'production' } :
   { ...demo, mode: 'unprepared' };

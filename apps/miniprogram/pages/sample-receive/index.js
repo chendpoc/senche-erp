@@ -61,7 +61,7 @@ Page(guardPage({
     saving: false, receiver: '', error: '', parcelQuery: '',
     phase: 'edit', pending: null, dialogVisible: false, keyboardHeight: 0, focusedField: '',
     shelfVisible: false, shelfTargetIndex: -1, shelfChoice: '',
-    notice: '', conflictMessage: '', receivedCount: 0, partial: false,
+    notice: '', conflictMessage: '', receivedCount: 0, partial: false, receiptBatches: [],
   },
   onLoad(options) {
     this.sampleId = options.id || '';
@@ -106,10 +106,24 @@ Page(guardPage({
     if (state.user.role !== 'admin') { this.onAdmissionLost(); return; }
     if (this.receivingMember && this.receivingMember !== state.user.id) this.onAdmissionLost();
     this.receivingMember = state.user.id;
-    const candidates = state.samples.concat(state.archivedSamples || []).filter((s) => s.status === 'transit' && (!this.sampleId || s.id === this.sampleId));
+    const candidates = state.samples.filter(sample =>
+      ['pending', 'transit', 'stored', 'sealed'].includes(sample.status) && (!this.sampleId || sample.id === this.sampleId));
+    let detailed;
+    try {
+      detailed = typeof api.getSample === 'function'
+        ? await Promise.all(candidates.map(sample => api.getSample(sample.id)))
+        : candidates.map(sample => ({ sample }));
+    }
+    catch (error) {
+      if (!this.unloaded && token === this.snapshotToken)
+        this.setData({ loading: false, allowed: false, error: error.message || '无法读取收样批次' });
+      return;
+    }
+    if (this.unloaded || token !== this.snapshotToken) return;
+    detailed = detailed.filter(result => Number(result.sample.remainingQuantity) > 0);
     const previous = this.data.entries;
     const stale = [];
-    const entries = candidates.map((sample) => {
+    const entries = detailed.map(result => result.sample).map((sample) => {
       const old = previous.find((entry) => entry.id === sample.id);
       const shelf = old ? state.shelves.find((row) => row.id === old.shelfId) : null;
       const tooMany = Boolean(old) && !blank(old.quantity) && Number(old.quantity) > sample.remainingQuantity;
@@ -199,11 +213,29 @@ Page(guardPage({
     if (!pending || this.data.saving || this.data.phase !== 'pending') return;
     this.setData({ saving: true, phase: 'submitting', error: '' });
     try {
-      const result = await api.receiveSamples(pending.rows.map((row) => ({ id: row.id, quantity: row.quantity, shelfId: row.shelfId, note: row.note })), pending.commandId);
-      if (!this.unloaded && this.data.pending === pending) this.complete(result);
+      const result = await api.registerReceipts(pending.rows.map(row => ({
+        id: row.id, quantity: row.quantity, expectedQuantity: row.expectedQuantity,
+        shelfId: row.shelfId, note: row.note,
+      })), pending.commandId);
+      if (!this.unloaded && this.data.pending === pending) this.registered(result);
     } catch (error) {
       if (!this.unloaded && this.data.pending === pending) await this.recover(error);
     } finally { if (!this.unloaded && (!this.data.pending || this.data.pending === pending)) this.setData({ saving: false }); }
+  },
+  registered(rows) {
+    this.verifyToken += 1;
+    this.setData({ phase: 'registered', receiptBatches: rows, receivedCount: rows.length, saving: false, error: '' });
+  },
+  async confirmInbound() {
+    const rows = this.data.receiptBatches;
+    if (this.data.saving || this.data.phase !== 'registered' || !rows.length) return;
+    this.setData({ saving: true, error: '' });
+    try {
+      const result = await api.confirmReceipts(rows, this.data.pending?.commandId || this.carryId());
+      if (!this.unloaded) this.complete(result);
+    } catch (error) {
+      if (!this.unloaded) this.setData({ saving: false, error: error.message || '确认入库失败' });
+    }
   },
   // 完成态只描述服务端结果：冲突恢复时落账的是原提交，用被驳回的本地编辑判断待收会误报
   complete(result) {
@@ -247,13 +279,14 @@ Page(guardPage({
     this.verifyToken += 1;
     const token = this.verifyToken;
     const commandId = pending.commandId;
-    const check = await api.receiptResult(commandId).catch(() => null);
+    const check = await api.receiptResult(commandId, pending.rows).catch(() => null);
     if (this.unloaded || this.verifyToken !== token || !this.data.pending || this.data.pending.commandId !== commandId) return;
     if (!check) { this.setData({ notice: '暂时无法核实本次收货，可稍后点击「重新核实」' }); return; }
     if (check.status === 'found') {
       // 只有真发生过同号冲突时，查到原结果才说明本次修改没有生效
       if (this.conflictSeen) this.setData({ conflictMessage: '原提交已落账，本次修改未生效' });
-      this.complete(check.result);
+      if (check.phase === 'done') this.complete(check.result);
+      else this.registered(check.result);
       return;
     }
     // 收货痕迹存在却没有原结果时服务端无法按编号重放，同号再写一次就是重复入账：只留只读核实

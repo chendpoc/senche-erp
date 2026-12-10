@@ -99,7 +99,7 @@ function isolatedRepository(t: TestContext) {
   git('config', 'user.name', 'Quality test');
   git('config', 'commit.gpgSign', 'false');
   git('config', 'core.hooksPath', '.githooks');
-  write('.gitignore', 'node_modules\n');
+  write('.gitignore', 'node_modules\ndist/\nbuild/\n');
 
   function installQualityFiles() {
     const dependencies = join(root, 'tools', 'node_modules');

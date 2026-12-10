@@ -31,6 +31,7 @@ function repository() {
     ...process.env,
     PATH: bin + delimiter + process.env.PATH,
     REFRESH_CALLS: calls,
+    SENCHE_PUBLIC_ORIGIN: 'https://preview.example.test',
     GIT_CONFIG_GLOBAL: devNull,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Fixture',
@@ -99,7 +100,7 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   const feature = f.git('rev-parse', 'HEAD');
   f.git('switch', '-q', 'main');
   const manifest = (sha: string) =>
-    'module.exports = ' + JSON.stringify({ ...f.demo, mode: 'demo', sourceSha: sha }, null, 2) + ';\n';
+    'module.exports = ' + JSON.stringify({ ...f.demo, apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'demo', sourceSha: sha }, null, 2) + ';\n';
   f.write(f.client, manifest(before));
   assert.equal(f.mode(), 'demo');
   assert.equal(f.install().status, 0);

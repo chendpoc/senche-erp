@@ -1,0 +1,16 @@
+NODE_ENV=production
+PORT=9000
+CLOUDBASE_ENV_ID=combined-pony-d8g6eu28363d20b29
+CLOUDBASE_API_KEY=replace-with-service-api-key
+SENCHE_WORKSPACE_ID=65bfcd63b4754c74
+SENCHE_PUBLIC_ORIGIN=https://replace-with-cloudrun-public-origin.example.com
+WX_APP_ID=wx0d1335302a36aa18
+WX_BRIDGE_SIGNING_KEY=replace-with-at-least-32-byte-random-secret
+SENCHE_PHONE_BINDING_SECRET=replace-with-existing-phone-hmac-secret
+SENCHE_WAREHOUSE_SIGNING_KEY=replace-with-at-least-32-byte-workbook-secret
+SENCHE_ATTACHMENT_BUCKET=replace-with-bucket-1234567890
+SENCHE_ATTACHMENT_REGION=ap-shanghai
+TENCENTCLOUD_SECRETID=replace-with-temporary-credential-id
+TENCENTCLOUD_SECRETKEY=replace-with-temporary-credential-key
+TENCENTCLOUD_SESSIONTOKEN=replace-with-temporary-session-token
+# REDIS_URL=rediss://replace-with-redis-endpoint:6379

@@ -1,5 +1,5 @@
 <t-popup
-  visible="{{actionDialog === 'ship' || actionDialog === 'archive'}}"
+  visible="{{actionDialog === 'archive'}}"
   placement="center"
   close-on-overlay-click="{{false}}"
 >
@@ -13,131 +13,20 @@
         size="24"
       />
     </view>
-    <view class="action-title">{{actionDialog === 'ship' ? '确认寄出样品？' : '归档样品？'}}</view>
-    <view class="action-subtitle">{{actionDialog === 'ship' ? '确认样品已交寄' : '归档后保留库存、待办和操作记录'}}</view>
-    <view
-      wx:if="{{actionDialog === 'ship'}}"
-      class="action-facts"
-    >
-      <view>
-        <text>样品名称</text>
-        <text>{{sample.name}}</text>
-      </view>
-      <view>
-        <text>样品编号</text>
-        <text>{{sample.code}}</text>
-      </view>
-      <view>
-        <text>寄样数量</text>
-        <text>{{sample.quantity}} 件</text>
-      </view>
-      <view>
-        <text>承运快递</text>
-        <text>{{sample.carrier}}</text>
-      </view>
-      <view>
-        <text>运单单号</text>
-        <text class="action-link">{{sample.trackingNo}}</text>
-      </view>
-    </view>
-    <view
-      wx:else
-      class="archive-subject"
-    >
+    <view class="action-title">归档样品？</view>
+    <view class="action-subtitle">归档后保留样品资料和操作记录</view>
+    <view class="archive-subject">
       <view>{{sample.name}}</view>
       <text>{{sample.code}}</text>
       <view wx:if="{{sample.submitterName}}">原提交人 · {{sample.submitterName}}</view>
-    </view>
-    <view
-      wx:if="{{actionDialog === 'ship'}}"
-      class="confirmation-hint"
-    >
-      <t-icon
-        name="info-circle"
-        size="14"
-      />
-      确认后样品状态更新为运输中
     </view>
     <view class="action-options">
       <button bindtap="dismissAction">取消</button>
       <button
         id="confirm-detail-action"
-        class="{{actionDialog === 'ship' ? 'action-link' : 'archive-danger'}}"
-        bindtap="confirmAction"
-      >{{actionDialog === 'ship' ? '确认寄出' : '归档'}}</button>
-    </view>
-  </view>
-</t-popup>
-<t-popup
-  visible="{{actionDialog === 'exception'}}"
-  placement="bottom"
-  bind:visible-change="dismissAction"
->
-  <view
-    wx:if="{{exceptionDraft}}"
-    class="exception-form"
-  >
-    <view class="exception-handle" />
-    <view class="exception-heading">
-      <text>标记包裹异常</text>
-      <button
-        class="exception-close"
-        aria-label="关闭"
-        bindtap="dismissAction"
-      >×</button>
-    </view>
-    <view class="exception-body">
-      <view class="exception-subject">
-        <text>{{sample.name}}</text>
-        <text>{{sample.code}}</text>
-      </view>
-      <picker
-        mode="selector"
-        range="{{exceptionDraft.kinds}}"
-        range-key="label"
-        data-key="kindIndex"
-        bindchange="changeException"
-      >
-        <view class="exception-row">
-          异常类型
-          <text>{{exceptionDraft.kinds[exceptionDraft.kindIndex].label || '请选择'}} ›</text>
-        </view>
-      </picker>
-      <text class="exception-label">异常说明</text>
-      <textarea
-        value="{{exceptionDraft.note}}"
-        maxlength="-1"
-        data-key="note"
-        placeholder="填写异常情况，仅填公共业务信息"
-        bindinput="changeException"
-      />
-      <picker
-        mode="selector"
-        range="{{exceptionDraft.assignees}}"
-        range-key="label"
-        data-key="assigneeIndex"
-        bindchange="changeException"
-      >
-        <view class="exception-row">
-          负责人
-          <text>{{exceptionDraft.assignees[exceptionDraft.assigneeIndex].label || '请选择'}} ›</text>
-        </view>
-      </picker>
-      <view class="exception-meta">
-        <text>操作人 · {{user.name}}</text>
-        <text>保存时记录时间</text>
-      </view>
-      <view
-        wx:if="{{exceptionDraft.error}}"
         class="archive-danger"
-      >{{exceptionDraft.error}}</view>
-    </view>
-    <view class="exception-actions">
-      <button bindtap="dismissAction">取消</button>
-      <button
-        id="submit-exception"
-        bindtap="submitException"
-      >保存异常</button>
+        bindtap="confirmAction"
+      >归档</button>
     </view>
   </view>
 </t-popup>

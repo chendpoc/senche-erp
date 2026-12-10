@@ -168,6 +168,11 @@ for (const gateway of [false, true])
         );
         assert.equal((await fetch(base + '/api/health/ready')).status, 200);
         assert.equal((await fetch(base + '/api-docs/')).status, 200);
+        const adminPage = await fetch(base + '/mini/');
+        assert.equal(adminPage.status, 200);
+        assert.match(await adminPage.text(), /id="app"/);
+        assert.equal((await fetch(base + '/mini/?asset=admin')).status, 200);
+        assert.equal((await fetch(base + '/mini/?asset=admin-style')).status, 200);
         const login = (openid: string, phone: string) =>
           post('auth/wechat', {
             assertion: signBridgeAssertion(
@@ -271,16 +276,30 @@ for (const gateway of [false, true])
         );
         assert.ok(sample.body.ok, sample.body.code);
         const sampleId = sample.body.data.id;
+        const receiptKey = 'receive:http';
         const receipt = await post(
           'inbound/receipts',
           { sampleId, quantity: 2 },
-          { cookie, 'x-idempotency-key': randomUUID() },
+          { cookie, 'x-idempotency-key': receiptKey },
         );
         assert.ok(receipt.body.ok, receipt.body.code);
+        const operation = await fetch(base + '/api/operations/' + encodeURIComponent(receiptKey), {
+          headers: { cookie },
+        });
+        assert.equal(operation.status, 200);
+        const operationBody = await operation.json();
+        assert.equal(operationBody.data.status, 'found');
+        assert.equal(operationBody.data.result.id, receipt.body.data.id);
+        const otherActor = await fetch(base + '/api/operations/' + encodeURIComponent(receiptKey), {
+          headers: bearer,
+        });
+        assert.equal((await otherActor.json()).data.status, 'absent');
         const detail = async () =>
           (await (await fetch(base + '/api/samples/' + sampleId, { headers: bearer })).json()).data;
+        assert.equal((await detail()).status, 'pending');
         assert.equal((await detail()).reconciliation, undefined);
         assert.equal((await detail()).shelfId, null);
+        assert.equal((await detail()).verified, false);
         const confirm = { receiptBatchId: receipt.body.data.id, version: 1, shelfId: 'http-shelf' };
         const confirmHeaders = { cookie, 'x-idempotency-key': randomUUID() };
         const confirmed = await post('inbound/confirm', confirm, confirmHeaders);
@@ -291,6 +310,43 @@ for (const gateway of [false, true])
         );
         assert.equal((await detail()).status, 'stored');
         assert.equal((await detail()).shelfId, 'http-shelf');
+        const updated = await fetch(base + '/api/samples/' + sampleId, {
+          method: 'PATCH',
+          headers: {
+            origin,
+            cookie,
+            'content-type': 'application/json',
+            'x-idempotency-key': randomUUID(),
+          },
+          body: JSON.stringify({
+            version: (await detail()).version,
+            status: 'sealed',
+            tags: ['重点'],
+            verified: true,
+          }),
+        });
+        assert.equal(updated.status, 200, await updated.text());
+        const sealed = await detail();
+        assert.equal(sealed.status, 'sealed');
+        assert.deepEqual(sealed.tags, ['重点', '已核实']);
+        assert.equal(sealed.verified, true);
+        const scanned = await fetch(
+          base + '/api/qrcode/resolve?code=' + encodeURIComponent(sealed.productCode),
+          {
+            headers: { cookie },
+          },
+        );
+        assert.equal(scanned.status, 200);
+        assert.equal((await scanned.json()).data.sample.verified, true);
+        const audited = await fetch(
+          base + '/api/audit?action=samples.update&objectId=' + sampleId,
+          {
+            headers: { cookie },
+          },
+        );
+        assert.equal(audited.status, 200);
+        const auditRows = (await audited.json()).data.rows;
+        assert.deepEqual(auditRows[0].detail.fields, ['status', 'tags', 'verified']);
         const list = await fetch(base + '/api/allowlist?search=13800000002', {
           headers: { cookie },
         });

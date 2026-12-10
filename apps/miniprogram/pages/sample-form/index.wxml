@@ -45,7 +45,7 @@
       class="panel"
     >
       <text class="field-label">待核实的原寄样提交</text>
-      <view class="muted small">{{pending.verifiable ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实、原样重发或结束原提交；改稿前请先结束原提交。' : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view>
+      <view class="muted small">{{pending.verifiable ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实或原样重发，不能换号重复提交。' : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view>
       <view class="pending-actions">
         <t-button
           size="extra-small"
@@ -53,12 +53,6 @@
           disabled="{{saving}}"
           bind:tap="verifyPending"
         >核实原编号</t-button>
-        <t-button
-          size="extra-small"
-          variant="outline"
-          disabled="{{saving}}"
-          bind:tap="endPending"
-        >结束原提交</t-button>
       </view>
     </view>
     <view
@@ -146,59 +140,6 @@
         </view>
         <text class="quantity-unit">件</text>
       </view>
-      <view class="form-heading attachment-heading">商品信息表附件</view>
-      <block wx:if="{{form.sheetChange.op === 'replace' || (form.sheet && form.sheetChange.op !== 'remove')}}">
-        <button
-          class="sheet-file"
-          bindtap="previewSheet"
-        >
-          <t-icon
-            name="file"
-            size="20"
-          />
-          <text>{{form.sheetChange.name || form.sheet.name}}</text>
-        </button>
-        <label
-          wx:if="{{user.role === 'admin' && user.sensitiveView}}"
-          class="sheet-public"
-        >
-          <switch
-            checked="{{(form.sheetChange.visibility || form.sheet.visibility) === 'public'}}"
-            bindchange="setSheetVisibility"
-            color="#0052d9"
-          />
-          已核对为可公开规格表
-        </label>
-        <text
-          wx:else
-          class="muted small"
-        >{{form.sheetChange.op === 'replace' ? '上传的原件仅获准管理员可见' : '公开规格表'}}</text>
-        <view class="sheet-actions">
-          <t-button
-            variant="outline"
-            size="small"
-            disabled="{{selectingSheet || saving}}"
-            bind:tap="chooseSheet"
-          >替换文件</t-button>
-          <t-button
-            variant="text"
-            size="small"
-            disabled="{{selectingSheet || saving}}"
-            bind:tap="removeSheet"
-          >移除</t-button>
-        </view>
-      </block>
-      <block wx:else>
-        <text class="muted small">PDF、XLS 或 XLSX，最大 512 KiB。原件仅获准管理员可见。</text>
-        <view class="sheet-actions">
-          <t-button
-            variant="outline"
-            size="small"
-            disabled="{{selectingSheet || saving}}"
-            bind:tap="chooseSheet"
-          >选择信息表</t-button>
-        </view>
-      </block>
     </view>
     <view class="form-card">
       <view class="form-heading"><text>实物及合规图像凭证</text><text class="muted small">{{form.images.length}} / 9</text></view>
@@ -288,16 +229,6 @@
         />
       </view>
       <view class="field">
-        <text class="field-label">品牌</text>
-        <input
-          data-field="brand"
-          value="{{form.brand}}"
-          bindinput="input"
-          placeholder="填写品牌名称"
-          maxlength="40"
-        />
-      </view>
-      <view class="field">
         <text class="field-label">厂家名称<text class="required">*</text></text>
         <input
           data-field="supplier"
@@ -307,19 +238,30 @@
           maxlength="80"
         />
       </view>
-    </view>
-    <view class="form-card">
-      <view class="form-heading"><text>商品卖点</text></view>
-      <view class="field notes">
+      <view class="field">
+        <text class="field-label">工厂背书</text>
         <textarea
-          data-field="sellingPoints"
-          value="{{form.sellingPoints}}"
+          data-field="factoryEndorsement"
+          value="{{form.factoryEndorsement}}"
           bindinput="input"
-          placeholder="用分号或换行分隔，例如：轻量杯身；长效保温"
+          placeholder="供应商能力与履约说明"
           maxlength="500"
           auto-height
         />
       </view>
+      <view class="field">
+        <text class="field-label">产能</text>
+        <input
+          data-field="capacity"
+          value="{{form.capacity}}"
+          bindinput="input"
+          placeholder="例如：每日 100 件"
+          maxlength="200"
+        />
+      </view>
+    </view>
+    <view class="form-card">
+      <view class="form-heading"><text>产品参数与补充说明</text></view>
       <view class="field notes">
         <text class="field-label">样品说明</text>
         <textarea

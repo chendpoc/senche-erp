@@ -1,0 +1,81 @@
+import { computed, reactive } from 'vue';
+import { request, onUnauthorized } from '../request/admin-api.ts';
+
+export interface Profile {
+  userId: string;
+  deptId?: string;
+  permissions: string[];
+  menus: Record<string, unknown>[];
+  roleIds: string[];
+  clientScope: 'web' | 'miniprogram';
+  user?: { id: string; name: string };
+}
+interface LoginData {
+  user: { id: string; name: string };
+  permissions: string[];
+  menus: Record<string, unknown>[];
+}
+const state = reactive({ ready: false, profile: null as Profile | null });
+export const session = {
+  state,
+  name: computed(() => state.profile?.user?.name ?? state.profile?.userId ?? ''),
+  can(permission?: string | string[]) {
+    if (!permission) return true;
+    const required = Array.isArray(permission) ? permission : [permission];
+    return required.some((code) => state.profile?.permissions.includes(code));
+  },
+  async restore() {
+    try {
+      const profile = await request<Profile>('auth/me', { retry: false });
+      state.profile = profile;
+    } catch {
+      state.profile = null;
+    } finally {
+      state.ready = true;
+    }
+  },
+  async passwordLogin(input: {
+    account: string;
+    password: string;
+    challengeId: string;
+    answer: string;
+  }) {
+    const { account, password, challengeId, answer } = input;
+    const data = await request<LoginData>('auth/password', {
+      method: 'POST',
+      body: { account, password, challengeId, answer },
+      retry: false,
+    });
+    state.profile = { ...data, userId: data.user.id, roleIds: [], clientScope: 'web' };
+    state.ready = true;
+  },
+  async exchange(code: string) {
+    const data = await request<LoginData>('auth/exchange', {
+      method: 'POST',
+      body: { code },
+      retry: false,
+    });
+    state.profile = { ...data, userId: data.user.id, roleIds: [], clientScope: 'web' };
+    state.ready = true;
+  },
+  async captcha() {
+    return request<{ challengeId: string; image: string }>('auth/captcha', {
+      method: 'POST',
+      body: {},
+      retry: false,
+    });
+  },
+  async logout() {
+    try {
+      await request('auth/logout', { method: 'POST', body: {}, retry: false });
+    } finally {
+      state.profile = null;
+    }
+  },
+  clear() {
+    state.profile = null;
+  },
+};
+onUnauthorized(() => {
+  session.clear();
+});

@@ -1,0 +1,187 @@
+import { computed, defineComponent, reactive, ref, watch } from 'vue';
+import { message } from 'ant-design-vue';
+import { permissionCode } from '@senche/constants';
+import { request, uploadAttachment } from '../../request/admin-api.ts';
+import { session } from '../session.ts';
+import type { Option, Sample } from '../model.ts';
+
+export default defineComponent({
+  props: {
+    sample: { type: Object as () => Sample | undefined, default: undefined },
+    shelves: { type: Array as () => Option[], required: true },
+    categories: { type: Array as () => Option[], required: true },
+    suppliers: { type: Array as () => Option[], required: true },
+  },
+  emits: ['saved', 'close'],
+  setup(props, { emit }) {
+    const busy = ref(false),
+      visible = ref(true),
+      images = ref<string[]>([]),
+      qualifications = ref<string[]>([]);
+    const form = reactive({
+      name: '',
+      supplierId: undefined as string | undefined,
+      categoryId: undefined as string | undefined,
+      deliveryMode: 'courier' as 'courier' | 'onsite',
+      carrier: '',
+      trackingNumber: '',
+      quantity: 1,
+      referencePrice: undefined as number | null | undefined,
+      parameters: '',
+      notes: '',
+      shelfId: undefined as string | undefined,
+      status: undefined as 'stored' | 'sealed' | undefined,
+      tags: '',
+      verified: false,
+      factoryEndorsement: '',
+      capacity: '',
+    });
+    watch(
+      () => props.sample,
+      (sample) => {
+        if (!sample) return;
+        Object.assign(form, {
+          name: sample.name,
+          supplierId: sample.supplierId,
+          categoryId: sample.categoryId,
+          deliveryMode: sample.deliveryMode,
+          carrier: sample.carrier ?? '',
+          trackingNumber: sample.trackingNumber ?? '',
+          quantity: sample.material.quantity ?? 1,
+          referencePrice: sample.material.referencePrice,
+          parameters: sample.material.parameters ?? '',
+          notes: sample.material.notes ?? '',
+          shelfId: sample.shelfId,
+          status: ['stored', 'sealed'].includes(sample.status) ? sample.status : undefined,
+          tags: sample.tags.join('，'),
+          verified: false,
+          factoryEndorsement: sample.material.factoryEndorsement ?? '',
+          capacity: sample.material.capacity ?? '',
+        });
+        images.value = [...(sample.material.productImages ?? [])];
+        qualifications.value = [...(sample.material.qualifications ?? [])];
+      },
+      { immediate: true },
+    );
+    const creating = computed(() => !props.sample);
+    async function upload(event: Event, target: 'images' | 'qualifications') {
+      const input = event.target as HTMLInputElement;
+      try {
+        for (const file of Array.from(input.files ?? []).slice(0, 12)) {
+          const objectKey = await uploadAttachment(file);
+          (target === 'images' ? images : qualifications).value.push(objectKey);
+        }
+        message.success('附件已上传');
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '附件上传失败');
+      }
+      input.value = '';
+    }
+    async function save() {
+      if (busy.value) return;
+      busy.value = true;
+      try {
+        if (creating.value) {
+          await request('samples', {
+            method: 'POST',
+            body: {
+              name: form.name,
+              supplierId: form.supplierId,
+              categoryId: form.categoryId,
+              deliveryMode: form.deliveryMode,
+              ...(form.deliveryMode === 'courier' && form.carrier && form.trackingNumber
+                ? { carrier: form.carrier, trackingNumber: form.trackingNumber }
+                : {}),
+              material: {
+                quantity: form.quantity,
+                referencePrice: form.referencePrice ?? undefined,
+                productImages: images.value,
+                parameters: form.parameters || undefined,
+                factoryEndorsement: form.factoryEndorsement || undefined,
+                qualifications: qualifications.value,
+                capacity: form.capacity || undefined,
+                notes: form.notes || undefined,
+              },
+            },
+          });
+        } else {
+          await request('samples/' + props.sample!.id, {
+            method: 'PATCH',
+            body: {
+              version: props.sample!.version,
+              name: form.name,
+              supplierId: form.supplierId,
+              categoryId: form.categoryId,
+              ...(form.deliveryMode === 'courier' && form.carrier && form.trackingNumber
+                ? { carrier: form.carrier, trackingNumber: form.trackingNumber }
+                : {}),
+              quantity: form.quantity,
+              referencePrice: form.referencePrice,
+              productImages: images.value,
+              factoryEndorsement: form.factoryEndorsement,
+              qualifications: qualifications.value,
+              capacity: form.capacity,
+              ...(session.can(permissionCode.sampleLocationUpdate)
+                ? { shelfId: form.shelfId, ...(form.status ? { status: form.status } : {}) }
+                : {}),
+              tags: form.tags
+                .split(/[，,]/)
+                .map((tag) => tag.trim())
+                .filter(Boolean),
+              ...(form.verified ? { verified: true } : {}),
+              parameters: form.parameters,
+              notes: form.notes,
+            },
+          });
+        }
+        message.success(creating.value ? '样品已创建' : '样品已更新');
+        visible.value = false;
+        emit('saved');
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '保存失败');
+      } finally {
+        busy.value = false;
+      }
+    }
+    return {
+      form,
+      busy,
+      visible,
+      creating,
+      images,
+      qualifications,
+      upload,
+      save,
+      canVerify: computed(() => session.can(permissionCode.sampleVerify)),
+      canLocation: computed(() => session.can(permissionCode.sampleLocationUpdate)),
+    };
+  },
+  template: `
+    <a-modal :open="visible" :title="creating ? '新建样品' : '编辑样品'" width="760px" :confirm-loading="busy"
+      ok-text="保存" @ok="save" @cancel="$emit('close')">
+      <a-form layout="vertical">
+        <div class="form-grid">
+          <a-form-item label="产品名称" required><a-input v-model:value="form.name" :maxlength="200" required /></a-form-item>
+          <a-form-item v-if="creating" label="提报方式"><a-radio-group v-model:value="form.deliveryMode"><a-radio-button value="courier">快递寄样</a-radio-button><a-radio-button value="onsite">现场提报</a-radio-button></a-radio-group></a-form-item>
+          <a-form-item label="关联供应商" required><a-select v-model:value="form.supplierId" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择供应商" /></a-form-item>
+          <a-form-item label="品类" required><a-select v-model:value="form.categoryId" :options="categories.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择品类" /></a-form-item>
+          <template v-if="form.deliveryMode === 'courier'">
+            <a-form-item label="快递公司"><a-input v-model:value="form.carrier" /></a-form-item>
+            <a-form-item label="快递单号"><a-input v-model:value="form.trackingNumber" /></a-form-item>
+          </template>
+          <a-form-item label="样品数量" required><a-input-number v-model:value="form.quantity" :min="1" :max="100000" /></a-form-item>
+          <a-form-item label="参考价格"><a-input-number v-model:value="form.referencePrice" :min="0" /></a-form-item>
+          <a-form-item v-if="!creating && canLocation" label="货位"><a-select v-model:value="form.shelfId" allow-clear :options="shelves.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
+          <a-form-item v-if="!creating && canLocation" label="状态"><a-select v-model:value="form.status" allow-clear :options="[{ value: 'stored', label: '已入库' }, { value: 'sealed', label: '已封存' }]" placeholder="不改变当前状态" /></a-form-item>
+          <a-form-item v-if="!creating" label="标签"><a-input v-model:value="form.tags" placeholder="多个标签用逗号分隔，最多 20 个" /></a-form-item>
+          <a-form-item label="产品参数"><a-textarea v-model:value="form.parameters" :rows="3" :maxlength="4000" /></a-form-item>
+          <a-form-item label="补充说明"><a-textarea v-model:value="form.notes" :rows="3" :maxlength="4000" /></a-form-item>
+          <a-form-item label="工厂背书"><a-textarea v-model:value="form.factoryEndorsement" :rows="2" /></a-form-item>
+          <a-form-item label="产能"><a-input v-model:value="form.capacity" /></a-form-item>
+          <a-form-item label="产品图片"><input type="file" accept="image/jpeg,image/png,image/webp" multiple @change="upload($event, 'images')" /><span class="field-hint">{{ images.length }} 个已上传</span></a-form-item>
+          <a-form-item label="资质附件"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple @change="upload($event, 'qualifications')" /><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
+          <a-form-item v-if="!creating && !sample?.verified && canVerify" label="人工核实"><a-checkbox v-model:checked="form.verified">保存时标记为“已核实”</a-checkbox></a-form-item>
+        </div>
+      </a-form>
+    </a-modal>`,
+});
