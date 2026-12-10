@@ -21,6 +21,6 @@
     "build:server": "pnpm --filter @senche/server build",
     "build:release": "pnpm build:web && pnpm build:server && pnpm build:auth-bridge",
     "build:web": "pnpm --filter @senche/web run build",
-    "dev:web": "pnpm build:function && node scripts/demo/web-admin.ts"
+    "dev:web": "pnpm --filter @senche/web dev"
   }
 }

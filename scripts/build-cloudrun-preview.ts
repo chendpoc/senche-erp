@@ -16,10 +16,6 @@ if (probeOnly) {
 }
 const assets = join(output, 'assets');
 mkdirSync(assets);
-execFileSync('pnpm', ['build:web'], { cwd: root, stdio: 'inherit' });
-for (const file of ['index.html','style.css','client.js','access.js','x6.js','flow.js','excel.js']) {
-  cpSync(join(root,'apps/web/dist',file), join(assets,file));
-}
 // The admin adapter has no runtime imports outside the Node standard library.
 execFileSync(process.execPath, [join(root,'tools/node_modules/typescript/bin/tsc'),
   join(root,'cloudfunctions/sencheWarehouse/admin/http.ts'), '--target','ES2022','--module','commonjs',

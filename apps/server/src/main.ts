@@ -63,11 +63,6 @@ export async function createApp() {
   app.useBodyParser('json', { limit: '12mb' });
   const staticRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   const assets = new Map([
-    ['style', 'style.css'],
-    ['client', 'client.js'],
-    ['access', 'access.js'],
-    ['flow', 'flow.js'],
-    ['excel', 'excel.js'],
     ['admin', 'admin.js'],
     ['admin-style', 'admin.css'],
     ['antd', 'antd.css'],

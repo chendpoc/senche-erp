@@ -8,7 +8,7 @@
 
 ## 工作区入口
 
-使用 Node 24.18.0 和 pnpm 9.15.9。在根目录冻结安装后，运行 `pnpm dev:web` 启动本机隔离仓，使用终端显示的一次性登录码进入网页后台。`pnpm build:web` 单独构建浏览器资源，`pnpm build:function` 生成包含这些资源的函数包。微信开发者工具继续打开仓库根目录，根项目配置指向小程序 workspace。
+使用 Node 24.18.0 和 pnpm 9.15.9。在根目录冻结安装后，运行 `pnpm dev:web` 启动 Vite 管理后台，通过现有账号密码或小程序授权码登录。`pnpm build:web` 单独构建浏览器资源，`pnpm build:function` 生成云函数包。微信开发者工具继续打开仓库根目录，根项目配置指向小程序 workspace。
 
 | 工作区 | 职责 |
 |---|---|

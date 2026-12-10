@@ -3,7 +3,7 @@
 | 目录 | 从这里开始 |
 | --- | --- |
 | apps/miniprogram | app.json 注册页面，services/warehouse-api.js 暴露业务接口，request/cloud.ts 调用云函数 |
-| apps/web | src/session.ts 管理会话，src/pages/ 放页面，src/request/ 发起请求，build.ts 构建静态客户端 |
+| apps/web | src/admin/ 放 Vue 管理后台，src/request/ 发起请求，build.ts 和 Vite 构建静态客户端 |
 | apps/server | src/main.ts 启动 Nest 服务，src/inbound.module.ts 处理入库 |
 | cloudfunctions/sencheWarehouse | index.js 接入云函数，handler.js 和 actions/ 分派动作，warehouse/api.ts 执行业务，postgres/ 保存数据 |
 | packages | constants、types、utils 和 request 提供共享常量、契约、纯函数和响应解析 |

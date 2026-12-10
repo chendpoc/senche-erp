@@ -11,16 +11,12 @@ type Invoke = Parameters<typeof adminHttp>[1];
 type Command = Parameters<Invoke>[0];
 type WebContext = Parameters<Invoke>[1];
 
-test('Cloud Run serves the warehouse page and preserves asset, HEAD and path handling', async () => {
+test('Cloud Run retires the legacy Web UI and preserves path handling', async () => {
   const serve = createAdminHandler({ adminHttp, base, directory, invoke: assert.fail });
   const page = await serve(new Request(base));
-  assert.equal(page.status, 200);
-  assert.match(await page.text(), /森澈/);
-  for (const asset of ['client', 'x6']) {
-    const head = await serve(new Request(base + '/?asset=' + asset, { method: 'HEAD' }));
-    assert.match(head.headers.get('content-type') ?? '', /javascript/);
-    assert.equal(await head.text(), '');
-  }
+  assert.equal(page.status, 410);
+  assert.match(await page.text(), /统一 Server 管理后台/);
+  assert.equal((await serve(new Request(base + '/?asset=client', { method: 'HEAD' }))).status, 410);
   assert.equal((await serve(new Request(base + '/subpath'))).status, 404);
 });
 

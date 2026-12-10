@@ -1,17 +1,6 @@
 import { warehouseAction } from '@senche/constants';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 export const adminUrl = 'https://senche.space/mini';
-const assets = {
-  page: ['index.html', 'text/html'],
-  style: ['style.css', 'text/css'],
-  client: ['client.js', 'text/javascript'],
-  access: ['access.js', 'text/javascript'],
-  x6: ['x6.js', 'text/javascript'],
-  flow: ['flow.js', 'text/javascript'],
-  excel: ['excel.js', 'text/javascript'],
-} as const;
 type Event = {
   httpMethod?: string;
   path?: string;
@@ -41,7 +30,7 @@ type Invoke = (
   command: Command,
   web: { credential: string; refreshCredential?: string; rateKey?: string; revision?: number },
 ) => Promise<Result>;
-export function adminHttp(base: string, invoke: Invoke, directory = __dirname) {
+export function adminHttp(base: string, invoke: Invoke) {
   const url = new URL(base);
   const cookieName = 'senche_admin';
   const cookie = (value: string, age: number) =>
@@ -66,16 +55,7 @@ export function adminHttp(base: string, invoke: Invoke, directory = __dirname) {
     }
     if (event.path !== '/mini' && event.path !== '/mini/') return reply(404, { ok: false });
     if (event.httpMethod === 'GET' || event.httpMethod === 'HEAD') {
-      const key = event.queryStringParameters?.asset || 'page';
-      if (!Object.hasOwn(assets, key)) return reply(404, { ok: false });
-      const [file, mime] = assets[key as keyof typeof assets];
-      headers['Content-Type'] = mime + '; charset=utf-8';
-      return {
-        statusCode: 200,
-        headers,
-        body: event.httpMethod === 'HEAD' ? '' : readFileSync(join(directory, file), 'utf8'),
-        isBase64Encoded: false,
-      };
+      return reply(410, { ok: false, message: '旧版 Web 后台已下线，请使用统一 Server 管理后台。' });
     }
     const incoming = Object.fromEntries(
       Object.entries(event.headers || {}).map(([key, v]) => [key.toLowerCase(), v]),

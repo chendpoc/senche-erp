@@ -8,7 +8,7 @@ const { adminHttp, adminUrl } = require('../cloudfunctions/sencheWarehouse/admin
 const adapter = { ...exp, run: (o: object) => exp.run({ ...o, excel: Excel, engine: re2.RE2JS }) };
 async function setup() {
   const f = await webFixture(adapter);
-  const http = adminHttp(adminUrl, f.web, __dirname);
+  const http = adminHttp(adminUrl, f.web);
   const call = async (
     action: string,
     args: unknown[] = [],

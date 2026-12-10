@@ -14,7 +14,6 @@
  * 离线约束：冒烟用注入的替身传输与合成夹具，不发起任何出站请求。
  */
 import { copyWorkspaceManifests, packageFunctionWorkspace } from './package-workspace.ts';
-import { buildWeb } from '../apps/web/build.ts';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -100,7 +99,6 @@ try {
 } finally {
   rmSync(adminBuild, { recursive: true, force: true });
 }
-await buildWeb(adminDir, tsc);
 const exportDir = join(packageDir, 'export');
 const exportBuild = mkdtempSync(join(packageDir, '.export-'));
 try {
