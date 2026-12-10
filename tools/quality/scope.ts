@@ -23,7 +23,7 @@ type AppConfig = ComponentConfig & {
   subPackages?: { root: string; pages: string[] }[];
 };
 
-const external = /(?:^|\/)(?:miniprogram_npm|node_modules|vendor|dist|build|coverage)\//;
+const external = /(?:^|\/)(?:miniprogram_npm|node_modules|vendor|dist|build|coverage|\.agents)\//;
 const localComponent = /^(?:\/|\.\/|\.\.\/)/;
 const script = /\.(?:[cm]?js|[cm]?ts|tsx)$/;
 const javaScript = /\.(?:[cm]?js|jsx)$/;
