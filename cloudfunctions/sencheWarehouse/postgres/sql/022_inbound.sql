@@ -195,7 +195,6 @@ BEGIN
       SELECT * INTO shelf FROM biz_shelf WHERE id=input->>'shelfId' AND enabled AND deleted_at IS NULL
         AND warehouse_id=(SELECT workspace_id FROM gateway_workspace WHERE singleton) FOR SHARE;
       IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
-      IF category.is_food AND NOT (input ? 'manufacturedOn' AND input ? 'expiresOn') THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
       IF (input ? 'manufacturedOn')<>(input ? 'expiresOn') OR (input->>'manufacturedOn') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
         OR (input->>'expiresOn') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
       b.manufactured_on:=(input->>'manufacturedOn')::date;
