@@ -1,5 +1,5 @@
 import { errorCode, httpHeader } from '@senche/constants';
-import { ApiError, onUnauthorized, request as send } from '../admin/request.ts';
+import { ApiError, notifyUnauthorized, onUnauthorized, request as send } from '../admin/request.ts';
 
 export { ApiError, onUnauthorized };
 
@@ -58,8 +58,10 @@ export async function download(path: string, params: Record<string, unknown>, fa
   }
   if (!response.ok) {
     const result = (await response.json()) as { message?: string; code?: string };
-    if (response.status === 401)
+    if (response.status === 401) {
+      notifyUnauthorized();
       throw new ApiError(result.message || '登录状态已失效', 401, result.code);
+    }
     throw new ApiError(result.message || '文件下载失败', response.status, result.code);
   }
   const disposition = response.headers.get('content-disposition') ?? '';

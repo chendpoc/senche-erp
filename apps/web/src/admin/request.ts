@@ -25,6 +25,10 @@ export function onUnauthorized(handler: () => void) {
   unauthorized = handler;
 }
 
+export function notifyUnauthorized() {
+  unauthorized?.();
+}
+
 const service = axios.create({
   baseURL: (typeof window === 'undefined' ? 'http://localhost' : window.location.origin) + '/api',
   adapter: 'fetch',
@@ -55,10 +59,10 @@ service.interceptors.response.use(undefined, async (error: unknown) => {
         await refreshTask;
         return service.request({ ...config, skipAuthRefresh: true } as RequestOptions);
       } catch {
-        unauthorized?.();
+        notifyUnauthorized();
       }
     } else if (error.response?.status === 401) {
-      unauthorized?.();
+      notifyUnauthorized();
     }
     const result = error.response?.data as { message?: string; code?: string } | undefined;
     return Promise.reject(
@@ -81,7 +85,7 @@ export async function request<T = unknown>(url: string, config: RequestOptions =
   }>;
   const result = response.data;
   if (!result?.ok) {
-    if (response.status === 401) unauthorized?.();
+    if (response.status === 401) notifyUnauthorized();
     throw new ApiError(result?.message || '操作未完成，请重试', response.status, result?.code);
   }
   return result.data;

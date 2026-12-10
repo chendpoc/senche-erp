@@ -77,9 +77,10 @@ test('Stage 4 downloads refresh an expired session before opening the workbook',
 });
 
 test('Stage 4 template routes and permissions expose only the approved sample workspace', async () => {
-  const [{ default: routes }, { session }] = await Promise.all([
+  const [{ default: routes }, { session }, { masterEntityFromPath }] = await Promise.all([
     import('../apps/web/src/admin/router/routes/modules/index.ts'),
     import('../apps/web/src/admin/session.ts'),
+    import('../apps/web/src/admin/pages/master.ts'),
   ]);
   const paths = routes.map((route) => route.path);
   for (const path of ['/samples', '/inbound', '/master', '/access', '/excel', '/audit', '/scan'])
@@ -88,6 +89,8 @@ test('Stage 4 template routes and permissions expose only the approved sample wo
     routes.find((route) => route.path === '/master')?.children?.map((route) => route.path),
     ['categories', 'shelves', 'suppliers'],
   );
+  for (const entity of ['categories', 'shelves', 'suppliers'])
+    assert.equal(masterEntityFromPath('/master/' + entity), entity);
   for (const path of ['/warning', '/loans', '/disposals', '/reversals', '/expiry'])
     assert.equal(paths.includes(path), false, path);
   session.state.profile = {
@@ -102,4 +105,42 @@ test('Stage 4 template routes and permissions expose only the approved sample wo
   assert.equal(session.can(permissionCode.sampleVerify), false);
   assert.equal(session.can([permissionCode.sampleVerify, permissionCode.auditLogView]), true);
   session.state.profile = null;
+});
+
+
+test('Stage 4 downloads clear the session when the retried response is still unauthorized', async () => {
+  const calls: string[] = [];
+  const originalFetch = globalThis.fetch;
+  const originalWindow = globalThis.window;
+  Object.assign(globalThis, { window: { location: { origin: 'https://admin.example.test' } } });
+  const [{ download }, { session }] = await Promise.all([
+    import('../apps/web/src/request/admin-api.ts'),
+    import('../apps/web/src/admin/session.ts'),
+  ]);
+  session.state.profile = {
+    userId: 'operator',
+    permissions: [],
+    menus: [],
+    roleIds: [],
+    clientScope: 'web',
+  };
+  globalThis.fetch = async (input) => {
+    const url = input instanceof Request ? input.url : String(input);
+    calls.push(url);
+    if (calls.length === 2) return response({});
+    return response({ code: 'SESSION_REVOKED' }, 401);
+  };
+  try {
+    await assert.rejects(download('excel/ledger', {}, 'fallback.xlsx'), (error: unknown) => {
+      assert.equal((error as { status: number }).status, 401);
+      return true;
+    });
+    assert.equal(calls.length, 3);
+    assert.equal(session.state.profile, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    session.state.profile = null;
+  }
 });

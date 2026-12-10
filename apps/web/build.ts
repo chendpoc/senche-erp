@@ -56,15 +56,6 @@ export async function buildWeb(output: string, compiler: string) {
     configFile: join(webRoot, 'vite.config.ts'),
     build: { outDir: output, emptyOutDir: true },
   });
-  execFileSync(
-    process.execPath,
-    [
-      createRequire(import.meta.url).resolve('prettier/bin/prettier.cjs'),
-      '--write',
-      join(webRoot, 'src/admin/vendor/types/admin-components.d.ts'),
-    ],
-    { stdio: 'inherit' },
-  );
   mkdirSync(output, { recursive: true });
   for (const [name, script] of Object.entries(await compileBrowserScripts())) {
     writeFileSync(join(output, name + '.js'), script);

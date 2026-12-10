@@ -26,6 +26,10 @@ const entities = {
   },
 } as const;
 type Entity = keyof typeof entities;
+export function masterEntityFromPath(path: string): Entity {
+  const value = path.split('/')[2];
+  return Object.hasOwn(entities, value) ? (value as Entity) : 'categories';
+}
 const fieldLabels: Record<string, string> = {
   name: '名称',
   parentId: '上级品类',
@@ -97,10 +101,9 @@ export default defineComponent({
       }
     }
     watch(
-      () => route.params.entity,
+      () => masterEntityFromPath(route.path),
       (value) => {
-        if (!Object.hasOwn(entities, value as Entity)) return;
-        entity.value = value as Entity;
+        entity.value = value;
         document.title = config().title + ' · 森澈物料 ERP';
         load();
       },

@@ -1,10 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
-import {
-  useRoute,
-  type RouteLocationMatched,
-  type RouteLocationNormalizedLoaded,
-} from 'vue-router';
+import type { RouteLocationMatched, RouteLocationNormalizedLoaded } from 'vue-router';
 import { useKeepAliveStore } from './keepAlive';
 import { useLayoutSettingStore } from './layoutSetting';
 import { store } from '@/store';
@@ -17,7 +13,7 @@ export const routeExcludes = [REDIRECT_NAME, LOGIN_NAME, PAGE_NOT_FOUND_NAME] as
 export const useTabsViewStore = defineStore(
   'tabs-view',
   () => {
-    const currentRoute = useRoute();
+    const currentRoute = getRouter().currentRoute;
     const layoutSettingStore = useLayoutSettingStore();
     const tabsList = ref<RouteLocationNormalizedLoaded[]>([]);
 
