@@ -128,8 +128,8 @@ export async function main(event: unknown): Promise<BridgeResult> {
     const cloud = require("wx-server-sdk");
     cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
     return await issueBridgeAssertion(event, {
-      appid: process.env[environmentKey.wechatAppId] || "",
-      signingKey: process.env[environmentKey.bridgeSigningKey] || "",
+      appid: process.env[environmentKey.wechatAppId] || process.env.SENCHE_WX_APP_ID || "",
+      signingKey: process.env[environmentKey.bridgeSigningKey] || process.env.SENCHE_WX_BRIDGE_SIGNING_KEY || "",
       wxContext: cloud.getWXContext(),
       getPhoneNumber: async (code: string) => {
         const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });

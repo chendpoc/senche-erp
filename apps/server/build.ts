@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readdir, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import ts from 'typescript';
 
@@ -17,6 +18,8 @@ for (const [source, dest] of [
   ['src', 'dist'],
   ['test', 'dist-test'],
 ]) {
+  const input = new URL(source + '/', import.meta.url);
+  if (!existsSync(input)) continue;
   const output = new URL(dest + '/', import.meta.url);
   await rm(output, { recursive: true, force: true });
   await mkdir(output);
