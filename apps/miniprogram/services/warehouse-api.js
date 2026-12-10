@@ -258,7 +258,7 @@ function sanitizePrivateSlots(userId) {
         wx.setStorageSync(key, withoutSensitive(value));
       } else {
         const fields = value.fields;
-        const sensitiveHidden = Boolean(fields?.cost || fields?.contact || fields?.sheet || fields?.sheetChange);
+        const sensitiveHidden = value.sensitiveHidden === true || Boolean(fields?.cost || fields?.contact || fields?.sheet || fields?.sheetChange);
         wx.setStorageSync(key, { ...value, fields: withoutSensitive(fields), sensitiveHidden });
       }
     }
@@ -281,7 +281,7 @@ function pendingEntry(scope) {
     const entry = wx.getStorageSync(pendingKey(scope)) || null;
     if (!entry || currentUser().sensitiveView) return entry;
     return { ...entry, fields: withoutSensitive(entry.fields),
-      sensitiveHidden: Boolean(entry.fields?.cost || entry.fields?.contact || entry.fields?.sheet || entry.fields?.sheetChange) };
+      sensitiveHidden: entry.sensitiveHidden === true || Boolean(entry.fields?.cost || entry.fields?.contact || entry.fields?.sheet || entry.fields?.sheetChange) };
   } catch { return null; }
 }
 async function operationResult(requestId) {
@@ -362,9 +362,9 @@ const api = {
     trackingNumber: fields.trackingNo, quantity: 1, state: 'pending', note: fields.note || undefined } }),
   linkParcelException: async (receiptBatchId, sampleId) => server.call('inbound/claim', { method: 'POST', body: {
     receiptBatchId, sampleId, version: 1 } }),
-  addSampleNote: async (sampleId, note) => {
+  addSampleNote: async (sampleId, note, requestId) => {
     const current = await getSample(sampleId);
-    return server.call('samples/' + sampleId, { method: 'PATCH', body: { version: current.version,
+    return server.call('samples/' + sampleId, { method: 'PATCH', key: requestId, body: { version: current.version,
       notes: [current.description, note].filter(Boolean).join('\n') } });
   },
   logScan: async () => ({}),

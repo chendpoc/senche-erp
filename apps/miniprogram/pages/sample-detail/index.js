@@ -371,7 +371,11 @@ Page(guardPage({
     return this.withWrite(async () => {
       if (!this.data.sample?.canEdit || this.data.sample.deleted) return;
       const note = await prompt('记录样品进展', '填写本次跟进情况，最多 500 字');
-      if (note && !this.unloaded) await this.sendDetailOperation('addSampleNote', [this.id, note], '进展已记录');
+      if (!note || this.unloaded) return;
+      await api.addSampleNote(this.id, note, 'note-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10));
+      if (this.unloaded) return;
+      toast('进展已记录');
+      await this.refresh();
     });
   },
   remove() {

@@ -242,6 +242,9 @@ test('mini drafts hide sensitive fields and clear local slots after create permi
     assert.equal(rawDraft.contact, undefined);
     assert.equal(rawPending.fields.cost, undefined);
     assert.equal(rawPending.sensitiveHidden, true);
+    assert.equal(warehouse.readPendingCreate(scope).sensitiveHidden, true);
+    await warehouse.getSnapshot();
+    assert.equal(warehouse.readPendingCreate(scope).sensitiveHidden, true);
     canCreate = false;
     assert.equal(await warehouse.getDraft(expected), null);
     assert.equal(values.size, 0);

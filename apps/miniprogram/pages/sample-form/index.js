@@ -3,7 +3,7 @@ const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const { catalogOptions } = require('../../services/page-utils');
 const defaults = () => ({ deliveryMode: deliveryMode.courier, typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', factoryEndorsement: '', capacity: '', carrier: '顺丰速运', trackingNo: '', images: [], qualifications: [] });
-const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, isAdmissionDenied } = require('../../services/page-utils');
+const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, isAdmissionDenied } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
 const isBuyer = user => user?.role === 'buyer' || user?.role === 'internalBuyer';
@@ -749,54 +749,6 @@ Page(guardPage({
       if (!this.unloaded) this.setData({ scanningTracking: false });
     }
   },
-  async chooseSheet() {
-    if (this.data.selectingSheet || this.data.scanningTracking || this.data.saving) return;
-    const owner = this.data.user.id;
-    const hadGrant = maySeePrivate(this.data.user);
-    const active = () => !this.unloaded && !this.formHidden && !this.data.checkingAccess && !this.data.offline &&
-      !this.data.unavailable && this.data.user.id === owner && (!hadGrant || maySeePrivate(this.data.user));
-    this.setData({ selectingSheet: true });
-    try {
-      const file = await new Promise((resolve, reject) => wx.chooseMessageFile({
-        count: 1, type: 'file', extension: ['pdf', 'xls', 'xlsx'],
-        success: (r) => resolve(r.tempFiles[0]), fail: reject,
-      }));
-      await waitForNativePicker(this);
-      if (!file || !active()) return;
-      if (file.size > 524288 || !/\.(pdf|xlsx?)$/i.test(file.name) || file.name.length > 100) {
-        throw new Error('请选择 512 KiB 以内的 PDF、XLS 或 XLSX 文件');
-      }
-      const path = await new Promise((resolve, reject) => wx.getFileSystemManager().saveFile({
-        tempFilePath: file.path, success: (r) => resolve(r.savedFilePath), fail: reject,
-      }));
-      await waitForNativePicker(this);
-      if (!active()) return;
-      this.setData({ 'form.sheetChange': { op: 'replace', name: file.name, path, visibility: 'admin' } });
-      this.markDirty();
-    } catch (e) {
-      if (!this.unloaded && !/cancel/i.test(e.errMsg || '')) pageToast(this, e.message || '未能选择商品信息表');
-    } finally {
-      if (!this.unloaded) this.setData({ selectingSheet: false });
-    }
-  },
-  setSheetVisibility(e) {
-    if (this.data.user.role !== 'admin' || !this.data.user.sensitiveView) return;
-    const current = this.data.form.sheetChange;
-    const visibility = e.detail.value ? 'public' : 'admin';
-    this.setData({ 'form.sheetChange': current?.op === 'replace' ? { ...current, visibility } : { op: 'visibility', visibility } });
-    this.markDirty();
-  },
-  removeSheet() {
-    this.setData({ 'form.sheetChange': this.data.form.sheet ? { op: 'remove' } : null });
-    this.markDirty();
-  },
-  async previewSheet() {
-    const revision = this.formRevision;
-    const active = () => !this.unloaded && !this.formHidden && !this.data.checkingAccess && revision === this.formRevision;
-    const change = this.data.form.sheetChange;
-    const file = change?.op === 'replace' ? { name: change.name, fileId: change.path } : await api.getSampleSheet(this.data.id);
-    if (active()) await openSheetDocument(file, active);
-  },
   chooseImages(event) {
     const kind = event?.currentTarget?.dataset?.kind || PHOTO_KINDS[0];
     if (!PHOTO_KINDS.includes(kind)) return;
@@ -892,12 +844,7 @@ Page(guardPage({
           delete base.imageKinds;
         }
         delete base.sheet;
-        if (base.sheetChange?.op === 'replace') {
-          const { visibility } = base.sheetChange;
-          const grant = await api.uploadSheet(base.sheetChange, this.data.requestId, this.data.id, this.data.workspace);
-          if (this.unloaded) return;
-          base.sheetChange = { op: 'replace', visibility, ...grant };
-        } else if (!base.sheetChange) delete base.sheetChange;
+        delete base.sheetChange;
         if (api.uploadImages) {
           this.uploaded = this.uploaded || new Map();
           try {

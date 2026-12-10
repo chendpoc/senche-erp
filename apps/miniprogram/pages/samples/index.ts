@@ -115,8 +115,21 @@ Page(guardPage({
     const access = { tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false),
       create: allowed(permissionCode.sampleRecordCreate, true) };
+    const candidates = state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status));
+    let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
+    if (typeof api.getSample === 'function') {
+      try {
+        const detailed = await Promise.all(candidates.map(sample => api.getSample(sample.id)));
+        if (this.unloaded || revision !== this.refreshRevision) return;
+        pendingReceive = detailed.map(result => result.sample).filter(sample => Number(sample.remainingQuantity) > 0);
+      } catch (error) {
+        if (!this.unloaded && revision === this.refreshRevision) this.clearWarehouse(error);
+        return;
+      }
+    }
     this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
-      ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive: state.samples.filter((s) => s.status === 'transit'), myTransit: state.samples.filter((s) => s.ownerId === state.user.id && s.status === 'transit') });
+      ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
+      myTransit: pendingReceive.filter(sample => sample.ownerId === state.user.id) });
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);
       this.setData({ shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
