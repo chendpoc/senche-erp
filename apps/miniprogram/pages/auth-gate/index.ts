@@ -1,11 +1,13 @@
+const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
 const warehouse = require("../../services/warehouse-api");
 const { phoneAuthorizationMessage } = require("../../services/page-utils");
 
 const messages: Record<string, string> = {
-  ALLOWLIST_NOT_FOUND: "此手机号尚未加入白名单，请联系仓库管理员登记。",
-  ALLOWLIST_EXPIRED: "准入有效期已结束，请联系仓库管理员续期。",
-  ACCOUNT_DISABLED: "账号已停用，请联系仓库管理员核实。",
-  PHONE_REQUIRED: "请授权微信手机号，以核对仓库白名单。",
+  [errorCode.allowlistNotFound]: "此手机号尚未加入白名单，请联系仓库管理员登记。",
+  [errorCode.allowlistExpired]: "准入有效期已结束，请联系仓库管理员续期。",
+  [errorCode.accountDisabled]: "账号已停用，请联系仓库管理员核实。",
+  [errorCode.phoneRequired]: "请授权微信手机号，以核对仓库白名单。",
   PHONE_BIND_REQUIRED: "请授权微信手机号，以核对仓库白名单。",
   UNAVAILABLE: "暂时无法连接仓库，请重试。",
 };
@@ -16,22 +18,20 @@ Page({
   },
   showReason(code: string, fallback?: string) {
     this.setData({
-      message: messages[code] || fallback || messages.PHONE_REQUIRED,
-      canBind: !["ALLOWLIST_EXPIRED", "ACCOUNT_DISABLED"].includes(code),
+      message: messages[code] || fallback || messages[errorCode.phoneRequired],
+      canBind: ![errorCode.allowlistExpired, errorCode.accountDisabled].includes(code),
     });
   },
   async enter(code?: string) {
-    if (this.data.busy) return;
-    this.setData({ busy: true });
-    try {
-      if (code) await warehouse.bindSession(code);
-      else await warehouse.startSession();
-      wx.reLaunch({ url: "/pages/samples/index" });
-    } catch (err) {
-      this.showReason(err.code, err.message);
-    } finally {
-      this.setData({ busy: false });
-    }
+    return withSubmitLock(this, async () => {
+      try {
+        if (code) await warehouse.bindSession(code);
+        else await warehouse.startSession();
+        wx.reLaunch({ url: "/pages/samples/index" });
+      } catch (err) {
+        this.showReason(err.code, err.message);
+      }
+    });
   },
   retry() {
     return this.enter();

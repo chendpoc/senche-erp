@@ -1,0 +1,6 @@
+{
+  "extends": "../../tools/tsconfig.workflow-package.json",
+  "compilerOptions": {
+    "noEmit": true
+  }
+}

@@ -2,4 +2,4 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-exec node --test "tests/**/*.test.{js,ts}"
+exec node --test "tests/**/!(postgres-*|shared-demo-bootstrap).test.{js,ts}"

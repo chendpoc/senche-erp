@@ -7,7 +7,7 @@
 | `sh scripts/test-business.sh` | 471 项通过 | 在冻结安装的隔离目录重跑 |
 | `npm --prefix tools run typecheck` | 四组 TypeScript 配置通过 | 包移动后检查源码与构建包的类型解析 |
 | `npm --prefix tools run check -- --tree HEAD --base origin/main` | 通过，19 个 WXML、140 个 JS/TS，2 项存量条目 | 门禁读取提交树，迁移提交后再对实际 SHA 执行 |
-| `node scripts/build-tracking.mts <临时目录>/function` | 编译 36 个模块、复制 9 个函数文件，内置 smoke 通过，含后台 HTML/CSS/JS | 从冻结安装构建，检查函数依赖和后台静态资源，单独验收云端版本 |
+| `node scripts/build-tracking.ts <临时目录>/function` | 编译 36 个模块、复制 9 个函数文件，内置 smoke 通过，含后台 HTML/CSS/JS | 从冻结安装构建，检查函数依赖和后台静态资源，单独验收云端版本 |
 
 ## 目录迁移依赖
 

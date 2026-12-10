@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
-const { parseTemplate } = require('../tools/quality/wxml.mts');
+const { parseTemplate } = require('../tools/quality/wxml.ts');
 
 type Scope = Record<string, unknown>;
 type Node = { kind: string; name: string; value: string; attrs: { name: string; value: string }[]; children: Node[] };

@@ -1,3 +1,4 @@
+const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const warehouse = require('../../services/warehouse-api');
 const { backToList, detail, guardPage, sampleThumbnail, toast } = require('../../services/page-utils');
 
@@ -15,17 +16,17 @@ Page(guardPage({
   goBack: backToList,
   onShow() { return this.refresh(); },
   onHide() {
-    this.token = (this.token || 0) + 1;
+    cancelPageRead(this);
     this.setData({ loading: true, admin: false, shelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null,
       codeVisible: false, edit: '', payload: '' });
   },
   onUnload() { this.gone = true; },
   async refresh() {
-    const token = this.token = (this.token || 0) + 1;
+    const current = beginPageRead(this);
     try {
       const state = await warehouse.getSnapshot();
-      if (this.gone || token !== this.token) return;
-      const admin = (Array.isArray(state.permissions) || warehouse.usesRbac?.() ? warehouse.hasPerm('warehouse:shelf:manage', state) : state.user.role === 'admin');
+      if (this.gone || !current()) return;
+      const admin = withAuthGuard(warehouse, state)('warehouse:shelf:manage', () => state.user.role === 'admin');
       const shelves: Shelf[] = state.shelves;
       if (!admin) this.setData({ menu: null, removing: null, edit: '' });
       const shelf = shelves.find(item => item.id === this.shelfId) || null;
@@ -42,7 +43,7 @@ Page(guardPage({
       this.setData({ filtered: this.matchRows(rows, this.data.search), admin, shelves: admin ? shelves : [], shelf, rows, tag, codeVisible: Boolean(tag),
         payload: tag ? 'senche://shelf/' + tag.id : '', error, loading: false });
     } catch (error) {
-      if (this.gone || token !== this.token) return;
+      if (this.gone || !current()) return;
       this.setData({ admin: false, shelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null, codeVisible: false, edit: '',
         payload: '', loading: false, error: error.message || '无法读取货架' });
     }
@@ -104,18 +105,19 @@ Page(guardPage({
       : { operation: 'add', name });
   },
   async write(command) {
-    if (!this.data.admin || this.data.busy) return;
-    this.setData({ busy: true, editError: '', error: '' });
-    try {
-      await warehouse.maintainShelf(command);
-      if (this.gone) return;
-      this.setData({ edit: '', removing: null });
-      await this.refresh();
-      toast('货架已更新');
-    } catch (error) {
-      if (this.gone) return;
-      await this.refresh();
-      this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
-    } finally { if (!this.gone) this.setData({ busy: false }); }
+    if (!this.data.admin) return;
+    return withSubmitLock(this, async () => {
+      try {
+        await warehouse.maintainShelf(command);
+        if (this.gone) return;
+        this.setData({ edit: '', removing: null });
+        await this.refresh();
+        toast('货架已更新');
+      } catch (error) {
+        if (this.gone) return;
+        await this.refresh();
+        this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
+      }
+    }, { editError: '', error: '' }, () => !this.gone);
   },
 }));

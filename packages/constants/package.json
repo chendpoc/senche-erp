@@ -1,0 +1,15 @@
+{
+  "name": "@senche/constants",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./actions": "./src/actions.ts",
+    "./error-codes": "./src/error-codes.ts",
+    "./http": "./src/http.ts",
+    "./permissions": "./src/permissions.ts",
+    "./sample-status": "./src/sample-status.ts",
+    "./workflow": "./src/workflow.ts"
+  }
+}

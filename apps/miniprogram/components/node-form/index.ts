@@ -1,3 +1,4 @@
+const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const api = require("../../services/warehouse-api");
 const labels = {
   supplement: "补录空项",
@@ -62,7 +63,7 @@ Component({
         comment: "",
       });
       try {
-        const runtime = await api.flowRequest("workflow.currentNode", {
+        const runtime = await api.flowRequest(warehouseAction.workflowCurrentNode, {
           sampleId: this.data.sampleId,
           ...(this.data.nodeKey ? { nodeKey: this.data.nodeKey } : {}),
         });
@@ -187,7 +188,7 @@ Component({
               )
               .map((f) => [f.field_key, this.changes[f.field_key]]),
           );
-          const res = await api.flowRequest("workflow.previewFields", {
+          const res = await api.flowRequest(warehouseAction.workflowPreviewFields, {
             sampleId: this.data.sampleId,
             nodeKey: runtime.nodeKey,
             expectedVersion: runtime.expectedVersion,
@@ -249,7 +250,7 @@ Component({
         );
         if (!owner || owner !== api.draftOwner())
           throw new Error("当前账号已变化");
-        const { fileId } = await api.flowRequest("workflow.uploadAttachment", {
+        const { fileId } = await api.flowRequest(warehouseAction.workflowUploadAttachment, {
           sampleId: this.data.sampleId,
           nodeKey: this.data.runtime.nodeKey,
           fieldKey: field.field_key,
@@ -294,7 +295,7 @@ Component({
       );
       this.setData({ busy: true, error: "" });
       try {
-        await api.flowRequest("workflow.executeAction", {
+        await api.flowRequest(warehouseAction.workflowExecuteAction, {
           sampleId: this.data.sampleId,
           nodeKey: runtime.nodeKey,
           actionType: action,

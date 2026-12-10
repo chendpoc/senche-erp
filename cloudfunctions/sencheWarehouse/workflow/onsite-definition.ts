@@ -1,7 +1,8 @@
-import { buildFormSubmission, parseSchema, type FormSchema, type ScalarField } from '../../../apps/miniprogram/utils/form-schema.ts';
+import { onsitePhase } from '@senche/constants';
+import { buildFormSubmission, parseSchema, type FormSchema, type ScalarField } from '@senche/utils/form-schema';
 import { id, object, requireThat, text, WorkflowError } from './definition.ts';
 
-const phases = ['awaitingReceipt', 'awaitingStock', 'needsReview', 'stocked'] as const;
+const phases = Object.values(onsitePhase);
 const commands = ['registerOnsiteReceipt', 'confirmOnsiteStock'] as const;
 const receiptDecisions = ['verified', 'partial', 'unknown'] as const;
 const maxQuantity = 10_000;

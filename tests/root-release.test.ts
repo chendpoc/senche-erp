@@ -60,14 +60,14 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
     return result.stdout.trim();
   }
   const command = (...args: string[]) => spawnSync(process.execPath,
-    ['--experimental-strip-types', 'scripts/root-release.mts', ...args], { cwd: root, encoding: 'utf8' });
-  write('scripts/root-release.mts', source('scripts/root-release.mts'));
-  write('scripts/root-release-hooks.mts', source('scripts/root-release-hooks.mts'));
-  write('scripts/release-ci.mts', source('scripts/release-ci.mts'));
+    ['--experimental-strip-types', 'scripts/root-release.ts', ...args], { cwd: root, encoding: 'utf8' });
+  write('scripts/root-release.ts', source('scripts/root-release.ts'));
+  write('scripts/root-release-hooks.ts', source('scripts/root-release-hooks.ts'));
+  write('scripts/release-ci.ts', source('scripts/release-ci.ts'));
   write('config/demo-target.json', JSON.stringify(demo));
   write('project.config.json', JSON.stringify({ appid: demo.appId, miniprogramRoot: 'apps/miniprogram/' }));
   write('.gitignore', 'build/\n/apps/miniprogram/config/generated/\n');
-  write('scripts/build-tracking.mts', `
+  write('scripts/build-tracking.ts', `
     import { mkdirSync, writeFileSync } from 'node:fs';
     import { join } from 'node:path';
     mkdirSync(process.argv[2]);

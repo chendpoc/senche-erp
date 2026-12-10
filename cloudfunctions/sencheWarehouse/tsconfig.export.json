@@ -1,0 +1,10 @@
+{
+  "extends": "../../tools/tsconfig.export-package.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@senche/constants": ["../../packages/constants/src/index.ts"]
+    }
+  }
+}

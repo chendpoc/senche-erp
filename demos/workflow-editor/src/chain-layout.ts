@@ -1,4 +1,4 @@
-import type { Draft, Point } from './model';
+import type { Draft, Point } from './model-types.ts';
 
 export function arrangeChain(draft: Draft) {
   const nodes = draft.nodes.filter(node => !node.parentId);

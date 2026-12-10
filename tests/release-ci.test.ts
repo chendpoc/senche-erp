@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGithubActionReader, verifyReleaseCi } from '../scripts/release-ci.mts';
+import { createGithubActionReader, verifyReleaseCi } from '../scripts/release-ci.ts';
 
 const head = 'a'.repeat(40);
 const other = 'b'.repeat(40);

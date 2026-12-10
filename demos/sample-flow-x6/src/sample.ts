@@ -1,38 +1,5 @@
-import type { ProductRecord } from './product.ts';
-import type { SampleOrder } from './orders.ts';
-
-export const actors = [
-  { id: 'admin', role: 'admin', name: '仓储管理员', initials: '管' },
-  { id: 'quality', role: 'quality', name: '品控专员', initials: '品' },
-  { id: 'buyer', role: 'buyer', name: '买手 · 林悦', initials: '林' },
-  { id: 'designer', role: 'designer', name: '设计专员', initials: '设' },
-  { id: 'other-buyer', role: 'buyer', name: '买手 · 周宁', initials: '周' },
-  { id: 'order-reviewer', role: 'reviewer', name: '订货审核专员', initials: '审' },
-] as const;
-
-export type Actor = typeof actors[number];
-type SampleInfo = { name: string; supplier: string; spec: string; quantity: number };
-export type QualityStatus = 'not_started' | 'in_progress' | 'complete';
-export type Quality = {
-  qualification: QualityStatus;
-  capacity: string;
-  credentials: string;
-  notes: string;
-  completed: boolean;
-};
-export type Pricing = { market: number | null; verified: number | null; notes: string; completed: boolean };
-export type Receipt = { carrier: string; tracking: string; shelf: string; quantity: number; notes: string };
-export type Sample = SampleInfo & {
-  id: string;
-  qrToken: string;
-  submitterId: Actor['id'];
-  createdAt: string;
-  quality?: Quality;
-  pricing?: Pricing;
-  receipt?: Receipt;
-  product?: ProductRecord;
-  order?: SampleOrder;
-};
+export { actors, type Actor, type QualityStatus, type Quality, type Pricing, type Receipt, type Sample } from './sample-model.ts';
+import { type Actor, type SampleInfo, type QualityStatus, type Quality, type Pricing, type Sample } from './sample-model.ts';
 
 export const qualityLabels: Record<QualityStatus, string> = {
   not_started: '未开始', in_progress: '进行中', complete: '已完成',

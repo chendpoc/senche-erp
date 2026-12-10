@@ -43,7 +43,7 @@
 
 ## 3. 放进现有后台的方式
 
-当前后台由 `cloudfunctions/sencheWarehouse/admin/index.html`、`client.ts` 和 `style.css` 构成。构建脚本用 tsc 编译后台脚本，HTTP handler 从固定资源清单提供文件。`/mini` 后台 POST 使用同源校验及 `senche_admin` Cookie，Cookie 路径为 `/mini`。页面 CSP 只允许同源脚本和样式。这些边界决定嵌入方式。 [后台入口](../../cloudfunctions/sencheWarehouse/admin/index.html) · [HTTP 入口](../../cloudfunctions/sencheWarehouse/admin/http.ts) · [后台打包](../../scripts/build-tracking.mts)
+当前后台由 `cloudfunctions/sencheWarehouse/admin/index.html`、`client.ts` 和 `style.css` 构成。构建脚本用 tsc 编译后台脚本，HTTP handler 从固定资源清单提供文件。`/mini` 后台 POST 使用同源校验及 `senche_admin` Cookie，Cookie 路径为 `/mini`。页面 CSP 只允许同源脚本和样式。这些边界决定嵌入方式。 [后台入口](../../cloudfunctions/sencheWarehouse/admin/index.html) · [HTTP 入口](../../cloudfunctions/sencheWarehouse/admin/http.ts) · [后台打包](../../scripts/build-tracking.ts)
 
 1. 一个同源编辑器入口挂载在现有后台新增的「流程设计 / 表单库」区域。首次进入时按需加载已打包的 JS/CSS。首轮用白名单可服务的明确资产名验证加载。使用 Vite 作为独立构建候选，需核对产物的 ESM 路径、CSS 加载和 CSP 控制台。先验证现有会话与资源加载路径，再决定是否引入多 chunk。
 2. 图中卡片显示标题、节点类型、岗位、挂表和错误摘要。复杂字段、条件和写回设置放在属性面板。流程节点列表与画布双向选中，便于键盘定位和编辑长链路。拖动节点只更新坐标。改名、改连线、改绑定分别产生可撤销的编辑操作。

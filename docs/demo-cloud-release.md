@@ -18,21 +18,36 @@
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
-node --experimental-strip-types scripts/root-release.mts prepare demo "$(git rev-parse HEAD)"
-node --experimental-strip-types scripts/root-release.mts verify demo
+node --experimental-strip-types scripts/root-release.ts prepare demo "$(git rev-parse HEAD)"
+node --experimental-strip-types scripts/root-release.ts verify demo
 ```
 
 使用仓库指定的 Node.js 24.18.0 与 pnpm 9.15.9。准备只接受干净的当前提交和其完整 SHA。客户端使用根目录的应用源码，编译器将 `config/generated/cloud-release.js` 带入客户端包。专用函数在 `build/demo-functions/sencheWarehouseDemo/`，同一命令写入配套清单、编译物流模块并跑离线冒烟。两个目录均由 Git 忽略。重复准备保留上一份生成函数包。准备和核对命令均在本机执行。
 
 连接专用演示云端时，微信开发者工具导入仓库根。「编译」和「预览」使用 `project.config.json` 的预处理命令，检查提交、工作树和两份清单。仅本地模拟器的编译还可载入下面的显式失效标记，显示未准备状态。工具须启用「自定义处理命令」，其 PATH 须可执行上述 Node.js。使用配套演示的自动化入口或首次打开项目时，先在终端执行 `verify demo`。缺失清单时客户端保持离线，SHA 或目标不同的云端在业务调用前拒绝。旧 `scripts/build-demo-release.cjs` 仅供历史固定提交重建及恢复，现有回退包可继续保留。
 
-查看尚未部署的小程序页面时，可运行 `node --experimental-strip-types scripts/prepare-simulator-preview.mts`，在开发者工具中打开输出的本地模拟目录。副本使用独立项目与样品数据，在「审核演示」样品的「流程进度」中试办。该目录仅供本地验收，演示云端配对及真机预览仍使用仓库根。
+查看尚未部署的小程序页面时，可运行 `node --experimental-strip-types scripts/prepare-simulator-preview.ts`，在开发者工具中打开输出的本地模拟目录。副本使用独立项目与样品数据，在「审核演示」样品的「流程进度」中试办。该目录仅供本地验收，演示云端配对及真机预览仍使用仓库根。
 
 在已经授权的环境，从根项目的 `cloudfunctionRoot` 选择唯一的 **`sencheWarehouseDemo`**，确认 Node.js 事件运行时、依赖与手机号 OpenAPI 配置。只为该函数设置 `SENCHE_STORAGE_PREFIX`（同一授权环境经控制面核对的实际默认桶 fileID 前缀，形如 `cloud://<envId>.<bucket>/`，不含对象路径）和 `SENCHE_PHONE_BINDING_SECRET`（专用随机密钥，在云端安全保存；更换会影响已有手机号绑定）。为专用演示函数及专用发布函数配置同一演示数据库的 `DATABASE_URL` 或分项 PostgreSQL 凭据。演示构建从已审文件读取工作区身份和图片目录。运维终端选定独立演示库后，以该库为目标执行 `pnpm db:migrate`，然后预置首位管理员。具体变量和预览命令见[演示库初始化](../scripts/demo/README.md)。不要将密钥、OpenID、手机号、登录凭据或临时签名链接写入证据或提交。
 
 客户端入口从同一个根项目预览。核对 AppID，使用已获预览权限的真实微信账号。首个业务调用前客户端做只读 `checkRelease`，要求原生微信身份并返回公共目标及 SHA。函数使用微信上下文和 [腾讯云内置变量 SCF_FUNCTIONNAME](https://cloud.tencent.com/document/product/583/30228) 核对运行态。任一项缺失或不符时返回 `TARGET` 并停止。管理员 `getTarget` 单独核对实际函数目标和 SHA。
 
 正式线上发布使用 `release/X.Y.Z` 分支或 `vX.Y.Z` 标签触发 GitHub CI。核对同一完整 SHA 的 `quality` 和 `business-regression` 通过。再在已有授权下执行 `prepare production <完整 HEAD SHA>` 和 `verify production`，从根项目上传。微信开发者工具的 `beforeUpload` 会调用 `verify production`。正式配置仅在微信 `release` 运行态允许连接共享函数，演示配置拒绝 `release`。恢复演示时可重新运行 `prepare demo <完整 HEAD SHA>`。 [贡献指南](../CONTRIBUTING.md)
+
+## main 自动同步专用演示函数
+
+`.github/workflows/demo-function-sync.yml` 在每次推送（包括合入）`main` 时串行执行，也可手动触发。任务先运行业务回归、类型检查、提交树质量检查和工作流语法检查，再以 `GITHUB_SHA` 同时准备客户端与函数清单。只有全部通过后，才用固定版本 CloudBase CLI 执行 `fn code update` 更新 `sencheWarehouseDemo`，随后下载 `$LATEST` 代码并逐项比对 AppID、环境、函数、数据目标、图片目录及完整 SHA。旧云端清单不会被报告为成功。
+
+该任务只更新专用函数代码，不执行 `fn deploy`、配置更新、数据库迁移或正式环境发布，不覆盖函数环境变量、权限、存储规则和 VPC 配置。仓库或 GitHub Environment 需配置 `TENCENTCLOUD_SECRETID`、`TENCENTCLOUD_SECRETKEY`；使用临时凭据时再配置 `TENCENTCLOUD_SESSIONTOKEN`。凭据只出现在部署步骤，子账号需有读取及更新该专用函数代码的权限，不要提交或打印密钥。
+
+合入后等待该 workflow 成功，再在同步后的本地 `main` 运行：
+
+```sh
+node --experimental-strip-types scripts/root-release.ts prepare demo "$(git rev-parse HEAD)"
+node --experimental-strip-types scripts/root-release.ts verify demo
+```
+
+已有授权的本机也可用 `node --experimental-strip-types scripts/demo-function-sync.ts "$(git rev-parse HEAD)"` 手动恢复同步；它要求先用当前完整 SHA 完成 `prepare demo`，并从环境读取 CLI 凭据。CI 不能更新已载入旧包的开发者工具或手机，仍需重新 prepare、编译或预览，并在真实微信入口核对 `checkRelease`。
 
 新建规格的候选核对签名需要私密密钥。专用函数优先使用已有专用 `SENCHE_WAREHOUSE_SIGNING_KEY`，没有时从 `SENCHE_PHONE_BINDING_SECRET` 派生用途独立的签名密钥。密钥均缺失时暂停新规格建档。复验应覆盖「新建规格」及「选用已有规格」两条路径；更新部署前先处理未核实的原编号，不从新客户端自动向旧函数重发。
 

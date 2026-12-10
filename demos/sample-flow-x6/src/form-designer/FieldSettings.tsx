@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Field } from '../FormParts';
-import { fieldLabels, hasOptions, hasPlaceholder, maxChoices, maxColumns, moveField, newScalar,
+import { fieldLabels, hasPlaceholder, maxChoices, maxColumns, moveField, newScalar,
   type DesignerField, type DetailField, type FormSchema, type ScalarType } from './schema.ts';
 
 type Props = {

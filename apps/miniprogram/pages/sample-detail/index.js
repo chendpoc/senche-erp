@@ -1,3 +1,6 @@
+const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
+const { formatDatasetEntries } = require('../../miniprogram_npm/@senche/utils/sample-view.js');
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
@@ -165,8 +168,7 @@ Page(guardPage({
     try {
       const rows = await api.getWorkflowDatasetRows(sample.id);
       if (current()) this.setData({ datasetRows: rows.map((row, index) => ({
-        index, datasetId: row.datasetId, at: row.at, details: Object.entries(row.values).map(([key, value]) =>
-          key + '：' + (typeof value === 'object' ? JSON.stringify(value) : String(value))).join(' · '),
+        index, datasetId: row.datasetId, at: row.at, details: formatDatasetEntries(row.values).join(' · '),
       })), datasetRowsMessage: rows.length ? '' : '此样品暂无填报记录' });
     } catch (error) {
       if (current()) this.setData({ datasetRowsMessage: error.message || '填报记录加载失败，请重试' });
@@ -190,8 +192,8 @@ Page(guardPage({
       if (stillCurrent()) this.setData({ flowProgress: sampleProgress(sample, runtime), flowPending: false, flowRuntime: runtime });
     } catch (error) {
       if (!stillCurrent()) return;
-      const availability = error?.code === 'WORKFLOW_ACCESS' ? 'private'
-        : ['ACTION', 'WORKFLOW_SETUP'].includes(error?.code) ? 'missing' : 'unavailable';
+      const availability = error?.code === errorCode.workflowAccess ? 'private'
+        : ['ACTION', errorCode.workflowSetup].includes(error?.code) ? 'missing' : 'unavailable';
       this.setData({ flowProgress: sampleProgress(sample, null, availability), flowPending: false });
     }
   },
@@ -220,9 +222,9 @@ Page(guardPage({
       }
     } catch (error) {
       if (!stillCurrent()) return;
-      if (approval && (error.code === 'WORKFLOW_CONFLICT' || error.code === 'WORKFLOW_ACCESS')) {
+      if (approval && (error.code === errorCode.workflowConflict || error.code === errorCode.workflowAccess)) {
         if (this.workflowIntent === intent) this.workflowIntent = null;
-        toast(error.code === 'WORKFLOW_CONFLICT' ? '流程已更新，正在查看最新结果' : '当前审核权限已变化');
+        toast(error.code === errorCode.workflowConflict ? '流程已更新，正在查看最新结果' : '当前审核权限已变化');
         await this.loadFlowProgress();
         return;
       }
@@ -343,7 +345,7 @@ Page(guardPage({
     } catch (error) {
       if (!active()) return;
       if (error.code === 'SCOPE' || isAdmissionDenied(error.code)) { this.clearDetail(); return; }
-      const rejected = ['ONSITE_CONFLICT', 'ONSITE_INVALID', 'REJECTED', 'CAPACITY'].includes(error.code);
+      const rejected = [errorCode.onsiteConflict, errorCode.onsiteInvalid, 'REJECTED', 'CAPACITY'].includes(error.code);
       if (rejected) clearStored();
       this.setData({ onsiteRetry: !rejected, onsiteError: error.message || '办理结果待确认，请按原编号核实。' });
     } finally {
@@ -395,10 +397,8 @@ Page(guardPage({
   },
   toggleUnit(e) { const id = e.currentTarget.dataset.id; this.setData({units:this.data.units.map((u) => ({...u,selected:u.id === id ? !u.selected : u.selected}))}); },
   async withWrite(action, retry = false) {
-    if (this.unloaded || this.data.busy || this.data.flowBusy || this.data.onsiteBusy || (this.data.retryWrite && !retry)) return;
-    this.setData({ busy: true });
-    try { await action(); }
-    finally { if (!this.unloaded) this.setData({ busy: false }); }
+    if (this.unloaded || this.data.flowBusy || this.data.onsiteBusy || (this.data.retryWrite && !retry)) return;
+    await withSubmitLock(this, action, {}, () => !this.unloaded);
   },
   async sendDetailOperation(action, args, message) {
     if (this.unloaded) return;

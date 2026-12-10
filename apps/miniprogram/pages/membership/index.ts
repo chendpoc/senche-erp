@@ -1,8 +1,9 @@
+const { warehouseRole, permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const api = require('../../services/warehouse-api');
 const { confirm, toast, phoneAuthorizationMessage } = require('../../services/page-utils');
 
 const roleOptions = ['外部买手', '样品间管理员', '内部买手'];
-const roles = ['buyer', 'admin', 'internalBuyer'];
+const roles = [warehouseRole.buyer, warehouseRole.admin, warehouseRole.internalBuyer];
 
 Page({
   data: { loading: true, busy: false, roleOptions, roleIndex: 0, people: null, error: '' },
@@ -56,7 +57,7 @@ Page({
     if (this.session !== session) return;
     if (api.usesRbac?.()) {
       const state = await api.getSnapshot();
-      if (!api.hasPerm('sys:user:manage', state)) throw new Error('当前账号没有成员管理权限');
+      if (!api.hasPerm(permissionCode.sysUserManage, state)) throw new Error('当前账号没有成员管理权限');
     }
     const { users, applications, duties, currentId, webAdminUrl, webPhoneRequired } = await api.getMembershipAdmin();
     if (this.session !== session) return;

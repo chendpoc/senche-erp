@@ -1,3 +1,5 @@
+const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
+const { webAction, warehouseAction } = require('../miniprogram_npm/@senche/constants/actions');
 const cloudbase = require('./cloudbase');
 const config = require('../config/cloudbase');
 const { preparePhoto } = require('./sample-photo');
@@ -26,9 +28,9 @@ function openGate(reason) {
 async function signIn(code, refreshToken) {
   const generation = ++authGeneration;
   let data;
-  if (code) data = await invoke('auth.mpBindPhone', [{ code }]);
-  else if (refreshToken) data = await invoke('auth.refresh', [{ refresh_token: refreshToken }]);
-  else data = await invoke('auth.mpSession', []);
+  if (code) data = await invoke(warehouseAction.authMpBindPhone, [{ code }]);
+  else if (refreshToken) data = await invoke(warehouseAction.authRefresh, [{ refresh_token: refreshToken }]);
+  else data = await invoke(warehouseAction.authMpSession, []);
   if (generation !== authGeneration) throw new Error('登录状态已变化');
   if (!data?.access_token || !Array.isArray(data.permissions)) throw new Error('登录凭据无效');
   session = { ...data, expiresAt: Date.now() + Number(data.expires_in) * 1000 };
@@ -39,7 +41,7 @@ function startSession() {
   authEnabled = true;
   if (signingIn) return signingIn;
   signingIn = signIn(undefined, session?.refresh_token).catch(error => {
-    openGate(error.code || 'UNAVAILABLE');
+    openGate(error.code || errorCode.unavailable);
     throw error;
   }).finally(() => { signingIn = null; });
   return signingIn;
@@ -78,47 +80,17 @@ function retainFirstCloudFailure(diagnostic) {
   }
 }
 
-async function invoke(action, args, beforeSend) {
-  const status = cloudbase.initialize();
-  if (status.state !== 'initialized') throw new Error(status.message);
-  let response;
-  beforeSend?.();
-  try {
-    const data = { action, args };
-    if (session && !action.startsWith('auth.')) data.access_token = session.access_token;
-    if (config.sourceSha) data.sourceSha = config.sourceSha;
-    response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data });
-  } catch (error) {
-    const diagnostic = describeFailure(action, error, 'sdk');
-    retainFirstCloudFailure(diagnostic);
-    const message = diagnostic.kind === 'function-not-found'
-      ? '仓库云函数尚未部署，请联系管理员'
-      : '无法连接云仓库，请检查网络后重试';
-    throw Object.assign(new Error(message), { diagnostic });
-  }
-  const result = response?.result;
-  if (!result || !result.ok) {
-    const rejected = result?.ok === false;
-    const error = new Error((result && result.message) || '云仓库返回异常');
-    error.code = result && result.code;
-    error.status = result?.status;
-    // 限流回包带冷却秒数：页面按它提示还要等多久，不自己估算
-    if (Number.isFinite(result?.retryAfterSeconds)) error.retryAfterSeconds = result.retryAfterSeconds;
-    error.diagnostic = describeFailure(action, {
-      code: error.code, requestId: response?.requestID || response?.requestId,
-    }, rejected ? 'business' : 'protocol');
-    if (!rejected || ['TARGET', 'SIGNING', 'SETUP', 'UNAVAILABLE'].includes(error.code)) {
-      retainFirstCloudFailure(error.diagnostic);
-    }
-    throw error;
-  }
-  return result.data;
-}
+const { parseApiResponse } = require('../miniprogram_npm/@senche/request/index.js');
+const { createCloudRequest } = require('../miniprogram_npm/@senche/mini-request/cloud.js');
+const invoke = createCloudRequest({
+  config, initialize: () => cloudbase.initialize(), session: () => session,
+  describeFailure, retainFirstCloudFailure,
+}, parseApiResponse);
 
 let demoCheck;
 async function checkDemoRelease() {
   if (config.sourceSha) {
-    demoCheck ||= invoke('checkRelease', []).then((actual) => {
+    demoCheck ||= invoke(warehouseAction.checkRelease, []).then((actual) => {
       if (!actual || ['appId', 'envId', 'functionName', 'collection', 'document', 'imageDirectory', 'sourceSha']
         .some((key) => actual[key] !== config[key])) {
         const diagnostic = describeFailure('checkRelease', { code: 'TARGET' }, 'protocol');
@@ -156,33 +128,72 @@ async function call(action, args = [], beforeSend) {
 const api = { isCloud: true, startSession, bindSession: code => signIn(code), hasPerm,
   authReason: () => gateReason, sessionReady: () => Boolean(session), usesRbac: () => authEnabled };
 [
-  'issueWebLogin', 'joinStatus', 'getMembershipAdmin', 'setNumberPrefix', 'setPresentationMode', 'setSensitiveLock', 'applyMembership', 'createInvite', 'revokeInvite',
-  'reviewMembership', 'setMemberActive', 'assignMemberDuty', 'loginPhone', 'getSnapshot', 'getSample', 'resolveCode', 'saveSample', 'deleteSample',
-  'shipSample', 'receiveSamples', 'receiptResult', 'disposeUnits', 'openException', 'addExceptionNote', 'addSampleNote',
-  'receiveLateArrival', 'shelveLateUnit', 'correctLateUnit', 'resolveException', 'openUnclaimedParcel', 'linkParcelException', 'addUser', 'handoverUser', 'logScan', 'recordCameraScan', 'maintainCategory', 'maintainShelf', 'getOrCreateSampleQr', 'queryTracking',
-  'getSampleSheet',
-  'getCreateRequestResult', 'sealCreateRequest', 'reviewCreate', 'previewSampleExport', 'exportSamplesXlsx',
+  warehouseAction.issueWebLogin,
+  warehouseAction.joinStatus,
+  webAction.access.getMembershipAdmin,
+  warehouseAction.setNumberPrefix,
+  warehouseAction.setPresentationMode,
+  warehouseAction.setSensitiveLock,
+  warehouseAction.applyMembership,
+  warehouseAction.createInvite,
+  webAction.access.revokeInvite,
+  webAction.access.reviewMembership,
+  webAction.access.setMemberActive,
+  warehouseAction.assignMemberDuty,
+  warehouseAction.loginPhone,
+  webAction.sample.getSnapshot,
+  webAction.sample.getSample,
+  warehouseAction.resolveCode,
+  webAction.sample.saveSample,
+  webAction.sample.deleteSample,
+  warehouseAction.shipSample,
+  warehouseAction.receiveSamples,
+  warehouseAction.receiptResult,
+  warehouseAction.disposeUnits,
+  warehouseAction.openException,
+  warehouseAction.addExceptionNote,
+  warehouseAction.addSampleNote,
+  warehouseAction.receiveLateArrival,
+  warehouseAction.shelveLateUnit,
+  warehouseAction.correctLateUnit,
+  warehouseAction.resolveException,
+  warehouseAction.openUnclaimedParcel,
+  warehouseAction.linkParcelException,
+  webAction.access.addUser,
+  warehouseAction.handoverUser,
+  warehouseAction.logScan,
+  warehouseAction.recordCameraScan,
+  webAction.sample.maintainCategory,
+  webAction.sample.maintainShelf,
+  warehouseAction.getOrCreateSampleQr,
+  warehouseAction.queryTracking,
+  warehouseAction.getSampleSheet,
+  webAction.sample.getCreateRequestResult,
+  webAction.sample.sealCreateRequest,
+  warehouseAction.reviewCreate,
+  webAction.excel.previewSampleExport,
+  webAction.excel.exportSamplesXlsx,
 ].forEach((action) => { api[action] = (...args) => call(action, args); });
 api.flowRequest = (action, input) => call(action, [input]);
 api.scanWarehouseCode = async (code, presentation) => {
   if (!authEnabled || !/^SENCHE:SQ1:[a-f0-9]{32}$/.test(code)) return api.resolveCode(code);
-  const resolved = await api.flowRequest('qrcode.resolve', {code, mode: presentation ? 'presentation' : 'normal'});
+  const resolved = await api.flowRequest(webAction.flow.qrcodeResolve, {code, mode: presentation ? 'presentation' : 'normal'});
   if (!resolved.available) return { kind:'blocked', message:resolved.message };
   return {kind:'sample',sampleId:resolved.sample.id,presentation:Boolean(presentation)};
 };
 api.draftOwner = () => session?.user?.id ? [config.envId, config.functionName, session.user.id].join('/') : '';
-api.getWorkflowDatasetRows = (sampleId) => call('workflow.getDatasetRows', [{ sampleId }]);
-api.getWorkflowRuntime = (sampleId) => call('workflow.getRuntime', [{ sampleId }]);
-api.completeWorkflow = (input) => call('workflow.complete', [input]);
-api.getWorkflowProgress = (sampleId) => call('workflow.getProgress', [{ sampleId }]);
-api.getOnsiteRuntime = (sampleId) => call('onsite.getRuntime', [{ sampleId }]);
-api.applyOnsiteAction = (input) => call('onsite.apply', [input]);
-api.getOnsiteActionResult = (input) => call('onsite.getResult', [input]);
+api.getWorkflowDatasetRows = (sampleId) => call(webAction.flow.workflowGetDatasetRows, [{ sampleId }]);
+api.getWorkflowRuntime = (sampleId) => call(warehouseAction.workflowGetRuntime, [{ sampleId }]);
+api.completeWorkflow = (input) => call(warehouseAction.workflowComplete, [input]);
+api.getWorkflowProgress = (sampleId) => call(warehouseAction.workflowGetProgress, [{ sampleId }]);
+api.getOnsiteRuntime = (sampleId) => call(warehouseAction.onsiteGetRuntime, [{ sampleId }]);
+api.applyOnsiteAction = (input) => call(warehouseAction.onsiteApply, [input]);
+api.getOnsiteActionResult = (input) => call(warehouseAction.onsiteGetResult, [input]);
 api.getFirstCloudFailure = () => firstCloudFailure && { ...firstCloudFailure };
 
 async function uploadDirectPhoto(filePath, submission, beforeSend) {
   const args = [submission.requestId, submission.sampleId, submission.scope];
-  const grant = await call('reserveSamplePhoto', args, beforeSend);
+  const grant = await call(warehouseAction.reserveSamplePhoto, args, beforeSend);
   if (typeof grant?.cloudPath !== 'string' || typeof grant.fileId !== 'string' ||
       !grant.cloudPath.startsWith(config.imageDirectory + 'incoming/' + submission.scope.accountId + '/') ||
       !grant.fileId.startsWith('cloud://' + config.envId + '.') ||
@@ -203,7 +214,7 @@ async function uploadDirectPhoto(filePath, submission, beforeSend) {
     const diagnostic = describeFailure('uploadFile', {}, 'protocol');
     throw Object.assign(new Error('图片存储目标未通过校验'), { diagnostic });
   }
-  return call('finalizeSamplePhoto', [...args, uploaded.fileID], beforeSend);
+  return call(warehouseAction.finalizeSamplePhoto, [...args, uploaded.fileID], beforeSend);
 }
 
 api.uploadSheet = async (change, requestId, sampleId, scope) => {
@@ -211,7 +222,7 @@ api.uploadSheet = async (change, requestId, sampleId, scope) => {
     filePath: change.path, encoding: 'base64', success: (r) => resolve(r.data), fail: reject,
   }));
   if (typeof data !== 'string' || data.length > 699052) throw new Error('信息表须在 512 KiB 以内');
-  return call('uploadSampleSheet', [change.name, data, requestId, sampleId || '', scope]);
+  return call(warehouseAction.uploadSampleSheet, [change.name, data, requestId, sampleId || '', scope]);
 };
 api.uploadImages = async (paths, uploaded, beforeSend, getCanvas, submission) => {
   const files = [];
@@ -232,7 +243,7 @@ api.uploadImages = async (paths, uploaded, beforeSend, getCanvas, submission) =>
       throw Object.assign(new Error(message), { diagnostic });
     }
     const result = direct ? await uploadDirectPhoto(photo, submission, beforeSend)
-      : await call('uploadImage', [photo], beforeSend);
+      : await call(warehouseAction.uploadImage, [photo], beforeSend);
     beforeSend?.();
     const fileId = result?.fileId;
     if (typeof fileId !== 'string' || !fileId.startsWith('cloud://')) {

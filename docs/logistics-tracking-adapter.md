@@ -22,7 +22,7 @@
 | `cloudfunctions/sencheWarehouse/tracking/providers/kdniao.ts` | 快递鸟 8002 适配器：签名、请求体、响应解析 |
 | `tools/tsconfig.tracking.json` | 适配层、回归用例与打包脚本的类型检查工程（`noEmit`） |
 | `tools/tsconfig.tracking-package.json` | 打包工程：编译成 CommonJS 到 `build/`，不入库 |
-| `scripts/build-tracking.mts` | 打包入口：编译、组装临时函数包、用合成夹具冒烟 |
+| `scripts/build-tracking.ts` | 打包入口：编译、组装临时函数包、用合成夹具冒烟 |
 | `tests/tracking-adapter.test.ts` | 20 项离线回归（适配层：契约、签名、状态、轨迹归一化、失败分类） |
 | `tests/tracking-quota.test.ts` | 16 项离线回归（额度与租约：窗口、冷却、坏记录容错、容量失败关闭、供应商总额度、独立文档 CAS） |
 | `tests/tracking-integration.test.ts` | 19 项离线回归（接线：鉴权、零出站、独立额度文档、同票并发、容量与存储异常、回包前复核、脱敏） |

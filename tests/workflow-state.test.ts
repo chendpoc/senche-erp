@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { seedDraft } from '../demos/workflow-editor/src/model.ts';
 import { workflowReleaseJson } from '../demos/sample-flow-x6/src/workflow-release.ts';
 import { createWorkflowService } from '../cloudfunctions/sencheWarehouse/workflow/service.ts';
-import { memoryStore } from '../scripts/demo/workflow-store.mts';
+import { memoryStore } from '../scripts/demo/workflow-store.ts';
 import { createCloudbaseWorkflowStore } from '../cloudfunctions/sencheWarehouse/workflow/cloudbase-store.ts';
 import { createApprovalCommit } from '../cloudfunctions/sencheWarehouse/workflow/approval-commit.ts';
 
@@ -422,7 +422,7 @@ test('published portable JSON pins the form version and runs validated mobile va
 
 test('trusted Web session publishes JSON while the same native admin cannot', async () => {
   const { adminHttp, adminUrl } = require('../cloudfunctions/sencheWarehouse/admin/http.ts');
-  const { webFixture } = require('../scripts/demo/web-admin-fixture.ts');
+  const { webFixture } = require('../scripts/demo/web-admin-fixture.cts');
   const fixture = await webFixture(undefined, createWorkflowService(memoryStore()));
   const http = adminHttp(adminUrl, fixture.web, '.');
   const post = (action: string, args: unknown[], cookie?: string) => http({

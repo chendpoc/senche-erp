@@ -1,7 +1,11 @@
 packages:
+  - packages/*
   - apps/miniprogram
+  - apps/server
   - apps/web
   - cloudfunctions/sencheWarehouse
+  - cloudfunctions/authBridge
+  - services/warehouse-server
   - demos/sample-flow-x6
   - demos/workflow-editor
   - tools

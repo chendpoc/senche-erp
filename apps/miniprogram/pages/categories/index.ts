@@ -1,3 +1,4 @@
+const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const api = require('../../services/warehouse-api');
 const { backToList, catalogOptions, guardPage, toast } = require('../../services/page-utils');
 
@@ -18,24 +19,24 @@ Page(guardPage({
   goBack: backToList,
   onShow() { return this.refresh(); },
   onHide() {
-    this.revision = (this.revision || 0) + 1;
+    cancelPageRead(this);
     this.nodes = [];
     this.setData({ loading: true, allowed: false, menu: null, removing: null, edit: '', current: null, tree: [], children: [], trail: [] });
   },
   onUnload() { this.gone = true; },
   async refresh() {
-    const revision = this.revision = (this.revision || 0) + 1;
+    const current = beginPageRead(this);
     try {
       const state = await api.getSnapshot();
-      if (this.gone || revision !== this.revision) return;
-      const allowed = this.data.picking || (Array.isArray(state.permissions) || api.usesRbac?.() ? api.hasPerm('warehouse:category:manage', state) : state.user.role === 'admin');
+      if (this.gone || !current()) return;
+      const allowed = this.data.picking || withAuthGuard(api, state)('warehouse:category:manage', () => state.user.role === 'admin');
       this.nodes = allowed ? catalogOptions(state) : [];
       if (!allowed) this.setData({ menu: null, removing: null, edit: '' });
       this.setData({ allowed, loading: false, error: allowed ? '' : '仅管理员可维护分类' });
       this.enter(this.initialId || this.data.activeId);
       this.initialId = '';
     } catch (error) {
-      if (this.gone || revision !== this.revision) return;
+      if (this.gone || !current()) return;
       this.nodes = [];
       this.setData({ menu: null, removing: null, edit: '', tree: [], allowed: false, loading: false, error: error.message || '无法读取分类' });
     }
@@ -106,18 +107,19 @@ Page(guardPage({
       : { operation: 'add', parentId: node?.id || '', name });
   },
   async write(command) {
-    if (!this.data.allowed || this.data.picking || this.data.busy) return;
-    this.setData({ busy: true, editError: '', error: '' });
-    try {
-      await api.maintainCategory(command);
-      if (this.gone) return;
-      this.setData({ edit: '', removing: null });
-      await this.refresh();
-      toast('分类已更新');
-    } catch (error) {
-      if (this.gone) return;
-      await this.refresh();
-      this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
-    } finally { if (!this.gone) this.setData({ busy: false }); }
+    if (!this.data.allowed || this.data.picking) return;
+    return withSubmitLock(this, async () => {
+      try {
+        await api.maintainCategory(command);
+        if (this.gone) return;
+        this.setData({ edit: '', removing: null });
+        await this.refresh();
+        toast('分类已更新');
+      } catch (error) {
+        if (this.gone) return;
+        await this.refresh();
+        this.setData(this.data.edit ? { editError: error.message } : { removing: null, error: error.message });
+      }
+    }, { editError: '', error: '' }, () => !this.gone);
   },
 }));

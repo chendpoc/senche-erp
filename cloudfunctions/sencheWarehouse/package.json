@@ -3,13 +3,47 @@
   "version": "1.0.0",
   "private": true,
   "main": "index.js",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.postgres.json --noEmit && tsc -p tsconfig.admin.json --noEmit && tsc -p tsconfig.export.json --noEmit && tsc -p tsconfig.tracking.json --noEmit",
+    "lint": "eslint -c eslint.config.ts ."
+  },
   "dependencies": {
+    "@senche/constants": "workspace:*",
+    "@senche/utils": "workspace:*",
     "cos-nodejs-sdk-v5": "2.15.4",
+    "fflate": "^0.8.4",
+    "papaparse": "^5.7.1",
     "pg": "8.23.1",
     "wx-server-sdk": "5.0.1-beta.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/pg": "8.20.0"
+    "@types/node": "22.20.5",
+    "@types/papaparse": "^5.5.2",
+    "@types/pg": "8.20.0",
+    "eslint": "10.15.0",
+    "exceljs": "4.4.0",
+    "jiti": "^2.7.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.73.0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./postgres/auth": "./postgres/auth.ts",
+    "./postgres/auth-captcha": "./postgres/auth-captcha.ts",
+    "./postgres/bridge": "./postgres/bridge.ts",
+    "./postgres/database": "./postgres/database.ts",
+    "./postgres/gateway": "./postgres/gateway.ts",
+    "./postgres/migrate": "./postgres/migrate.ts",
+    "./postgres/rbac": "./postgres/rbac.ts",
+    "./postgres/rbac-access": "./postgres/rbac-access.ts",
+    "./postgres/rbac-admin": "./postgres/rbac-admin.ts",
+    "./postgres/rbac-store": "./postgres/rbac-store.ts",
+    "./postgres/shared-rpc": "./postgres/shared-rpc.ts",
+    "./postgres/shared-web-allowlist": "./postgres/shared-web-allowlist.ts",
+    "./postgres/shared-web-session": "./postgres/shared-web-session.ts",
+    "./postgres/workspace": "./postgres/workspace.ts",
+    "./workflow/definition": "./workflow/definition.ts",
+    "./workflow/onsite-definition": "./workflow/onsite-definition.ts"
   }
 }

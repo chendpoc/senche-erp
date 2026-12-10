@@ -22,9 +22,9 @@
 新建的 PostgreSQL 演示仓使用 `system-bootstrap` 作为首位管理员成员 ID。负责人先在已核准的专用数据库运行迁移，在本机安全设置 `SENCHE_DEMO_DATABASE_URL`、与演示函数一致的 `SENCHE_DEMO_PHONE_BINDING_SECRET` 和首位管理员的 `SENCHE_INITIAL_ADMIN_OPENID`。把该管理员的中国大陆手机号放入仅本人可读的本机文件。预览与提交均指向项目固定的演示工作区。
 
 ```sh
-node scripts/demo-phone-bootstrap.mts system-bootstrap < /私有目录/管理员号码
+node scripts/demo-phone-bootstrap.ts system-bootstrap < /私有目录/管理员号码
 read -r revision
-node scripts/demo-phone-bootstrap.mts system-bootstrap --apply "$revision" < /私有目录/管理员号码
+node scripts/demo-phone-bootstrap.ts system-bootstrap --apply "$revision" < /私有目录/管理员号码
 ```
 
 在 `read` 提示处输入预览返回的修订号。新库预览返回 0。提交时在同一事务内绑定数据库工作区、激活管理员并预留微信身份和手机号。脚本回读专用数据库确认预留结果。管理员首次登录仍须用自己的微信身份授权手机号，再从小程序「成员管理」领取一次性网页登录码。后续人员从网站「手机号白名单」办理。恢复已停用的保留号码须重新预览并核对当前修订号，历史网页登录码和会话继续失效。

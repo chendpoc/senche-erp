@@ -15,7 +15,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-const installer = fileURLToPath(new URL('../scripts/root-release-hooks.mts', import.meta.url));
+const installer = fileURLToPath(new URL('../scripts/root-release-hooks.ts', import.meta.url));
 function repository() {
   const root = mkdtempSync(join(tmpdir(), 'senche-hooks-'));
   const bin = join(root, 'bin');
@@ -62,7 +62,7 @@ function repository() {
   const pre = write('.githooks/pre-commit', '#!/bin/sh\nexit 0\n');
   chmodSync(pre, 0o755);
   // Hook fixtures test local manifest invalidation. The real CI verifier is tested separately.
-  write('scripts/release-ci.mts', "export async function verifyProductionReleaseCi() { return 'release/1.2.3'; }\n");
+  write('scripts/release-ci.ts', "export async function verifyProductionReleaseCi() { return 'release/1.2.3'; }\n");
   git('add', '.');
   git('commit', '-qm', 'before tracked release hooks');
   return {
@@ -81,8 +81,8 @@ function repository() {
     },
     count: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0),
     prepare: (sha: string, mode = 'demo') =>
-      run(process.execPath, ['scripts/root-release.mts', 'prepare', mode, sha]),
-    verify: (mode = 'demo') => run(process.execPath, ['scripts/root-release.mts', 'verify', mode]),
+      run(process.execPath, ['scripts/root-release.ts', 'prepare', mode, sha]),
+    verify: (mode = 'demo') => run(process.execPath, ['scripts/root-release.ts', 'verify', mode]),
   };
 }
 
@@ -91,9 +91,9 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
   const before = f.git('rev-parse', 'HEAD');
   f.git('switch', '-qc', 'feature');
-  for (const name of ['root-release.mts', 'root-release-hooks.mts'])
+  for (const name of ['root-release.ts', 'root-release-hooks.ts'])
     f.write('scripts/' + name, readFileSync(new URL('../scripts/' + name, import.meta.url), 'utf8'));
-  f.write('scripts/build-tracking.mts', "import {mkdirSync} from 'node:fs';mkdirSync(process.argv[2]);");
+  f.write('scripts/build-tracking.ts', "import {mkdirSync} from 'node:fs';mkdirSync(process.argv[2]);");
   f.git('add', 'scripts');
   f.git('commit', '-qm', 'feature');
   const feature = f.git('rev-parse', 'HEAD');
@@ -106,6 +106,7 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   assert.equal(f.count(), 0);
   assert.equal(f.install().status, 0);
   assert.equal(f.count(), 0);
+  assert.equal(existsSync(join(f.root, '.git/hooks/pre-push')), false);
   const originalStat = statSync(join(f.root, f.client));
   f.git('switch', '-qc', 'same-sha');
   f.git('switch', '-q', 'main');
@@ -123,7 +124,7 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   const fn = join(f.root, 'build', 'demo-functions', 'sencheWarehouseDemo', 'demo-release.json');
   const functionBefore = readFileSync(fn, 'utf8');
   f.git('switch', '--detach', before);
-  assert.equal(existsSync(join(f.root, 'scripts', 'root-release-hooks.mts')), false);
+  assert.equal(existsSync(join(f.root, 'scripts', 'root-release-hooks.ts')), false);
   assert.equal(f.mode(), 'unprepared');
   assert.equal(f.count(), 2);
   assert.equal(readFileSync(fn, 'utf8'), functionBefore);
@@ -179,7 +180,7 @@ test('no manifest stays absent; custom hooks paths and files survive installatio
 test('a newer prepare started during invalidation retains its verified client manifest', (t) => {
   const f = repository();
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
-  for (const name of ['root-release.mts', 'root-release-hooks.mts']) {
+  for (const name of ['root-release.ts', 'root-release-hooks.ts']) {
     f.write('scripts/' + name, readFileSync(new URL('../scripts/' + name, import.meta.url), 'utf8'));
   }
   f.git('add', 'scripts');
@@ -203,7 +204,7 @@ test('a newer prepare started during invalidation retains its verified client ma
     };
     fs.renameSync = function(source, target) {
       if (String(source).includes('.invalidate-')) {
-        const child = cp.spawn(process.execPath, ['scripts/root-release.mts', 'prepare', 'production', ${JSON.stringify(head)}], {
+        const child = cp.spawn(process.execPath, ['scripts/root-release.ts', 'prepare', 'production', ${JSON.stringify(head)}], {
           env: {...process.env, NEWER: '1'}, stdio: 'inherit'
         });
         child.once('exit', (code) => { if (code !== 0) process.exitCode = 1; });

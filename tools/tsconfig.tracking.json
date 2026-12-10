@@ -6,6 +6,6 @@
     "../tests/tracking-quota.test.ts",
     "../tests/tracking-integration.test.ts",
     "../tests/tracking-page.test.ts",
-    "../scripts/build-tracking.mts"
+    "../scripts/build-tracking.ts"
   ]
 }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Graph, Shape } from '@antv/x6';
-import { ArrowRight, Maximize, Maximize2, Minimize, Minus, Plus } from 'lucide-react';
+import { Maximize, Maximize2, Minimize, Minus, Plus } from 'lucide-react';
 import { flowNodes, nodeHeight, nodeWidth, type NodePresentation } from './flow';
 import { diagramLinkState, diagramNodeView, edgeId, linkProblem, nodeHorizontalLimits, type Diagram, type DiagramNode } from './diagram';
 import type { Sample } from './sample';

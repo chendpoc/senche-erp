@@ -1,5 +1,8 @@
 const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
-type ExcelLibrary = typeof import('../../../tools/node_modules/exceljs');
+const { errorCode } = require('@senche/constants');
+const { formatUtcDate, isCalendarDate } = require('@senche/utils/calendar');
+const { formatBeijingFileTimestamp, parseBeijingWallDate } = require('@senche/utils/date-time');
+type ExcelLibrary = typeof import('exceljs');
 type Engine = {
   CASE_INSENSITIVE: number;
   compile(pattern: string, flags: number): { matcher(value: string): { find(): boolean } };
@@ -145,9 +148,7 @@ function multiple(input: unknown, valid: Set<string>) {
 }
 function day(value: string) {
   if (!value) return '';
-  check(/^\d{4}-\d{2}-\d{2}$/.test(value), '请输入有效日期');
-  const date = new Date(value + 'T00:00:00Z');
-  check(Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value, '请输入有效日期');
+  check(isCalendarDate(value), '请输入有效日期');
   return value;
 }
 function choiceNames(items: { id: string; name: string }[]) {
@@ -251,8 +252,8 @@ function filterSamples(s: Snapshot, q: Query, engine: Engine) {
       (!q.ownerIds.length || q.ownerIds.includes(r.ownerId)) &&
       (!q.shelfIds.length ||
         r.units.some((unit) => unit.status === 'stored' && q.shelfIds.includes(unit.shelfId))) &&
-      (!q.from || wallDate(r.createdAt).toISOString().slice(0, 10) >= q.from) &&
-      (!q.until || wallDate(r.createdAt).toISOString().slice(0, 10) <= q.until) &&
+      (!q.from || formatUtcDate(wallDate(r.createdAt)) >= q.from) &&
+      (!q.until || formatUtcDate(wallDate(r.createdAt)) <= q.until) &&
       test(r)
   );
   return [...new Map(rows.map((r) => [r.id, r])).values()].sort(
@@ -294,9 +295,7 @@ function labels(s: Snapshot, q: Query) {
 function wallDate(text: string) {
   // Stored warehouse timestamps are Beijing wall-clock values. ISO timestamps with an explicit
   // timezone are converted before deriving the Excel date or comparing inclusive calendar days.
-  const normalized = text.replace(' ', 'T');
-  const hasZone = /(Z|[+-]\d{2}:\d{2})$/i.test(normalized);
-  const value = new Date(hasZone ? Date.parse(normalized) + 8 * 3600000 : Date.parse(normalized + 'Z'));
+  const value = parseBeijingWallDate(text);
   if (!Number.isFinite(value.getTime())) fail('EXPORT_DATA', '样品创建时间无效，请核对原档案');
   return value;
 }
@@ -394,7 +393,7 @@ async function run(o: Options) {
     user.sampleExport !== true ||
     o.scope.memberId !== user.id
   )
-    fail('EXPORT_ACCESS', '当前成员没有样品导出授权');
+    fail(errorCode.exportAccess, '当前成员没有样品导出授权');
   if (!o.secret || !o.journal) fail('EXPORT_SETUP', '导出服务尚未配置');
   const engine = o.engine || require('./re2.cjs').RE2JS;
   const q = normalize(o.args[0], o.snapshot);
@@ -422,13 +421,13 @@ async function run(o: Options) {
     requestId = o.args[2];
   const parsed = typeof token === 'string' && /^(\d{13})\.([a-f0-9]{64})$/.exec(token);
   if (!parsed || Number(parsed[1]) <= now() || !sameToken(sign(Number(parsed[1])), parsed[2]))
-    fail('EXPORT_STALE', '数据或条件已变化，或预览已过期，请重新预览');
+    fail(errorCode.exportStale, '数据或条件已变化，或预览已过期，请重新预览');
   check(typeof requestId === 'string' && /^export-[a-z0-9-]{12,80}$/.test(requestId), '导出请求编号无效');
   if (!rows.length || rows.length > LIMIT)
     fail('EXPORT_LIMIT', rows.length ? '结果超过 500 行，请缩小范围' : '没有可导出的样品');
   const key = 'xlsx-' + hash(JSON.stringify([o.scope, requestId])).slice(0, 48);
   const match = (record: Journal | null) => {
-    if (record && record.digest !== digest) fail('EXPORT_CONFLICT', '相同编号已用于其他导出，请重新预览');
+    if (record && record.digest !== digest) fail(errorCode.exportConflict, '相同编号已用于其他导出，请重新预览');
   };
   const prior = await o.journal.read(key);
   match(prior);
@@ -437,7 +436,7 @@ async function run(o: Options) {
   let bytes = await workbook(excel, rows, conditions, o.revision, at, onsiteColumns, o.warehouseName);
   const fresh = async () => {
     if (now() >= Number(parsed[1]) || !(await o.current()))
-      fail('EXPORT_STALE', '权限、仓库版本或预览已变化，请重新预览');
+      fail(errorCode.exportStale, '权限、仓库版本或预览已变化，请重新预览');
   };
   await fresh();
   const record =
@@ -464,7 +463,7 @@ async function run(o: Options) {
     revision: o.revision,
     fileName:
       '样品台账_' +
-      new Date(record.generatedAt + 8 * 3600000).toISOString().slice(0, 19).replace(/[-:T]/g, '') +
+      formatBeijingFileTimestamp(record.generatedAt) +
       '.xlsx',
   };
 }

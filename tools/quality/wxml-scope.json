@@ -2,7 +2,7 @@
   "ownUnregisteredTemplates": [
     "components/sample-qr/index.wxml"
   ],
-  "ownScripts": ["demos/sample-flow-x6/src/form-designer/schema.ts"],
+  "ownScriptDirectories": ["demos/sample-flow-x6/src", "demos/workflow-editor/src"],
   "mirrorDirectories": [
     "components/demo-block",
     "components/demo-header",

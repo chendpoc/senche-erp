@@ -1,31 +1,17 @@
+const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
+const { sampleStatus } = require('../../miniprogram_npm/@senche/constants/sample-status');
+const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
+const { webAction } = require('../../miniprogram_npm/@senche/constants/actions');
+const { withPagedList } = require('../../miniprogram_npm/@senche/request/index.js');
+const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { excelTemplateNodes: nodesForTemplate } = require("../../miniprogram_npm/@senche/utils/sample-view.js");
 const warehouse = require("../../services/warehouse-api");
 const statuses = [
-  { id: "pending", name: "待寄出" },
-  { id: "transit", name: "运输中" },
-  { id: "stored", name: "核收结算" },
-  { id: "onsite", name: "现场提报 · 未入库" },
+  { id: sampleStatus.pending, name: "待寄出" },
+  { id: sampleStatus.transit, name: "运输中" },
+  { id: sampleStatus.stored, name: "核收结算" },
+  { id: sampleStatus.onsite, name: "现场提报 · 未入库" },
 ];
-const nodeLabels = {
-  N2_WAREHOUSE_IN: "收样入库",
-  N3_SAMPLE_AUDIT: "样品初审",
-  N4_PRE_PRICING: "初筛核价",
-  N6A_BUYER_DETAIL: "买手补录与报价",
-  N6C_QC_AUDIT: "品控验厂",
-  N6D_DESIGN: "设计打样",
-  N6E_LOGISTICS: "仓配测算",
-  N7_EXEC_OFFICE: "总办排期",
-};
-function nodesForTemplate(template) {
-  if (
-    template?.layout_type !== "list_table" ||
-    !template.fields?.node_keys?.length
-  )
-    return [];
-  return [template.target_node_key, ...template.fields.node_keys].map((id) => ({
-    id,
-    name: nodeLabels[id] || id,
-  }));
-}
 const fields = [
   { id: "name", name: "样品名称" },
   { id: "code", name: "样品编号" },
@@ -46,9 +32,7 @@ const blankQuery = () => ({
 });
 const isAllowed = (state) =>
   state?.user?.active === true &&
-  (Array.isArray(state.permissions) || warehouse.usesRbac?.()
-    ? warehouse.hasPerm("sample:export:xlsx", state)
-    : state.user.role === "admin" && state.user.sampleExport === true);
+  withAuthGuard(warehouse, state)(permissionCode.sampleExportXlsx, state.user.role === "admin" && state.user.sampleExport === true);
 function scopeKey(scope) {
   const parts = [scope?.id, scope?.memberId, scope?.accountId];
   if (
@@ -134,13 +118,12 @@ Page({
   },
   onLoad(options) {
     this.sampleId = options.id || "";
-    this.seq = 0;
   },
   onUnload() {
-    this.seq++;
+    cancelPageRead(this);
   },
   onHide() {
-    this.seq++;
+    cancelPageRead(this);
     this.setData({
       loading: true,
       allowed: false,
@@ -158,7 +141,7 @@ Page({
     });
   },
   async onShow() {
-    const round = ++this.seq;
+    const current = beginPageRead(this);
     this.setData({
       loading: true,
       allowed: false,
@@ -173,9 +156,9 @@ Page({
     });
     try {
       const state = await warehouse.getSnapshot({ exportOptions: true });
-      if (round !== this.seq) return;
+      if (!current()) return;
       const ledgerAllowed=isAllowed(state);
-      const templateAllowed=Array.isArray(state.permissions)&&warehouse.hasPerm("excel:template:download",state);
+      const templateAllowed=Array.isArray(state.permissions)&&warehouse.hasPerm(permissionCode.excelTemplateDownload,state);
       if (!ledgerAllowed && !templateAllowed) throw new Error("当前成员没有样品导出授权");
       this.account = scopeKey(state.workspace);
       privateDir(this.account);
@@ -199,18 +182,12 @@ Page({
         allowed: true,
       });
       if (Array.isArray(state.permissions)) {
-        let page = 1;
-        const templates = [];
-        do {
-          const result = await warehouse.flowRequest("excel.listTemplates", {
-            page,
-            pageSize: 100,
-          });
-          if (this.seq !== round) return;
-          templates.push(...result.rows.filter((row) => row.enabled !== false));
-          if (!result.hasMore) break;
-          page++;
-        } while (true);
+        const all = await withPagedList(
+          page => warehouse.flowRequest(webAction.excel.listTemplates, { page, pageSize: 100 }),
+          current,
+        );
+        if (!current()) return;
+        const templates = all.filter(row => row.enabled !== false);
         this.setData({
           templates,
           templateNodes: nodesForTemplate(templates[0]),
@@ -218,7 +195,7 @@ Page({
         });
       }
     } catch (error) {
-      if (round === this.seq)
+      if (current())
         this.setData({
           loading: false,
           error: error.message || "导出暂不可用",
@@ -252,28 +229,27 @@ Page({
       this.setData({ error: "BOM 模板需选择一个样品" });
       return;
     }
-    const round = ++this.seq;
-    this.setData({ busy: true, error: "", templateLink: "" });
-    try {
-      const node = this.data.templateNodes[this.data.templateNodeIndex];
-      const file = await warehouse.flowRequest("excel.exportTemplate", {
-        templateId: template.id,
-        sampleIds,
-        ...(node ? { nodeKey: node.id } : {}),
-      });
-      if (round !== this.seq) return;
-      if (typeof file.url !== "string" || !/^https:\/\//.test(file.url))
-        throw new Error("下载链接无效");
-      this.setData({
-        templateLink: file.url,
-        notice: "模板已生成，可复制临时链接到电脑下载",
-      });
-    } catch (e) {
-      if (round === this.seq)
-        this.setData({ error: e.message || "模板生成失败" });
-    } finally {
-      if (round === this.seq) this.setData({ busy: false });
-    }
+    const current = beginPageRead(this);
+    return withSubmitLock(this, async () => {
+      try {
+        const node = this.data.templateNodes[this.data.templateNodeIndex];
+        const file = await warehouse.flowRequest(webAction.excel.exportTemplate, {
+          templateId: template.id,
+          sampleIds,
+          ...(node ? { nodeKey: node.id } : {}),
+        });
+        if (!current()) return;
+        if (typeof file.url !== "string" || !/^https:\/\//.test(file.url))
+          throw new Error("下载链接无效");
+        this.setData({
+          templateLink: file.url,
+          notice: "模板已生成，可复制临时链接到电脑下载",
+        });
+      } catch (e) {
+        if (current())
+          this.setData({ error: e.message || "模板生成失败" });
+      }
+    }, { error: "", templateLink: "" }, current);
   },
   copyTemplate() {
     if (this.data.allowed && this.data.templateLink)
@@ -281,29 +257,28 @@ Page({
   },
   async openTemplate() {
     if (!this.data.allowed || !this.data.templateLink || this.data.busy) return;
-    const round = ++this.seq;
-    this.setData({ busy: true, error: "" });
-    try {
-      const dest = await new Promise<string>((resolve, reject) =>
-        wx.downloadFile({
-          url: this.data.templateLink,
-          success: (r) =>
-            r.statusCode === 200
-              ? resolve(r.tempFilePath)
-              : reject(new Error("下载失败，请重新生成链接")),
-          fail: reject,
-        }),
-      );
-      if (round === this.seq) await openDocument(dest);
-    } catch (e) {
-      if (round === this.seq)
-        this.setData({ error: e.message || "无法打开工作簿" });
-    } finally {
-      if (round === this.seq) this.setData({ busy: false });
-    }
+    const current = beginPageRead(this);
+    return withSubmitLock(this, async () => {
+      try {
+        const dest = await new Promise<string>((resolve, reject) =>
+          wx.downloadFile({
+            url: this.data.templateLink,
+            success: (r) =>
+              r.statusCode === 200
+                ? resolve(r.tempFilePath)
+                : reject(new Error("下载失败，请重新生成链接")),
+            fail: reject,
+          }),
+        );
+        if (current()) await openDocument(dest);
+      } catch (e) {
+        if (current())
+          this.setData({ error: e.message || "无法打开工作簿" });
+      }
+    }, { error: "" }, current);
   },
   change(values) {
-    ++this.seq;
+    cancelPageRead(this);
     this.setData({
       ...values,
       busy: false,
@@ -362,32 +337,30 @@ Page({
   },
   async previewRows() {
     if (this.data.busy || !this.data.allowed || !this.data.ledgerAllowed) return;
-    const round = ++this.seq;
+    const current = beginPageRead(this);
     const query = structuredCloneQuery(this.data.query);
-    this.setData({
+    return withSubmitLock(this, async () => {
+      try {
+        const preview = await warehouse.previewSampleExport(query);
+        if (!current()) return;
+        this.setData({
+          preview,
+          requestId:
+            "export-" +
+            Date.now().toString(36) +
+            "-" +
+            Math.random().toString(36).slice(2, 12),
+        });
+      } catch (error) {
+        if (current())
+          this.setData({ error: error.message || "预览失败" });
+      }
+    }, {
       preview: null,
       requestId: "",
-      busy: true,
       error: "",
       notice: "",
-    });
-    try {
-      const preview = await warehouse.previewSampleExport(query);
-      if (round !== this.seq) return;
-      this.setData({
-        preview,
-        requestId:
-          "export-" +
-          Date.now().toString(36) +
-          "-" +
-          Math.random().toString(36).slice(2, 12),
-      });
-    } catch (error) {
-      if (round === this.seq)
-        this.setData({ error: error.message || "预览失败" });
-    } finally {
-      if (round === this.seq) this.setData({ busy: false });
-    }
+    }, current);
   },
   async download() {
     const { preview, requestId } = this.data;
@@ -398,67 +371,66 @@ Page({
       preview.total > preview.limit
     )
       return;
-    const round = ++this.seq;
-    this.setData({ busy: true, error: "", notice: "" });
-    try {
-      const file = await warehouse.exportSamplesXlsx(
-        structuredCloneQuery(this.data.query),
-        preview.previewToken,
-        requestId,
-      );
-      if (round !== this.seq) return;
-      const state = await warehouse.getSnapshot();
-      if (round !== this.seq) return;
-      if (!isAllowed(state) || scopeKey(state.workspace) !== this.account)
-        throw Object.assign(new Error("当前成员权限已变化，请重新进入"), {
-          code: "EXPORT_ACCESS",
+    const current = beginPageRead(this);
+    return withSubmitLock(this, async () => {
+      try {
+        const file = await warehouse.exportSamplesXlsx(
+          structuredCloneQuery(this.data.query),
+          preview.previewToken,
+          requestId,
+        );
+        if (!current()) return;
+        const state = await warehouse.getSnapshot();
+        if (!current()) return;
+        if (!isAllowed(state) || scopeKey(state.workspace) !== this.account)
+          throw Object.assign(new Error("当前成员权限已变化，请重新进入"), {
+            code: errorCode.exportAccess,
+          });
+        if (
+          !/^样品台账_\d{14}\.xlsx$/.test(file.fileName) ||
+          !Number.isInteger(file.bytes) ||
+          file.bytes <= 0 ||
+          file.bytes > 524288 ||
+          typeof file.base64 !== "string" ||
+          file.base64.length !== Math.ceil(file.bytes / 3) * 4 ||
+          file.count !== preview.total ||
+          file.revision !== preview.revision
+        )
+          throw new Error("工作簿回包不完整，请重试");
+        const path =
+          privateDir(this.account) +
+          "/" +
+          file.fileName.slice(0, -5) +
+          "_" +
+          requestId +
+          ".xlsx";
+        const fs = wx.getFileSystemManager();
+        fs.writeFileSync(path, file.base64, "base64");
+        if (fs.statSync(path).size !== file.bytes)
+          throw new Error("本机工作簿写入不完整，请重试");
+        await openDocument(path);
+        if (current()) this.setData({ notice: "已打开工作簿" });
+      } catch (error) {
+        if (!current()) return;
+        const reset = [
+          errorCode.exportStale,
+          errorCode.exportConflict,
+          errorCode.exportAccess,
+          errorCode.membership,
+          errorCode.identity,
+        ].includes(error.code);
+        const lostAccess = [errorCode.exportAccess, errorCode.membership, errorCode.identity].includes(
+          error.code,
+        );
+        this.setData({
+          error: error.message || "导出失败，请重试",
+          ...(reset ? { preview: null, requestId: "" } : {}),
+          ...(lostAccess
+            ? { allowed: false, categories: [], shelves: [], owners: [] }
+            : {}),
         });
-      if (
-        !/^样品台账_\d{14}\.xlsx$/.test(file.fileName) ||
-        !Number.isInteger(file.bytes) ||
-        file.bytes <= 0 ||
-        file.bytes > 524288 ||
-        typeof file.base64 !== "string" ||
-        file.base64.length !== Math.ceil(file.bytes / 3) * 4 ||
-        file.count !== preview.total ||
-        file.revision !== preview.revision
-      )
-        throw new Error("工作簿回包不完整，请重试");
-      const path =
-        privateDir(this.account) +
-        "/" +
-        file.fileName.slice(0, -5) +
-        "_" +
-        requestId +
-        ".xlsx";
-      const fs = wx.getFileSystemManager();
-      fs.writeFileSync(path, file.base64, "base64");
-      if (fs.statSync(path).size !== file.bytes)
-        throw new Error("本机工作簿写入不完整，请重试");
-      await openDocument(path);
-      if (round === this.seq) this.setData({ notice: "已打开工作簿" });
-    } catch (error) {
-      if (round !== this.seq) return;
-      const reset = [
-        "EXPORT_STALE",
-        "EXPORT_CONFLICT",
-        "EXPORT_ACCESS",
-        "MEMBERSHIP",
-        "IDENTITY",
-      ].includes(error.code);
-      const lostAccess = ["EXPORT_ACCESS", "MEMBERSHIP", "IDENTITY"].includes(
-        error.code,
-      );
-      this.setData({
-        error: error.message || "导出失败，请重试",
-        ...(reset ? { preview: null, requestId: "" } : {}),
-        ...(lostAccess
-          ? { allowed: false, categories: [], shelves: [], owners: [] }
-          : {}),
-      });
-    } finally {
-      if (round === this.seq) this.setData({ busy: false });
-    }
+      }
+    }, { error: "", notice: "" }, current);
   },
 });
 function structuredCloneQuery(query) {

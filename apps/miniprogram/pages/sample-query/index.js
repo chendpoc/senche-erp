@@ -1,3 +1,5 @@
+const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { sampleStatus, sampleStatusLabels, onsitePhase, onsitePhaseLabels, deliveryMode } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const warehouse = require('../../services/warehouse-api');
 const { sampleThumbnail, cameraAttempt, recordResolvedScan, resumableScan, withScanIntent, isAdmissionDenied } = require('../../services/page-utils');
 
@@ -6,15 +8,15 @@ const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
-  { value: 'pending', label: '待寄出' },
-  { value: 'transit', label: '运输中' },
-  { value: 'stored', label: '核收结算' },
-  { value: 'onsite', label: '现场提报 · 未入库' },
+  { value: sampleStatus.pending, label: sampleStatusLabels.pending },
+  { value: sampleStatus.transit, label: sampleStatusLabels.transit },
+  { value: sampleStatus.stored, label: sampleStatusLabels.stored },
+  { value: sampleStatus.onsite, label: sampleStatusLabels.onsite },
   { value: 'onsiteAll', label: '全部现场批次' },
-  { value: 'awaitingReceipt', label: '待管理员收样' },
-  { value: 'awaitingStock', label: '已收样，未入库' },
-  { value: 'needsReview', label: '待核对' },
-  { value: 'stocked', label: '现场已入库' },
+  { value: onsitePhase.awaitingReceipt, label: onsitePhaseLabels.awaitingReceipt },
+  { value: onsitePhase.awaitingStock, label: onsitePhaseLabels.awaitingStock },
+  { value: onsitePhase.needsReview, label: onsitePhaseLabels.needsReview },
+  { value: onsitePhase.stocked, label: onsitePhaseLabels.stocked },
 ];
 
 const emptyFilters = () => ({ keyword: '', status: '', shelf: '', owner: '', type: '' });
@@ -27,8 +29,8 @@ const exactMatch = (sample, keyword) => Boolean(keyword) && (
 
 function matchesStatus(sample, status) {
   if (!status) return true;
-  if (status === 'onsiteAll') return sample.deliveryMode === 'onsite' || Boolean(sample.onsiteProgress) || sample.status === 'onsite';
-  if (status === 'awaitingReceipt') return sample.onsiteProgress ? sample.onsiteProgress.phase === status : sample.status === 'onsite';
+  if (status === 'onsiteAll') return sample.deliveryMode === deliveryMode.onsite || Boolean(sample.onsiteProgress) || sample.status === 'onsite';
+  if (status === onsitePhase.awaitingReceipt) return sample.onsiteProgress ? sample.onsiteProgress.phase === status : sample.status === sampleStatus.onsite;
   return sample.status === status || sample.onsiteProgress?.phase === status;
 }
 
@@ -119,7 +121,6 @@ Page({
   },
 
   onLoad() {
-    this._revision = 0;
     this._scanRevision = 0;
     this._filters = emptyFilters();
   },
@@ -129,7 +130,7 @@ Page({
   },
 
   onHide() {
-    this._revision += 1;
+    cancelPageRead(this);
     this._scanRevision += 1;
     this._scope = null;
     this.setData({ state: 'loading', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
@@ -148,7 +149,7 @@ Page({
   },
 
   onUnload() {
-    this._revision += 1;
+    cancelPageRead(this);
     this._scanRevision += 1;
     this._scope = null;
     this._camera = null;
@@ -163,7 +164,7 @@ Page({
   },
 
   async loadSnapshot() {
-    const revision = ++this._revision;
+    const current = beginPageRead(this);
     this._scanRevision += 1;
     if (this._scanScope) {
       this._filters = { ...this._filters, [this._scanScope.filter]: '' };
@@ -174,7 +175,7 @@ Page({
       typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
     try {
       const snapshot = await warehouse.getSnapshot({ thumbnails: true });
-      if (revision !== this._revision) return;
+      if (!current()) return;
       if (!snapshot?.user?.id) throw Object.assign(new Error('身份缺失'), { code: 'IDENTITY' });
       if (!['admin', 'internalBuyer', 'buyer'].includes(snapshot.user.role)) throw Object.assign(new Error('没有仓库权限'), { code: 'MEMBERSHIP' });
       const identity = JSON.stringify([snapshot.user.id, snapshot.user.role]);
@@ -185,7 +186,7 @@ Page({
       this.renderResults();
       await this.finishCamera();
     } catch (error) {
-      if (revision !== this._revision) return;
+      if (!current()) return;
       this._scope = null;
       this._camera = null;
       if (isAdmissionDenied(error?.code)) {

@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.tracking-package.json",
-  "compilerOptions": { "rootDir": "../cloudfunctions/sencheWarehouse/export", "outDir": "../build/tracking-function/export" },
+  "compilerOptions": { "rootDir": "..", "outDir": "../build/tracking-function/export-package", "baseUrl": ".", "paths": { "@senche/constants": ["../packages/constants/src/index.ts"] } },
   "include": ["../cloudfunctions/sencheWarehouse/export/**/*.ts"]
 }

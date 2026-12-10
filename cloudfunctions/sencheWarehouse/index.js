@@ -1,23 +1,27 @@
+const { cloudSettings } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
 const { createHash } = require('node:crypto');
 const { createHandler, configuredTarget, WORKSPACE_ID, APP_ID } = require('./handler');
 const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
-const { MAX_PHOTO_BYTES } = require('./photo-upload');
+const { MAX_PHOTO_BYTES } = require('./storage/photo.ts');
 const demoRelease = require('./demo-release.json');
 const deployment = demoRelease || configuredTarget();
-const runningFunction = process.env.SCF_FUNCTIONNAME || process.env.FUNCTION_NAME;
+const runningFunction = cloudSettings.functionName;
 let cloudInitialized = false;
 const workspaceId = demoRelease
   ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)
   : WORKSPACE_ID;
 
-const { createPool } = require('./postgres/database.mjs');
-const { createGateway } = require('./postgres/gateway.mjs');
-const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-auth.mjs');
-const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.mjs');
-const { handleBusinessRequest } = require('./postgres/bff.mjs');
+const { createPool } = require('./postgres/database.js');
+const { createGateway } = require('./postgres/gateway.js');
+const { forwardBridgeLogin, isBridgeLogin } = require('./postgres/bridge-client.js');
+const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-auth.js');
+const { sharedWebSession, supportsSharedWebSession } = require('./postgres/shared-web-session.js');
+const { sharedCreate, supportsSharedCreate } = require('./postgres/shared-create.js');
+const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.js');
+const { handleBusinessRequest } = require('./postgres/bff.js');
 const pgGateway = createGateway(createPool, workspaceId);
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
 const { createWorkflowService } = require('./cloudfunctions/sencheWarehouse/workflow/service');
@@ -77,7 +81,7 @@ function sendJson({ url, method, body, contentType }) {
     request.end(body);
   });
 }
-// 编译后的适配层由 scripts/build-tracking.mts 装进部署包。未装入时物流查询按「服务未开通」处理，
+// 编译后的适配层由 scripts/build-tracking.ts 装进部署包。未装入时物流查询按「服务未开通」处理，
 // 不让一个可选能力把整个仓库云函数带崩。
 let tracking = null;
 try { tracking = require('./tracking'); }
@@ -88,7 +92,7 @@ catch (error) { console.error('senche.export.unavailable', error.code || error.n
 const onsite = createOnsitePlatform({ catalog, deployment, demoRelease, runningFunction, readWarehouse, commitWarehouse, phoneAdmission,
   contract: require('./cloudfunctions/sencheWarehouse/workflow/onsite-definition'),
   createCos(credentials) { const COS = require('cos-nodejs-sdk-v5'); return new COS(credentials); } });
-const cloudEnv = (context) => context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE;
+const cloudEnv = (context) => context.ENV || cloudSettings.cloudEnvironment;
 const onsiteTargetMatches = () => onsite && cloudEnv(cloud.getWXContext()) === onsite.envId;
 const handler = createHandler({
   exportService, exportJournal, workflow, warehousePayloadLimit: Infinity,
@@ -134,8 +138,8 @@ const handler = createHandler({
     const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });
     return result.phoneInfo;
   },
-  phoneSecret: process.env.SENCHE_PHONE_BINDING_SECRET,
-  filePrefix: process.env.SENCHE_STORAGE_PREFIX,
+  phoneSecret: cloudSettings.phoneSecret,
+  filePrefix: cloudSettings.storagePrefix,
   report(stage, error) { console.error(stage, error.code || error.errCode || error.name); },
 });
 // The dedicated publisher uses this event entry and its own storage execution role.
@@ -144,7 +148,7 @@ const publishOnsite = async (event) => {
       (demoRelease && event?.sourceSha !== demoRelease.sourceSha)) {
     return { ok: false, code: 'TARGET', message: '现场发布函数目标不一致。' };
   }
-  if (event?.action === 'onsite.activate' && process.env.SENCHE_ONSITE_ACTIVATION !== '1') {
+  if (event?.action === 'onsite.activate' && !cloudSettings.onsiteActivation) {
     return { ok: false, code: 'ONSITE_SETUP', message: '此环境尚未启用现场流程。' };
   }
   if (!['onsite.listReleases','onsite.saveDraft','onsite.publish','onsite.activate'].includes(event?.action))
@@ -153,7 +157,7 @@ const publishOnsite = async (event) => {
     {client:'web',accessToken:event.credential},()=>onsite.manage(workspaceId,event.action,event.input,event.credential));
 };
 const uploadAttachment=async(path,bytes)=>(await cloud.uploadFile({cloudPath:path,fileContent:bytes})).fileID;
-const excelFiles={workspaceId,secret:process.env.SENCHE_WAREHOUSE_SIGNING_KEY||'',upload:uploadAttachment,
+const excelFiles={workspaceId,secret:cloudSettings.warehouseSigningKey||'',upload:uploadAttachment,
   async url(fileId){const r=await cloud.getTempFileURL({fileList:[{fileID:fileId,maxAge:300}]});const f=r.fileList?.[0];if(f?.status!==0||!f.tempFileURL)throw new Error('Excel download unavailable');return f.tempFileURL;}};
 const main = (event) => {
   if (['sencheOnsitePublisher', 'sencheOnsitePublisherDemo'].includes(runningFunction)) return publishOnsite(event);
@@ -166,12 +170,12 @@ const main = (event) => {
     if (context.OPENID || (demoRelease && (context.ENV !== demoRelease.envId || runningFunction !== demoRelease.functionName)))
       return {statusCode:403,body:''};
     const { adminHttp, adminUrl } = require('./admin/http');
-    if ((process.env.SENCHE_ADMIN_URL ?? (demoRelease ? adminUrl : '')) !== adminUrl) return { statusCode: 404, body: '' };
+    if ((cloudSettings.adminUrl ?? (demoRelease ? adminUrl : '')) !== adminUrl) return { statusCode: 404, body: '' };
     return adminHttp(adminUrl, (command, web) => handleBusinessRequest(pgGateway,command,{
       client:'web',excelFiles,uploadAttachment,accessToken:web.credential,refreshToken:web.refreshCredential,rateKey:web.rateKey,
-      phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
+      phoneSecret:cloudSettings.phoneSecret,
     },()=>handler({...command,sourceSha:demoRelease?.sourceSha},
-      {APPID:deployment.appId,ENV:context.ENV || process.env.TCB_ENV || process.env.SCF_NAMESPACE},web)))(event);
+      {APPID:deployment.appId,ENV:context.ENV || cloudSettings.cloudEnvironment},web)))(event);
   }
   if (context.APPID !== APP_ID) return {ok:false,status:401,code:'IDENTITY',message:'微信身份校验失败'};
   if (demoRelease && (context.ENV !== demoRelease.envId || runningFunction !== demoRelease.functionName ||
@@ -180,13 +184,21 @@ const main = (event) => {
   if (event?.action === 'checkRelease') return handler(event,context);
   const credentials = {
     client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,accessToken:event?.access_token,
-    phoneSecret:process.env.SENCHE_PHONE_BINDING_SECRET,
+    phoneSecret:cloudSettings.phoneSecret,
     getPhoneNumber:async code=>(await cloud.openapi.phonenumber.getPhoneNumber({code})).phoneInfo,
   };
+  if (demoRelease && cloudSettings.cloudRunWebLogin && supportsSharedWebSession(demoRelease.envId,event?.action,'miniprogram'))
+    return sharedWebSession(event.action,credentials,workspaceId,cloudSettings.cloudBaseApiKey);
+  if (demoRelease && cloudSettings.cloudRunAuthBridge && isBridgeLogin(event?.action))
+    return forwardBridgeLogin(event.action,event.args ?? [],credentials,context.APPID,
+      cloudSettings.cloudRunOrigin,cloudSettings.bridgeSigningKey);
   if (demoRelease && supportsSharedMpAuth(demoRelease.envId,event?.action))
-    return sharedMpAuth(event.action,event.args??[],credentials,workspaceId,process.env.CLOUDBASE_API_KEY);
-  if (demoRelease && supportsSharedRead(demoRelease.envId,event?.action))
-    return sharedWarehouseRead(event,credentials,workspaceId,process.env.CLOUDBASE_API_KEY,doc=>handler(event,context,undefined,doc));
+    return sharedMpAuth(event.action,event.args??[],credentials,workspaceId,cloudSettings.cloudBaseApiKey);
+  if (demoRelease && supportsSharedCreate(demoRelease.envId,event))
+    return sharedCreate(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,
+      (read,commit)=>handler(event,context,undefined,undefined,{read,commit}));
+  if (demoRelease && supportsSharedRead(demoRelease.envId,event?.action,event?.args))
+    return sharedWarehouseRead(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,doc=>handler(event,context,undefined,doc));
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));
 };
 

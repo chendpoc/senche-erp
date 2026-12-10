@@ -1,52 +1,8 @@
+export { outcomeLabels, type Outcome, moduleLabels, type RetentionModule, type BomLine, type CostRow, type TestRow, type Drawing, type ModuleValues, type ConfirmationDefinition, confirmationForms, type ConfirmationForm, type ProductRecord } from './sample-model.ts';
+import { outcomeLabels, type Outcome, type RetentionModule, type BomLine, type CostRow, type ModuleValues, type Versioned, type FieldDefinition, confirmationForms, type ConfirmationForm, type ConfirmationValues } from './sample-model.ts';
+
 import { actors, canRead, progress, type Actor, type Sample } from './sample.ts';
 
-export const outcomeLabels = { retained: '留样', confirmed: '确认', eliminated: '淘汰' } as const;
-export type Outcome = keyof typeof outcomeLabels;
-type Decision = { outcome: Outcome; reason: string; actor: Actor['id']; at: string };
-
-export const moduleLabels = { costing: '核价细则', testing: '品控深度核查', design: '设计' } as const;
-export type RetentionModule = keyof typeof moduleLabels;
-export type BomLine = { id: string; material: string; unit: string; usage: string; price: string };
-export type CostRow = { id: string; variant: string; labor: string; overhead: string; bom: BomLine[] };
-export type TestRow = { id: string; scope: string; standard: string; price: string };
-export type Drawing = { id: string; name: string; note: string };
-export type ModuleValues = {
-  costing: { rows: CostRow[]; notes: string };
-  testing: { rows: TestRow[]; notes: string };
-  design: { drawings: Drawing[]; notes: string };
-};
-type Revision<T> = { version: number; value: T; actor: Actor['id']; at: string };
-type Versioned<T> = { draft?: T; revisions: Revision<T>[] };
-type RetentionRecord = { [K in RetentionModule]?: Versioned<ModuleValues[K]> };
-
-type FieldDefinition = { key: string; label: string; required?: boolean; multiline?: boolean };
-export type ConfirmationDefinition = { label: string; fields: FieldDefinition[] };
-export const confirmationForms = {
-  basic: { label: '基础信息', fields: [
-    { key: 'name', label: '商品名称', required: true }, { key: 'supplier', label: '供应商', required: true },
-    { key: 'spec', label: '规格型号', required: true }, { key: 'sku', label: '商品编码' },
-  ] },
-  logistics: { label: '物流信息', fields: [
-    { key: 'carrier', label: '承运商', required: true }, { key: 'tracking', label: '运单号' },
-    { key: 'package', label: '包装尺寸与重量' }, { key: 'notes', label: '运输要求', multiline: true },
-  ] },
-  warehouse: { label: '仓储信息', fields: [
-    { key: 'warehouse', label: '存放仓库', required: true }, { key: 'shelf', label: '货架位置' },
-    { key: 'conditions', label: '仓储要求', multiline: true },
-  ] },
-  sales: { label: '生产销售信息', fields: [
-    { key: 'leadTime', label: '生产交期', required: true }, { key: 'moq', label: '最小起订量', required: true },
-    { key: 'channel', label: '销售渠道', required: true }, { key: 'pricing', label: '目标售价与币种' },
-  ] },
-  buyer: { label: '买手补充', fields: [
-    { key: 'recommendation', label: '选品建议', required: true, multiline: true },
-    { key: 'notes', label: '风险与跟进事项', multiline: true },
-  ] },
-} satisfies Record<string, ConfirmationDefinition>;
-
-export type ConfirmationForm = keyof typeof confirmationForms;
-type ConfirmationValues = Record<string, string>;
-type ConfirmationRecord = Partial<Record<ConfirmationForm, { values: ConfirmationValues; actor: Actor['id']; at: string }>>;
 export const confirmationGroups = Object.keys(confirmationForms) as ConfirmationForm[];
 
 export function confirmationComplete(sample: Sample, form: ConfirmationForm) {
@@ -59,7 +15,6 @@ export function confirmationProgress(sample: Sample) {
   return confirmationGroups.filter(form => confirmationComplete(sample, form)).length;
 }
 
-export type ProductRecord = { decisions: Decision[]; retention?: RetentionRecord; confirmation?: ConfirmationRecord };
 const emptyValues: ModuleValues = {
   costing: { rows: [], notes: '' }, testing: { rows: [], notes: '' }, design: { drawings: [], notes: '' },
 };

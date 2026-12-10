@@ -1,6 +1,6 @@
 # 小程序交互设计 V1.3
 
-[Stitch 项目](https://stitch.withgoogle.com/projects/4490546124395143594) · [交互约定](../miniprogram-interaction-contract.md) · [查漏记录](../miniprogram-design-review.md)
+[Stitch 项目](https://stitch.withgoogle.com/projects/4490546124395143594) · [交互约定](../miniprogram-interaction-contract.md) · [查漏记录](../archive/miniprogram-design-review.md)
 
 仅小程序。现有 TDesign 组件，内部操作界面，业务 API 全部 mock 成功。以下是页面及其状态设计，**不是已完成交互的小程序**。网页稿保留归档，不继续设计或实现。
 

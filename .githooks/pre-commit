@@ -5,7 +5,7 @@ set -eu
 tree=$(git write-tree)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-git archive --output="$scratch/tools.tar" "$tree" tools package.json pnpm-lock.yaml pnpm-workspace.yaml
+git archive --output="$scratch/tools.tar" "$tree" tools tsconfig.base.json package.json pnpm-lock.yaml pnpm-workspace.yaml
 tar -xf "$scratch/tools.tar" -C "$scratch"
 (cd "$scratch" && pnpm --filter senche-erp-quality install --frozen-lockfile --ignore-scripts --prefer-offline)
-node --experimental-strip-types "$scratch/tools/quality/check.mts" --tree "$tree"
+node --experimental-strip-types "$scratch/tools/quality/check.ts" --tree "$tree"

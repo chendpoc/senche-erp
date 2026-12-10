@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDefaultOnsiteRelease } from '../../../cloudfunctions/sencheWarehouse/workflow/onsite-definition.ts';
+import { createDefaultOnsiteRelease } from '@senche/warehouse/workflow/onsite-definition';
 import { onsiteTrialShelves, trialOnsiteAction } from './onsite-trial.ts';
 
 test('onsite trial uses the current release and shows receipt or review with no stock change', () => {

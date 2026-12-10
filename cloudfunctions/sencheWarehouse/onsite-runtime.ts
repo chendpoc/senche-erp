@@ -1,3 +1,4 @@
+import { errorCode } from '@senche/constants';
 import { createHash } from 'node:crypto';
 import type { OnsiteCommand, OnsitePhase, OnsiteRelease, onsiteFormForShelves, parseOnsiteActionValues } from './workflow/onsite-definition.ts';
 
@@ -20,10 +21,10 @@ type RuntimeRequest = { action: string; input: Record<string, unknown> | null; o
   warehouse: Warehouse; operationFor(sampleId: string, command: OnsiteCommand): string; phaseFor(batch: Batch): OnsitePhase | null;
   data: RuntimeData; warehousePayloadLimit?: number; scope: string; member: { role: string }; revision: number; commit(revision: number, value: string): Promise<boolean> };
 
-const invalid = { ok: false, code: 'ONSITE_INVALID', message: '现场办理参数无效。' };
-const unavailable = { ok: false, code: 'ONSITE_SETUP', message: '该批次的流程版本暂不可用，请稍后核实。' };
+const invalid = { ok: false, code: errorCode.onsiteInvalid, message: '现场办理参数无效。' };
+const unavailable = { ok: false, code: errorCode.onsiteSetup, message: '该批次的流程版本暂不可用，请稍后核实。' };
 const forbidden = { ok: false, code: 'ONSITE_ACCESS', message: '当前批次或操作不可访问。' };
-const conflict = { ok: false, code: 'ONSITE_CONFLICT', message: '批次或可办操作已变化，请刷新后核对。' };
+const conflict = { ok: false, code: errorCode.onsiteConflict, message: '批次或可办操作已变化，请刷新后核对。' };
 const requestPattern = /^[a-z0-9-]{16,96}$/i;
 const samplePattern = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
 const ok = (data: unknown) => ({ ok: true, data });

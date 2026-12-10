@@ -1,0 +1,6 @@
+{
+  "extends": "../../tools/tsconfig.tracking-package.json",
+  "compilerOptions": {
+    "noEmit": true
+  }
+}

@@ -1,3 +1,4 @@
+import { runtimeEnvironment } from './config/env.ts';
 import { createOnsiteReleaseService, MAX_BYTES } from './onsite-release.ts';
 import type { OnsiteReleaseDependencies, ReleaseCatalog, ReleaseObjects } from './onsite-release.ts';
 import type { onsiteFormForShelves, parseOnsiteActionValues, parseOnsiteRelease } from './workflow/onsite-definition.ts';
@@ -27,7 +28,7 @@ type PlatformOptions = Pick<OnsiteReleaseDependencies, 'readWarehouse' | 'commit
 };
 
 export function createOnsitePlatform({ catalog, deployment, demoRelease, runningFunction, readWarehouse, commitWarehouse,
-  phoneAdmission, createCos, contract, env = process.env }: PlatformOptions) {
+  phoneAdmission, createCos, contract, env = runtimeEnvironment() }: PlatformOptions) {
   const envId = demoRelease?.envId || env.SENCHE_ONSITE_ENV_ID;
   const bucket = env.SENCHE_ONSITE_BUCKET;
   const region = env.SENCHE_ONSITE_BUCKET_REGION;

@@ -1,6 +1,6 @@
 import {
   parseOnsiteActionValues, parseOnsiteRelease,
-} from '../../../cloudfunctions/sencheWarehouse/workflow/onsite-definition.ts';
+} from '@senche/warehouse/workflow/onsite-definition';
 
 export const onsiteTrialShelves = [{ value: 'test-shelf-a', label: '演示货位 A-01' }] as const;
 

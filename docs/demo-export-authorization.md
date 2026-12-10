@@ -5,8 +5,8 @@
 从成员详情或已登录的云端快照取得目标成员 ID，用内部核准的授权单号作为引用。先运行下列命令预览，核对成员、操作和版本后执行。`revoke` 对同一成员撤销导出权限。
 
 ```sh
-node scripts/demo-export-permission.mts grant <成员ID> <授权单号>
-node scripts/demo-export-permission.mts grant <成员ID> <授权单号> --apply <预览返回的revision>
+node scripts/demo-export-permission.ts grant <成员ID> <授权单号>
+node scripts/demo-export-permission.ts grant <成员ID> <授权单号> --apply <预览返回的revision>
 ```
 
 命令通过 `SENCHE_DEMO_DATABASE_URL` 连接演示 PostgreSQL 数据库，校验固定的演示目标和库内工作区绑定。修订号是当前读取状态的标识。应用时与预览标识精确比对，成员权限与审计记录在同一事务内提交。脚本再次读取 BFF 使用的有效权限和授权单号后报告结果。版本变化时重新预览。网络超时可用同一授权单号再次核实。仓库日志记录授权单号，负责人按该单号关联原始批示。

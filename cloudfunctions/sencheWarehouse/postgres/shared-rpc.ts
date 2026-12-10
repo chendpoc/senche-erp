@@ -1,0 +1,75 @@
+import { z } from 'zod';
+export const targetEnvironment = 'combined-pony-d8g6eu28363d20b29';
+const reasons = {
+  NOT_FOUND:[404,'记录不可见或不存在'],
+  VERSION_CONFLICT:[409,'记录已更新，请刷新后重试'],
+  IMMUTABLE_SUBMITTER:[409,'原提报人不可修改'],
+  INVALID_IDEMPOTENCY_KEY: [400, '请提供有效的 X-Idempotency-Key'],
+  IDEMPOTENCY_CONFLICT: [409, '同一请求编号的内容已变化'],
+  SESSION_REVOKED: [401,'登录已失效，请重新登录'],
+  UNAUTHORIZED: [401, '登录已失效，请重新登录'],
+  ACCOUNT_DISABLED: [401, '账号已停用或移除'],
+  ALLOWLIST_NOT_FOUND: [401, '手机号未在登录白名单'],
+  ALLOWLIST_EXPIRED: [401, '白名单不在有效期内'],
+  PHONE_REQUIRED: [401, '请授权微信手机号'],
+  FORBIDDEN: [403, '账号尚未分配有效角色'],
+  IDENTITY_CONFLICT: [409, '手机号或微信已绑定其他成员'],
+  INVALID_ARGUMENT: [400, '请求字段无效'],
+  CONFLICT_VERSION_MISMATCH: [409, '记录已有更新，请刷新重试'],
+  ALREADY_EXISTS: [409, '该记录已存在'],
+  INVALID_INPUT: [400, '请求字段无效'],
+  TARGET: [403, '演示云函数版本或目标不一致'],
+  PHONE_AUTH: [400, '手机号验证失败，请重新授权'],
+  AUTH_SETUP: [503, '登录验证未配置'],
+  UNAVAILABLE: [503, '暂时无法连接仓库，请重试'],
+} as const;
+export function failure(code: keyof typeof reasons) {
+  const [status, message] = reasons[code];
+  return { ok: false as const, status, code, message };
+}
+
+export function databaseFailure(code:string,message:string) {
+  const state=code.replace(/^DATABASE_/,'');
+  if(state==='P0001' && Object.hasOwn(reasons,message)) return failure(message as keyof typeof reasons);
+  if(state==='23505') return failure('ALREADY_EXISTS');
+  if(['23503','23514','23502','22P02','22007','22008','22003'].includes(state)) return failure('INVALID_ARGUMENT');
+  return failure('UNAVAILABLE');
+}
+
+export async function sharedRpc(
+  name: 'senche_material_v1' | 'senche_stage_rbac_v1' | 'senche_stage_one_ready_v1' | 'senche_allowlist_command_v1' | 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1' | 'senche_stage_auth_v1',
+  parameters: Record<string, unknown>,
+  apiKey: string,
+  request: typeof fetch,
+) {
+  try {
+    const response = await request(
+      'https://' + targetEnvironment + '.api.tcloudbasegateway.com/v1/rdb/rest/rpc/' + name,
+      {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(12000),
+        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify(parameters),
+      },
+    );
+    const body: unknown = await response.json();
+    if (!response.ok) {
+      const error = z.object({ code: z.string(), message: z.string() }).safeParse(body);
+      if (error.success) {
+        if (name==='senche_material_v1') return databaseFailure(error.data.code,error.data.message);
+        if (error.data.code === '23505' || error.data.code === 'DATABASE_23505')
+          return failure('IDENTITY_CONFLICT');
+        if (
+          (error.data.code === 'P0001' || error.data.code === 'DATABASE_P0001') &&
+          Object.hasOwn(reasons, error.data.message)
+        )
+          return failure(error.data.message as keyof typeof reasons);
+      }
+      return failure('UNAVAILABLE');
+    }
+    return { ok: true as const, body };
+  } catch {
+    return failure('UNAVAILABLE');
+  }
+}

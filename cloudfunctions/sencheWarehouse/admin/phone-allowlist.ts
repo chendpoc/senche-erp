@@ -1,3 +1,5 @@
+const { maskPhoneDigits } = require('@senche/utils/phone');
+const { formatBeijingDateTime } = require('@senche/utils/date-time');
 const { randomBytes } = require('node:crypto');
 const { phoneLookupKey, revokePhoneConsent } = require('../membership');
 
@@ -38,7 +40,7 @@ function auditChange(data: PhoneWarehouse, entry: PhoneEntry, actor: PhoneActor,
     id: 'log-' + ++state.logSequence, actorId: actor.id, actor: actor.name, actorRole: 'admin',
     action, objectKind: 'phoneAllowlist', objectId: entry.id, objectName: entry.maskedPhone,
     detail: entry.maskedPhone,
-    time: new Date(Date.parse(entry.updatedAt) + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' '),
+    time: formatBeijingDateTime(entry.updatedAt),
   });
 }
 
@@ -56,7 +58,7 @@ function grantPhoneAccess(data: PhoneWarehouse, phone: unknown, secret: string, 
   const now = new Date().toISOString();
   const entry: PhoneEntry = previous || {
     id: randomBytes(12).toString('hex'), name, active: false,
-    maskedPhone: phone.slice(0, 3) + '****' + phone.slice(-4), createdAt: now, updatedAt: now,
+    maskedPhone: maskPhoneDigits(phone), createdAt: now, updatedAt: now,
   };
   entry.role = role;
   entry.active = true;

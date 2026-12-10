@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import {
   onsiteFormForShelves, type OnsiteAction, type OnsiteRelease,
-} from '../../../cloudfunctions/sencheWarehouse/workflow/onsite-definition.ts';
+} from '@senche/warehouse/workflow/onsite-definition';
 import { Field } from './FormParts';
 import { FieldControl } from './form-designer/FormPreview';
 import { onsiteTrialShelves, trialOnsiteAction } from './onsite-trial';

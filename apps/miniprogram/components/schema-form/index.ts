@@ -1,4 +1,4 @@
-const { parseSchema, buildFormSubmission, maxRows } = require('../../utils/form-schema');
+const { parseSchema, buildFormSubmission, maxRows } = require('../../miniprogram_npm/@senche/utils/form-schema.js');
 
 function viewField(field, index, rowIndex = -1, columnIndex = -1) {
   const location = { index, rowIndex, columnIndex };

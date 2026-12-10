@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { webFixture } = require('../scripts/demo/web-admin-fixture.ts');
+const { webFixture } = require('../scripts/demo/web-admin-fixture.cts');
 const exp = require('../cloudfunctions/sencheWarehouse/export/index.ts');
 const Excel = require('../tools/node_modules/exceljs');
 const re2 = require('../tools/node_modules/re2js');

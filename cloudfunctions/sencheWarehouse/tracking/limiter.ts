@@ -10,6 +10,7 @@
 import type {
   AdmitInput, AdmitResult, LimiterModule, QuotaLimits, TrackingProviderUsage, TrackingQuota, TrackingEnvironment,
 } from './types.ts';
+const { formatUtcDate, isCalendarDate } = require('@senche/utils/calendar');
 
 const LIMITS: QuotaLimits = {
   ticketCooldownMs: 30 * 60 * 1000,
@@ -40,11 +41,7 @@ const record = (value: unknown): Record<string, unknown> | null => {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null ? value as Record<string, unknown> : null;
 };
-const isDay = (value: unknown): value is string => {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-};
+const isDay = (value: unknown): value is string => typeof value === 'string' && isCalendarDate(value);
 const readPositive = (env: TrackingEnvironment | null | undefined, name: string) => {
   const value = Number(String((env && env[name]) || '').trim());
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
@@ -92,7 +89,7 @@ function readTrackingQuota(raw: unknown): TrackingQuota {
 }
 
 const retryAfter = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 1000));
-const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
+const utcDay = (now: number) => formatUtcDate(new Date(now));
 
 // 只在放行时写入租约、计数与供应商用量：被拒绝的调用不产生任何出站，也不改写已有状态。
 function admitTrackingQuery({ quota, ticket, member, now, limits = LIMITS }: AdmitInput): AdmitResult {
