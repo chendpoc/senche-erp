@@ -25,7 +25,7 @@ export const useTabsViewStore = defineStore(
     /** 当前activity tab */
     const getCurrentTab = computed(() => {
       return tabsList.value.find((item) => {
-        return item && !isInRouteExcludes(item) && item.fullPath === currentRoute.fullPath;
+        return item && !isInRouteExcludes(item) && item.fullPath === currentRoute.value.fullPath;
       });
     });
 
@@ -115,16 +115,16 @@ export const useTabsViewStore = defineStore(
     };
 
     watch(
-      [() => currentRoute.fullPath, () => currentRoute.name],
+      [() => currentRoute.value.fullPath, () => currentRoute.value.name],
       () => {
-        addTabs(currentRoute);
+        addTabs(currentRoute.value);
       },
       { immediate: true },
     );
 
     window.addEventListener('beforeunload', () => {
       if (!layoutSettingStore.layoutSetting.cacheTabs) {
-        if (isInRouteExcludes(currentRoute)) {
+        if (isInRouteExcludes(currentRoute.value)) {
           tabsList.value = [tabsList.value[0]];
         } else {
           tabsList.value = [getCurrentTab.value || tabsList.value[0]];
