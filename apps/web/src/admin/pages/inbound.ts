@@ -129,7 +129,7 @@ export default defineComponent({
           </a-form>
         </section>
         <section class="work-panel">
-          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>填写已收样批次的版本和货位；食品需补保质期。</p></div></div>
+          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>填写已收样批次的版本和货位；日期为可选批次信息，不做临期预警。</p></div></div>
           <a-form layout="vertical" @finish="submitConfirm">
             <a-form-item label="收样批次" required><a-input v-model:value="confirm.receiptBatchId" placeholder="输入 receipt_batch_id" /></a-form-item>
             <a-form-item label="批次版本" required><a-input-number v-model:value="confirm.version" :min="1" /></a-form-item>

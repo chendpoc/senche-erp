@@ -106,7 +106,8 @@ Page(guardPage({
     if (state.user.role !== 'admin') { this.onAdmissionLost(); return; }
     if (this.receivingMember && this.receivingMember !== state.user.id) this.onAdmissionLost();
     this.receivingMember = state.user.id;
-    const candidates = state.samples.concat(state.archivedSamples || []).filter((s) => s.status === 'transit' && (!this.sampleId || s.id === this.sampleId));
+    const candidates = state.samples.filter(sample =>
+      ['pending', 'transit', 'stored', 'sealed'].includes(sample.status) && (!this.sampleId || sample.id === this.sampleId));
     let detailed;
     try {
       detailed = typeof api.getSample === 'function'
@@ -119,6 +120,7 @@ Page(guardPage({
       return;
     }
     if (this.unloaded || token !== this.snapshotToken) return;
+    detailed = detailed.filter(result => Number(result.sample.remainingQuantity) > 0);
     const previous = this.data.entries;
     const stale = [];
     const entries = detailed.map(result => result.sample).map((sample) => {
@@ -211,7 +213,10 @@ Page(guardPage({
     if (!pending || this.data.saving || this.data.phase !== 'pending') return;
     this.setData({ saving: true, phase: 'submitting', error: '' });
     try {
-      const result = await api.registerReceipts(pending.rows.map((row) => ({ id: row.id, quantity: row.quantity, shelfId: row.shelfId, note: row.note })), pending.commandId);
+      const result = await api.registerReceipts(pending.rows.map(row => ({
+        id: row.id, quantity: row.quantity, expectedQuantity: row.expectedQuantity,
+        shelfId: row.shelfId, note: row.note,
+      })), pending.commandId);
       if (!this.unloaded && this.data.pending === pending) this.registered(result);
     } catch (error) {
       if (!this.unloaded && this.data.pending === pending) await this.recover(error);

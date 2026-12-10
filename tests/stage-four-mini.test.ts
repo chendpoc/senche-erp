@@ -96,11 +96,13 @@ test('mini compatibility maps samples and separates receipt registration from co
   assert.equal(updateBody.quantity, 2);
   assert.deepEqual(updateBody.tags, ['已核实']);
   assert.equal(updateBody.parameters, '参数');
-  assert.equal(updateBody.verified, true);
-  const batches = await warehouse.registerReceipts([{ id: 'sample', quantity: 2, shelfId: 'shelf' }], 'receive-1');
+  assert.equal(updateBody.notes, '');
+  assert.equal(updateBody.verified, undefined);
+  const batches = await warehouse.registerReceipts([{ id: 'sample', quantity: 2, expectedQuantity: 5, shelfId: 'shelf' }], 'receive-1');
   assert.equal(calls.some(row => row.path === 'inbound/confirm'), false);
   assert.equal(batches[0].receiptBatchId, 'receipt');
-  await warehouse.confirmReceipts(batches, 'receive-1');
+  const confirmed = await warehouse.confirmReceipts(batches, 'receive-1');
+  assert.equal(confirmed[0].remainingQuantity, 3);
   assert.equal(calls.filter(row => row.path === 'inbound/confirm').length, 1);
   assert.equal(calls.find(row => row.path === 'inbound/receipts')?.options.key, 'receive-1:sample');
   assert.equal(calls.find(row => row.path === 'inbound/confirm')?.options.key, 'receive-1:sample:confirm');
@@ -204,6 +206,10 @@ test('mini drafts hide sensitive fields and clear local slots after create permi
     roleIds: () => ['warehouse_operator'],
     permissions: () => [],
     hasPerm: (code: string) => code === 'sample:record:create' && canCreate,
+    call: async (path: string) => {
+      if (path === 'samples?pageSize=200' || path.endsWith('/lookup')) return { rows: [] };
+      throw new Error('unexpected ' + path);
+    },
   });
   delete require.cache[require.resolve('../apps/miniprogram/services/warehouse-api.js')];
   const warehouse = require('../apps/miniprogram/services/warehouse-api.js');
@@ -223,6 +229,19 @@ test('mini drafts hide sensitive fields and clear local slots after create permi
     const pending = warehouse.savePendingCreate({ workspace: scope, requestId: 'create-1', fields: { name: '样品', cost: 10 } });
     assert.equal(pending.sensitiveHidden, true);
     assert.equal(warehouse.readPendingCreate(scope).fields.cost, undefined);
+    values.set('senche.draft.admin.', { name: '旧敏感草稿', cost: 99, contact: '旧联系人' });
+    values.set('senche.pending.wx0d1335302a36aa18.workspace.admin.admin', {
+      requestId: 'old-sensitive', fields: { name: '样品', cost: 99, contact: '旧联系人' },
+    });
+    await warehouse.getSnapshot();
+    const rawDraft = values.get('senche.draft.admin.') as Record<string, unknown>;
+    const rawPending = values.get('senche.pending.wx0d1335302a36aa18.workspace.admin.admin') as {
+      fields: Record<string, unknown>; sensitiveHidden: boolean;
+    };
+    assert.equal(rawDraft.cost, undefined);
+    assert.equal(rawDraft.contact, undefined);
+    assert.equal(rawPending.fields.cost, undefined);
+    assert.equal(rawPending.sensitiveHidden, true);
     canCreate = false;
     assert.equal(await warehouse.getDraft(expected), null);
     assert.equal(values.size, 0);

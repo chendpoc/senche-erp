@@ -9,7 +9,7 @@ const fieldEvent = (index, field, value) => ({
   currentTarget: { dataset: { index, field } }, detail: { value },
 });
 
-async function receiptPage(role = 'admin') {
+async function receiptPage(role = 'admin', samples) {
   const warehouse = require.resolve('../apps/miniprogram/services/warehouse-api');
   const originalWarehouse = require.cache[warehouse];
   const originalPage = globalThis.Page;
@@ -35,7 +35,7 @@ async function receiptPage(role = 'admin') {
     async getSnapshot() {
       return {
         user: { role, name: '测试员' },
-        samples: [
+        samples: samples || [
           { id: 'sample-alpha', name: '测试瓶', code: 'TEST-01', status: 'transit', remainingQuantity: 3 },
           { id: 'sample-beta', name: '测试盒', code: 'TEST-02', status: 'transit', remainingQuantity: 4 },
         ],
@@ -169,8 +169,8 @@ test('confirm validates in the sheet and sends the latest per-row values once', 
   assert.equal(page.data.phase, 'registered');
   assert.match(received[0].commandId, /^receive-/);
   assert.deepEqual(received[0].rows, [
-    { id: 'sample-alpha', quantity: 3, shelfId: 'a', note: '' },
-    { id: 'sample-beta', quantity: 2, shelfId: 'b', note: '少两件' },
+    { id: 'sample-alpha', quantity: 3, expectedQuantity: 3, shelfId: 'a', note: '' },
+    { id: 'sample-beta', quantity: 2, expectedQuantity: 4, shelfId: 'b', note: '少两件' },
   ]);
   await page.confirmInbound();
   assert.equal(received.length, 2);
@@ -209,4 +209,15 @@ test('losing the administrator role discards the open receipt and its draft befo
   await page.onShow();
   assert.equal(page.data.entries[0].note, '');
   assert.equal(page.data.selectedCount, 0);
+});
+
+
+test('new and partially received samples stay eligible while fully received samples leave the queue', async (t) => {
+  const { page, restore } = await receiptPage('admin', [
+    { id: 'new', name: '新样品', code: 'N-01', status: 'pending', remainingQuantity: 5 },
+    { id: 'partial', name: '短收样品', code: 'P-01', status: 'stored', remainingQuantity: 2 },
+    { id: 'complete', name: '收齐样品', code: 'C-01', status: 'stored', remainingQuantity: 0 },
+  ]);
+  t.after(restore);
+  assert.deepEqual(page.data.entries.map(row => row.id), ['new', 'partial']);
 });

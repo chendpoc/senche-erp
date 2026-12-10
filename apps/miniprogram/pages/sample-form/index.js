@@ -53,7 +53,7 @@ const hasSampleId = (id) => typeof id === 'string' && id.length > 0;
 // 保存成功的批次本体须有已知业务状态：与只读核实的 pending 区分，其余状态一律不算落地
 const SAVED_STATUSES = [sampleStatus.pending, sampleStatus.transit, sampleStatus.stored, sampleStatus.onsite];
 // 回包终态按动作限定形状：committed 必须带可用样品编号，needsReview 只能由保存类回包给出
-// kind 区分三类回包：save（正式保存、冻结重放）其余状态是寄样本体；read（核实、结束本机记录）只认三种状态；
+// kind 区分三类回包：save（正式保存、冻结重放）其余状态是寄样本体；read（核实）只认三种状态；
 // preflight（预核）只有明确的「无候选」回包才算通过，未知状态不得被当成通过
 function readTerminal(data, kind) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
@@ -157,7 +157,7 @@ async function confirmScope(page, options = {}) {
     page.setData({ stale: true });
     return SCOPE_CHANGED;
   }
-  // 停写只挡写入：核实与结束原号必须在停写期间照常可用，否则窗口内无法收敛
+  // 停写只挡写入：原号核实必须在停写期间照常可用，否则窗口内无法收敛
   options.onConfirmed?.(state.user);
   const paused = Boolean(state.createPaused);
   if (paused !== page.data.createPaused) page.setData({ createPaused: paused });
@@ -188,7 +188,7 @@ async function acceptReply(page, data, kind, round) {
 }
 
 // 以下流程写在模块作用域：页面方法只做入口，内部步骤不经过 guardPage，错误按调用链上抛
-// 同页动作串行化：核实、结束本机记录、预核与发送会分多轮等待回包，期间不接收第二个入口动作
+// 同页动作串行化：核实、预核与发送会分多轮等待回包，期间不接收第二个入口动作
 // 页面已作废时连核实与结束都不恢复，必须退出重进，避免旧页面替新账号操作
 async function runAction(page, action) {
   // 页面已退出：不再发起任何动作，也不在别的页面上弹提示
@@ -304,14 +304,13 @@ async function resolvePending(page) {
     await confirm('原提交无法核实', '请保留原编号并联系样品间处理，本次不要重复提交', '知道了');
     return true;
   }
-  // 服务端确认该原号仍无终态：已发出的原号只能原样重放，或经确认后结束本机记录再改稿
+  // absent 不证明在途请求已结束：只允许原键重放或稍后核查，不能换号重复建档。
   const picked = await choose('上次寄样提交仍待核实', [
     { label: '原内容重新提交', replay: true },
-    { label: '结束原提交并改稿', seal: true },
     { label: '稍后处理', later: true },
   ]);
   if (!picked || picked.later) return true;
-  return picked.replay ? replayPending(page) : sealPending(page);
+  return replayPending(page);
 }
 
 // 重放只能沿用冻结参数：冻结内容与候选确认都不重新拼装
@@ -351,52 +350,13 @@ async function replayPending(page) {
   return true;
 }
 
-// 冻结重放不改内容：候选集合变了就不能再按原号重放，只能结束原提交后改稿
+// 冻结重放不改内容：候选集合变了就不能再按原号重放，只能稍后核实原提交
 async function recheckFrozen(page, result) {
   const rows = Array.isArray(result.candidates) ? result.candidates : [];
   const lines = rows.length
     ? rows.map((row) => `${row.name} · ${row.spec || '规格未登记'} · ${row.code} · 可用 ${row.availableQuantity} 件${row.selectable ? '（可选）' : '（已归档或不可选）'}`).join('\n')
     : '同名档案已不存在或已不可选。';
-  await confirm('同名档案已变化', `${lines}\n\n该编号已发出且结果未知，不能重新核定新建内容。请结束原提交后再改稿。`, '知道了');
-  const picked = await choose('原编号不能再按原内容提交', [
-    { label: '结束原提交并改稿', seal: true },
-    { label: '稍后处理', later: true },
-  ]);
-  if (!picked || picked.later) return;
-  await sealPending(page);
-}
-
-async function sealPending(page) {
-  const pending = page.data.pending;
-  if (!pending || typeof api.sealCreateRequest !== 'function') return true;
-  if (!pending.verifiable) {
-    await confirm('原提交无法核实', '本机记录的原编号、协议、范围或冻结参数不完整。请保留原编号并联系样品间核对，本次不要重复提交', '知道了');
-    return true;
-  }
-  const sure = await confirm('结束原提交', '仅在确认原寄样尚未登记时使用。结束后可用新编号重新填写。', '结束原提交');
-  if (!sure) return true;
-  const blocked = await confirmScope(page);
-  if (blocked) { pageError(page, blocked); return true; }
-  const round = captureRound(page);
-  try {
-    const existing = await api.getCreateRequestResult(pending.requestId, page.data.workspace);
-    if (existing.status === 'committed') {
-      const accepted = await acceptReply(page, existing, 'read', round);
-      if (!accepted.terminal) { refuseReply(page, accepted); return true; }
-      await landCommitted(page, accepted.terminal, round);
-      return true;
-    }
-    const result = await api.sealCreateRequest(pending.requestId, page.data.workspace);
-    if (result.status !== 'cleared' || !echoScope(page, result) || !sameRound(page, round)) {
-      pageToast(page, '本机原编号已变化，请重新进入后核对');
-      return true;
-    }
-    if (!finishPending(page, round)) { pageToast(page, '本机记录已变化，请按原编号核对'); return true; }
-    pageToast(page, '已清除本机待处理记录，可重新填写');
-    return false;
-  } catch (error) {
-    pageToast(page, noteFailure(page, error, '原提交未结束')); return true;
-  }
+  await confirm('同名档案已变化', `${lines}\n\n该编号已发出且结果未知，不能换号或重新核定。请稍后按原编号核实。`, '知道了');
 }
 
 // 候选只作可见范围内的核对提示；确认后才带上服务端签发的快照继续新建
@@ -451,7 +411,7 @@ async function send(page, fields) {
   try {
     saved = await api.saveSample(fields, page.data.id, requestId, creating ? { intent, review, scope: page.data.workspace } : undefined);
   } catch (error) {
-    // 普通业务拒绝只证明这一次调用没写入：原号与冻结参数一律保留，改稿必须先结束本机待处理记录
+    // 普通业务拒绝只证明这一次调用没写入：原号与冻结参数一律保留，结果未知时不能换号重提
     // 服务端回「范围不符」等于本轮归属已失效：整页作废并保持冻结
     showSaveFailure(page, error, creating);
     return;
@@ -462,7 +422,7 @@ async function send(page, fields) {
     if (!accepted.terminal) { pageError(page, '样品保存结果未确认。' + accepted.message); return { unverified: true }; }
     const terminal = accepted.terminal;
     if (terminal.status === 'needsReview') {
-      // 内容已经发出：候选变化只能结束原提交后改稿，不能借同号重选档案或重新核定新建内容
+      // 内容已经发出：候选变化后不能借同号重选档案或换号重新核定新建内容
       await recheckFrozen(page, terminal);
       return {};
     }
@@ -901,7 +861,7 @@ Page(guardPage({
   },
   async submit() {
     if (this.data.saving || this.data.selectingImages || this.data.selectingSheet) return;
-    // 同页动作串行：核实、结束本机记录或另一次提交还在等回包时不接受本次入口
+    // 同页动作串行：核实或另一次提交还在等回包时不接受本次入口
     await runAction(this, async () => {
       if (this.data.loading || this.data.offline) return;
       const error = this.validate();
@@ -989,13 +949,9 @@ Page(guardPage({
     } finally { this.cancelling = false; }
   },
   goBack: backToList,
-  // 待核实区域的独立入口：停写期间也能再次核实与结束原号，不必经过提交按钮
+  // 待核实区域的独立入口：停写期间也能再次核实，不必经过提交按钮
   async verifyPending() {
     if (this.data.saving) return;
     await runAction(this, () => resolvePending(this));
-  },
-  async endPending() {
-    if (this.data.saving) return;
-    await runAction(this, () => sealPending(this));
   },
 }));

@@ -394,7 +394,7 @@ Page(guardPage({
     if (!task) return;
     if (task.sampleId) detail(task.sampleId);
     else if (this.data.user.role === 'admin') await this.claimParcel({currentTarget:{dataset:{id:task.exceptionId}}});
-    else { const note = await prompt('追加包裹认领跟进说明'); if (note) { await api.addExceptionNote(task.exceptionId,note); await this.refresh(); } }
+    else toast('该包裹待仓库管理员关联样品');
   },
   async findCode() {
     const lookup = this.beginLookup();

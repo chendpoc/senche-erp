@@ -2,18 +2,17 @@ const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page
 const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
 const { formatDatasetEntries } = require('../../miniprogram_npm/@senche/utils/sample-view.js');
 const api = require('../../services/warehouse-api');
-const { toast, confirm, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
+const { toast, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const onsiteSlotKey = (scope, sampleId) => 'senche.onsite.v1:' + scope + ':' + sampleId;
 const { prompt, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
 Page(guardPage({
-  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', exceptionDraft: null, cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'progress', label: '流程进度' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }],
+  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'progress', label: '流程进度' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }],
     onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
   onUnload() { this.unloaded = true; },
   onLoad(options) {
     this.id = options.id;
     this.unitId = options.unitId || '';
-    this.openReceiptException = options.action === 'receiptException';
     this.showCreatedQr = options.saved === 'created';
     if (options.saved) toast('样品资料已保存');
   },
@@ -37,7 +36,6 @@ Page(guardPage({
     }
     const { sample } = result;
     if (result.presentationMode === true) {
-      this.openReceiptException = false;
       this.showCreatedQr = false;
       this.clearDetail();
       const photos = (sample.imageUrls || sample.images || []).filter((url, index) =>
@@ -59,7 +57,6 @@ Page(guardPage({
     }
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
     result.canDownloadWorkbook = api.hasPerm?.('excel:template:download', result) || api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
-    result.exceptions = result.exceptions || sample.exceptions || [];
     result.receipts = result.receipts || sample.receipts || [];
     const timeline = [];
     if (sample.receipt && !sample.onsiteProgress) {
@@ -86,13 +83,6 @@ Page(guardPage({
     if (sample.onsiteProgress) await this.loadOnsiteRuntime();
     else if (this.data.tab === 'progress') void this.loadFlowProgress();
     if (this.unloaded || this.detailHidden || revision !== this.refreshRevision) return;
-    if (this.openReceiptException) {
-      this.openReceiptException = false;
-      if (result.user.role === 'admin' && sample.canReceive && !this.data.retryWrite) {
-        this.receiptException = true;
-        await this.exceptionOpen();
-      }
-    }
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
       await this.openCode();
@@ -109,8 +99,8 @@ Page(guardPage({
     this.detailScope = '';
     this.pendingDetail = null;
     this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
-    this.setData({ loading: false, presentationMode: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], exceptions: [], shelves: [],
-      logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', exceptionDraft: null, stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
+    this.setData({ loading: false, presentationMode: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], shelves: [],
+      logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
       onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
@@ -357,7 +347,7 @@ Page(guardPage({
     if (!this.data.sample?.canVerify || this.data.sample.verified || this.data.busy) return;
     this.setData({ busy: true });
     try {
-      await api.saveSample({ ...this.data.sample, verified: true }, this.id, 'verify-' + Date.now());
+      await api.saveSample({ ...this.data.sample, verified: true }, this.id, 'verify-' + Date.now(), { verify: true });
       if (!this.unloaded) await this.refresh();
     } finally { if (!this.unloaded) this.setData({ busy: false }); }
   },
@@ -365,9 +355,7 @@ Page(guardPage({
   receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
   dismissAction(event) {
     if (this.data.busy || event?.detail?.visible === true) return;
-    const returnToReceipt = this.receiptException && this.data.actionDialog === 'exception';
-    this.setData({ actionDialog: '', exceptionDraft: null });
-    if (returnToReceipt) { this.receiptException = false; wx.navigateBack(); }
+    this.setData({ actionDialog: '' });
   },
   confirmAction() {
     const action = this.data.actionDialog;
@@ -452,62 +440,9 @@ Page(guardPage({
       this.setData({ retryWrite: false });
       toast(operation.message);
       await this.refresh();
-      if (this.receiptException && operation.action === 'openException' && !this.unloaded && !this.detailHidden) {
-        this.receiptException = false;
-        wx.navigateBack();
-      }
     }
   },
   retryDetailOperation() { return this.withWrite(() => this.replayDetailOperation(), true); },
-  async exceptionOpen() {
-    const { sample, user, busy, retryWrite } = this.data;
-    if (!sample || busy || retryWrite || (!sample.canEdit && user.role !== 'admin')) return;
-    const revision = this.refreshRevision;
-    const state = await api.getSnapshot();
-    if (this.unloaded || this.detailHidden || revision !== this.refreshRevision || state.user.id !== user.id) return;
-    const assignees = state.users.filter((person) => person.active !== false);
-    this.setData({ actionDialog: 'exception', exceptionDraft: { kinds: [
-      { label: '少件 / 未收到', id: 'quantity' }, { label: '破损', id: 'damaged' },
-      { label: '错货', id: 'wrong' }, { label: '其他', id: 'other' },
-    ], assignees: assignees.map((person) => ({ id: person.id, label: person.name + ' · ' + person.id })),
-    kindIndex: -1, assigneeIndex: -1, note: '', error: '' } });
-  },
-  changeException(event) {
-    const key = event.currentTarget.dataset.key;
-    if (!this.data.exceptionDraft || !['kindIndex','assigneeIndex','note'].includes(key)) return;
-    this.setData({ ['exceptionDraft.' + key]: key === 'note' ? event.detail.value : Number(event.detail.value), 'exceptionDraft.error': '' });
-  },
-  submitException() {
-    const draft = this.data.exceptionDraft;
-    if (this.data.actionDialog !== 'exception' || !draft) return;
-    const kind = draft.kinds[draft.kindIndex], who = draft.assignees[draft.assigneeIndex], note = draft.note.trim();
-    if (!kind || !note || !who) {
-      this.setData({ 'exceptionDraft.error': !kind ? '请选择异常类型' : (!note ? '请填写异常说明' : '请选择负责人') });
-      return;
-    }
-    return this.withWrite(async () => {
-      this.setData({ actionDialog: '', exceptionDraft: null });
-      await this.sendDetailOperation('openException', [this.id, { kind: kind.id, note, assigneeId: who.id }], '异常已登记');
-    });
-  },
-  exceptionNote(e) {
-    const { id } = e.currentTarget.dataset;
-    return this.withWrite(async () => {
-      const note = await prompt('追加跟进说明');
-      if (note) await this.sendDetailOperation('addExceptionNote', [id, note], '跟进已记录');
-    });
-  },
-  exceptionClose(e) { return this.withWrite(() => this.performExceptionClose(e.currentTarget.dataset.id)); },
-  async performExceptionClose(id) {
-    const resolution = await prompt('填写实际处理结果'); if (!resolution) return;
-    let shortClose = false;
-    const ex = this.data.exceptions.find((x) => x.id === id);
-    if (ex.kind === 'quantity' && this.data.sample.remainingQuantity > 0) {
-      if (!await confirm('确认按实收结清', '仍缺 ' + this.data.sample.remainingQuantity + ' 件。确认不再到货后结束收货，原申报和缺件历史保留。')) return;
-      shortClose = true;
-    }
-    await this.sendDetailOperation('resolveException', [ex.id, { resolution, shortClose }], '异常已结案');
-  },
   copyCode() { wx.setClipboardData({ data: this.data.sample.code }); },
   copyTracking() { wx.setClipboardData({ data: this.data.sample.trackingNo }); },
   clearCover(e) {

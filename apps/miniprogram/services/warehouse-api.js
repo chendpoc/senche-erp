@@ -25,7 +25,7 @@ function mapSample(row) {
     submitterId: row.submitterId || '', ownerId: row.ownerId || '', submitterName: row.submitterName || row.submitterId || '', ownerName: row.ownerName || row.ownerId || '',
     supplierId: row.supplierId, supplier: row.supplier || snapshot?.suppliers?.find(item => item.id === row.supplierId)?.name || '',
     quantity: material.quantity ?? 0, cost: material.referencePrice, spec: material.parameters || '',
-    description: material.notes || '', sellingPoints: material.parameters || '', factoryEndorsement: material.factoryEndorsement || '',
+    description: material.notes || '', sellingPoints: '', factoryEndorsement: material.factoryEndorsement || '',
     capacity: material.capacity || '', images: material.productImages || [], imageUrls: material.productImages || [],
     qualifications: material.qualifications || [], shelfId: row.shelfId || '', shelfName: shelf?.name || '',
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
@@ -37,7 +37,7 @@ function mapSample(row) {
     deleted: Boolean(row.archivedAt), archived: Boolean(row.archivedAt),
     remainingQuantity: row.status === 'stored' || row.status === 'sealed' ? 0 : (material.quantity ?? 0),
     stockQuantity: row.status === 'stored' ? (material.quantity ?? 0) : 0,
-    logisticsVisible: false, shortCloseSnapshot: false, units: [], receipts: [], exceptions: [],
+    logisticsVisible: false, shortCloseSnapshot: false, units: [], receipts: [],
   };
 }
 async function receiptRows(sampleId) {
@@ -70,6 +70,7 @@ async function getSnapshot() {
   ]);
   const user = currentUser();
   if (!server.hasPerm(permissionCode.sampleRecordCreate)) clearPrivateSlots(user.id);
+  if (!user.sensitiveView) sanitizePrivateSlots(user.id);
   const base = { categories: categories.rows, suppliers: suppliers.rows };
   const shelfRows = shelves.rows.map(shelf => ({ ...shelf, count: 0, stockQuantity: 0 }));
   snapshot = { ...base, shelves: shelfRows };
@@ -119,7 +120,7 @@ async function getSample(sampleId) {
     logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action,
       time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
-  return { ...sample, sample, user, logs, shelves: snapshot?.shelves || [], units: [], exceptions: [], receipts };
+  return { ...sample, sample, user, logs, shelves: snapshot?.shelves || [], units: [], receipts };
 }
 function createBody(fields) {
   const supplier = snapshot?.suppliers?.find(row => row.id === fields.supplierId || row.name === fields.supplier);
@@ -130,24 +131,27 @@ function createBody(fields) {
       ? { carrier: fields.carrier, trackingNumber: fields.trackingNo } : {}),
     material: {
       quantity: Number(fields.quantity), referencePrice: fields.cost === '' || fields.cost === undefined ? undefined : Number(fields.cost),
-      productImages: fields.images || [], parameters: fields.spec || fields.description || undefined,
-      factoryEndorsement: fields.factoryEndorsement || undefined, qualifications: fields.qualifications || [],
-      capacity: fields.capacity || undefined, notes: fields.notes || fields.remark || undefined,
+      productImages: fields.images || [], parameters: fields.spec ?? '',
+      factoryEndorsement: fields.factoryEndorsement ?? undefined, qualifications: fields.qualifications || [],
+      capacity: fields.capacity ?? undefined, notes: fields.notes ?? fields.description ?? fields.remark,
     },
   };
 }
-async function saveSample(fields, sampleId, requestId) {
+async function saveSample(fields, sampleId, requestId, options) {
   const body = createBody(fields);
   const data = sampleId
     ? await server.call('samples/' + encodeURIComponent(sampleId), { method: 'PATCH', key: requestId, body: {
       version: fields.version, name: body.name, supplierId: body.supplierId, categoryId: body.categoryId,
       ...(body.carrier ? { carrier: body.carrier, trackingNumber: body.trackingNumber } : {}),
       ...body.material,
+      referencePrice: fields.cost === '' ? null : body.material.referencePrice,
       ...(server.hasPerm(permissionCode.sampleLocationUpdate) ? {
         shelfId: fields.shelfId || undefined,
         ...(fields.status && ['stored', 'sealed'].includes(fields.status) ? { status: fields.status } : {}),
       } : {}),
-      tags: fields.tags || [], ...(fields.verified === true ? { verified: true } : {}),
+      tags: fields.tags || [],
+      ...(options?.verify === true && fields.verified === true && server.hasPerm(permissionCode.sampleVerify)
+        ? { verified: true } : {}),
     } })
     : await server.call('samples', { method: 'POST', key: requestId, body });
   return { id: data.id, status: 'committed', canOpen: true, scope: snapshot?.workspace, createProtocol: 2 };
@@ -158,7 +162,7 @@ async function registerReceipts(rows, commandId) {
     const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + ':' + row.id,
       body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending' } });
     result.push({ id: row.id, receiptBatchId: receipt.id, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
-      manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn });
+      expectedQuantity: row.expectedQuantity, manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn });
   }
   return result;
 }
@@ -168,7 +172,9 @@ async function confirmReceipts(rows, commandId) {
     await server.call('inbound/confirm', { method: 'POST', key: commandId + ':' + row.id + ':confirm',
       body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId,
         manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn } });
-    result.push({ id: row.id, remainingQuantity: 0, stockQuantity: row.quantity });
+    result.push({ id: row.id,
+      remainingQuantity: Math.max(0, Number(row.expectedQuantity ?? row.quantity) - Number(row.quantity)),
+      stockQuantity: row.quantity });
   }
   return result;
 }
@@ -238,6 +244,26 @@ function clearPrivateSlots(userId) {
     }
   } catch { /* Storage cleanup is retried on the next authorized snapshot. */ }
 }
+function sanitizePrivateSlots(userId) {
+  if (!userId) return;
+  try {
+    const keys = wx.getStorageInfoSync().keys;
+    for (const key of keys) {
+      const draft = key.startsWith('senche.draft.' + userId + '.');
+      const pending = key.startsWith('senche.pending.') && key.includes('.' + userId + '.');
+      if (!draft && !pending) continue;
+      const value = wx.getStorageSync(key);
+      if (!value || typeof value !== 'object') continue;
+      if (draft) {
+        wx.setStorageSync(key, withoutSensitive(value));
+      } else {
+        const fields = value.fields;
+        const sensitiveHidden = Boolean(fields?.cost || fields?.contact || fields?.sheet || fields?.sheetChange);
+        wx.setStorageSync(key, { ...value, fields: withoutSensitive(fields), sensitiveHidden });
+      }
+    }
+  } catch { /* Storage cleanup is retried on the next authorized snapshot. */ }
+}
 function draftAccess(expected) {
   const current = currentUser();
   if (expected?.user?.id !== current.id || !server.hasPerm(permissionCode.sampleRecordCreate)) {
@@ -272,19 +298,20 @@ const api = {
     if (found.length !== rows.length) return { status: 'inconsistent' };
     const batches = registered.map((reply, index) => ({
       id: rows[index].id, receiptBatchId: reply.result.id, version: reply.result.version,
-      shelfId: rows[index].shelfId, quantity: reply.result.quantity,
+      shelfId: rows[index].shelfId, quantity: reply.result.quantity, expectedQuantity: rows[index].expectedQuantity,
       manufacturedOn: rows[index].manufacturedOn, expiresOn: rows[index].expiresOn,
     }));
     const confirmed = await Promise.all(rows.map(row => operationResult(commandId + ':' + row.id + ':confirm')));
     if (confirmed.every(row => row.status === 'found')) return { status: 'found', phase: 'done',
-      result: batches.map(row => ({ ...row, remainingQuantity: 0, stockQuantity: row.quantity })) };
+      result: batches.map(row => ({ ...row,
+        remainingQuantity: Math.max(0, Number(row.expectedQuantity ?? row.quantity) - Number(row.quantity)),
+        stockQuantity: row.quantity })) };
     return { status: 'found', phase: 'registered', result: batches };
   },
   deleteSample: async sampleId => {
     const current = await getSample(sampleId);
     return server.call('samples/' + sampleId + '/archive', { method: 'POST', body: { version: current.version } });
   },
-  addExceptionNote: unsupported,
   getSampleSheet: unsupported,
   queryTracking: unsupported,
   getWorkflowRuntime: async () => ({ available: false }),
@@ -384,10 +411,6 @@ const api = {
       return { status: 'committed', id: reply.result.id, canOpen: reply.canOpen === true,
         requestId, scope, createProtocol: 2 };
     return { status: 'pending', reason: '结果尚未确认', requestId, scope, createProtocol: 2 };
-  },
-  sealCreateRequest: async (requestId, scope) => {
-    if (pendingEntry(scope)?.requestId === requestId) wx.removeStorageSync(pendingKey(scope));
-    return { status: 'cleared', requestId, scope, createProtocol: 2 };
   },
   reviewCreate: async (fields, requestId, options) => ({ status: 'pending', candidates: [], scope: options.scope, createProtocol: 2 }),
 };

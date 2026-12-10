@@ -10,7 +10,7 @@ const entities = {
   categories: {
     title: '品类树',
     permission: permissionCode.warehouseCategoryManage,
-    fields: ['name', 'parentId', 'codePrefix', 'isFood'],
+    fields: ['name', 'parentId', 'codePrefix'],
   },
   shelves: {
     title: '货架库位',
@@ -28,7 +28,6 @@ const fieldLabels: Record<string, string> = {
   name: '名称',
   parentId: '上级品类',
   codePrefix: '编码前缀',
-  isFood: '食品类',
   code: '货架编码',
   area: '所属区域',
   enabled: '启用状态',
@@ -52,7 +51,6 @@ export default defineComponent({
       name: '',
       parentId: undefined,
       codePrefix: '',
-      isFood: false,
       code: '',
       area: '',
       enabled: true,
@@ -94,7 +92,6 @@ export default defineComponent({
         name: row?.name ?? '',
         parentId: row?.parentId,
         codePrefix: row?.codePrefix ?? '',
-        isFood: row?.isFood ?? false,
         code: row?.code ?? '',
         area: row?.area ?? '',
         enabled: row?.enabled ?? true,
@@ -169,13 +166,12 @@ export default defineComponent({
       </section>
       <section class="ledger-panel">
         <table class="data-table">
-          <thead><tr><th>名称</th><th v-if="entity === 'categories'">编码前缀</th><th v-if="entity === 'categories'">食品类</th><th v-if="entity === 'shelves'">区域</th><th v-if="entity === 'suppliers'">联系人</th><th v-if="entity === 'suppliers'">风险状态</th><th>版本</th><th v-if="can(config().permission)">操作</th></tr></thead>
+          <thead><tr><th>名称</th><th v-if="entity === 'categories'">编码前缀</th><th v-if="entity === 'shelves'">区域</th><th v-if="entity === 'suppliers'">联系人</th><th v-if="entity === 'suppliers'">风险状态</th><th>版本</th><th v-if="can(config().permission)">操作</th></tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="8">正在加载…</td></tr>
             <tr v-for="row in rows" :key="row.id">
               <td><strong>{{ row.name }}</strong><div v-if="row.code" class="cell-code">{{ row.code }}</div></td>
               <td v-if="entity === 'categories'">{{ row.codePrefix }}</td>
-              <td v-if="entity === 'categories'"><a-tag :color="row.isFood ? 'orange' : 'default'">{{ row.isFood ? '食品' : '非食品' }}</a-tag></td>
               <td v-if="entity === 'shelves'">{{ row.area }}</td>
               <td v-if="entity === 'suppliers'">{{ row.contactName }}</td>
               <td v-if="entity === 'suppliers'">{{ row.riskStatus }}</td>
@@ -193,7 +189,7 @@ export default defineComponent({
             <a-form-item :label="fieldLabels[field]">
               <a-select v-if="field === 'parentId'" v-model:value="form.parentId" allow-clear :options="categories.filter(row => row.id !== form.id).map(row => ({ value: row.id, label: row.name }))" />
               <a-select v-else-if="field === 'riskStatus'" v-model:value="form.riskStatus" :options="[{ value: 'normal', label: '正常' }, { value: 'risky', label: '风险' }, { value: 'blacklisted', label: '黑名单' }]" />
-              <a-checkbox v-else-if="field === 'isFood' || field === 'enabled'" v-model:checked="form[field]">{{ field === 'isFood' ? '入库时需登记保质期' : '允许入库和编辑选择' }}</a-checkbox>
+              <a-checkbox v-else-if="field === 'enabled'" v-model:checked="form[field]">允许入库和编辑选择</a-checkbox>
               <a-input v-else v-model:value="form[field]" />
             </a-form-item>
           </template>

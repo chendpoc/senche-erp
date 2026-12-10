@@ -378,51 +378,6 @@
           class="field"
         >{{item.evidenceRef}} · 到货 {{item.quantity}} 件<view class="muted small">{{item.parcel.carrier}} {{item.parcel.trackingNo}} · {{item.receivedAt}}</view></view>
       </view>
-      <view class="section-title row between">
-        <text>异常跟进</text>
-        <text
-          wx:if="{{sample.canEdit || user.role === 'admin'}}"
-          class="link small"
-          bindtap="exceptionOpen"
-        >登记异常</text>
-      </view>
-      <view class="panel">
-        <view
-          wx:for="{{exceptions}}"
-          wx:key="id"
-          class="field"
-        >
-          <view>{{item.status === 'open' ? '待处理' : '已解决'}} · {{item.note}}</view>
-          <view class="muted small">负责人 {{item.assigneeName || item.assigneeId}}</view>
-          <view
-            wx:for="{{item.notes}}"
-            wx:for-item="note"
-            wx:key="time"
-            class="muted small"
-          >{{note.note || note.text}} · {{note.actor || note.authorName}} {{note.time}}</view>
-          <view wx:if="{{item.resolution}}">处理结果：{{item.resolution}}</view>
-          <view
-            wx:if="{{item.status === 'open'}}"
-            class="row"
-          >
-            <text
-              class="link"
-              data-id="{{item.id}}"
-              bindtap="exceptionNote"
-            >追加跟进</text>
-            <text
-              wx:if="{{user.role === 'admin'}}"
-              class="link close-exception"
-              data-id="{{item.id}}"
-              bindtap="exceptionClose"
-            >填写结果并结案</text>
-          </view>
-        </view>
-        <text
-          wx:if="{{!exceptions.length}}"
-          class="muted"
-        >暂无异常</text>
-      </view>
       <template
         wx:if="{{sample.onsiteProgress}}"
         is="onsite-history"

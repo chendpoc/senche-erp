@@ -45,7 +45,7 @@
       class="panel"
     >
       <text class="field-label">待核实的原寄样提交</text>
-      <view class="muted small">{{pending.verifiable ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实、原样重发或结束原提交；改稿前请先结束原提交。' : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view>
+      <view class="muted small">{{pending.verifiable ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实或原样重发，不能换号重复提交。' : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view>
       <view class="pending-actions">
         <t-button
           size="extra-small"
@@ -53,12 +53,6 @@
           disabled="{{saving}}"
           bind:tap="verifyPending"
         >核实原编号</t-button>
-        <t-button
-          size="extra-small"
-          variant="outline"
-          disabled="{{saving}}"
-          bind:tap="endPending"
-        >结束原提交</t-button>
       </view>
     </view>
     <view
@@ -288,16 +282,6 @@
         />
       </view>
       <view class="field">
-        <text class="field-label">品牌</text>
-        <input
-          data-field="brand"
-          value="{{form.brand}}"
-          bindinput="input"
-          placeholder="填写品牌名称"
-          maxlength="40"
-        />
-      </view>
-      <view class="field">
         <text class="field-label">厂家名称<text class="required">*</text></text>
         <input
           data-field="supplier"
@@ -330,17 +314,7 @@
       </view>
     </view>
     <view class="form-card">
-      <view class="form-heading"><text>商品卖点</text></view>
-      <view class="field notes">
-        <textarea
-          data-field="sellingPoints"
-          value="{{form.sellingPoints}}"
-          bindinput="input"
-          placeholder="用分号或换行分隔，例如：轻量杯身；长效保温"
-          maxlength="500"
-          auto-height
-        />
-      </view>
+      <view class="form-heading"><text>产品参数与补充说明</text></view>
       <view class="field notes">
         <text class="field-label">样品说明</text>
         <textarea
