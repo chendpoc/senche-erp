@@ -4,6 +4,8 @@ import { permissionCode } from '@senche/constants';
 import { request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page } from '../model.ts';
+import PageHeader from '../components/page-header.ts';
+import DataTable from '../components/data-table.ts';
 
 type Resource = 'users' | 'roles' | 'menus' | 'departments';
 interface Row extends Option {
@@ -29,6 +31,7 @@ const resourcePermissions: Record<Resource, string> = {
   departments: permissionCode.sysUserManage,
 };
 export default defineComponent({
+  components: { PageHeader, DataTable },
   setup() {
     const tab = ref<'allowlist' | Resource>('allowlist'),
       rows = ref<Row[]>([]),
@@ -225,8 +228,30 @@ export default defineComponent({
       await loadOptions();
       await load();
     });
+    const columns = computed(() => [
+      ...(tab.value === 'allowlist'
+        ? [{ title: '手机号', dataIndex: 'phone_masked', key: 'phone', width: 150 }]
+        : []),
+      { title: tab.value === 'allowlist' ? '预设姓名' : '名称', key: 'name', width: 220 },
+      ...(tab.value === 'allowlist'
+        ? [
+            { title: '绑定状态', key: 'bound', width: 110 },
+            { title: '有效期', dataIndex: 'expires_at', key: 'expires', width: 190 },
+          ]
+        : []),
+      ...(tab.value === 'users'
+        ? [{ title: '角色', dataIndex: 'role_ids', key: 'roles', width: 200 }]
+        : []),
+      ...(tab.value === 'roles'
+        ? [{ title: '数据范围', dataIndex: 'data_scope', key: 'scope', width: 170 }]
+        : []),
+      ...(tab.value === 'menus' ? [{ title: '类型 / 端', key: 'type', width: 150 }] : []),
+      { title: '版本', dataIndex: 'version', key: 'version', width: 80 },
+      { title: '操作', key: 'actions', width: 250, fixed: 'right' as const },
+    ]);
     return {
       permissionCode,
+      columns,
       tab,
       rows,
       loading,
@@ -255,50 +280,41 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <section class="page-heading"><div><span class="section-kicker">ACCESS CONTROL</span><h2>权限与白名单</h2><p>角色、菜单、部门和微信准入由服务端实时判定。</p></div><a-button @click="load">刷新</a-button></section>
-      <a-tabs v-model:active-key="tab" @change="load">
-        <a-tab-pane key="allowlist" tab="微信白名单" />
-        <a-tab-pane v-if="can(permissionCode.sysUserManage)" key="users" tab="用户" />
-        <a-tab-pane v-if="can(permissionCode.sysRoleManage)" key="roles" tab="角色" />
-        <a-tab-pane v-if="can(permissionCode.sysMenuManage)" key="menus" tab="菜单" />
-        <a-tab-pane v-if="can(permissionCode.sysUserManage)" key="departments" tab="部门" />
-      </a-tabs>
-      <section class="filter-bar">
-        <template v-if="tab === 'allowlist'">
-          <a-button v-if="can(permissionCode.mpAllowlistManage)" type="primary" @click="edit()">新增白名单</a-button>
-          <a-input v-model:value="importText" placeholder="批量导入：每行一个手机号" style="max-width:320px" />
-          <a-button v-if="can(permissionCode.mpAllowlistManage)" @click="batchImport">批量导入</a-button>
+      <page-header kicker="ACCESS CONTROL" title="权限与白名单" description="角色、菜单、部门和微信准入由服务端实时判定。">
+        <a-button @click="load">刷新</a-button>
+      </page-header>
+      <a-card :bordered="false" class="filter-card">
+        <a-tabs v-model:active-key="tab" @change="load">
+          <a-tab-pane key="allowlist" tab="微信白名单" />
+          <a-tab-pane v-if="can(permissionCode.sysUserManage)" key="users" tab="用户" />
+          <a-tab-pane v-if="can(permissionCode.sysRoleManage)" key="roles" tab="角色" />
+          <a-tab-pane v-if="can(permissionCode.sysMenuManage)" key="menus" tab="菜单" />
+          <a-tab-pane v-if="can(permissionCode.sysUserManage)" key="departments" tab="部门" />
+        </a-tabs>
+        <a-space wrap class="filter-actions">
+          <template v-if="tab === 'allowlist'">
+            <a-button v-if="can(permissionCode.mpAllowlistManage)" type="primary" @click="edit()">新增白名单</a-button>
+            <a-input v-model:value="importText" placeholder="批量导入：每行一个手机号" style="max-width:320px" />
+            <a-button v-if="can(permissionCode.mpAllowlistManage)" @click="batchImport">批量导入</a-button>
+          </template>
+          <a-button v-else-if="can(resourcePermissions[resource])" type="primary" @click="edit()">新增{{ tab === 'users' ? '用户' : tab === 'roles' ? '角色' : tab === 'menus' ? '菜单' : '部门' }}</a-button>
+        </a-space>
+      </a-card>
+      <data-table :title="tab === 'allowlist' ? '微信准入记录' : '权限配置记录'" :columns="columns" :rows="rows" :loading="loading">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'">{{ record.name || record.preset_name || record.id }}</template>
+          <template v-else-if="column.key === 'bound'"><a-tag :color="record.bound_user_id ? 'green' : 'default'">{{ record.bound_user_id ? '已绑定' : '未绑定' }}</a-tag></template>
+          <template v-else-if="column.key === 'actions'" class="table-actions">
+            <template v-if="tab === 'allowlist'">
+              <a-button v-if="can(permissionCode.mpAllowlistManage)" type="link" @click="edit(record)">编辑</a-button>
+              <a-button v-if="can(permissionCode.mpAllowlistManage)" type="link" @click="allowlistAction(record, 'rebind-phone')">换绑</a-button>
+              <a-button v-if="can(permissionCode.mpAllowlistManage)" type="link" @click="allowlistAction(record, 'unbind-wechat')">解绑</a-button>
+              <a-button v-if="can(permissionCode.mpAllowlistManage)" type="link" danger @click="allowlistAction(record, 'revoke')">撤权</a-button>
+            </template>
+            <template v-else><a-button v-if="can(resourcePermissions[resource])" type="link" @click="edit(record)">编辑</a-button><a-button v-if="can(resourcePermissions[resource])" type="link" danger @click="remove(record)">删除</a-button></template>
+          </template>
         </template>
-        <a-button v-else-if="can(resourcePermissions[resource])" type="primary" @click="edit()">新增{{ tab === 'users' ? '用户' : tab === 'roles' ? '角色' : tab === 'menus' ? '菜单' : '部门' }}</a-button>
-      </section>
-      <section class="ledger-panel">
-        <table class="data-table">
-          <thead><tr><th v-if="tab === 'allowlist'">手机号</th><th>{{ tab === 'allowlist' ? '预设姓名' : '名称' }}</th><th v-if="tab === 'allowlist'">绑定状态</th><th v-if="tab === 'allowlist'">有效期</th><th v-if="tab === 'users'">角色</th><th v-if="tab === 'roles'">数据范围</th><th v-if="tab === 'menus'">类型 / 端</th><th>版本</th><th>操作</th></tr></thead>
-          <tbody>
-            <tr v-if="loading"><td colspan="8">正在加载…</td></tr>
-            <tr v-for="row in rows" :key="row.id">
-              <td v-if="tab === 'allowlist'">{{ row.phone_masked }}</td>
-              <td>{{ row.name || row.preset_name || row.id }}</td>
-              <td v-if="tab === 'allowlist'"><a-tag :color="row.bound_user_id ? 'green' : 'default'">{{ row.bound_user_id ? '已绑定' : '未绑定' }}</a-tag></td>
-              <td v-if="tab === 'allowlist'">{{ row.expires_at }}</td>
-              <td v-if="tab === 'users'">{{ row.role_ids }}</td>
-              <td v-if="tab === 'roles'">{{ row.data_scope }}</td>
-              <td v-if="tab === 'menus'">{{ row.type }} / {{ row.client_scope }}</td>
-              <td>{{ row.version }}</td>
-              <td class="table-actions">
-                <template v-if="tab === 'allowlist'">
-                  <a-button v-if="can(permissionCode.mpAllowlistManage)" type="link" @click="edit(row)">编辑</a-button>
-                  <a-button v-if="can(permissionCode.mpAllowlistManage)" type="link" @click="allowlistAction(row, 'rebind-phone')">换绑</a-button>
-                  <a-button v-if="can(permissionCode.mpAllowlistManage)" type="link" @click="allowlistAction(row, 'unbind-wechat')">解绑</a-button>
-                  <a-button v-if="can(permissionCode.mpAllowlistManage)" type="link" danger @click="allowlistAction(row, 'revoke')">撤权</a-button>
-                </template>
-                <template v-else><a-button v-if="can(resourcePermissions[resource])" type="link" @click="edit(row)">编辑</a-button><a-button v-if="can(resourcePermissions[resource])" type="link" danger @click="remove(row)">删除</a-button></template>
-              </td>
-            </tr>
-            <tr v-if="!loading && !rows.length"><td colspan="8">暂无记录</td></tr>
-          </tbody>
-        </table>
-      </section>
+      </data-table>
       <a-modal v-model:open="visible" :title="editing ? '编辑记录' : '新增记录'" @ok="save">
         <a-form layout="vertical">
           <a-form-item v-if="tab !== 'allowlist' && !editing" label="记录 ID（可选）"><a-input v-model:value="form.id" /></a-form-item>

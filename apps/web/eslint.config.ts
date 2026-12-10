@@ -40,7 +40,7 @@ const globals = Object.fromEntries(
 );
 
 export default [
-  { ignores: ['dist/**'] },
+  { ignores: ['dist/**', 'apps/web/src/admin/vendor/**'] },
   ...base,
   { files: ['**/*.{js,ts}'], languageOptions: { globals } },
 ];

@@ -5,6 +5,7 @@ import { request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Sample } from '../model.ts';
 import { statusColor, statusLabel } from '../model.ts';
+import PageHeader from '../components/page-header.ts';
 
 interface Resolved {
   available: boolean;
@@ -15,6 +16,7 @@ interface Resolved {
   allowedActions: string[];
 }
 export default defineComponent({
+  components: { PageHeader },
   setup() {
     const code = ref(''),
       loading = ref(false),
@@ -56,11 +58,11 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <section class="page-heading"><div><span class="section-kicker">QR RESOLVER</span><h2>扫码查询</h2><p>支持样品编码、产品编码和单件二维码，越权访问由服务端拦截。</p></div></section>
-      <section class="scan-panel">
+      <page-header kicker="QR RESOLVER" title="扫码查询" description="支持样品编码、产品编码和单件二维码，越权访问由服务端拦截。" />
+      <a-card :bordered="false" class="scan-panel">
         <a-input-search v-model:value="code" size="large" enter-button="查询" :loading="loading" placeholder="扫描或输入样品编码" @search="resolve" />
-      </section>
-      <section v-if="result" class="scan-result">
+      </a-card>
+      <a-card v-if="result" :bordered="false" class="scan-result">
         <div class="scan-result-heading"><div><span class="section-kicker">{{ result.kind === 'unit' ? 'UNIT / SAMPLE' : 'SAMPLE' }}</span><h3>{{ result.sample.name }}</h3><code>{{ result.sample.productCode || result.sample.code }}</code></div><a-tag :color="statusColor[result.sample.status]">{{ statusLabel[result.sample.status] || result.sample.status }}</a-tag></div>
         <a-descriptions bordered :column="2">
           <a-descriptions-item label="品类">{{ result.sample.categoryId || '—' }}</a-descriptions-item>
@@ -71,6 +73,6 @@ export default defineComponent({
           <a-descriptions-item label="版本">{{ result.sample.version }}</a-descriptions-item>
         </a-descriptions>
         <a-space class="panel-actions"><a-button v-if="result.allowedActions.includes('edit')" type="primary" @click="$router.push('/samples')">前往编辑</a-button><a-button v-if="result.allowedActions.includes('verify')" @click="verify">标记已核实</a-button></a-space>
-      </section>
+      </a-card>
     </div>`,
 });

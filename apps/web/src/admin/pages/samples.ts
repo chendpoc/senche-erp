@@ -6,9 +6,11 @@ import { session } from '../session.ts';
 import type { Option, Page, Sample } from '../model.ts';
 import { statusColor, statusLabel } from '../model.ts';
 import SampleEditor from './sample-editor.ts';
+import PageHeader from '../components/page-header.ts';
+import DataTable from '../components/data-table.ts';
 
 export default defineComponent({
-  components: { SampleEditor },
+  components: { SampleEditor, PageHeader, DataTable },
   setup() {
     const rows = ref<Sample[]>([]),
       shelves = ref<Option[]>([]),
@@ -32,6 +34,17 @@ export default defineComponent({
     const selectedRows = computed(() =>
       rows.value.filter((row) => selectedKeys.value.includes(row.id)),
     );
+    const columns = computed(() => [
+      ...(can(permissionCode.sampleRecordReassign)
+        ? [{ title: '选择', key: 'select', width: 48 }]
+        : []),
+      { title: '样品', key: 'sample', width: 260 },
+      { title: '货位', key: 'shelf', width: 140 },
+      { title: '状态', key: 'status', width: 110 },
+      { title: '标签', key: 'tags', width: 220 },
+      { title: '核实', key: 'verified', width: 100 },
+      { title: '操作', key: 'actions', width: 170, fixed: 'right' as const },
+    ]);
     async function options() {
       [shelves.value, categories.value, suppliers.value] = await Promise.all([
         request<{ rows: Option[] }>('master/shelves/lookup').then((data) => data.rows),
@@ -109,6 +122,7 @@ export default defineComponent({
     });
     return {
       permissionCode,
+      columns,
       rows,
       shelves,
       categories,
@@ -137,41 +151,33 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <section class="page-heading">
-        <div><span class="section-kicker">SAMPLE REGISTER</span><h2>样品台账</h2><p>资料、货位、状态、标签与人工核实共用同一份主档。</p></div>
-        <a-space>
-          <a-button v-if="can(permissionCode.sampleRecordReassign)" @click="reassignVisible = true">批量转派</a-button>
-          <a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating = true">新建样品</a-button>
-        </a-space>
-      </section>
-      <section class="filter-bar">
-        <a-select v-model:value="filters.categoryId" allow-clear placeholder="全部品类" :options="categories.map(row => ({ value: row.id, label: row.name }))" @change="load" />
-        <a-select v-model:value="filters.supplierId" allow-clear placeholder="全部供应商" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" @change="load" />
-        <a-radio-group v-if="can(permissionCode.sampleRecordDelete)" v-model:value="pool" @change="load"><a-radio-button :value="false">在库样品</a-radio-button><a-radio-button :value="true">产品库资源池</a-radio-button></a-radio-group>
-        <a-button @click="load">刷新</a-button>
-      </section>
-      <section class="ledger-panel">
-        <table class="data-table">
-          <thead><tr><th v-if="can(permissionCode.sampleRecordReassign)"></th><th>样品</th><th>货位</th><th>状态</th><th>标签</th><th>核实</th><th>操作</th></tr></thead>
-          <tbody>
-            <tr v-if="loading"><td colspan="7">正在加载…</td></tr>
-            <tr v-for="row in rows" :key="row.id">
-              <td v-if="can(permissionCode.sampleRecordReassign)"><input type="checkbox" :checked="selectedKeys.includes(row.id)" @change="toggle(row.id)" :aria-label="'选择' + row.name" /></td>
-              <td><div class="sample-name">{{ row.name }}</div><code>{{ row.productCode || row.code }}</code></td>
-              <td>{{ shelves.find(item => item.id === row.shelfId)?.name || '未分配' }}</td>
-              <td><a-tag :color="statusColor[row.status]">{{ statusLabel[row.status] || row.status }}</a-tag></td>
-              <td><a-tag v-for="tag in row.tags" :key="tag">{{ tag }}</a-tag><span v-if="!row.tags.length">—</span></td>
-              <td><a-tag :color="row.verified ? 'green' : 'default'">{{ row.verified ? '已核实' : '未核实' }}</a-tag></td>
-              <td class="table-actions">
-                <a-button v-if="can(permissionCode.sampleRecordUpdate)" type="link" @click="edit(row)">编辑</a-button>
-                <a-button v-if="can(permissionCode.sampleRecordDelete) && !pool" type="link" danger @click="transition(row, 'archive')">归档</a-button>
-                <a-button v-if="can(permissionCode.sampleRecordDelete) && pool" type="link" @click="transition(row, 'restart')">重新启用</a-button>
-              </td>
-            </tr>
-            <tr v-if="!loading && !rows.length"><td colspan="7">暂无样品</td></tr>
-          </tbody>
-        </table>
-      </section>
+      <page-header kicker="SAMPLE REGISTER" title="样品台账" description="资料、货位、状态、标签与人工核实共用同一份主档。">
+        <a-button v-if="can(permissionCode.sampleRecordReassign)" @click="reassignVisible = true">批量转派</a-button>
+        <a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating = true">新建样品</a-button>
+      </page-header>
+      <a-card :bordered="false" class="filter-card">
+        <a-form layout="inline">
+          <a-form-item label="品类"><a-select v-model:value="filters.categoryId" allow-clear placeholder="全部品类" :options="categories.map(row => ({ value: row.id, label: row.name }))" @change="load" /></a-form-item>
+          <a-form-item label="供应商"><a-select v-model:value="filters.supplierId" allow-clear placeholder="全部供应商" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" @change="load" /></a-form-item>
+          <a-form-item v-if="can(permissionCode.sampleRecordDelete)" label="资源范围"><a-radio-group v-model:value="pool" @change="load"><a-radio-button :value="false">在库样品</a-radio-button><a-radio-button :value="true">产品库资源池</a-radio-button></a-radio-group></a-form-item>
+          <a-form-item><a-button @click="load">刷新</a-button></a-form-item>
+        </a-form>
+      </a-card>
+      <data-table title="样品列表" description="状态变更与人工核实会同时写入操作日志。" :columns="columns" :rows="rows" :loading="loading">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'select'"><input type="checkbox" :checked="selectedKeys.includes(record.id)" @change="toggle(record.id)" :aria-label="'选择' + record.name" /></template>
+          <template v-else-if="column.key === 'sample'"><div class="sample-name">{{ record.name }}</div><code>{{ record.productCode || record.code }}</code></template>
+          <template v-else-if="column.key === 'shelf'">{{ shelves.find(item => item.id === record.shelfId)?.name || '未分配' }}</template>
+          <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[record.status]">{{ statusLabel[record.status] || record.status }}</a-tag></template>
+          <template v-else-if="column.key === 'tags'"><a-tag v-for="tag in record.tags" :key="tag">{{ tag }}</a-tag><span v-if="!record.tags.length">—</span></template>
+          <template v-else-if="column.key === 'verified'"><a-tag :color="record.verified ? 'green' : 'default'">{{ record.verified ? '已核实' : '未核实' }}</a-tag></template>
+          <template v-else-if="column.key === 'actions'" class="table-actions">
+            <a-button v-if="can(permissionCode.sampleRecordUpdate)" type="link" @click="edit(record)">编辑</a-button>
+            <a-button v-if="can(permissionCode.sampleRecordDelete) && !pool" type="link" danger @click="transition(record, 'archive')">归档</a-button>
+            <a-button v-if="can(permissionCode.sampleRecordDelete) && pool" type="link" @click="transition(record, 'restart')">重新启用</a-button>
+          </template>
+        </template>
+      </data-table>
       <sample-editor v-if="editing || creating" :key="editorKey" :sample="editing" :shelves="shelves" :categories="categories" :suppliers="suppliers" @saved="saved" @close="editing = undefined; creating = false" />
       <a-modal v-model:open="reassignVisible" title="批量转派现负责人" @ok="reassign">
         <p>已选择 {{ selectedRows.length }} 条样品。原提报人保持不变，仅调整现负责人。</p>

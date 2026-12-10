@@ -1,0 +1,46 @@
+{
+  "extends": "@vue/tsconfig/tsconfig.dom.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "jsx": "preserve",
+    "jsxImportSource": "vue",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@/components/*": ["./src/admin/vendor/components/*"],
+      "@/constants/*": ["./src/admin/vendor/constants/*"],
+      "@/enums/*": ["./src/admin/vendor/enums/*"],
+      "@/hooks/*": ["./src/admin/vendor/hooks/*"],
+      "@/layout/*": ["./src/admin/vendor/layout/*"],
+      "@/locales/*": ["./src/admin/vendor/locales/*"],
+      "@/styles/*": ["./src/admin/vendor/styles/*"],
+      "@/utils/*": ["./src/admin/vendor/utils/*"],
+      "@/*": ["./src/admin/*"],
+      "~@/*": ["./src/admin/*"],
+      "@senche/types": ["../packages/types/src/index.d.ts"]
+    },
+    "resolveJsonModule": true,
+    "types": ["vite/client"],
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "strict": true,
+    "strictFunctionTypes": false,
+    "noImplicitAny": false,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": false,
+    "useUnknownInCatchVariables": false,
+    "noEmit": true,
+    "isolatedModules": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/admin/**/*.{ts,tsx,vue}",
+    "src/admin/vendor/types/**/*.d.ts",
+    "vite.config.ts",
+    "unocss.config.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

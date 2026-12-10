@@ -1,5 +1,6 @@
 import { defineComponent, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { LockOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons-vue';
 import { session } from '../session.ts';
 
 export default defineComponent({
@@ -37,36 +38,49 @@ export default defineComponent({
         busy.value = false;
       }
     }
-    return { mode, busy, error, captchaImage, form, submit, captcha };
+    return {
+      mode,
+      busy,
+      error,
+      captchaImage,
+      form,
+      submit,
+      captcha,
+      LockOutlined,
+      SafetyOutlined,
+      UserOutlined,
+    };
   },
   template: `
     <main class="login-shell">
-      <section class="login-intro">
-        <span class="login-kicker">SENCHE / MATERIAL ERP</span>
-        <h1>让每一件样品，<br />都有清晰的去向。</h1>
-        <p>资料、货位、状态、标签与操作记录，统一在一套样品台账中。</p>
-        <div class="login-facts"><span>样品主档</span><span>双端同源</span><span>权限隔离</span></div>
-      </section>
-      <section class="login-panel">
+      <a-card class="login-panel">
         <div class="login-panel-heading"><span>管理后台</span><h2>欢迎回来</h2></div>
         <a-tabs v-model:active-key="mode" centered>
           <a-tab-pane key="password" tab="账号密码登录" />
           <a-tab-pane key="code" tab="小程序授权码" />
         </a-tabs>
         <a-alert v-if="error" type="error" :message="error" show-icon class="login-error" />
-        <form v-if="mode === 'password'" @submit.prevent="submit">
-          <label>账号或手机号<input v-model.trim="form.account" required autocomplete="username" placeholder="请输入账号或手机号" /></label>
-          <label>密码<input v-model="form.password" required type="password" autocomplete="current-password" placeholder="请输入密码" /></label>
-          <div class="captcha-row">
-            <label>验证码<input v-model.trim="form.answer" required maxlength="6" autocomplete="off" placeholder="6 位数字" /></label>
-            <button type="button" class="captcha-button" @click="captcha"><img v-if="captchaImage" :src="captchaImage" alt="图形验证码" /><span v-else>获取验证码</span></button>
-          </div>
-        </form>
-        <form v-else @submit.prevent="submit">
-          <label>一次性授权码<input v-model.trim="form.code" required maxlength="64" type="password" autocomplete="one-time-code" placeholder="在小程序中领取，60 秒内有效" /></label>
-        </form>
+        <a-form v-if="mode === 'password'" layout="vertical" @submit.prevent="submit">
+          <a-form-item label="账号或手机号" required>
+            <a-input v-model:value="form.account" size="large" autocomplete="username" placeholder="请输入账号或手机号"><template #prefix><UserOutlined /></template></a-input>
+          </a-form-item>
+          <a-form-item label="密码" required>
+            <a-input-password v-model:value="form.password" size="large" autocomplete="current-password" placeholder="请输入密码"><template #prefix><LockOutlined /></template></a-input-password>
+          </a-form-item>
+          <a-form-item label="验证码" required>
+            <div class="captcha-row">
+              <a-input v-model:value="form.answer" size="large" maxlength="6" autocomplete="off" placeholder="6 位数字"><template #prefix><SafetyOutlined /></template></a-input>
+              <a-button html-type="button" class="captcha-button" @click="captcha"><img v-if="captchaImage" :src="captchaImage" alt="图形验证码" /><span v-else>获取验证码</span></a-button>
+            </div>
+          </a-form-item>
+        </a-form>
+        <a-form v-else layout="vertical" @submit.prevent="submit">
+          <a-form-item label="一次性授权码" required>
+            <a-input-password v-model:value="form.code" size="large" maxlength="64" autocomplete="one-time-code" placeholder="在小程序中领取，60 秒内有效"><template #prefix><SafetyOutlined /></template></a-input-password>
+          </a-form-item>
+        </a-form>
         <a-button type="primary" size="large" block :loading="busy" @click="submit">进入样品台账</a-button>
         <p class="login-note">会话通过同源安全 Cookie 保存，权限变更后旧会话会立即失效。</p>
-      </section>
+      </a-card>
     </main>`,
 });
