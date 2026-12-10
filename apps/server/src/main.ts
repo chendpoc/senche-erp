@@ -17,35 +17,80 @@ import { UploadModule } from './upload.module.js';
 import { MasterDataModule } from './master-data.module.js';
 import { SampleModule } from './sample.module.js';
 import { InboundModule } from './inbound.module.js';
+import { QrcodeModule } from './qrcode.module.js';
+import { ExcelModule } from './excel.module.js';
+import { AuditModule } from './audit.module.js';
 
-@Module({imports:[LoggerModule.forRoot({pinoHttp:{
-  serializers:{req:(req: {method:string})=>({method:req.method}),res:(res:{statusCode:number})=>({statusCode:res.statusCode}),
-    err:()=>({message:'Request failed'})},
-}}),RuntimeModule,AuthModule,RbacModule,AllowlistModule,HealthModule,StageTwoModule,UploadModule,MasterDataModule,SampleModule,InboundModule]})
+@Module({
+  imports: [
+    LoggerModule.forRoot({
+      pinoHttp: {
+        serializers: {
+          req: (req: { method: string }) => ({ method: req.method }),
+          res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+          err: () => ({ message: 'Request failed' }),
+        },
+      },
+    }),
+    RuntimeModule,
+    AuthModule,
+    RbacModule,
+    AllowlistModule,
+    HealthModule,
+    StageTwoModule,
+    UploadModule,
+    MasterDataModule,
+    SampleModule,
+    InboundModule,
+    QrcodeModule,
+    ExcelModule,
+    AuditModule,
+  ],
+})
 class ServerModule {}
 
 export async function createApp() {
-  const app = await NestFactory.create<NestExpressApplication>(ServerModule,{bufferLogs:true});
+  const app = await NestFactory.create<NestExpressApplication>(ServerModule, { bufferLogs: true });
   app.useLogger(app.get(Logger));
   app.useGlobalFilters(new ApiErrors());
   app.setGlobalPrefix('api');
-  app.use('/api', (_req:Request,res:Response,next:NextFunction) => { res.set('Cache-Control','no-store'); next(); });
-  app.useBodyParser('json',{limit:'2mb'});
-  const staticRoot = fileURLToPath(new URL('../../web/dist/',import.meta.url));
-  const assets = new Map([['style','style.css'],['client','client.js'],['access','access.js'],['flow','flow.js'],['excel','excel.js']]);
-  app.use('/mini', (req:Request,res:Response,next:NextFunction) => {
-    if (!['GET','HEAD'].includes(req.method) || req.path !== '/' || req.query.asset === undefined) return next();
-    const file = typeof req.query.asset === 'string' && assets.get(req.query.asset);
-    if (!file) { res.sendStatus(404); return; }
-    res.sendFile(file,{root:staticRoot});
+  app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+    res.set('Cache-Control', 'no-store');
+    next();
   });
-  app.useStaticAssets(staticRoot,{prefix:'/mini/'});
-  const spec = new DocumentBuilder().setTitle('森澈物料 ERP').setVersion('1').addBearerAuth().build();
-  SwaggerModule.setup('api-docs',app,()=>SwaggerModule.createDocument(app,spec));
+  app.useBodyParser('json', { limit: '12mb' });
+  const staticRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
+  const assets = new Map([
+    ['style', 'style.css'],
+    ['client', 'client.js'],
+    ['access', 'access.js'],
+    ['flow', 'flow.js'],
+    ['excel', 'excel.js'],
+    ['admin', 'admin.js'],
+    ['admin-style', 'admin.css'],
+    ['antd', 'antd.css'],
+  ]);
+  app.use('/mini', (req: Request, res: Response, next: NextFunction) => {
+    if (!['GET', 'HEAD'].includes(req.method) || req.path !== '/' || req.query.asset === undefined)
+      return next();
+    const file = typeof req.query.asset === 'string' && assets.get(req.query.asset);
+    if (!file) {
+      res.sendStatus(404);
+      return;
+    }
+    res.sendFile(file, { root: staticRoot });
+  });
+  app.useStaticAssets(staticRoot, { prefix: '/mini/' });
+  const spec = new DocumentBuilder()
+    .setTitle('森澈物料 ERP')
+    .setVersion('1')
+    .addBearerAuth()
+    .build();
+  SwaggerModule.setup('api-docs', app, () => SwaggerModule.createDocument(app, spec));
   app.enableShutdownHooks();
   return app;
 }
 if (import.meta.main) {
   const app = await createApp();
-  await app.listen(app.get('SENCHE_RUNTIME').port,'0.0.0.0');
+  await app.listen(app.get('SENCHE_RUNTIME').port, '0.0.0.0');
 }

@@ -33,6 +33,7 @@
     "./postgres/auth-captcha": "./postgres/auth-captcha.ts",
     "./postgres/bridge": "./postgres/bridge.ts",
     "./postgres/database": "./postgres/database.ts",
+    "./postgres/excel-workbook": "./postgres/excel-workbook.ts",
     "./postgres/gateway": "./postgres/gateway.ts",
     "./postgres/migrate": "./postgres/migrate.ts",
     "./postgres/rbac": "./postgres/rbac.ts",

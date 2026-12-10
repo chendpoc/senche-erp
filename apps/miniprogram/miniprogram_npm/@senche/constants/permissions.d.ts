@@ -3,6 +3,9 @@ export declare const permissionCode: {
     readonly inboundClaim: "inbound:claim";
     readonly inboundConfirm: "inbound:confirm";
     readonly inboundReceive: "inbound:receive";
+    readonly sampleVerify: "sample:verify";
+    readonly auditLogView: "audit:log:view";
+    readonly auditLogExport: "audit:log:export";
     readonly mpAllowlistManage: "mp:allowlist:manage";
     readonly mpAllowlistView: "mp:allowlist:view";
     readonly sampleExportXlsx: "sample:export:xlsx";
