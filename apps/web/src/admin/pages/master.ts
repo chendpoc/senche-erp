@@ -1,10 +1,12 @@
-import { defineComponent, reactive, ref, watch } from 'vue';
+import { computed, defineComponent, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page } from '../model.ts';
+import PageHeader from '../components/page-header.ts';
+import DataTable from '../components/data-table.ts';
 
 const entities = {
   categories: {
@@ -24,6 +26,10 @@ const entities = {
   },
 } as const;
 type Entity = keyof typeof entities;
+export function masterEntityFromPath(path: string): Entity {
+  const value = path.split('/')[2];
+  return Object.hasOwn(entities, value) ? (value as Entity) : 'categories';
+}
 const fieldLabels: Record<string, string> = {
   name: '名称',
   parentId: '上级品类',
@@ -37,6 +43,7 @@ const fieldLabels: Record<string, string> = {
   riskStatus: '风险状态',
 };
 export default defineComponent({
+  components: { PageHeader, DataTable },
   setup() {
     const route = useRoute(),
       router = useRouter();
@@ -60,6 +67,24 @@ export default defineComponent({
       riskStatus: 'normal',
     });
     const config = () => entities[entity.value];
+    const columns = computed(() => [
+      { title: '名称', key: 'name', width: 260 },
+      ...(entity.value === 'categories'
+        ? [{ title: '编码前缀', key: 'codePrefix', width: 150 }]
+        : []),
+      ...(entity.value === 'shelves' ? [{ title: '区域', key: 'area', width: 180 }] : []),
+      ...(entity.value === 'suppliers'
+        ? [
+            { title: '联系人', key: 'contactName', width: 160 },
+            { title: '风险状态', key: 'riskStatus', width: 120 },
+          ]
+        : []),
+      { title: '版本', key: 'version', width: 80 },
+      ...(can(config().permission)
+        ? [{ title: '操作', key: 'actions', width: 140, fixed: 'right' as const }]
+        : []),
+    ]);
+    const can = session.can;
     async function load() {
       loading.value = true;
       try {
@@ -76,10 +101,9 @@ export default defineComponent({
       }
     }
     watch(
-      () => route.params.entity,
+      () => masterEntityFromPath(route.path),
       (value) => {
-        if (!Object.hasOwn(entities, value as Entity)) return;
-        entity.value = value as Entity;
+        entity.value = value;
         document.title = config().title + ' · 森澈物料 ERP';
         load();
       },
@@ -149,39 +173,35 @@ export default defineComponent({
       entity,
       form,
       config,
+      columns,
       fieldLabels,
       edit,
       save,
       remove,
       router,
-      can: session.can,
+      can,
       entities,
     };
   },
   template: `
     <div class="page-stack">
-      <section class="page-heading"><div><span class="section-kicker">MASTER DATA</span><h2>{{ config().title }}</h2><p>主档变更会同步用于样品编辑、入库和台账导出。</p></div>
-        <a-space><a-radio-group v-model:value="entity" @change="router.push('/master/' + entity)"><a-radio-button v-for="(item, key) in entities" :key="key" :value="key">{{ item.title }}</a-radio-button></a-radio-group>
-          <a-button v-if="can(config().permission)" type="primary" @click="edit()">新增</a-button></a-space>
-      </section>
-      <section class="ledger-panel">
-        <table class="data-table">
-          <thead><tr><th>名称</th><th v-if="entity === 'categories'">编码前缀</th><th v-if="entity === 'shelves'">区域</th><th v-if="entity === 'suppliers'">联系人</th><th v-if="entity === 'suppliers'">风险状态</th><th>版本</th><th v-if="can(config().permission)">操作</th></tr></thead>
-          <tbody>
-            <tr v-if="loading"><td colspan="8">正在加载…</td></tr>
-            <tr v-for="row in rows" :key="row.id">
-              <td><strong>{{ row.name }}</strong><div v-if="row.code" class="cell-code">{{ row.code }}</div></td>
-              <td v-if="entity === 'categories'">{{ row.codePrefix }}</td>
-              <td v-if="entity === 'shelves'">{{ row.area }}</td>
-              <td v-if="entity === 'suppliers'">{{ row.contactName }}</td>
-              <td v-if="entity === 'suppliers'">{{ row.riskStatus }}</td>
-              <td>{{ row.version }}</td>
-              <td v-if="can(config().permission)" class="table-actions"><a-button type="link" @click="edit(row)">编辑</a-button><a-button type="link" danger @click="remove(row)">删除</a-button></td>
-            </tr>
-            <tr v-if="!loading && !rows.length"><td colspan="8">暂无主数据</td></tr>
-          </tbody>
-        </table>
-      </section>
+      <page-header :kicker="'MASTER DATA'" :title="config().title" description="主档变更会同步用于样品编辑、入库和台账导出。">
+        <a-space wrap>
+          <a-radio-group v-model:value="entity" @change="router.push('/master/' + entity)"><a-radio-button v-for="(item, key) in entities" :key="key" :value="key">{{ item.title }}</a-radio-button></a-radio-group>
+          <a-button v-if="can(config().permission)" type="primary" @click="edit()">新增</a-button>
+        </a-space>
+      </page-header>
+      <data-table :title="config().title" :columns="columns" :rows="rows" :loading="loading">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'"><strong>{{ record.name }}</strong><div v-if="record.code" class="cell-code">{{ record.code }}</div></template>
+          <template v-else-if="column.key === 'codePrefix'">{{ record.codePrefix }}</template>
+          <template v-else-if="column.key === 'area'">{{ record.area }}</template>
+          <template v-else-if="column.key === 'contactName'">{{ record.contactName }}</template>
+          <template v-else-if="column.key === 'riskStatus'">{{ record.riskStatus }}</template>
+          <template v-else-if="column.key === 'version'">{{ record.version }}</template>
+          <template v-else-if="column.key === 'actions'" class="table-actions"><a-button type="link" @click="edit(record)">编辑</a-button><a-button type="link" danger @click="remove(record)">删除</a-button></template>
+        </template>
+      </data-table>
       <a-modal v-model:open="visible" :title="(editing ? '编辑' : '新增') + config().title" @ok="save">
         <a-form layout="vertical">
           <a-form-item v-if="!editing" label="记录 ID（可选）"><a-input v-model:value="form.id" placeholder="留空则由服务端生成" /></a-form-item>

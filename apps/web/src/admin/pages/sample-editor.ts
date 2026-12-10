@@ -64,18 +64,15 @@ export default defineComponent({
       { immediate: true },
     );
     const creating = computed(() => !props.sample);
-    async function upload(event: Event, target: 'images' | 'qualifications') {
-      const input = event.target as HTMLInputElement;
+    async function upload(file: File, target: 'images' | 'qualifications') {
       try {
-        for (const file of Array.from(input.files ?? []).slice(0, 12)) {
-          const objectKey = await uploadAttachment(file);
-          (target === 'images' ? images : qualifications).value.push(objectKey);
-        }
+        const objectKey = await uploadAttachment(file);
+        (target === 'images' ? images : qualifications).value.push(objectKey);
         message.success('附件已上传');
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '附件上传失败');
       }
-      input.value = '';
+      return false;
     }
     async function save() {
       if (busy.value) return;
@@ -178,8 +175,8 @@ export default defineComponent({
           <a-form-item label="补充说明"><a-textarea v-model:value="form.notes" :rows="3" :maxlength="4000" /></a-form-item>
           <a-form-item label="工厂背书"><a-textarea v-model:value="form.factoryEndorsement" :rows="2" /></a-form-item>
           <a-form-item label="产能"><a-input v-model:value="form.capacity" /></a-form-item>
-          <a-form-item label="产品图片"><input type="file" accept="image/jpeg,image/png,image/webp" multiple @change="upload($event, 'images')" /><span class="field-hint">{{ images.length }} 个已上传</span></a-form-item>
-          <a-form-item label="资质附件"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple @change="upload($event, 'qualifications')" /><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
+          <a-form-item label="产品图片"><a-upload accept="image/jpeg,image/png,image/webp" multiple :show-upload-list="false" :before-upload="file => upload(file, 'images')"><a-button>上传图片</a-button></a-upload><span class="field-hint">{{ images.length }} 个已上传</span></a-form-item>
+          <a-form-item label="资质附件"><a-upload accept="image/jpeg,image/png,image/webp,application/pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'qualifications')"><a-button>上传资质</a-button></a-upload><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
           <a-form-item v-if="!creating && !sample?.verified && canVerify" label="人工核实"><a-checkbox v-model:checked="form.verified">保存时标记为“已核实”</a-checkbox></a-form-item>
         </div>
       </a-form>

@@ -3,6 +3,8 @@ import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { download, fileBase64, request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
+import PageHeader from '../components/page-header.ts';
+import DataTable from '../components/data-table.ts';
 
 interface PreviewRow {
   rowNumber: number;
@@ -21,7 +23,14 @@ interface PreviewResult {
   rows: PreviewRow[];
   hasMore: boolean;
 }
+const columns = [
+  { title: '原始行', dataIndex: 'rowNumber', key: 'rowNumber', width: 100 },
+  { title: '状态', key: 'status', width: 120 },
+  { title: '错误', key: 'errors' },
+  { title: '警告', key: 'warnings' },
+];
 export default defineComponent({
+  components: { PageHeader, DataTable },
   setup() {
     const sampleIds = ref(''),
       busy = ref(false),
@@ -81,6 +90,7 @@ export default defineComponent({
     }
     return {
       permissionCode,
+      columns,
       sampleIds,
       busy,
       preview,
@@ -94,9 +104,9 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <section class="page-heading"><div><span class="section-kicker">PROTECTED WORKBOOK</span><h2>台账导入导出</h2><p>固定字段、签名模板、预检回执和两阶段事务提交。</p></div></section>
+      <page-header kicker="PROTECTED WORKBOOK" title="台账导入导出" description="固定字段、签名模板、预检回执和两阶段事务提交。" />
       <div class="two-column">
-        <section class="work-panel">
+        <a-card :bordered="false" class="work-card">
           <div class="panel-heading"><span>01</span><div><h3>导出台账与模板</h3><p>样品 ID 可留空导出全部；下载模板时需指定样品。</p></div></div>
           <a-textarea v-model:value="sampleIds" :rows="5" placeholder="可选：样品 ID，多个用逗号或换行分隔" />
           <a-space wrap class="panel-actions">
@@ -104,8 +114,8 @@ export default defineComponent({
             <a-button v-if="can(permissionCode.sampleImportXlsx)" :disabled="!sampleIds.trim()" @click="exportFile('template')">下载受保护模板</a-button>
           </a-space>
           <p class="field-hint">导出沿用数据权限和盲审边界，原提报人缺证据时不会用现负责人兜底。</p>
-        </section>
-        <section class="work-panel">
+        </a-card>
+        <a-card :bordered="false" class="work-card">
           <div class="panel-heading"><span>02</span><div><h3>预检并导入</h3><p>只读列篡改、版本冲突和非法引用会在提交前拦截。</p></div></div>
           <input type="file" accept=".xlsx" @change="selectFile" />
           <span v-if="importState.fileName" class="field-hint">{{ importState.fileName }}</span>
@@ -114,17 +124,14 @@ export default defineComponent({
             <a :href="preview.receiptUrl" target="_blank" rel="noreferrer">下载预检回执</a>
             <div class="commit-row"><a-radio-group v-model:value="commitMode"><a-radio-button value="atomic">整批提交</a-radio-button><a-radio-button value="partial">跳过错误行</a-radio-button></a-radio-group><a-button type="primary" @click="commit">正式提交</a-button></div>
           </template>
-        </section>
+        </a-card>
       </div>
-      <section v-if="preview" class="ledger-panel">
-        <table class="data-table">
-          <thead><tr><th>原始行</th><th>状态</th><th>错误</th><th>警告</th></tr></thead>
-          <tbody>
-            <tr v-for="row in preview.rows" :key="row.rowNumber"><td>{{ row.rowNumber }}</td>
-              <td><a-tag :color="row.errors.length ? 'red' : 'green'">{{ row.status }}</a-tag></td>
-              <td>{{ row.errors.join(' / ') || '—' }}</td><td>{{ row.warnings.join(' / ') || '—' }}</td></tr>
-          </tbody>
-        </table>
-      </section>
+      <data-table v-if="preview" title="预检结果" :columns="columns" :rows="preview.rows" row-key="rowNumber">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'status'"><a-tag :color="record.errors.length ? 'red' : 'green'">{{ record.status }}</a-tag></template>
+          <template v-else-if="column.key === 'errors'">{{ record.errors.join(' / ') || '—' }}</template>
+          <template v-else-if="column.key === 'warnings'">{{ record.warnings.join(' / ') || '—' }}</template>
+        </template>
+      </data-table>
     </div>`,
 });

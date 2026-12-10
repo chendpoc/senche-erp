@@ -4,9 +4,18 @@ import { permissionCode } from '@senche/constants';
 import { request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page, Receipt, Sample } from '../model.ts';
+import PageHeader from '../components/page-header.ts';
+import DataTable from '../components/data-table.ts';
 
 export default defineComponent({
+  components: { PageHeader, DataTable },
   setup() {
+    const columns = [
+      { title: '快递单号', dataIndex: 'tracking_number', key: 'tracking', width: 240 },
+      { title: '实收件数', dataIndex: 'quantity', key: 'quantity', width: 120 },
+      { title: '批次', dataIndex: 'id', key: 'id' },
+      { title: '操作', key: 'actions', width: 140, fixed: 'right' as const },
+    ];
     const samples = ref<Sample[]>([]),
       shelves = ref<Option[]>([]),
       unclaimed = ref<Receipt[]>([]),
@@ -99,6 +108,7 @@ export default defineComponent({
     onMounted(load);
     return {
       permissionCode,
+      columns,
       session,
       samples,
       shelves,
@@ -114,9 +124,11 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <section class="page-heading"><div><span class="section-kicker">TWO-STEP INBOUND</span><h2>收样与入库</h2><p>先记录实物到达，再独立确认入库，两个动作分别留痕。</p></div><a-button @click="load">刷新</a-button></section>
+      <page-header kicker="TWO-STEP INBOUND" title="收样与入库" description="先记录实物到达，再独立确认入库，两个动作分别留痕。">
+        <a-button @click="load">刷新</a-button>
+      </page-header>
       <div class="two-column">
-        <section class="work-panel">
+        <a-card :bordered="false" class="work-card">
           <div class="panel-heading"><span>01</span><div><h3>收样登记</h3><p>可关联已提报样品，或先登记未认领快递。</p></div></div>
           <a-form layout="vertical" @finish="submitReceive">
             <a-form-item label="关联样品"><a-select v-model:value="receive.sampleId" allow-clear show-search option-filter-prop="label"
@@ -127,8 +139,8 @@ export default defineComponent({
             <a-form-item label="收样备注"><a-textarea v-model:value="receive.note" :rows="3" /></a-form-item>
             <a-button type="primary" html-type="submit" :disabled="!session.can(permissionCode.inboundReceive)">登记收样</a-button>
           </a-form>
-        </section>
-        <section class="work-panel">
+        </a-card>
+        <a-card :bordered="false" class="work-card">
           <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>填写已收样批次的版本和货位；日期为可选批次信息，不做临期预警。</p></div></div>
           <a-form layout="vertical" @finish="submitConfirm">
             <a-form-item label="收样批次" required><a-input v-model:value="confirm.receiptBatchId" placeholder="输入 receipt_batch_id" /></a-form-item>
@@ -138,19 +150,12 @@ export default defineComponent({
               <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item></div>
             <a-button type="primary" html-type="submit" :disabled="!session.can(permissionCode.inboundConfirm)">确认入库</a-button>
           </a-form>
-        </section>
+        </a-card>
       </div>
-      <section class="ledger-panel">
-        <div class="panel-title"><h3>未认领包裹</h3><span>{{ unclaimed.length }} 条</span></div>
-        <table class="data-table">
-          <thead><tr><th>快递单号</th><th>实收件数</th><th>批次</th><th>操作</th></tr></thead>
-          <tbody>
-            <tr v-if="loading"><td colspan="4">正在加载…</td></tr>
-            <tr v-for="row in unclaimed" :key="row.id"><td>{{ row.tracking_number }}</td><td>{{ row.quantity }}</td><td>{{ row.id }}</td>
-              <td><a-button type="link" :disabled="!receive.sampleId" @click="claim(row)">认领并关联</a-button></td></tr>
-            <tr v-if="!loading && !unclaimed.length"><td colspan="4">暂无未认领包裹</td></tr>
-          </tbody>
-        </table>
-      </section>
+      <data-table title="未认领包裹" :description="unclaimed.length + ' 条待处理记录'" :columns="columns" :rows="unclaimed" :loading="loading">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'actions'"><a-button type="link" :disabled="!receive.sampleId" @click="claim(record)">认领并关联</a-button></template>
+        </template>
+      </data-table>
     </div>`,
 });

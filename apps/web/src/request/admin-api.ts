@@ -1,24 +1,8 @@
 import { errorCode, httpHeader } from '@senche/constants';
+import { ApiError, notifyUnauthorized, onUnauthorized, request as send } from '../admin/request.ts';
 
-export interface Envelope<T> {
-  ok: boolean;
-  code?: string;
-  message?: string;
-  data: T;
-}
-export class ApiError extends Error {
-  readonly status: number;
-  readonly code?: string;
-  constructor(message: string, status: number, code?: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
-let unauthorized: (() => void) | undefined;
-export function onUnauthorized(handler: () => void) {
-  unauthorized = handler;
-}
+export { ApiError, onUnauthorized };
+
 export function query(values: Record<string, unknown>) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) {
@@ -28,6 +12,7 @@ export function query(values: Record<string, unknown>) {
   const text = params.toString();
   return text ? '?' + text : '';
 }
+
 export async function request<T>(
   path: string,
   options: {
@@ -39,35 +24,22 @@ export async function request<T>(
   } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
-  const idempotencyKey =
-    method !== 'GET' ? (options.idempotencyKey ?? crypto.randomUUID()) : undefined;
-  const response = await fetch('/api/' + path + query(options.params ?? {}), {
+  const params = Object.fromEntries(
+    Object.entries(options.params ?? {}).filter(
+      ([, value]) => value !== undefined && value !== null && value !== '',
+    ),
+  );
+  return send<T>(path, {
     method,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: {
-      Accept: 'application/json',
-      Origin: window.location.origin,
-      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(idempotencyKey ? { [httpHeader.idempotencyKey]: idempotencyKey } : {}),
-    },
-    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    data: options.body,
+    params,
+    skipAuthRefresh: options.retry === false,
+    headers: options.idempotencyKey
+      ? { [httpHeader.idempotencyKey]: options.idempotencyKey }
+      : undefined,
   });
-  const result = (await response.json()) as Envelope<T>;
-  if (response.status === 401 && options.retry !== false) {
-    try {
-      await request('auth/refresh', { method: 'POST', body: {}, retry: false });
-      return request<T>(path, { ...options, idempotencyKey, retry: false });
-    } catch {
-      unauthorized?.();
-    }
-  }
-  if (!response.ok || !result.ok) {
-    if (response.status === 401) unauthorized?.();
-    throw new ApiError(result.message || '操作未完成，请重试', response.status, result.code);
-  }
-  return result.data;
 }
+
 export async function download(path: string, params: Record<string, unknown>, fallback: string) {
   const fetchFile = () =>
     fetch('/api/' + path + query(params), {
@@ -81,12 +53,15 @@ export async function download(path: string, params: Record<string, unknown>, fa
       await request('auth/refresh', { method: 'POST', body: {}, retry: false });
       response = await fetchFile();
     } catch {
-      unauthorized?.();
+      // The shared request layer has already cleared the session.
     }
   }
   if (!response.ok) {
-    const result = (await response.json()) as Envelope<unknown>;
-    if (response.status === 401) unauthorized?.();
+    const result = (await response.json()) as { message?: string; code?: string };
+    if (response.status === 401) {
+      notifyUnauthorized();
+      throw new ApiError(result.message || '登录状态已失效', 401, result.code);
+    }
     throw new ApiError(result.message || '文件下载失败', response.status, result.code);
   }
   const disposition = response.headers.get('content-disposition') ?? '';
@@ -99,6 +74,7 @@ export async function download(path: string, params: Record<string, unknown>, fa
   anchor.click();
   URL.revokeObjectURL(url);
 }
+
 export function fileBase64(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -107,6 +83,7 @@ export function fileBase64(file: File) {
     reader.readAsDataURL(file);
   });
 }
+
 export function isSessionRevoked(error: unknown) {
   return (
     error instanceof ApiError && error.status === 401 && error.code === errorCode.sessionRevoked
