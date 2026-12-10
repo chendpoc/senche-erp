@@ -7,32 +7,38 @@ import { StageTwoService } from './stage-two.service.js';
 @ApiTags('Inbound')
 @Controller('inbound')
 class InboundController {
-  constructor(@Inject(StageTwoService) private readonly service:StageTwoService) {}
+  constructor(@Inject(StageTwoService) private readonly service: StageTwoService) {}
 
   @Get('unclaimed')
-  pool(@Req() req:AuthRequest,@Query() query:Record<string,unknown>) {
-    return this.service.run(req,actionName.inboundUnclaimed,query);
+  pool(@Req() req: AuthRequest, @Query() query: Record<string, unknown>) {
+    return this.service.run(req, actionName.inboundUnclaimed, query);
   }
 
   @Get('receipts')
-  batches(@Req() req:AuthRequest,@Query() query:Record<string,unknown>) {
-    return this.service.run(req,actionName.inboundBatches,query);
+  batches(@Req() req: AuthRequest, @Query() query: Record<string, unknown>) {
+    return this.service.run(req, actionName.inboundBatches, query);
   }
 
-  @Post('receipts') @HttpCode(200) @ApiHeader({name:httpHeader.idempotencyKey,required:true})
-  receive(@Req() req:AuthRequest,@Body() input:Record<string,unknown>) {
-    return this.service.run(req,actionName.inboundReceipts,input);
+  @Post('receipts')
+  @HttpCode(200)
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  receive(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
+    return this.service.run(req, actionName.inboundReceipts, input);
   }
 
-  @Post('claim') @HttpCode(200) @ApiHeader({name:httpHeader.idempotencyKey,required:true})
-  claim(@Req() req:AuthRequest,@Body() input:Record<string,unknown>) {
-    return this.service.run(req,actionName.inboundClaim,input);
+  @Post('claim')
+  @HttpCode(200)
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  claim(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
+    return this.service.run(req, actionName.inboundClaim, input);
   }
 
-  @Post('confirm') @HttpCode(200) @ApiHeader({name:httpHeader.idempotencyKey,required:true})
-  confirm(@Req() req:AuthRequest,@Body() input:Record<string,unknown>) {
-    return this.service.run(req,actionName.inboundConfirm,input);
+  @Post('confirm')
+  @HttpCode(200)
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  confirm(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
+    return this.service.run(req, actionName.inboundConfirm, input);
   }
 }
-@Module({controllers:[InboundController]})
+@Module({ controllers: [InboundController] })
 export class InboundModule {}

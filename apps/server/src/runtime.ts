@@ -8,22 +8,33 @@ export function createRuntime(env?: NodeJS.ProcessEnv) {
   const cfg = parseEnvironment(env);
   const shared = cfg.gatewayApiKey ? { apiKey: cfg.gatewayApiKey, request: fetch } : undefined;
   const connection = shared ? undefined : createPool(env);
-  return { get pool() {
-    if (!connection) throw new Error('A direct database operation was requested in gateway mode');
-    return connection;
-  }, shared, port:cfg.PORT, workspace:cfg.SENCHE_WORKSPACE_ID,origin:cfg.SENCHE_PUBLIC_ORIGIN,
-    phoneSecret:cfg.SENCHE_PHONE_BINDING_SECRET,signingKey:cfg.WX_BRIDGE_SIGNING_KEY,appid:cfg.WX_APP_ID,
-    authCache:createAuthCache(cfg.REDIS_URL,cfg.SENCHE_WORKSPACE_ID)};
+  return {
+    get pool() {
+      if (!connection) throw new Error('A direct database operation was requested in gateway mode');
+      return connection;
+    },
+    shared,
+    port: cfg.PORT,
+    workspace: cfg.SENCHE_WORKSPACE_ID,
+    origin: cfg.SENCHE_PUBLIC_ORIGIN,
+    phoneSecret: cfg.SENCHE_PHONE_BINDING_SECRET,
+    signingKey: cfg.WX_BRIDGE_SIGNING_KEY,
+    appid: cfg.WX_APP_ID,
+    authCache: createAuthCache(cfg.REDIS_URL, cfg.SENCHE_WORKSPACE_ID),
+  };
 }
 export type Runtime = ReturnType<typeof createRuntime>;
 @Injectable()
 class Shutdown implements OnApplicationShutdown {
-  constructor(@Inject('SENCHE_RUNTIME') private readonly runtime:Runtime) {}
+  constructor(@Inject('SENCHE_RUNTIME') private readonly runtime: Runtime) {}
   async onApplicationShutdown() {
     this.runtime.authCache?.close();
     if (!this.runtime.shared) await this.runtime.pool.end();
   }
 }
 @Global()
-@Module({providers:[{provide:'SENCHE_RUNTIME',useFactory:createRuntime},Shutdown],exports:['SENCHE_RUNTIME']})
+@Module({
+  providers: [{ provide: 'SENCHE_RUNTIME', useFactory: createRuntime }, Shutdown],
+  exports: ['SENCHE_RUNTIME'],
+})
 export class RuntimeModule {}
