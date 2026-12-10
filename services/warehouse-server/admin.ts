@@ -34,7 +34,7 @@ export function createAdminHandler({ adminHttp, base, invoke, directory }: {
   invoke: AdminInvoke;
   directory: string;
 }) {
-  const handle = adminHttp(base, invoke, directory);
+  const handle = adminHttp(base, invoke);
   const publicOrigin = new URL(base).origin;
   return async function handleRequest(request: Request) {
     const url = new URL(request.url);
