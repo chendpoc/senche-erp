@@ -1,4 +1,4 @@
-const server = require('./server-api');
+const server = require('./server-api.ts');
 const config = require('../config/cloudbase');
 const { preparePhoto } = require('./sample-photo');
 const { permissionCode } = require('../miniprogram_npm/@senche/constants/permissions');

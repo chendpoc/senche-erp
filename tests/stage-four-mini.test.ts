@@ -40,7 +40,7 @@ test('mini authBridge signs in through Nest and refreshes a revoked request once
     },
     reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
   } });
-  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[path];
   const server = require(path);
   try {
@@ -58,7 +58,7 @@ test('mini authBridge signs in through Nest and refreshes a revoked request once
 
 test('mini compatibility maps samples and separates receipt registration from confirmation', async () => {
   loadConfig();
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[serverPath];
   const server = require(serverPath);
   const calls: { path: string; options: Record<string, unknown> }[] = [];

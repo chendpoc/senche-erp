@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 test('mini launch waits for admission, attaches the issued token and redirects when a session is revoked', async t => {
   const configPath = require.resolve('../apps/miniprogram/config/cloudbase.js');
   const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   const original = new Map([configPath, apiPath, serverPath].map(path => [path, require.cache[path]]));
   require.cache[configPath] = { exports: {
     appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29',
