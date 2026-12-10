@@ -224,11 +224,12 @@ export class ExcelService {
           Body: bytes,
           ContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           ContentLength: bytes.length,
+          Headers: { 'x-cos-forbid-overwrite': 'true' },
         },
-        (error) =>
-          error
-            ? reject(new AuthError(errorCode.unavailable, 'Excel 文件保存失败', 503))
-            : resolve(),
+        (error) => {
+          if (!error || error.statusCode === 409) resolve();
+          else reject(new AuthError(errorCode.unavailable, 'Excel 文件保存失败', 503));
+        },
       ),
     );
     return key;

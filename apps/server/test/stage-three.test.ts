@@ -149,6 +149,18 @@ test(
       await pool.query(
         "INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('stranger-role-restored','stranger','internal_buyer')",
       );
+      await pool.query(`INSERT INTO senche.sys_dept(id,name,parent_id) VALUES ('outside','其他部门','root');
+        INSERT INTO senche.sys_user(id,name,status,dept_id) VALUES ('outside-owner','外部负责人','active','outside'),('mixed','混合权限','active','root');
+        INSERT INTO senche.sys_role(id,name,data_scope) VALUES ('dept_operator','部门仓管','DEPT');
+        INSERT INTO senche.sys_role_menu(id,role_id,menu_id)
+          SELECT 'dept_operator/'||id,'dept_operator',id FROM senche.sys_menu
+          WHERE id IN ('sample:list:view','sample:record:update','sample:verify','inbound:receive','inbound:confirm');
+        INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES
+          ('mixed-dept','mixed','dept_operator'),('mixed-reader','mixed','warehouse_sample_reader');
+        INSERT INTO senche.biz_sample(id,code,name,status,owner_id,category_id)
+          VALUES ('outside-sample','OUT','部门外样品','pending','outside-owner','cat')`);
+      const outside = await act('mixed', 'qrcode.resolve', { code: 'OUT', mode: 'normal' });
+      assert.deepEqual(outside.allowedActions, []);
 
       await pool.query(`INSERT INTO senche.biz_receipt_batch(id,sample_id,quantity,state,received_by,confirmed_by,confirmed_at,original_shelf_id)
       VALUES ('receipt','sample',1,'confirmed','operator','operator',now(),'shelf-b')`);

@@ -37,11 +37,12 @@ BEGIN
   IF s.id IS NULL THEN RAISE EXCEPTION 'QR_NOT_FOUND'; END IF;
   IF NOT stage_sample_visible(uid,s,permission) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF mode='normal' THEN
-    IF s.archived_at IS NULL AND EXISTS(SELECT FROM stage_sample_grants(uid,'sample:record:update')) THEN actions:=actions||'"edit"'::jsonb; END IF;
-    IF s.archived_at IS NULL AND EXISTS(SELECT FROM stage_sample_grants(uid,'inbound:receive')) THEN actions:=actions||'"receive"'::jsonb; END IF;
-    IF s.archived_at IS NULL AND EXISTS(SELECT FROM stage_sample_grants(uid,'inbound:confirm')) AND EXISTS(
+    IF s.archived_at IS NULL AND stage_sample_visible(uid,s,'sample:record:update') THEN actions:=actions||'"edit"'::jsonb; END IF;
+    IF s.archived_at IS NULL AND stage_sample_visible(uid,s,'inbound:receive') THEN actions:=actions||'"receive"'::jsonb; END IF;
+    IF s.archived_at IS NULL AND stage_sample_visible(uid,s,'inbound:confirm') AND EXISTS(
       SELECT FROM biz_receipt_batch b WHERE b.sample_id=s.id AND b.state IN ('pending','late')) THEN actions:=actions||'"confirm"'::jsonb; END IF;
-    IF s.archived_at IS NULL AND s.verified_at IS NULL AND EXISTS(SELECT FROM stage_sample_grants(uid,'sample:verify'))
+    IF s.archived_at IS NULL AND s.verified_at IS NULL AND stage_sample_visible(uid,s,'sample:record:update')
+      AND EXISTS(SELECT FROM stage_sample_grants(uid,'sample:verify'))
       AND EXISTS(SELECT FROM biz_receipt_batch b WHERE b.sample_id=s.id AND b.state='confirmed') THEN actions:=actions||'"verify"'::jsonb; END IF;
   END IF;
   RETURN jsonb_build_object('available',true,'mode',mode,'kind',CASE WHEN unit_id IS NULL THEN 'sample' ELSE 'unit' END,

@@ -1,0 +1,129 @@
+CREATE OR REPLACE FUNCTION stage_inbound_v1(uid text,operation text,input jsonb) RETURNS jsonb
+LANGUAGE plpgsql SET search_path=pg_catalog,senche,pg_temp AS $$
+DECLARE
+  b biz_receipt_batch%ROWTYPE;
+  s biz_sample%ROWTYPE;
+  category biz_category%ROWTYPE;
+  shelf biz_shelf%ROWTYPE;
+  sid text:=input->>'sampleId';
+  tracking text:=nullif(btrim(input->>'trackingNumber'),'');
+  scan text:=input->>'code';
+  expected integer;
+  candidates text[];
+  permission text;
+  allowed text[];
+  result jsonb;
+  cap integer;
+  sample_token text;
+BEGIN
+  CASE operation
+    WHEN 'inbound.receipts' THEN permission:='inbound:receive'; allowed:=ARRAY['sampleId','code','trackingNumber','quantity','state','note','evidenceFiles'];
+    WHEN 'inbound.claim' THEN permission:='inbound:claim'; allowed:=ARRAY['receiptBatchId','sampleId','version'];
+    WHEN 'inbound.confirm' THEN permission:='inbound:confirm'; allowed:=ARRAY['receiptBatchId','shelfId','manufacturedOn','expiresOn','version'];
+    WHEN 'inbound.unclaimed' THEN permission:='inbound:claim'; allowed:=ARRAY['after','limit','trackingNumber'];
+    WHEN 'inbound.batches' THEN permission:='sample:list:view'; allowed:=ARRAY['sampleId','after','limit'];
+    ELSE RAISE EXCEPTION 'INVALID_ARGUMENT';
+  END CASE;
+  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input-allowed<>'{}'
+    OR EXISTS(SELECT FROM jsonb_each(input) kv WHERE
+      CASE WHEN kv.key IN ('quantity','version') THEN jsonb_typeof(kv.value)<>'number'
+        WHEN kv.key='evidenceFiles' THEN jsonb_typeof(kv.value)<>'array'
+        WHEN kv.key='limit' THEN (kv.value#>>'{}') !~ '^[0-9]{1,3}$'
+        ELSE jsonb_typeof(kv.value)<>'string' OR length(btrim(kv.value#>>'{}')) NOT BETWEEN 1 AND 500 END)
+    THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+  IF NOT EXISTS(SELECT FROM stage_sample_grants(uid,permission)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+
+  IF operation IN ('inbound.batches','inbound.unclaimed') THEN
+    cap:=coalesce((input->>'limit')::int,50);
+    IF cap NOT BETWEEN 1 AND 200 THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+    IF operation='inbound.batches' AND NOT EXISTS(
+      SELECT FROM biz_sample x WHERE x.id=sid AND stage_sample_visible(uid,x,permission))
+      THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    SELECT coalesce(jsonb_agg(CASE WHEN stage_sample_blind(uid) THEN to_jsonb(v)-ARRAY['received_by','confirmed_by','note','evidence_files','tracking_number'] ELSE to_jsonb(v) END ORDER BY v.id),'[]') INTO result FROM (
+      SELECT batch.* FROM biz_receipt_batch batch WHERE batch.id>coalesce(input->>'after','') AND (
+        (operation='inbound.batches' AND batch.sample_id=sid) OR
+        (operation='inbound.unclaimed' AND batch.sample_id IS NULL AND (tracking IS NULL OR batch.tracking_number=tracking)
+         AND (batch.received_by=uid OR EXISTS(SELECT FROM stage_sample_grants(uid,'inbound:receive') WHERE data_scope='ALL')
+           OR EXISTS(SELECT FROM biz_sample x WHERE x.archived_at IS NULL AND x.tracking_number=batch.tracking_number AND stage_sample_visible(uid,x,permission)))))
+      ORDER BY batch.id LIMIT cap) v;
+    RETURN jsonb_build_object('rows',result);
+  END IF;
+
+  IF operation='inbound.receipts' THEN
+    IF input ? 'evidenceFiles' AND (jsonb_array_length(input->'evidenceFiles')>12 OR EXISTS(
+      SELECT FROM jsonb_array_elements(input->'evidenceFiles') f WHERE jsonb_typeof(f)<>'string' OR
+      length(f#>>'{}') NOT BETWEEN 1 AND 450)) THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+    IF EXISTS(SELECT FROM jsonb_array_elements_text(input->'evidenceFiles') f(k) WHERE NOT EXISTS (
+      SELECT FROM biz_material_upload u WHERE u.actor_id=uid AND u.object_key=f.k)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    IF coalesce(input->>'quantity','') !~ '^[1-9][0-9]{0,4}$' OR (input->>'quantity')::int>10000
+      OR coalesce(input->>'state','pending') NOT IN ('pending','quarantined','late') OR num_nonnulls(sid,scan)>1
+      OR num_nonnulls(sid,scan,tracking)=0 THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+    IF sid IS NULL AND scan IS NULL THEN
+      SELECT array_agg(x.id) INTO candidates FROM biz_sample x WHERE x.deleted_at IS NULL
+        AND x.archived_at IS NULL AND x.tracking_number=tracking AND stage_sample_visible(uid,x,permission);
+      IF cardinality(candidates)>1 THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+      sid:=candidates[1];
+    END IF;
+    IF sid IS NOT NULL OR scan IS NOT NULL THEN
+      SELECT x.* INTO s FROM biz_sample x WHERE (x.id=sid OR x.code=scan OR x.qr_code=scan OR x.product_code=scan OR EXISTS(
+        SELECT FROM gateway_warehouse_fragment f WHERE f.path='["root","sampleQrTokens"]' AND f.entry='/'||x.id
+          AND 'SENCHE:SQ1:'||(f.body#>>'{}')=scan)) AND x.archived_at IS NULL
+        AND stage_sample_visible(uid,x,permission) FOR UPDATE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+      IF tracking IS NOT NULL AND s.tracking_number IS NOT NULL AND tracking<>s.tracking_number THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+    END IF;
+    INSERT INTO biz_receipt_batch(id,sample_id,tracking_number,quantity,state,note,evidence_files,received_by)
+      VALUES(gen_random_uuid()::text,s.id,coalesce(tracking,s.tracking_number),(input->>'quantity')::int,
+        coalesce(input->>'state','pending'),coalesce(input->>'note',''),coalesce(input->'evidenceFiles','[]'),uid) RETURNING * INTO b;
+  ELSE
+    IF coalesce(input->>'version','') !~ '^[1-9][0-9]{0,8}$' THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+    expected:=(input->>'version')::int;
+    SELECT * INTO b FROM biz_receipt_batch WHERE id=input->>'receiptBatchId' FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    SELECT x.* INTO s FROM biz_sample x WHERE x.id=CASE WHEN operation='inbound.claim' THEN sid ELSE b.sample_id END
+      AND x.archived_at IS NULL AND stage_sample_visible(uid,x,permission) FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    IF b.version<>expected THEN RAISE EXCEPTION 'CONFLICT_VERSION_MISMATCH'; END IF;
+    IF operation='inbound.claim' THEN
+      IF b.sample_id IS NOT NULL THEN RAISE EXCEPTION 'CONFLICT_VERSION_MISMATCH'; END IF;
+      IF b.tracking_number IS DISTINCT FROM s.tracking_number AND NOT EXISTS(
+        SELECT FROM stage_sample_grants(uid,'inbound:receive') WHERE data_scope='ALL')
+        THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+      UPDATE biz_receipt_batch SET sample_id=s.id,version=version+1 WHERE id=b.id RETURNING * INTO b;
+    ELSE
+      IF b.state NOT IN ('pending','late') THEN RAISE EXCEPTION 'CONFLICT_VERSION_MISMATCH'; END IF;
+      SELECT * INTO category FROM biz_category WHERE id=s.category_id AND deleted_at IS NULL FOR SHARE;
+      IF NOT FOUND OR nullif(btrim(category.code_prefix),'') IS NULL THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+      SELECT * INTO shelf FROM biz_shelf WHERE id=input->>'shelfId' AND enabled AND deleted_at IS NULL
+        AND warehouse_id=(SELECT workspace_id FROM gateway_workspace WHERE singleton) FOR SHARE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+      IF (input ? 'manufacturedOn')<>(input ? 'expiresOn') OR (input->>'manufacturedOn') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+        OR (input->>'expiresOn') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+      b.manufactured_on:=(input->>'manufacturedOn')::date;
+      b.expires_on:=(input->>'expiresOn')::date;
+      IF b.expires_on<b.manufactured_on THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+      UPDATE biz_receipt_batch SET state='confirmed',confirmed_by=uid,confirmed_at=clock_timestamp(),original_shelf_id=shelf.id,
+        manufactured_on=b.manufactured_on,expires_on=b.expires_on,version=version+1 WHERE id=b.id RETURNING * INTO b;
+      IF s.product_code IS NULL THEN
+        INSERT INTO gateway_warehouse_fragment(path,entry,body) VALUES('["root","sampleQrTokens"]','','{"kind":"map"}')
+          ON CONFLICT DO NOTHING;
+        INSERT INTO gateway_warehouse_fragment(path,entry,body)
+          VALUES('["root","sampleQrTokens"]','/'||s.id,to_jsonb(replace(gen_random_uuid()::text,'-','')))
+          ON CONFLICT(path,entry) DO UPDATE SET body=CASE WHEN gateway_warehouse_fragment.body#>>'{}' ~ '^[a-f0-9]{32}$'
+            THEN gateway_warehouse_fragment.body ELSE excluded.body END RETURNING body#>>'{}' INTO sample_token;
+        UPDATE biz_sample SET product_code=coalesce((SELECT code FROM wf_sample_intake_number WHERE sample_id=s.id),
+          category.code_prefix||'-'||nextval('biz_unit_code_seq')::text),qr_code='SENCHE:SQ1:'||sample_token,
+          version=version+1,updated_at=now() WHERE id=s.id;
+      END IF;
+      WITH minted AS MATERIALIZED (SELECT category.code_prefix||'-'||nextval('biz_unit_code_seq')::text AS code
+        FROM generate_series(1,b.quantity))
+      INSERT INTO biz_sample_unit(id,sample_id,shelf_id,status,receipt_batch_id,product_code,qr_code,service_fields)
+      SELECT gen_random_uuid()::text,s.id,shelf.id,'stored',b.id,code,'senche://unit/'||code,
+        jsonb_build_object('attributes',jsonb_build_object('code',code,'typeId',coalesce(s.extra_data->>'typeId',s.category_id),
+          'receivedAt',b.received_at,'shelvedAt',b.confirmed_at)) FROM minted;
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('id',b.id,'receiptBatchId',b.id,'sampleId',b.sample_id,'state',b.state,'version',b.version,'quantity',b.quantity);
+EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format OR invalid_text_representation THEN RAISE EXCEPTION 'INVALID_ARGUMENT';
+END $$;
+REVOKE ALL ON FUNCTION stage_inbound_v1(text,text,jsonb) FROM PUBLIC;
