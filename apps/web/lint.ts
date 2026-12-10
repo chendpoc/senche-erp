@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import config from './eslint.config.ts';
@@ -28,7 +28,7 @@ for (const group of scriptGroups(scripts, (file) => readFileSync(root + file, 'u
 }
 const results = await eslint.lintFiles([
   'apps/web/src/request/**/*.ts',
-  'apps/web/src/admin/**/*.ts',
+  ...(existsSync(root + 'apps/web/src/admin') ? ['apps/web/src/admin/**/*.ts'] : []),
   'apps/web/src/flow-x6.ts',
   'apps/web/build.ts',
   'apps/web/eslint.config.ts',
