@@ -1,0 +1,46 @@
+import base from '../../tools/quality/eslint.config.ts';
+
+const globals = Object.fromEntries(
+  [
+    'process',
+    'Buffer',
+    'URL',
+    'URLSearchParams',
+    'console',
+    'setTimeout',
+    'clearTimeout',
+    'setInterval',
+    'clearInterval',
+    'fetch',
+    'AbortController',
+    'TextEncoder',
+    'TextDecoder',
+    'structuredClone',
+    'window',
+    'document',
+    'navigator',
+    'location',
+    'localStorage',
+    'sessionStorage',
+    'XMLHttpRequest',
+    'CustomEvent',
+    'Event',
+    'Node',
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLButtonElement',
+    'HTMLDialogElement',
+    'File',
+    'Blob',
+    'FormData',
+    'FileReader',
+    'DOMParser',
+    'ResizeObserver',
+  ].map((name) => [name, 'readonly']),
+);
+
+export default [
+  { ignores: ['dist/**'] },
+  ...base,
+  { files: ['**/*.{js,ts}'], languageOptions: { globals } },
+];

@@ -1,5 +1,12 @@
 {
-  "extends":"../../tools/tsconfig.json",
-  "compilerOptions":{"baseUrl":".","paths":{"@/*":["./src/*"]},"experimentalDecorators":true,"emitDecoratorMetadata":true,"erasableSyntaxOnly":false,"skipLibCheck":true},
-  "include":["src/**/*.ts","test/**/*.ts"]
+  "extends": "../../tools/tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/*"] },
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "erasableSyntaxOnly": false,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
 }

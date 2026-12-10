@@ -3,28 +3,19 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "./src/*"
-      ],
-      "@senche/types": [
-        "../../packages/types/src/index.d.ts"
-      ]
+      "@/*": ["./src/*"],
+      "@senche/types": ["../../packages/types/src/index.d.ts"]
     },
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "types": [],
     "rootDir": "src",
     "outDir": "dist",
     "moduleResolution": "Bundler",
     "moduleDetection": "legacy",
+    "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": [
-    "src/**/*.ts"
-  ]
+  "include": ["src/**/*.ts"]
 }

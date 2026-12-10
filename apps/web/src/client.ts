@@ -4,7 +4,9 @@ document.addEventListener('submit', (e) => {
   void task(async () => {
     if (form.id === 'passwordAuth') {
       try {
-        await auth.passwordLogin([{ ...formData(form), challengeId: window.sencheAccess.challenge() }]);
+        await auth.passwordLogin([
+          { ...formData(form), challengeId: window.sencheAccess.challenge() },
+        ]);
       } catch (error) {
         form.querySelector<HTMLInputElement>('[name=answer]')!.value = '';
         await window.sencheAccess.requestCaptcha();
@@ -26,7 +28,8 @@ document.addEventListener('submit', (e) => {
       clearDesk();
       await refresh();
     }
-    if (['addFlowNode','addFlowEdge','addDataset','reuseDataset'].includes(form.id)) return editWorkflow(form);
+    if (['addFlowNode', 'addFlowEdge', 'addDataset', 'reuseDataset'].includes(form.id))
+      return editWorkflow(form);
     if (form.id === 'readDatasetRows') return readDatasetRows(formData(form).sampleId);
     if (form.id === 'bindPublishedForm') return bindPublishedForm(form);
     if (form.id === 'startPublishedFlow') return startPublishedFlow(form);
@@ -39,9 +42,11 @@ document.addEventListener('submit', (e) => {
       const entry = await access.grantPhoneAccess<WhitelistRow>([phone.trim(), name.trim(), role]);
       form.reset();
       await people();
-      notice(entry.role === role
-        ? entry.maskedPhone + ' 已按' + roleName(role) + '准入'
-        : entry.maskedPhone + ' 已按' + roleName(entry.role) + '准入。更改岗位前请先撤销准入。');
+      notice(
+        entry.role === role
+          ? entry.maskedPhone + ' 已按' + roleName(role) + '准入'
+          : entry.maskedPhone + ' 已按' + roleName(entry.role) + '准入。更改岗位前请先撤销准入。',
+      );
     }
     if (form.id === 'enroll') {
       const data = formData(form);
@@ -69,15 +74,21 @@ document.addEventListener('click', (e) => {
     if (b.dataset.tab) {
       tab = b.dataset.tab;
       single = '';
-          await refresh();
+      await refresh();
       return;
     }
     const a = b.dataset.action,
       id = b.dataset.id || '',
       role = b.closest('tr')?.querySelector('select')?.value || 'buyer';
-    if (a === 'xlsx-open') {tab='excel';return render();}
-    if (a==='xlsx-remove-column') {b?.closest('fieldset')?.remove();return;}
-    if (a?.startsWith('xlsx-')) return window.excelView.click(a,id);
+    if (a === 'xlsx-open') {
+      tab = 'excel';
+      return render();
+    }
+    if (a === 'xlsx-remove-column') {
+      b?.closest('fieldset')?.remove();
+      return;
+    }
+    if (a?.startsWith('xlsx-')) return window.excelView.click(a, id);
     if (a?.startsWith('flow3-')) return window.flowView.click(a, id);
     if (a === 'captcha') return window.sencheAccess.requestCaptcha();
     if (a?.startsWith('iam-')) return window.sencheAccess.accessAction(a, id);
@@ -104,7 +115,7 @@ document.addEventListener('click', (e) => {
     if (a === 'revoke') {
       if (!confirm('撤销该邀请码？')) return;
       await access.revokeInvite([id]);
-        }
+    }
     if (a === 'approve') {
       if (!confirm('确认核准此申请为' + roleName(role) + '？')) return;
       await access.reviewMembership([id, 'approve', role]);

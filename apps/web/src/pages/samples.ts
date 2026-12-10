@@ -1,7 +1,10 @@
 function samples() {
   el('workspace').innerHTML =
     '<div class="sectionhead"><h1>样品台账</h1>' +
-    (!state!.permissions || state!.permissions.includes(SencheWeb.permissionCode.sampleRecordCreate) ? button('new', '登记样品', '', 'primary') : '') + (!el('excelTab').hidden ? button('xlsx-open','下载模板或导入') : '') +
+    (!state!.permissions || state!.permissions.includes(SencheWeb.permissionCode.sampleRecordCreate)
+      ? button('new', '登记样品', '', 'primary')
+      : '') +
+    (!el('excelTab').hidden ? button('xlsx-open', '下载模板或导入') : '') +
     '</div><section class="panel"><div class="filters"><input id="search" aria-label="搜索样品" placeholder="搜索名称、编号或厂家" value="' +
     escapeText(listSearch) +
     '">' +
@@ -25,7 +28,9 @@ function rows() {
   const matches = state!.samples.filter(
     (s) =>
       (!path || path.every((v, i) => s.category[i] === v)) &&
-      [s.name, s.code, s.supplier].some((v) => v?.toLowerCase().includes(listSearch.trim().toLowerCase())),
+      [s.name, s.code, s.supplier].some((v) =>
+        v?.toLowerCase().includes(listSearch.trim().toLowerCase()),
+      ),
   );
   el('rows').innerHTML =
     '<p>' +
@@ -41,18 +46,32 @@ function rows() {
           escapeText(s.quantity),
           '<span class="status">' + escapeText(s.statusLabel) + '</span>',
           escapeText(s.ownerName),
-          (s.canEdit && (!state!.permissions || state!.permissions.includes(SencheWeb.permissionCode.sampleRecordUpdate)) ? button('edit', '编辑', s.id) : '') +
+          (s.canEdit &&
+          (!state!.permissions ||
+            state!.permissions.includes(SencheWeb.permissionCode.sampleRecordUpdate))
+            ? button('edit', '编辑', s.id)
+            : '') +
             ' ' +
             (state!.user.sampleExport ? button('single', '导出', s.id) + ' ' : '') +
-            ((state!.permissions ? state!.permissions.includes(SencheWeb.permissionCode.sampleRecordDelete) : state!.user.role === 'admin') ? button('archive', '归档', s.id, 'danger') : ''),
+            ((
+              state!.permissions
+                ? state!.permissions.includes(SencheWeb.permissionCode.sampleRecordDelete)
+                : state!.user.role === 'admin'
+            )
+              ? button('archive', '归档', s.id, 'danger')
+              : ''),
         ),
       ),
     );
 }
 const pendingPrefix = () =>
-  ['senche-web-create', state!.workspace.id, state!.workspace.memberId, state!.workspace.accountId, ''].join(
-    '.',
-  );
+  [
+    'senche-web-create',
+    state!.workspace.id,
+    state!.workspace.memberId,
+    state!.workspace.accountId,
+    '',
+  ].join('.');
 async function resolvePending() {
   const prefix = pendingPrefix();
   for (const key of Object.keys(localStorage).filter((k) => k.startsWith(prefix))) {
@@ -98,7 +117,9 @@ async function openForm(id: string) {
       : '<label>规格档案' +
         select(
           'typeId',
-          state!.types.filter((t) => t.selectable).map((t) => ({ id: t.id, name: t.name + ' · ' + t.spec })),
+          state!.types
+            .filter((t) => t.selectable)
+            .map((t) => ({ id: t.id, name: t.name + ' · ' + t.spec })),
           '新建规格档案',
         ) +
         '</label>') +
@@ -112,7 +133,14 @@ async function openForm(id: string) {
       'number',
       'min="1" max="10000" ' + (s && s.status !== 'pending' ? 'readonly' : ''),
     ) +
-    input('carrier', '快递公司', s?.carrier, true, 'text', s && s.status !== 'pending' ? 'readonly' : '') +
+    input(
+      'carrier',
+      '快递公司',
+      s?.carrier,
+      true,
+      'text',
+      s && s.status !== 'pending' ? 'readonly' : '',
+    ) +
     input(
       'trackingNo',
       '运单号',
@@ -134,7 +162,11 @@ async function save() {
     quantity: Number(fields.quantity),
     ...(editing ? {} : { images: [] }),
   };
-  const intent = { intent: fields.typeId ? 'useExisting' : 'createNew', review, scope: state!.workspace };
+  const intent = {
+    intent: fields.typeId ? 'useExisting' : 'createNew',
+    review,
+    scope: state!.workspace,
+  };
   const key = pendingPrefix() + requestId;
   if (!editing) localStorage.setItem(key, 'pending');
   const result = await sampleApi.saveSample<{
@@ -145,7 +177,8 @@ async function save() {
   }>([data, editing?.id || '', requestId, intent], revision);
   if (result.status === 'needsReview') {
     localStorage.removeItem(key);
-    const names = result.candidates?.map((c) => c.name + ' · ' + c.spec).join('、') || '候选档案已变化';
+    const names =
+      result.candidates?.map((c) => c.name + ' · ' + c.spec).join('、') || '候选档案已变化';
     if (window.confirm(names + '。确认这是不同规格，要继续新建档案？')) {
       review = result.reviewToken || '';
       await save();
