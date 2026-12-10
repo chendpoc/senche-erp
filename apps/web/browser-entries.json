@@ -19,13 +19,6 @@
     "pages/flow/actions",
     "flow"
   ],
-  "excel": [
-    "pages/excel/editor",
-    "pages/excel/jobs",
-    "excel"
-  ],
-  "access": [
-    "pages/access/list",
-    "access"
-  ]
+  "excel": ["pages/excel/editor", "pages/excel/jobs", "excel"],
+  "access": ["pages/access/list", "access"]
 }

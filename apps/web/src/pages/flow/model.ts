@@ -32,18 +32,18 @@ interface EditableDraft<T> {
 type Design = EditableDraft<{ nodes: NodeSpec[]; transitions: EdgeSpec[] }>;
 type FormDesign = EditableDraft<{ fields: FlowField[] }>;
 const permissionChoices = [
-  { id: "hidden", name: "隐藏" },
-  { id: "readonly", name: "只读" },
-  { id: "fill_once", name: "仅填一次" },
-  { id: "supplement_only", name: "只可补空" },
-  { id: "editable", name: "可更新" },
+  { id: 'hidden', name: '隐藏' },
+  { id: 'readonly', name: '只读' },
+  { id: 'fill_once', name: '仅填一次' },
+  { id: 'supplement_only', name: '只可补空' },
+  { id: 'editable', name: '可更新' },
 ];
 const flowNames = {
-  submit: "提交",
-  supplement: "补录",
-  update: "更新",
-  approve: "审批",
-  reject: "退回",
+  submit: '提交',
+  supplement: '补录',
+  update: '更新',
+  approve: '审批',
+  reject: '退回',
 };
 const actionChoices = Object.entries(flowNames).map(([id, name]) => ({
   id,
@@ -51,12 +51,12 @@ const actionChoices = Object.entries(flowNames).map(([id, name]) => ({
 }));
 let designs: Design[] = [],
   formDesigns: FormDesign[] = [],
-  selectedDesign = "",
-  selectedForm = "",
-  selectedField = "",
-  selectedNode = "";
-let roleOverride = "";
-const scopeOf = () => state?.workspace?.id + "|" + state?.user.id;
+  selectedDesign = '',
+  selectedForm = '',
+  selectedField = '',
+  selectedNode = '';
+let roleOverride = '';
+const scopeOf = () => state?.workspace?.id + '|' + state?.user.id;
 async function readDesigns() {
   const [w, f] = await Promise.all([
     flowApi.workflowList<{ rows: Design[] }>([{}]),
@@ -70,11 +70,6 @@ const chosenForm = () => formDesigns.find((row) => row.id === selectedForm);
 function codeChoices(keys: string[]) {
   return keys.map((id) => ({ id, name: id }));
 }
-function labeledSelect(
-  name: string,
-  label: string,
-  list: Choice[],
-  value = "",
-) {
-  return "<label>" + label + select(name, list, "请选择", value) + "</label>";
+function labeledSelect(name: string, label: string, list: Choice[], value = '') {
+  return '<label>' + label + select(name, list, '请选择', value) + '</label>';
 }

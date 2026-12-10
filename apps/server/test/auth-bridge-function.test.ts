@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
 import test from 'node:test';
-import {
-  issueBridgeAssertion,
-  type BridgeDeps,
-} from '@senche/auth-bridge/index.ts';
+import { issueBridgeAssertion, type BridgeDeps } from '@senche/auth-bridge/index.ts';
 import { verifyBridgeAssertion } from '@senche/warehouse/postgres/bridge';
 
 const appid = 'wx0000000000000001';
@@ -18,8 +15,7 @@ const deps = (overrides: Partial<BridgeDeps> = {}): BridgeDeps => ({
   appid,
   signingKey,
   wxContext: { APPID: appid, OPENID: openid, UNIONID: unionid },
-  hmacSha256Base64Url: (data, key) =>
-    createHmac('sha256', key).update(data).digest('base64url'),
+  hmacSha256Base64Url: (data, key) => createHmac('sha256', key).update(data).digest('base64url'),
   uuid: () => jti,
   nowSeconds: () => epoch,
   ...overrides,

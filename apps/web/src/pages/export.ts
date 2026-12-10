@@ -65,7 +65,9 @@ async function previewExport() {
     '<section class="panel"><div class="sectionhead"><h2>匹配 ' +
     result.total +
     ' 条样品</h2>' +
-    (result.total && result.total <= result.limit ? button('download', '下载 XLSX', '', 'primary') : '') +
+    (result.total && result.total <= result.limit
+      ? button('download', '下载 XLSX', '', 'primary')
+      : '') +
     '</div>' +
     table(
       ['编号', '名称', '状态'],

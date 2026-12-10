@@ -13,7 +13,13 @@ interface Snapshot {
   revision: number;
   exportFilterOptions?: { owners: Choice[]; shelves: Choice[] };
 }
-interface WhitelistRow { id: string; name: string; maskedPhone: string; active: boolean; role: string; }
+interface WhitelistRow {
+  id: string;
+  name: string;
+  maskedPhone: string;
+  active: boolean;
+  role: string;
+}
 interface Roster {
   users: Member[];
   currentId: string;
@@ -93,4 +99,5 @@ const table = (columns: string[], rows: string[]) =>
       rows.join('') +
       '</tbody></table></div>'
     : '<p class="empty">暂无符合条件的记录</p>';
-const tr = (...cells: string[]) => '<tr>' + cells.map((c) => '<td>' + c + '</td>').join('') + '</tr>';
+const tr = (...cells: string[]) =>
+  '<tr>' + cells.map((c) => '<td>' + c + '</td>').join('') + '</tr>';

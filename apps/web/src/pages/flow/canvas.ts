@@ -35,7 +35,10 @@ function flowCanvasModels(draft: Design['draft']) {
       title: node.title,
       kind: node.kind,
       x: finite(layout?.x, defaults.originX + (index % defaults.columns) * defaults.columnWidth),
-      y: finite(layout?.y, defaults.originY + Math.floor(index / defaults.columns) * defaults.rowHeight),
+      y: finite(
+        layout?.y,
+        defaults.originY + Math.floor(index / defaults.columns) * defaults.rowHeight,
+      ),
     };
   });
   const edges: FlowCanvasEdge[] = draft.transitions.map((edge, index) => ({
@@ -107,15 +110,35 @@ function renderFlowCanvas(design?: Design) {
       height: defaults.height,
       label: item.title,
       attrs: {
-        body: { fill: tone.fill, stroke: tone.stroke, strokeWidth: item.id === selectedNode ? 2.5 : 1.5, rx: 8, ry: 8 },
-        label: { fill: '#203b32', fontSize: 14, fontWeight: 600, textWrap: { width: -12, ellipsis: true } },
+        body: {
+          fill: tone.fill,
+          stroke: tone.stroke,
+          strokeWidth: item.id === selectedNode ? 2.5 : 1.5,
+          rx: 8,
+          ry: 8,
+        },
+        label: {
+          fill: '#203b32',
+          fontSize: 14,
+          fontWeight: 600,
+          textWrap: { width: -12, ellipsis: true },
+        },
       },
       ports: {
         groups: {
-          input: { position: 'left', attrs: { circle: { r: 5, magnet: true, fill: '#fff', stroke: tone.stroke } } },
-          output: { position: 'right', attrs: { circle: { r: 5, magnet: true, fill: '#fff', stroke: tone.stroke } } },
+          input: {
+            position: 'left',
+            attrs: { circle: { r: 5, magnet: true, fill: '#fff', stroke: tone.stroke } },
+          },
+          output: {
+            position: 'right',
+            attrs: { circle: { r: 5, magnet: true, fill: '#fff', stroke: tone.stroke } },
+          },
         },
-        items: [{ id: 'input', group: 'input' }, { id: 'output', group: 'output' }],
+        items: [
+          { id: 'input', group: 'input' },
+          { id: 'output', group: 'output' },
+        ],
       },
     });
   }
@@ -125,7 +148,9 @@ function renderFlowCanvas(design?: Design) {
       id: item.id,
       source: { cell: item.from, port: 'output' },
       target: { cell: item.to, port: 'input' },
-      labels: item.label ? [{ attrs: { label: { text: item.label, fill: '#526a60', fontSize: 12 } } }] : [],
+      labels: item.label
+        ? [{ attrs: { label: { text: item.label, fill: '#526a60', fontSize: 12 } } }]
+        : [],
       attrs: {
         line: {
           stroke: item.rework ? '#a65c52' : '#6b8177',
@@ -140,19 +165,23 @@ function renderFlowCanvas(design?: Design) {
   });
   graph.on('node:moved', ({ node }) => {
     const point = node.position();
-    void task(() => saveFlowCanvas(draft => {
-      const item = draft.nodes.find(candidate => candidate.node_key === node.id);
-      if (item) item.layout = point;
-    }));
+    void task(() =>
+      saveFlowCanvas((draft) => {
+        const item = draft.nodes.find((candidate) => candidate.node_key === node.id);
+        if (item) item.layout = point;
+      }),
+    );
   });
   graph.on('edge:connected', ({ edge, isNew }) => {
     if (!isNew) return;
     const from = edge.getSourceCellId();
     const to = edge.getTargetCellId();
     if (!from || !to || from === to) return;
-    void task(() => saveFlowCanvas(draft => {
-      draft.transitions.push({ from, to });
-    }));
+    void task(() =>
+      saveFlowCanvas((draft) => {
+        draft.transitions.push({ from, to });
+      }),
+    );
   });
   graph.zoomToFit({ padding: 24, maxScale: 1 });
 }
