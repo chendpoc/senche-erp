@@ -48,6 +48,7 @@ CREATE OR REPLACE FUNCTION stage_excel_template_context_v1(uid text,input jsonb)
 SET search_path=pg_catalog,senche,pg_temp AS $$
 DECLARE
   rows_found jsonb;
+  blind boolean:=stage_sample_blind(uid);
   editable text[]:=ARRAY['name','supplier_id','category_id','product_images','product_parameters','sample_quantity',
     'buyer_quoted_price','factory_endorsement','factory_credentials','factory_capacity','remarks','courier_info'];
   visible text[]:=editable||ARRAY['sample_code','owner_name','stage_code'];
@@ -58,19 +59,20 @@ BEGIN
     THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
   IF NOT EXISTS(SELECT FROM stage_sample_grants(uid,'sample:import:xlsx')) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object('sampleId',s.id,'sampleCode',coalesce(s.product_code,s.code),'expectedVersion',s.version,
-    'values',jsonb_build_object('name',s.name,'supplier_id',s.supplier_id,'category_id',s.category_id,
+    'values',jsonb_build_object('name',s.name,'supplier_id',CASE WHEN blind THEN NULL ELSE s.supplier_id END,'category_id',s.category_id,
       'product_images',coalesce(s.extra_data->'product_images','[]'::jsonb),'product_parameters',s.extra_data->'product_parameters',
-      'sample_quantity',s.extra_data->'sample_quantity','buyer_quoted_price',s.extra_data->'buyer_quoted_price',
+      'sample_quantity',s.extra_data->'sample_quantity','buyer_quoted_price',CASE WHEN blind THEN NULL ELSE s.extra_data->'buyer_quoted_price' END,
       'factory_endorsement',s.extra_data->'factory_endorsement','factory_credentials',coalesce(s.extra_data->'factory_credentials','[]'::jsonb),
       'factory_capacity',s.extra_data->'factory_capacity','owner_name',u.name,'remarks',s.extra_data->'remarks',
       'stage_code',s.status,'courier_info',s.extra_data->'courier_info'),
-    'editableKeys',editable,'visibleKeys',CASE WHEN stage_sample_blind(uid) THEN array_remove(visible,'owner_name') ELSE visible END)
+    'editableKeys',CASE WHEN blind THEN array_remove(array_remove(editable,'supplier_id'),'buyer_quoted_price') ELSE editable END,
+    'visibleKeys',CASE WHEN blind THEN array_remove(array_remove(array_remove(visible,'owner_name'),'supplier_id'),'buyer_quoted_price') ELSE visible END)
     ORDER BY s.id),'[]') INTO rows_found
   FROM biz_sample s LEFT JOIN sys_user u ON u.id=s.owner_id
   WHERE s.deleted_at IS NULL AND s.archived_at IS NULL AND s.id IN (SELECT jsonb_array_elements_text(input->'sampleIds'))
     AND stage_sample_visible(uid,s,'sample:import:xlsx') AND stage_sample_visible(uid,s,'sample:record:update');
   RETURN jsonb_build_object('rows',rows_found,'choices',jsonb_build_object(
-    'supplier_id',coalesce((SELECT jsonb_agg(id ORDER BY name,id) FROM biz_supplier WHERE deleted_at IS NULL AND risk_status<>'blacklisted'),'[]'),
+    'supplier_id',CASE WHEN blind THEN '[]'::jsonb ELSE coalesce((SELECT jsonb_agg(id ORDER BY name,id) FROM biz_supplier WHERE deleted_at IS NULL AND risk_status<>'blacklisted'),'[]') END,
     'category_id',coalesce((SELECT jsonb_agg(id ORDER BY name,id) FROM biz_category WHERE deleted_at IS NULL),'[]')));
 END $$;
 
@@ -154,7 +156,8 @@ BEGIN
         IF field.key IN ('product_images','factory_credentials') THEN
           IF jsonb_typeof(field.value)<>'array' OR jsonb_array_length(field.value)>20 OR EXISTS(
             SELECT FROM jsonb_array_elements_text(field.value) f(key) LEFT JOIN biz_material_upload up ON up.object_key=key AND up.actor_id=uid
-            WHERE up.id IS NULL) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+            WHERE up.id IS NULL AND f.key NOT IN (SELECT jsonb_array_elements_text(coalesce(s.extra_data->'product_images','[]')||coalesce(s.extra_data->'factory_credentials','[]'))))
+            THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
           IF field.key='product_images' AND EXISTS(SELECT FROM jsonb_array_elements_text(field.value) f(key)
             JOIN biz_material_upload up ON up.object_key=key WHERE up.mime NOT LIKE 'image/%') THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
         END IF;
@@ -176,6 +179,15 @@ BEGIN
         SELECT gen_random_uuid()::text,s.id,f.key,jsonb_build_object('kind','product'),f.ord
           FROM jsonb_array_elements_text(payload->'product_images') WITH ORDINALITY f(key,ord);
       END IF;
+      IF payload ? 'factory_credentials' THEN
+        UPDATE biz_sample_attachment SET deleted_at=now(),version=version+1,updated_at=now() WHERE sample_id=s.id AND metadata->>'kind'='qualification' AND deleted_at IS NULL;
+        INSERT INTO biz_sample_attachment(id,sample_id,file_id,metadata,sort_order)
+        SELECT gen_random_uuid()::text,s.id,f.key,jsonb_build_object('kind','qualification'),f.ord
+          FROM jsonb_array_elements_text(payload->'factory_credentials') WITH ORDINALITY f(key,ord);
+      END IF;
+      INSERT INTO sys_audit_log(id,actor_id,action,object_id,detail)
+        VALUES(gen_random_uuid()::text,uid,'samples.update',s.id,jsonb_build_object('source','excel_import','jobId',job.id,
+          'rowNumber',log.row_number,'fields',(SELECT coalesce(jsonb_agg(audit_field.key ORDER BY audit_field.key),'[]') FROM jsonb_object_keys(payload) audit_field(key))));
       row_data:=jsonb_set(row_data,'{status}','"committed"'); committed:=committed+1;
     EXCEPTION WHEN OTHERS THEN
       IF mode='atomic' OR SQLSTATE NOT IN ('P0001','23514','23503','22P02','22007','22008') THEN RAISE; END IF;
@@ -187,7 +199,8 @@ BEGIN
   SELECT count(*),count(*) FILTER(WHERE biz_excel_import_row_log.detail->'errors'<>'[]') INTO total,failed FROM biz_excel_import_row_log WHERE job_id=job.id;
   UPDATE biz_excel_import_job SET status='committed',summary=jsonb_build_object('total',total,'passed',total-failed,'failed',failed,'committed',committed),
     version=version+1,updated_at=now() WHERE id=job.id;
-  RETURN jsonb_build_object('id',job.id,'jobId',job.id,'status','committed','total',total,'passed',total-failed,'failed',failed,'committed',committed);
+  RETURN jsonb_build_object('id',job.id,'jobId',job.id,'status','committed','total',total,'passed',total-failed,'failed',failed,'committed',committed,
+    'audit',jsonb_build_object('total',total,'passed',total-failed,'failed',failed,'committed',committed));
 END $$;
 
 CREATE OR REPLACE FUNCTION stage_excel_v1(uid text,operation text,input jsonb) RETURNS jsonb LANGUAGE plpgsql

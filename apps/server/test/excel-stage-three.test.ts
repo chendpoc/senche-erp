@@ -135,6 +135,11 @@ test(
           .name,
         '导入后的名称',
       );
+      const excelAudit = await pool.query(`SELECT detail FROM senche.sys_audit_log
+        WHERE object_id='sample' AND action='samples.update' AND detail->>'source'='excel_import'`);
+      assert.equal(excelAudit.rowCount, 1);
+      assert.equal(excelAudit.rows[0].detail.jobId, jobId);
+      assert.deepEqual(excelAudit.rows[0].detail.fields, ['name']);
 
       const tamperedBytes = await edited((sheet) => {
         sheet.getCell('A2').value = 'TAMPERED';
@@ -216,6 +221,12 @@ test(
         VALUES ('instance','sample','standard-sample-v1/1','active','{"activeNodes":["N6B_PRICING_BOM"]}',true,'N6B_PRICING_BOM');
       INSERT INTO senche.wf_task(id,instance_id,node_id,status,assignee_user_id)
         VALUES ('task','instance','N6B_PRICING_BOM','active','blind')`);
+      const blindContext = await act('blind', 'excel.templateContext', { sampleIds: ['sample'] });
+      assert.equal(blindContext.rows[0].values.supplier_id, null);
+      assert.equal(blindContext.rows[0].values.buyer_quoted_price, null);
+      assert.equal(blindContext.rows[0].editableKeys.includes('supplier_id'), false);
+      assert.equal(blindContext.rows[0].visibleKeys.includes('buyer_quoted_price'), false);
+      assert.deepEqual(blindContext.choices.supplier_id, []);
       const blindLedger = await act('blind', 'excel.ledger', { sampleIds: ['sample'], limit: 10 });
       assert.equal(blindLedger.rows[0].originalSubmitter, '');
       assert.equal(blindLedger.rows[0].currentOwner, '');
