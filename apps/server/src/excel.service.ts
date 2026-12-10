@@ -25,6 +25,13 @@ import { StageTwoService } from './stage-two.service.js';
 const require = createRequire(import.meta.url);
 const excel = () => require('exceljs') as typeof ExcelJS;
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const deterministicUuid = (value: string): `${string}-${string}-${string}-${string}-${string}` => {
+  const bytes = createHash('sha256').update(value).digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
 const contextSchema = z.object({
   rows: z.array(
     z.object({
@@ -204,16 +211,10 @@ export class ExcelService {
       }),
     };
   }
-  private async store(purpose: string, bytes: Buffer) {
+  private async store(purpose: string, bytes: Buffer, id = randomUUID()) {
     const { config, client } = this.cos();
     const key =
-      'excel/' +
-      hash(this.rt.workspace).slice(0, 16) +
-      '/' +
-      purpose +
-      '/' +
-      randomUUID() +
-      '.xlsx';
+      'excel/' + hash(this.rt.workspace).slice(0, 16) + '/' + purpose + '/' + id + '.xlsx';
     await new Promise<void>((resolve, reject) =>
       client.putObject(
         {
@@ -283,11 +284,14 @@ export class ExcelService {
       };
     });
     if (!rows.length) throw new AuthError(errorCode.invalidArgument, '导入需包含至少一行', 400);
-    const receipt = await this.store('receipts', await createReceipt(rows));
-    const jobId = randomUUID();
+    const fileHash = hash(bytes);
+    const jobId = deterministicUuid(
+      JSON.stringify([this.rt.workspace, req.principal.userId, fileHash]),
+    );
+    const receipt = await this.store('receipts', await createReceipt(rows), jobId);
     const reply = await this.stage.run(req, 'excel.previewImport', {
       jobId,
-      fileHash: hash(bytes),
+      fileHash,
       receiptFileId: receipt,
       rows,
     });

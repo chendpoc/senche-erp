@@ -15,7 +15,7 @@ BEGIN
       OR jsonb_array_length(input->'sampleIds')>2000 OR EXISTS(SELECT FROM jsonb_array_elements(input->'sampleIds') v WHERE jsonb_typeof(v)<>'string')))
     THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
   IF NOT EXISTS(SELECT FROM stage_sample_grants(uid,'sample:export:xlsx')) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  IF blind AND input ? 'ownerId' THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF blind AND input ?| ARRAY['ownerId','supplierId'] THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   WITH found AS (
     SELECT s.* FROM biz_sample s WHERE s.deleted_at IS NULL AND stage_sample_visible(uid,s,'sample:export:xlsx')
       AND (input->>'categoryId' IS NULL OR s.category_id=input->>'categoryId')
@@ -25,10 +25,12 @@ BEGIN
     ORDER BY s.created_at DESC,s.id LIMIT cap+1
   ), numbered AS (SELECT *,row_number() OVER(ORDER BY created_at DESC,id) n FROM found)
   SELECT coalesce(jsonb_agg(jsonb_build_object(
-    'sampleId',s.id,'productCode',coalesce(s.product_code,s.code),'name',s.name,'supplier',coalesce((SELECT sup.name FROM biz_supplier sup WHERE sup.id=s.supplier_id),s.supplier,''),
+    'sampleId',s.id,'productCode',coalesce(s.product_code,s.code),'name',s.name,
+    'supplier',CASE WHEN blind THEN '' ELSE coalesce((SELECT sup.name FROM biz_supplier sup WHERE sup.id=s.supplier_id),s.supplier,'') END,
     'category',coalesce((SELECT c.name FROM biz_category c WHERE c.id=s.category_id),''),'deliveryMode',coalesce(s.delivery_mode,''),'status',s.status,
     'productImages',coalesce(s.extra_data->'product_images','[]'::jsonb),'parameters',coalesce(s.extra_data->'product_parameters','""'::jsonb),
-    'quantity',coalesce(s.extra_data->'sample_quantity','0'::jsonb),'referencePrice',s.extra_data->'buyer_quoted_price',
+    'quantity',coalesce(s.extra_data->'sample_quantity','0'::jsonb),
+    'referencePrice',CASE WHEN blind THEN NULL ELSE s.extra_data->'buyer_quoted_price' END,
     'factoryEndorsement',coalesce(s.extra_data->'factory_endorsement','""'::jsonb),'qualifications',coalesce(s.extra_data->'factory_credentials','[]'::jsonb),
     'capacity',coalesce(s.extra_data->'factory_capacity','""'::jsonb),'notes',coalesce(s.extra_data->'remarks','""'::jsonb),
     'shelf',coalesce((SELECT sh.name FROM biz_shelf sh WHERE sh.id=s.shelf_id),''),'tags',s.tags,
@@ -90,12 +92,17 @@ BEGIN
   INSERT INTO biz_excel_import_job(id,template_id,actor_id,file_id,status,template_version,node_key,receipt_file_id,summary,template_snapshot)
   VALUES(input->>'jobId','buyer_basics_v1',uid,input->>'fileHash','previewed',1,'BASIC',input->>'receiptFileId',
     jsonb_build_object('total',jsonb_array_length(rows_input),'passed',(SELECT count(*) FROM jsonb_array_elements(rows_input) r WHERE r.value->'errors'='[]'),
-      'failed',(SELECT count(*) FROM jsonb_array_elements(rows_input) r WHERE r.value->'errors'<>'[]')),'{}');
+      'failed',(SELECT count(*) FROM jsonb_array_elements(rows_input) r WHERE r.value->'errors'<>'[]')),'{}')
+  ON CONFLICT(id) DO NOTHING;
+  IF NOT EXISTS(SELECT FROM biz_excel_import_job WHERE id=input->>'jobId' AND actor_id=uid AND file_id=input->>'fileHash'
+    AND receipt_file_id=input->>'receiptFileId') THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT'; END IF;
   INSERT INTO biz_excel_import_row_log(id,job_id,row_number,status,detail)
   SELECT input->>'jobId'||'/'||(r.value->>'rowNumber'),input->>'jobId',(r.value->>'rowNumber')::integer,
-    CASE WHEN r.value->'errors'='[]' THEN 'valid' ELSE 'invalid' END,r.value FROM jsonb_array_elements(rows_input) r;
-  SELECT count(*),count(*) FILTER(WHERE status='valid') INTO total,passed FROM biz_excel_import_row_log WHERE job_id=input->>'jobId';
-  RETURN jsonb_build_object('id',input->>'jobId','jobId',input->>'jobId','status','previewed','total',total,'passed',passed,'failed',total-passed);
+    CASE WHEN r.value->'errors'='[]' THEN 'valid' ELSE 'invalid' END,r.value FROM jsonb_array_elements(rows_input) r
+  ON CONFLICT(id) DO NOTHING;
+  SELECT count(*),count(*) FILTER(WHERE detail->'errors'='[]') INTO total,passed FROM biz_excel_import_row_log WHERE job_id=input->>'jobId';
+  RETURN jsonb_build_object('id',input->>'jobId','jobId',input->>'jobId','status',
+    (SELECT status FROM biz_excel_import_job WHERE id=input->>'jobId'),'total',total,'passed',passed,'failed',total-passed);
 END $$;
 
 CREATE OR REPLACE FUNCTION stage_excel_commit_v1(uid text,input jsonb) RETURNS jsonb LANGUAGE plpgsql

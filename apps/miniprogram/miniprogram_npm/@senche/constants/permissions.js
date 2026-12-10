@@ -20,6 +20,7 @@ exports.permissionCode = {
     sampleRecordReassign: 'sample:record:reassign',
     sampleRecordSupplement: 'sample:record:supplement',
     sampleRecordUpdate: 'sample:record:update',
+    sampleLocationUpdate: 'sample:location:update',
     statsExecView: 'stats:exec:view',
     statsHrView: 'stats:hr:view',
     sysMenuManage: 'sys:menu:manage',

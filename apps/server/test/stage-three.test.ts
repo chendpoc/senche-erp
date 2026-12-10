@@ -23,8 +23,14 @@ test(
       'audit.list',
       'audit.export',
       'excel.ledger',
+      'operations.result',
     ]);
-    async function act(actor: string, operation: string, input: Record<string, unknown>) {
+    async function act(
+      actor: string,
+      operation: string,
+      input: Record<string, unknown>,
+      key: string = randomUUID(),
+    ) {
       try {
         const read = reads.has(operation);
         const result = await pool.query(
@@ -35,7 +41,7 @@ test(
             actor === 'stranger' ? 'miniprogram' : 'web',
             operation,
             input,
-            read ? null : randomUUID(),
+            read ? null : key,
             read ? null : createHash('sha256').update(JSON.stringify(input)).digest('hex'),
           ],
         );
@@ -56,7 +62,7 @@ test(
       INSERT INTO senche.sys_user(id,name,status,dept_id) VALUES
         ('operator','仓管','active','root'),('stranger','外部买手','active','root');
       INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES
-        ('operator-role','operator','warehouse_operator'),('stranger-role','stranger','external_buyer');
+        ('operator-role','operator','warehouse_operator'),('stranger-role','stranger','internal_buyer');
       INSERT INTO senche.biz_category(id,name,is_food,code_prefix) VALUES ('cat','食品',true,'FO');
       INSERT INTO senche.biz_supplier(id,name) VALUES ('supplier','供应商');
       INSERT INTO senche.biz_shelf(id,code,name,warehouse_id) VALUES
@@ -64,17 +70,44 @@ test(
       INSERT INTO senche.biz_sample(id,code,name,status,owner_id,category_id,supplier_id,extra_data)
         VALUES ('sample','S1','原名称','pending','operator','cat','supplier','{"submitterId":"operator"}')`);
 
-      const first = await act('operator', 'samples.update', {
-        id: 'sample',
-        version: 1,
-        name: '新名称',
-        shelfId: 'shelf-b',
-        parameters: '参数',
-        notes: '备注',
-        tags: ['重点'],
-      });
+      const first = await act(
+        'operator',
+        'samples.update',
+        {
+          id: 'sample',
+          version: 1,
+          name: '新名称',
+          shelfId: 'shelf-b',
+          parameters: '参数',
+          notes: '备注',
+          tags: ['重点'],
+          supplierId: 'supplier',
+          categoryId: 'cat',
+          quantity: 3,
+          referencePrice: 12.5,
+          productImages: [],
+          qualifications: [],
+          factoryEndorsement: '工厂背书',
+          capacity: '每日 100 件',
+        },
+        'update-sample',
+      );
       assert.equal(first.shelfId, 'shelf-b');
       assert.equal(first.version, 2);
+      const operationResult = await act('operator', 'operations.result', { key: 'update-sample' });
+      assert.equal(operationResult.status, 'found');
+      assert.equal(operationResult.result.id, 'sample');
+      assert.equal(operationResult.canOpen, true);
+      assert.equal(
+        (await act('operator', 'operations.result', { key: 'missing' })).status,
+        'absent',
+      );
+      const edited = await act('operator', 'samples.detail', { id: 'sample' });
+      assert.equal(edited.ownerName, '仓管');
+      assert.equal(edited.submitterName, '仓管');
+      assert.equal(edited.material.quantity, 3);
+      assert.equal(edited.material.referencePrice, 12.5);
+      assert.equal(edited.material.factoryEndorsement, '工厂背书');
       await assert.rejects(
         act('operator', 'samples.update', { id: 'sample', version: 2, verified: true }),
         /INVALID_ARGUMENT/,
@@ -93,6 +126,29 @@ test(
         act('stranger', 'qrcode.resolve', { code: 'S1', mode: 'normal' }),
         /FORBIDDEN/,
       );
+      await pool.query(`INSERT INTO senche.biz_sample(id,code,name,status,owner_id,category_id,extra_data)
+        VALUES ('buyer-sample','B1','买手样品','pending','stranger','cat','{"submitterId":"stranger"}')`);
+      await assert.rejects(
+        act('stranger', 'samples.update', { id: 'buyer-sample', version: 1, shelfId: 'shelf-a' }),
+        /FORBIDDEN/,
+      );
+      await assert.rejects(
+        act('stranger', 'samples.update', { id: 'buyer-sample', version: 1, status: 'sealed' }),
+        /FORBIDDEN/,
+      );
+      await act(
+        'stranger',
+        'samples.update',
+        { id: 'buyer-sample', version: 1, name: '买手可编辑' },
+        'buyer-edit',
+      );
+      await pool.query("DELETE FROM senche.sys_user_role WHERE user_id='stranger'");
+      const revokedResult = await act('stranger', 'operations.result', { key: 'buyer-edit' });
+      assert.equal(revokedResult.status, 'found');
+      assert.equal(revokedResult.canOpen, false);
+      await pool.query(
+        "INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('stranger-role-restored','stranger','internal_buyer')",
+      );
 
       await pool.query(`INSERT INTO senche.biz_receipt_batch(id,sample_id,quantity,state,received_by,confirmed_by,confirmed_at,original_shelf_id)
       VALUES ('receipt','sample',1,'confirmed','operator','operator',now(),'shelf-b')`);
@@ -103,7 +159,7 @@ test(
       });
       assert.equal(stored.status, 'stored');
       const before = await act('operator', 'qrcode.resolve', { code: 'S1', mode: 'normal' });
-      assert.deepEqual(before.allowedActions, ['edit', 'verify']);
+      assert.deepEqual(before.allowedActions, ['edit', 'receive', 'verify']);
       assert.equal(before.sample.reconciliation, undefined);
       const verified = await act('operator', 'samples.update', {
         id: 'sample',
@@ -118,14 +174,18 @@ test(
         /INVALID_ARGUMENT/,
       );
       const after = await act('operator', 'qrcode.resolve', { code: 'S1', mode: 'normal' });
-      assert.deepEqual(after.allowedActions, ['edit']);
+      assert.deepEqual(after.allowedActions, ['edit', 'receive']);
       assert.equal(after.sample.verified, true);
 
       await pool.query(`INSERT INTO senche.biz_sample(id,code,name,status,owner_id,category_id)
       VALUES ('second','S2','第二件','pending','operator','cat');
       INSERT INTO senche.biz_receipt_batch(id,sample_id,quantity,state,received_by,original_shelf_id)
-      VALUES ('second-receipt','second',1,'pending','operator','shelf-a');
-      UPDATE senche.biz_receipt_batch SET state='confirmed',confirmed_by='operator',confirmed_at=now() WHERE id='second-receipt'`);
+      VALUES ('second-receipt','second',1,'pending','operator','shelf-a')`);
+      const receivable = await act('operator', 'qrcode.resolve', { code: 'S2', mode: 'normal' });
+      assert.deepEqual(receivable.allowedActions, ['edit', 'receive', 'confirm']);
+      await pool.query(
+        "UPDATE senche.biz_receipt_batch SET state='confirmed',confirmed_by='operator',confirmed_at=now() WHERE id='second-receipt'",
+      );
       const triggered = await act('operator', 'samples.detail', { id: 'second' });
       assert.equal(triggered.status, 'stored');
       assert.equal(triggered.shelfId, 'shelf-a');
