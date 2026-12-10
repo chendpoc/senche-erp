@@ -216,6 +216,17 @@ export class ExcelService {
     const key =
       'excel/' + hash(this.rt.workspace).slice(0, 16) + '/' + purpose + '/' + id + '.xlsx';
     await new Promise<void>((resolve, reject) =>
+      client.getBucketVersioning(
+        { Bucket: config.SENCHE_ATTACHMENT_BUCKET, Region: config.SENCHE_ATTACHMENT_REGION },
+        (error, result) => {
+          if (error) reject(new AuthError(errorCode.unavailable, 'Excel 存储配置核查失败', 503));
+          else if (result.VersioningConfiguration?.Status === 'Enabled')
+            reject(new AuthError(errorCode.unavailable, 'Excel 存储桶不得启用版本控制', 503));
+          else resolve();
+        },
+      ),
+    );
+    await new Promise<void>((resolve, reject) =>
       client.putObject(
         {
           Bucket: config.SENCHE_ATTACHMENT_BUCKET,
@@ -227,7 +238,7 @@ export class ExcelService {
           Headers: { 'x-cos-forbid-overwrite': 'true' },
         },
         (error) => {
-          if (!error || error.statusCode === 409) resolve();
+          if (!error || (error.statusCode === 409 && error.code === 'FileAlreadyExists')) resolve();
           else reject(new AuthError(errorCode.unavailable, 'Excel 文件保存失败', 503));
         },
       ),
