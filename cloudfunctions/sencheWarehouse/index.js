@@ -1,4 +1,4 @@
-const { cloudSettings } = require('./config/env.ts');
+const { cloudSettings, runtimeFunctionName } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
 const { createHash } = require('node:crypto');
@@ -8,7 +8,7 @@ const { phoneAdmission } = require('./membership');
 const { MAX_PHOTO_BYTES } = require('./storage/photo.ts');
 const demoRelease = require('./demo-release.json');
 const deployment = demoRelease || configuredTarget();
-const runningFunction = cloudSettings.functionName;
+const runningFunction = runtimeFunctionName(process.env, demoRelease);
 let cloudInitialized = false;
 const workspaceId = demoRelease
   ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)

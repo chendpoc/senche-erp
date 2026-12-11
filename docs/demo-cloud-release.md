@@ -30,7 +30,7 @@ node --experimental-strip-types scripts/root-release.ts verify demo
 
 在已经授权的环境，从根项目的 `cloudfunctionRoot` 选择唯一的 **`sencheWarehouseDemo`**，确认 Node.js 事件运行时、依赖与手机号 OpenAPI 配置。只为该函数设置 `SENCHE_STORAGE_PREFIX`（同一授权环境经控制面核对的实际默认桶 fileID 前缀，形如 `cloud://<envId>.<bucket>/`，不含对象路径）和 `SENCHE_PHONE_BINDING_SECRET`（专用随机密钥，在云端安全保存；更换会影响已有手机号绑定）。为专用演示函数及专用发布函数配置同一演示数据库的 `DATABASE_URL` 或分项 PostgreSQL 凭据。演示构建从已审文件读取工作区身份和图片目录。运维终端选定独立演示库后，以该库为目标执行 `pnpm db:migrate`，然后预置首位管理员。具体变量和预览命令见[演示库初始化](../scripts/demo/README.md)。不要将密钥、OpenID、手机号、登录凭据或临时签名链接写入证据或提交。
 
-客户端入口从同一个根项目预览。核对 AppID，使用已获预览权限的真实微信账号。首个业务调用前客户端做只读 `checkRelease`，要求原生微信身份并返回公共目标及 SHA。函数使用微信上下文和 [腾讯云内置变量 SCF_FUNCTIONNAME](https://cloud.tencent.com/document/product/583/30228) 核对运行态。任一项缺失或不符时返回 `TARGET` 并停止。管理员 `getTarget` 单独核对实际函数目标和 SHA。
+客户端入口从同一个根项目预览。核对 AppID，使用已获预览权限的真实微信账号。首个业务调用前客户端做只读 `checkRelease`，要求原生微信身份并返回公共目标及 SHA。函数使用微信上下文和 [腾讯云内置变量 SCF_FUNCTIONNAME](https://cloud.tencent.com/document/product/583/30228) 核对运行态。云函数 V2 未注入该变量时，仅固定 Demo 包回退到包内核准的函数名；正式函数不回退。任一项缺失或不符时返回 `TARGET` 并停止。管理员 `getTarget` 单独核对实际函数目标和 SHA。
 
 正式线上发布使用 `release/X.Y.Z` 分支或 `vX.Y.Z` 标签触发 GitHub CI。核对同一完整 SHA 的 `quality` 和 `business-regression` 通过。再在已有授权下执行 `prepare production <完整 HEAD SHA>` 和 `verify production`，从根项目上传。微信开发者工具的 `beforeUpload` 会调用 `verify production`。正式配置允许微信 `develop`、`trial` 与 `release` 运行态连接同一统一服务，手机号身份桥接固定使用微信绑定的 `senche-erp-env-d2gpc6fa34f0b10e2`；演示配置仍拒绝 `release`。恢复演示时可重新运行 `prepare demo <完整 HEAD SHA>`。 [贡献指南](../CONTRIBUTING.md)
 
