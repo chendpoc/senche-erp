@@ -30,7 +30,7 @@
 
 生产沿用上述共享 PostgreSQL 网关。所有写操作使用 X-Idempotency-Key。采购人员先提交样品，仓储人员登记收样批次，再单独确认入库。收样成功只产生批次。所有品类共用同一样品入库契约；生产日期和到期日期仅是可选的批次扩展字段，提供时必须成对且顺序有效。产品库归档和批量转派保留原提报人。
 
-附件使用 POST /api/attachments/sign，提交 mime 和 bytes（单文件最多 10 MiB）。服务生成专属 object_key 和 120 秒的 COS PUT 地址，客户端按响应中的 headers 上传后，将 object_key 填入提报的 productImages 或 qualifications。浏览器发送 Blob 时自动设置 Content-Length。配置 SENCHE_ATTACHMENT_BUCKET、SENCHE_ATTACHMENT_REGION 和运行角色临时凭据 TENCENTCLOUD_SECRETID、TENCENTCLOUD_SECRETKEY、TENCENTCLOUD_SESSIONTOKEN，授权目标桶 material 前缀写入。浏览器直传需要该桶允许后台 origin 的 PUT 与签名请求头。
+附件使用 POST /api/attachments/sign，提交 mime 和 bytes（单文件最多 10 MiB）。服务生成专属 object_key 和 120 秒的 COS PUT 地址，客户端按响应中的 headers 上传后，将 object_key 填入提报的 productImages 或 qualifications。浏览器发送 Blob 时自动设置 Content-Length。配置 SENCHE_ATTACHMENT_BUCKET、SENCHE_ATTACHMENT_REGION 和运行角色凭据 TENCENTCLOUD_SECRETID、TENCENTCLOUD_SECRETKEY；仅使用临时凭据时再配置 TENCENTCLOUD_SESSIONTOKEN，授权目标桶 material 前缀写入。浏览器直传需要该桶允许后台 origin 的 PUT 与签名请求头。
 
 ## Stage 3 样品台账
 

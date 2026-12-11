@@ -179,7 +179,7 @@ test('demo package refuses a wrong or missing runtime target before I/O', async 
   }
 });
 
-test('demo keeps uploaded and previously stored image references inside the authorized directory', async () => {
+test('warehouse keeps uploaded and previously stored image references inside the authorized directory', async () => {
   const requested = [];
   let uploadedPath;
   let returnedPrefix = storage;
@@ -193,7 +193,7 @@ test('demo keeps uploaded and previously stored image references inside the auth
   const jpg = Buffer.from([255, 216, 255]).toString('base64');
   const snapshot = await invoke('getSnapshot');
   assert.equal(snapshot.ok, true);
-  assert.notEqual(snapshot.data.workspace.id, WORKSPACE_ID);
+  assert.equal(snapshot.data.workspace.id, WORKSPACE_ID);
   const result = await invoke('uploadImage', jpg);
   assert.equal(result.ok, true);
   assert.match(uploadedPath, /^senche-demo\/20261123\/[0-9a-f]{64}\/[0-9a-f-]{36}\.jpg$/);

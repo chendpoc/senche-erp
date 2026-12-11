@@ -4,7 +4,7 @@ import { imageFormat } from '../storage/image-format.ts';
 import { createPhotoUpload } from '../storage/photo.ts';
 import { isSampleId, SAMPLE_ID } from './create-receipts.ts';
 import { readScope } from './request-scope.ts';
-import { APP_ID, WORKSPACE_ID, REQUEST_ID, memberKey } from './warehouse-target.ts';
+import { WORKSPACE_ID, REQUEST_ID, memberKey } from './warehouse-target.ts';
 import { PHOTO_RESERVE } from './request-policy.ts';
 
 type Scope = NonNullable<ReturnType<typeof readScope>>;
@@ -35,9 +35,7 @@ export function checkImages(fields: { images?: unknown }, id: string, state: Doc
 
 export function createUploadActions({ imageDirectory, filePrefix, phoneSecret, env, demoRelease, download, upload }: UploadOptions) {
   if (!/^(?:[a-zA-Z0-9_-]+\/)+$/.test(imageDirectory)) throw new Error('Invalid warehouse image directory');
-  const workspaceId = demoRelease
-    ? memberKey(JSON.stringify([APP_ID, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).slice(0, 16)
-    : WORKSPACE_ID;
+  const workspaceId = WORKSPACE_ID;
   // Reuse the dedicated demo secret with a separate key namespace; never fall back to a public key in the demo.
   const createEnv = demoRelease && !env.SENCHE_WAREHOUSE_SIGNING_KEY && phoneSecret
     ? { ...env, SENCHE_WAREHOUSE_SIGNING_KEY: createHmac('sha256', phoneSecret).update('senche-demo-create-review:' + workspaceId).digest('hex') }

@@ -30,7 +30,7 @@ const settings = z.object({
   SENCHE_ATTACHMENT_REGION: z.string().regex(/^ap-[a-z0-9-]+$/),
   TENCENTCLOUD_SECRETID: z.string().min(1),
   TENCENTCLOUD_SECRETKEY: z.string().min(1),
-  TENCENTCLOUD_SESSIONTOKEN: z.string().min(1),
+  TENCENTCLOUD_SESSIONTOKEN: z.string().min(1).optional(),
 });
 
 export function parseEnvironment(env: NodeJS.ProcessEnv = process.env) {
@@ -57,6 +57,6 @@ export function parseEnvironment(env: NodeJS.ProcessEnv = process.env) {
 }
 
 // Temporary signing credentials may rotate after startup.
-export function uploadEnvironment() {
-  return settings.safeParse(process.env);
+export function uploadEnvironment(env: NodeJS.ProcessEnv = process.env) {
+  return settings.safeParse(env);
 }

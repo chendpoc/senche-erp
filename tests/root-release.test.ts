@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm';
 const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const demo = JSON.parse(source('config/demo-target.json'));
 const releaseSha = 'a'.repeat(40);
-const releaseEnv = { ...process.env, SENCHE_PUBLIC_ORIGIN: 'https://preview.example.test' };
+const releaseEnv = { ...process.env, SENCHE_PUBLIC_ORIGIN: 'https://preview.example.test', SENCHE_WORKSPACE_ID: '65bfcd63b4754c74' };
 
 test('root runtime keeps an invalid manifest or a cross-mode build off the cloud', () => {
   function boot(release: unknown, envVersion: string) {
@@ -121,6 +121,13 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   assert.notEqual(command('verify', 'demo').status, 0);
   assert.equal(readFileSync(client, 'utf8'), before);
   assert.equal(JSON.parse(readFileSync(fn, 'utf8')).sourceSha, head);
+  const withoutWorkspace = { ...releaseEnv };
+  delete withoutWorkspace.SENCHE_WORKSPACE_ID;
+  const rejectedProduction = spawnSync(process.execPath,
+    ['--experimental-strip-types', 'scripts/root-release.ts', 'prepare', 'production', git('rev-parse', 'HEAD')],
+    { cwd: root, encoding: 'utf8', env: withoutWorkspace });
+  assert.notEqual(rejectedProduction.status, 0);
+  assert.match(rejectedProduction.stderr, /SENCHE_WORKSPACE_ID/);
   assert.equal(command('prepare', 'production', git('rev-parse', 'HEAD')).status, 0);
   const productionManifest = readFileSync(client, 'utf8');
   assert.match(productionManifest, /"envId": "combined-pony-d8g6eu28363d20b29"/);

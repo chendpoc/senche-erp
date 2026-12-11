@@ -219,6 +219,8 @@ if (invalidCode !== 'UPSTREAM_ERROR' || invalidProviderCode !== 'NO_VALID_TRACE'
   fail(`冒烟失败：全部无效轨迹应归为 UPSTREAM_ERROR/NO_VALID_TRACE，实际 ${invalidCode || '未抛错'}/${invalidProviderCode}。`);
 }
 
+// The deployment smoke uses an explicit fixture workspace, matching the production configuration contract.
+process.env.SENCHE_WORKSPACE_ID ??= '65bfcd63b4754c74';
 const resolveFromIndex = createRequire(join(packageDir, 'index.js'));
 const sourceManifest = JSON.parse(readFileSync(join(functionSourceDir, 'package.json'), 'utf8'));
 for (const subpath of Object.keys(sourceManifest.exports)) {

@@ -49,9 +49,12 @@ function manifest(mode: 'demo' | 'production', sourceSha: string) {
   const requested = process.env.SENCHE_MP_TRANSPORT ?? 'http';
   if (requested !== 'http' && requested !== 'cloud') throw new Error('SENCHE_MP_TRANSPORT 只能是 http 或 cloud。');
   const transport = requested;
-  return mode === 'demo' ? { ...approvedTarget, apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha, transport } : {
+  const workspaceId = process.env.SENCHE_WORKSPACE_ID ?? (mode === 'demo' ? '65bfcd63b4754c74' : undefined);
+  if (mode === 'production' && workspaceId !== '65bfcd63b4754c74')
+    throw new Error('生产发布必须显式配置核准的 SENCHE_WORKSPACE_ID。');
+  return mode === 'demo' ? { ...approvedTarget, apiOrigin, workspaceId, sourceSha, transport } : {
     appId: approvedTarget.appId, envId: approvedTarget.envId, functionName: 'sencheWarehouse',
-    apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha, transport,
+    apiOrigin, workspaceId, sourceSha, transport,
   };
 }
 

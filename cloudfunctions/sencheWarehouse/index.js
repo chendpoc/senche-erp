@@ -1,7 +1,6 @@
 const { cloudSettings, runtimeFunctionName, cloudInitOptions } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
-const { createHash } = require('node:crypto');
 const { createHandler, configuredTarget, WORKSPACE_ID, APP_ID } = require('./handler');
 const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
@@ -10,9 +9,7 @@ const demoRelease = require('./demo-release.json');
 const deployment = demoRelease || configuredTarget();
 const runningFunction = runtimeFunctionName(process.env, demoRelease);
 let cloudInitialized = false;
-const workspaceId = demoRelease
-  ? createHash('sha256').update(JSON.stringify([demoRelease.appId, demoRelease.envId, demoRelease.functionName, demoRelease.collection, demoRelease.document])).digest('hex').slice(0, 16)
-  : WORKSPACE_ID;
+const workspaceId = WORKSPACE_ID;
 
 const { createPool } = require('./postgres/database.js');
 const { createGateway } = require('./postgres/gateway.js');

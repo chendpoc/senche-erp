@@ -135,7 +135,7 @@ SENCHE_WX_APP_SECRET=<当前小程序的 AppSecret>
 | `SENCHE_STORAGE_PREFIX` | 云存储 fileID 前缀 | 按实际存储桶配置 |
 | `SENCHE_ATTACHMENT_BUCKET` / `SENCHE_ATTACHMENT_REGION` | 附件 COS 配置 | 按实际桶和地域配置 |
 | `SENCHE_WX_APP_SECRET` | 方案二的微信 AppSecret | 当前实现必需；缺失时手机号授权返回 `AUTH_SETUP` |
-| `SENCHE_TENCENTCLOUD_SECRETID` / `SENCHE_TENCENTCLOUD_SECRETKEY` | 自定义腾讯云 SDK 凭据 | 不是两条方案的默认要求；对微信 OpenAPI 无效，确认无其他 SDK 依赖后删除 |
+| `SENCHE_TENCENTCLOUD_SECRETID` / `SENCHE_TENCENTCLOUD_SECRETKEY` | 自定义腾讯云 SDK 凭据 | 不使用；代码已移除该回退，环境变量应删除 |
 | `SENCHE_TENCENTCLOUD_SESSIONTOKEN` | 临时腾讯云会话令牌 | 不配置 |
 | `TENCENTCLOUD_REGION` | 平台保留地域变量 | 不手动配置；代码指定 `ap-shanghai` |
 | `DATABASE_URL` / `PG_*` | 数据库直连功能 | 不是手机号验证必需项；共享网关核心链路不依赖 |

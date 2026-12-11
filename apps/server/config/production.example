@@ -10,7 +10,8 @@ SENCHE_PHONE_BINDING_SECRET=replace-with-existing-phone-hmac-secret
 SENCHE_WAREHOUSE_SIGNING_KEY=replace-with-at-least-32-byte-workbook-secret
 SENCHE_ATTACHMENT_BUCKET=replace-with-bucket-1234567890
 SENCHE_ATTACHMENT_REGION=ap-shanghai
-TENCENTCLOUD_SECRETID=replace-with-temporary-credential-id
-TENCENTCLOUD_SECRETKEY=replace-with-temporary-credential-key
-TENCENTCLOUD_SESSIONTOKEN=replace-with-temporary-session-token
+TENCENTCLOUD_SECRETID=replace-with-permanent-or-temporary-credential-id
+TENCENTCLOUD_SECRETKEY=replace-with-permanent-or-temporary-credential-key
+# Only required for temporary credentials; omit when using a permanent key.
+# TENCENTCLOUD_SESSIONTOKEN=replace-with-temporary-session-token
 # REDIS_URL=rediss://replace-with-redis-endpoint:6379

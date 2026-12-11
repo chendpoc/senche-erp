@@ -39,8 +39,8 @@ export function createOnsitePlatform({ catalog, deployment, demoRelease, running
 
   function client() {
     const { TENCENTCLOUD_SECRETID: SecretId, TENCENTCLOUD_SECRETKEY: SecretKey, TENCENTCLOUD_SESSIONTOKEN: SecurityToken } = env;
-    if (!SecretId || !SecretKey || !SecurityToken) throw new Error('COS role is not configured');
-    return createCos({ SecretId, SecretKey, SecurityToken, Timeout: 8000 });
+    if (!SecretId || !SecretKey) throw new Error('COS role is not configured');
+    return createCos({ SecretId, SecretKey, SecurityToken: SecurityToken || '', Timeout: 8000 });
   }
   const address = (key: string): CosAddress => ({ Bucket: bucket, Region: region, Key: `${envId}/${key}` });
   function callCos<T>(send: (cos: CosClient, callback: CosCallback<T>) => void) {
