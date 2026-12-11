@@ -13,9 +13,7 @@ function readJson(file: string): unknown {
 
 function sameRelease(actual: unknown, expected: Release) {
   if (!actual || typeof actual !== 'object' || Array.isArray(actual)) return false;
-  const keys = Object.keys(expected);
-  return Object.keys(actual).length === keys.length &&
-    keys.every((key) => (actual as Release)[key] === expected[key]);
+  return Object.keys(expected).every((key) => (actual as Release)[key] === expected[key]);
 }
 
 export function syncDemoFunction(root: string, sourceSha: string, run?: Runner): Release {

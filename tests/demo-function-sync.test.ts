@@ -12,13 +12,14 @@ test('demo sync updates code only and rejects a stale deployed release manifest'
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const sha = 'a'.repeat(40);
   const release = { ...demo, sourceSha: sha };
+  const manifest = { ...release, apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', transport: 'cloud' };
   const functionDir = join(root, 'build/demo-functions', demo.functionName);
   const write = (file: string, contents: unknown) => {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, typeof contents === 'string' ? contents : JSON.stringify(contents));
   };
   write(join(root, 'config/demo-target.json'), demo);
-  write(join(functionDir, 'demo-release.json'), release);
+  write(join(functionDir, 'demo-release.json'), manifest);
 
   const calls: string[][] = [];
   const staleSha = 'b'.repeat(40);
@@ -36,7 +37,7 @@ test('demo sync updates code only and rejects a stale deployed release manifest'
 
   const verified = syncDemoFunction(root, sha, (args) => {
     if (args[4] === 'download') {
-      write(join(args[6], demo.functionName, 'demo-release.json'), release);
+      write(join(args[6], demo.functionName, 'demo-release.json'), manifest);
     }
   });
   assert.deepEqual(verified, release);
