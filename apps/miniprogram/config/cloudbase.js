@@ -7,7 +7,7 @@ const demo = {
   document: 'demo-20261123',
   imageDirectory: 'senche-demo/20261123/',
 };
-const productionEnvId = 'combined-pony-d8g6eu28363d20b29';
+const productionAuthEnvId = 'senche-erp-env-d2gpc6fa34f0b10e2';
 let release;
 try {
   release = require('./generated/cloud-release.js');
@@ -17,12 +17,16 @@ try {
 const pinned = /^[a-f0-9]{40}$/.test(release?.sourceSha || '');
 const validServer = /^https:\/\//.test(release?.apiOrigin || '') || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(release?.apiOrigin || '');
 const validWorkspace = /^[a-f0-9]{16}$/.test(release?.workspaceId || '');
-const validDemo = pinned && release.mode === 'demo' && validServer && validWorkspace &&
+// Transport is chosen at build time. Anything other than the two known values is ignored so a typo can never
+// silently move traffic onto the cloud-function channel.
+const transport = release?.transport === 'cloud' ? 'cloud' : 'http';
+const validTransport = release?.transport === undefined || release.transport === 'cloud' || release.transport === 'http';
+const validDemo = validTransport && pinned && release.mode === 'demo' && validServer && validWorkspace &&
   Object.keys(demo).every((key) => release[key] === demo[key]);
-const validProduction = pinned && release.mode === 'production' && validServer && validWorkspace &&
-  release.appId === demo.appId && release.envId === productionEnvId && release.functionName === 'sencheWarehouse';
+const validProduction = validTransport && pinned && release.mode === 'production' && validServer && validWorkspace &&
+  release.appId === demo.appId && release.envId === productionAuthEnvId && release.functionName === 'sencheWarehouse';
 
-module.exports = validDemo ? { ...demo, apiOrigin: release.apiOrigin, workspaceId: release.workspaceId, mode: 'demo', sourceSha: release.sourceSha } :
-  validProduction ? { appId: demo.appId, envId: productionEnvId, functionName: release.functionName,
-    apiOrigin: release.apiOrigin, workspaceId: release.workspaceId, mode: 'production' } :
-  { ...demo, mode: 'unprepared' };
+module.exports = validDemo ? { ...demo, apiOrigin: release.apiOrigin, workspaceId: release.workspaceId, mode: 'demo', sourceSha: release.sourceSha, transport } :
+  validProduction ? { appId: demo.appId, envId: productionAuthEnvId, functionName: release.functionName,
+    apiOrigin: release.apiOrigin, workspaceId: release.workspaceId, mode: 'production', transport } :
+  { ...demo, mode: 'unprepared', transport: 'http' };

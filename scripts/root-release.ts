@@ -43,9 +43,15 @@ function manifest(mode: 'demo' | 'production', sourceSha: string) {
   }
   const apiOrigin = process.env.SENCHE_PUBLIC_ORIGIN ?? (mode === 'demo' ? 'http://127.0.0.1:9000' : undefined);
   if (mode === 'production' && !apiOrigin) throw new Error('生产发布必须配置 SENCHE_PUBLIC_ORIGIN。');
-  return mode === 'demo' ? { ...approvedTarget, apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha } : {
-    appId: approvedTarget.appId, envId: 'combined-pony-d8g6eu28363d20b29', functionName: 'sencheWarehouse',
-    apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha,
+  // The transport is an explicit release decision: an unset value keeps the filed-domain HTTP path, while
+  // `cloud` routes session establishment and every action through wx.cloud.callFunction. See
+  // docs/miniprogram-cloud-bridge.md for how the two links differ.
+  const requested = process.env.SENCHE_MP_TRANSPORT ?? 'http';
+  if (requested !== 'http' && requested !== 'cloud') throw new Error('SENCHE_MP_TRANSPORT 只能是 http 或 cloud。');
+  const transport = requested;
+  return mode === 'demo' ? { ...approvedTarget, apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha, transport } : {
+    appId: approvedTarget.appId, envId: 'senche-erp-env-d2gpc6fa34f0b10e2', functionName: 'sencheWarehouse',
+    apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha, transport,
   };
 }
 

@@ -112,12 +112,20 @@ test('authBridge rejects caller-supplied identity, phone and workspace fields', 
   assert.equal(phoneCalls, 0);
 });
 
+test('authBridge ignores platform envelope fields and uses only verified native context identity', async () => {
+  const assertion = await issued({
+    tcbContext: { openid: 'untrusted-envelope-identity' },
+    userInfo: { openId: 'untrusted-envelope-identity' },
+  });
+  const claims = verifyBridgeAssertion(assertion, appid, signingKey);
+  assert.equal(claims.openid, openid);
+});
+
 test('authBridge accepts only verified native context identity', async () => {
   for (const wxContext of [
     { APPID: 'wx0000000000000002', OPENID: openid, UNIONID: unionid },
     { APPID: appid },
     { APPID: appid, OPENID: 'short' },
-    { APPID: appid, OPENID: openid, UNIONID: 'bad union!' },
   ])
     assert.deepEqual(await issueBridgeAssertion({}, deps({ wxContext })), {
       code: 'UNAUTHORIZED',
@@ -125,6 +133,16 @@ test('authBridge accepts only verified native context identity', async () => {
   const assertion = await issued({}, { wxContext: { APPID: appid, OPENID: openid } });
   const claims = verifyBridgeAssertion(assertion, appid, signingKey);
   assert.equal(claims.unionid, undefined);
+  const malformedUnionAssertion = await issued(
+    {},
+    {
+      wxContext: { APPID: appid, OPENID: openid, UNIONID: 'bad union!' },
+    },
+  );
+  assert.equal(
+    verifyBridgeAssertion(malformedUnionAssertion, appid, signingKey).unionid,
+    undefined,
+  );
 });
 
 test('authBridge reports stable setup and phone failures without leaking secrets', async () => {

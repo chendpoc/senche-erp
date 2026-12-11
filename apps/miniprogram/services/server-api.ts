@@ -69,13 +69,21 @@ async function raw(path, { method = 'GET', body, auth = true, key } = {}) {
 async function signIn(code, refreshToken) {
   const generation = ++authGeneration;
   const data = refreshToken
-    ? await raw('auth/refresh', { method: 'POST', body: { refresh_token: refreshToken }, auth: false })
-    : await raw('auth/wechat', { method: 'POST', body: { assertion: await bridge(code) }, auth: false });
+    ? await exchange('auth.exchangeRefresh', [refreshToken])
+    : await exchange('auth.exchange', [code ? { code } : {}]);
   if (generation !== authGeneration) throw failure('登录状态已变化', errorCode.sessionRevoked, 401);
   if (!data?.access_token || !Array.isArray(data.permissions)) throw failure('登录凭据无效', 'UNAUTHORIZED', 401);
   session = { ...data, expiresAt: Date.now() + Number(data.expires_in) * 1000 };
   gateReason = '';
   return data.user;
+}
+// Session establishment picks the transport from the release configuration. The HTTP path stays the default
+// so a filed domain keeps its existing behaviour; see docs/miniprogram-cloud-bridge.md.
+async function exchange(action, args) {
+  if (config.transport === 'cloud') return callAction(action, args);
+  if (action === 'auth.exchangeRefresh')
+    return raw('auth/refresh', { method: 'POST', body: { refresh_token: args[0] }, auth: false });
+  return raw('auth/wechat', { method: 'POST', body: { assertion: await bridge(args[0]?.code) }, auth: false });
 }
 function startSession() {
   if (signingIn) return signingIn;
@@ -102,6 +110,49 @@ async function call(path, options = {}) {
     if (error.status === 401) openGate(error.code || errorCode.sessionRevoked);
     throw error;
   }
+}
+// The action channel reaches the same warehouse through wx.cloud.callFunction, which is not subject to the
+// request-domain allowlist. See docs/miniprogram-cloud-bridge.md for the two-link model.
+async function callAction(action, args = [], options = {}) {
+  if (config.transport !== 'cloud') throw failure('该发布未启用云函数通道', 'SETUP');
+  const name = config.functionName;
+  if (!name) throw failure('仓库云函数尚未配置，请重新准备发布配置', 'SETUP');
+  options.beforeSend?.();
+  const data = { action, args };
+  if (session?.access_token) data.access_token = session.access_token;
+  let response;
+  try {
+    response = await wx.cloud.callFunction({ name, config: { env: config.envId }, data });
+  } catch (error) {
+    throw failure('无法连接云仓库，请检查网络后重试', 'UNAVAILABLE');
+  }
+  const result = response?.result;
+  if (!result || typeof result !== 'object') throw failure('云仓库返回异常', 'UNAVAILABLE');
+  if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status);
+  return result.data;
+}
+// Direct-to-storage upload: reserve a signed staging path, push bytes with wx.cloud.uploadFile, then let the
+// function verify and seal the object. Falls back to the base64 action when direct upload is disabled.
+async function uploadPhoto({ filePath, base64, mime, requestId, sampleId, scope, beforeSend }) {
+  if (requestId && scope) {
+    try {
+      const grant = await callAction('reserveSamplePhoto', [requestId, sampleId || '', scope], { beforeSend });
+      const uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath });
+      const staged = uploaded?.fileID;
+      if (!staged) throw failure('图片暂存未完成，请重试', 'UNAVAILABLE');
+      const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged]);
+      if (sealed?.fileId) return sealed.fileId;
+      throw failure('图片归档未完成，请重试', 'UNAVAILABLE');
+    } catch (error) {
+      // Only a disabled or unconfigured direct channel should degrade; real upload failures must surface.
+      if (!['SETUP', 'ACTION'].includes(error?.code)) throw error;
+    }
+  }
+  // The base64 channel is the last resort and needs the compressed payload, so it is produced lazily.
+  const encode = typeof base64 === 'function' ? await base64() : base64;
+  const data = await callAction('uploadImage', [encode], { beforeSend });
+  if (!data?.fileId) throw failure('图片上传未完成，请重试', 'UNAVAILABLE');
+  return data.fileId;
 }
 async function uploadAttachment({ mime, bytes, base64 }) {
   const grant = await call('attachments/sign', { method: 'POST', body: { mime, bytes } });
@@ -138,6 +189,7 @@ async function download(path, fileName) {
 
 module.exports = {
   call, startSession, bindSession: code => signIn(code), uploadAttachment, download,
+  callAction, uploadPhoto,
   hasPerm: (code, snapshot) => (snapshot?.permissions ?? session?.permissions ?? []).includes(code),
   authReason: () => gateReason,
   sessionReady: () => Boolean(session),

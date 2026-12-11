@@ -55,10 +55,14 @@ export async function issueBridgeAssertion(
     return { code: "AUTH_SETUP" };
   if (typeof event !== "object" || event === null || Array.isArray(event))
     return { code: "INVALID_INPUT" };
+  // Platform envelope fields are ignored; identity comes only from wxContext.
+  const input = { ...event } as Record<string, unknown>;
+  delete input.tcbContext;
+  delete input.userInfo;
   // Callers may supply only an optional getPhoneNumber code; any
   // caller-supplied identity, phone or workspace field is rejected.
   let code: string | undefined;
-  for (const [key, value] of Object.entries(event)) {
+  for (const [key, value] of Object.entries(input)) {
     if (key !== "code") return { code: "INVALID_INPUT" };
     if (
       typeof value !== "string" ||
@@ -73,12 +77,9 @@ export async function issueBridgeAssertion(
   const openid = context.OPENID;
   if (typeof openid !== "string" || !ID_PATTERN.test(openid))
     return { code: "UNAUTHORIZED" };
-  const unionid = context.UNIONID;
-  if (
-    unionid !== undefined &&
-    (typeof unionid !== "string" || !ID_PATTERN.test(unionid))
-  )
-    return { code: "UNAUTHORIZED" };
+  const unionid = typeof context.UNIONID === "string" && ID_PATTERN.test(context.UNIONID)
+    ? context.UNIONID
+    : undefined;
 
   let operation: "session" | "bind" = "session";
   let phoneE164: string | undefined;
@@ -127,10 +128,12 @@ export async function main(event: unknown): Promise<BridgeResult> {
     const { createHmac, randomUUID } = require("node:crypto");
     const cloud = require("wx-server-sdk");
     cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+    const wxContext = cloud.getWXContext();
+    const expectedAppId = process.env[environmentKey.wechatAppId] || process.env.SENCHE_WX_APP_ID || "";
     return await issueBridgeAssertion(event, {
-      appid: process.env[environmentKey.wechatAppId] || process.env.SENCHE_WX_APP_ID || "",
+      appid: expectedAppId,
       signingKey: process.env[environmentKey.bridgeSigningKey] || process.env.SENCHE_WX_BRIDGE_SIGNING_KEY || "",
-      wxContext: cloud.getWXContext(),
+      wxContext,
       getPhoneNumber: async (code: string) => {
         const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });
         return result ? result.phoneInfo : undefined;

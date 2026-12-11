@@ -17,6 +17,7 @@ const workspaceId = demoRelease
 const { createPool } = require('./postgres/database.js');
 const { createGateway } = require('./postgres/gateway.js');
 const { forwardBridgeLogin, isBridgeLogin } = require('./postgres/bridge-client.js');
+const { exchangeSession, isExchange } = require('./postgres/auth-exchange.js');
 const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-auth.js');
 const { sharedWebSession, supportsSharedWebSession } = require('./postgres/shared-web-session.js');
 const { sharedCreate, supportsSharedCreate } = require('./postgres/shared-create.js');
@@ -187,6 +188,11 @@ const main = (event) => {
     phoneSecret:cloudSettings.phoneSecret,
     getPhoneNumber:async code=>(await cloud.openapi.phonenumber.getPhoneNumber({code})).phoneInfo,
   };
+  // Token exchange is deliberately independent of the demo release marker: it is the transport that keeps the
+  // mini program reachable when no filed custom domain exists. It requires the CloudRun origin and bridge key.
+  if (isExchange(event?.action) && cloudSettings.cloudRunOrigin && cloudSettings.bridgeSigningKey)
+    return exchangeSession(event.action,event.args ?? [],credentials,context.APPID,
+      cloudSettings.cloudRunOrigin,cloudSettings.bridgeSigningKey);
   if (demoRelease && cloudSettings.cloudRunWebLogin && supportsSharedWebSession(demoRelease.envId,event?.action,'miniprogram'))
     return sharedWebSession(event.action,credentials,workspaceId,cloudSettings.cloudBaseApiKey);
   if (demoRelease && cloudSettings.cloudRunAuthBridge && isBridgeLogin(event?.action))

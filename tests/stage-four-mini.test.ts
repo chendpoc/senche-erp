@@ -8,7 +8,7 @@ function loadConfig() {
   require.cache[path] = {
     id: path, filename: path, loaded: true,
     exports: {
-      appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29',
+      appId: 'wx0d1335302a36aa18', envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
       apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'production',
     },
   } as NodeModule;
@@ -40,7 +40,7 @@ test('mini authBridge signs in through Nest and refreshes a revoked request once
     },
     reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
   } });
-  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
+  const path = require.resolve('../apps/miniprogram/services/server-api.js');
   delete require.cache[path];
   const server = require(path);
   try {
@@ -56,9 +56,77 @@ test('mini authBridge signs in through Nest and refreshes a revoked request once
   } finally { Reflect.deleteProperty(globalThis, 'wx'); }
 });
 
+test('mini auth accepts a pre-parsed JSON response object', async () => {
+  loadConfig();
+  Object.assign(globalThis, {
+    getCurrentPages: () => [{ route: 'pages/samples/index' }],
+    wx: {
+      cloud: { callFunction: async () => ({ result: { assertion: 'signed-proof' } }) },
+      request: async () => ({ statusCode: 401, data: { ok: false, code: 'PHONE_REQUIRED', message: '请授权微信手机号' } }),
+      reLaunch: () => {},
+    },
+  });
+  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  delete require.cache[path];
+  const server = require(path);
+  try {
+    await assert.rejects(server.startSession(), { code: 'PHONE_REQUIRED' });
+  } finally {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+  }
+});
+
+test('mini auth waits for callback-based wx.request responses', async () => {
+  loadConfig();
+  Object.assign(globalThis, { wx: {
+    cloud: { callFunction: async () => ({ result: { assertion: 'signed-proof' } }) },
+    request: (input: { success: (response: unknown) => void }) => {
+      setTimeout(() => input.success({ statusCode: 200, data: JSON.stringify({ ok: true, data: sessionData() }) }), 5);
+      return {};
+    },
+    reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
+  } });
+  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  delete require.cache[path];
+  const server = require(path);
+  try {
+    await server.startSession();
+    assert.equal(server.currentUser().id, 'admin');
+  } finally { Reflect.deleteProperty(globalThis, 'wx'); }
+});
+
+test('mini auth preserves wx.request failure details', async () => {
+  loadConfig();
+  Object.assign(globalThis, {
+    getCurrentPages: () => [{ route: 'pages/samples/index' }],
+    wx: {
+      cloud: { callFunction: async () => ({ result: { assertion: 'signed-proof' } }) },
+      request: (input: { fail: (error: unknown) => void }) => {
+        input.fail({ errMsg: 'request:fail url not in domain list' });
+        return {};
+      },
+      reLaunch: () => {},
+    },
+  });
+  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  delete require.cache[path];
+  const server = require(path);
+  try {
+    await assert.rejects(server.startSession(), error => {
+      assert.equal(error.code, 'UNAVAILABLE');
+      assert.match(error.message, /url not in domain list/);
+      return true;
+    });
+  } finally {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+  }
+});
+
 test('mini compatibility maps samples and separates receipt registration from confirmation', async () => {
   loadConfig();
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
   delete require.cache[serverPath];
   const server = require(serverPath);
   const calls: { path: string; options: Record<string, unknown> }[] = [];
@@ -119,14 +187,14 @@ test('mini downloads refresh an expired token and retry the same file', async ()
         return { statusCode: 200, data: JSON.stringify({ ok: true, data: sessionData() }) };
       throw new Error('unexpected request ' + input.url);
     },
-    downloadFile: async (input: { url: string; header: Record<string, string> }) => {
+    downloadFile: (input: { url: string; header: Record<string, string>; success: (response: unknown) => void }) => {
       downloads.push(input);
-      if (downloads.length === 1) return { statusCode: 401 };
-      return { statusCode: 200, tempFilePath: '/tmp/ledger.xlsx' };
+      setTimeout(() => input.success(downloads.length === 1 ? { statusCode: 401 } : { statusCode: 200, tempFilePath: '/tmp/ledger.xlsx' }), 0);
+      return {};
     },
     reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
   } });
-  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
+  const path = require.resolve('../apps/miniprogram/services/server-api.js');
   delete require.cache[path];
   const server = require(path);
   try {
@@ -141,7 +209,7 @@ test('mini downloads refresh an expired token and retry the same file', async ()
 
 test('mini detail sums confirmed batches and recovers real operation results', async () => {
   loadConfig();
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
   delete require.cache[serverPath];
   const server = require(serverPath);
   const calls: string[] = [];
@@ -197,7 +265,7 @@ test('mini detail sums confirmed batches and recovers real operation results', a
 
 test('mini drafts hide sensitive fields and clear local slots after create permission is revoked', async () => {
   loadConfig();
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
   delete require.cache[serverPath];
   const server = require(serverPath);
   let canCreate = true;

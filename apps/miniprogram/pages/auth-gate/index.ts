@@ -18,7 +18,7 @@ Page({
   },
   showReason(code: string, fallback?: string) {
     this.setData({
-      message: messages[code] || fallback || messages[errorCode.phoneRequired],
+      message: code === 'UNAVAILABLE' ? (fallback || messages.UNAVAILABLE) : (messages[code] || fallback || messages[errorCode.phoneRequired]),
       canBind: ![errorCode.allowlistExpired, errorCode.accountDisabled].includes(code),
     });
   },

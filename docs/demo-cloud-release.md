@@ -32,7 +32,7 @@ node --experimental-strip-types scripts/root-release.ts verify demo
 
 客户端入口从同一个根项目预览。核对 AppID，使用已获预览权限的真实微信账号。首个业务调用前客户端做只读 `checkRelease`，要求原生微信身份并返回公共目标及 SHA。函数使用微信上下文和 [腾讯云内置变量 SCF_FUNCTIONNAME](https://cloud.tencent.com/document/product/583/30228) 核对运行态。任一项缺失或不符时返回 `TARGET` 并停止。管理员 `getTarget` 单独核对实际函数目标和 SHA。
 
-正式线上发布使用 `release/X.Y.Z` 分支或 `vX.Y.Z` 标签触发 GitHub CI。核对同一完整 SHA 的 `quality` 和 `business-regression` 通过。再在已有授权下执行 `prepare production <完整 HEAD SHA>` 和 `verify production`，从根项目上传。微信开发者工具的 `beforeUpload` 会调用 `verify production`。正式配置仅在微信 `release` 运行态允许连接共享函数，演示配置拒绝 `release`。恢复演示时可重新运行 `prepare demo <完整 HEAD SHA>`。 [贡献指南](../CONTRIBUTING.md)
+正式线上发布使用 `release/X.Y.Z` 分支或 `vX.Y.Z` 标签触发 GitHub CI。核对同一完整 SHA 的 `quality` 和 `business-regression` 通过。再在已有授权下执行 `prepare production <完整 HEAD SHA>` 和 `verify production`，从根项目上传。微信开发者工具的 `beforeUpload` 会调用 `verify production`。正式配置允许微信 `develop`、`trial` 与 `release` 运行态连接同一统一服务，手机号身份桥接固定使用微信绑定的 `senche-erp-env-d2gpc6fa34f0b10e2`；演示配置仍拒绝 `release`。恢复演示时可重新运行 `prepare demo <完整 HEAD SHA>`。 [贡献指南](../CONTRIBUTING.md)
 
 ## main 自动同步专用演示函数
 

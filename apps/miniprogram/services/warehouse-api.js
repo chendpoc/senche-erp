@@ -1,4 +1,4 @@
-const server = require('./server-api.ts');
+const server = require('./server-api');
 const config = require('../config/cloudbase');
 const { preparePhoto } = require('./sample-photo');
 const { permissionCode } = require('../miniprogram_npm/@senche/constants/permissions');
@@ -212,15 +212,25 @@ async function exportSamplesXlsx(query) {
   const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
   return { ...file, fileName: '样品台账_' + stamp + '.xlsx', bytes, base64, count, revision: 1 };
 }
-async function uploadImages(paths, uploaded, beforeSend, getCanvas) {
+async function uploadImages(paths, uploaded, beforeSend, getCanvas, context) {
   const files = [];
+  const requestId = context?.requestId;
+  const sampleId = context?.sampleId;
+  const scope = context?.scope;
   for (const path of paths) {
     if (/^material\//.test(path)) { files.push(path); continue; }
     if (uploaded.has(path)) { files.push(uploaded.get(path)); continue; }
-    const base64 = await preparePhoto(path, getCanvas, beforeSend, false);
-    const objectKey = await server.uploadAttachment({ mime: 'image/jpeg', bytes: wx.base64ToArrayBuffer(base64).byteLength, base64 });
-    uploaded.set(path, objectKey);
-    files.push(objectKey);
+    // Prepare once for both channels: the direct channel needs a JPG/PNG within 5 MB, and the base64
+    // fallback needs the same file re-encoded under 512 KiB. Only produce the fallback encoding on demand.
+    const direct = await preparePhoto(path, getCanvas, beforeSend, true);
+    const fileId = await server.uploadPhoto({
+      filePath: direct,
+      base64: () => preparePhoto(path, getCanvas, beforeSend, false),
+      mime: 'image/jpeg',
+      requestId, sampleId, scope, beforeSend,
+    });
+    uploaded.set(path, fileId);
+    files.push(fileId);
   }
   return files;
 }

@@ -46,7 +46,7 @@ Excel 文件使用服务端配置的 COS 桶保存。`SENCHE_WAREHOUSE_SIGNING_K
 
 ## Stage 4 双端与发布
 
-Web 管理壳位于 `apps/web/src/admin/`，使用 Vue 3、Vue Router 和 Ant Design Vue。入口为 `/mini/#/samples`，不再提供旧版管理壳入口。小程序 `services/server-api.ts` 统一访问 `/api/*`，`services/warehouse-api.js` 只负责页面契约映射；旧仓库云函数不再作为运行依赖。`authBridge` 仅负责微信可信身份断言。
+Web 管理壳位于 `apps/web/src/admin/`，使用 Vue 3、Vue Router 和 Ant Design Vue。入口为 `/mini/#/samples`，不再提供旧版管理壳入口。小程序 `services/server-api.js` 统一访问 `/api/*`，`services/warehouse-api.js` 只负责页面契约映射；旧仓库云函数不再作为运行依赖。`authBridge` 仅负责微信可信身份断言。
 
 从仓库根目录执行：
 
@@ -56,7 +56,7 @@ pnpm build:release
 docker build -f apps/server/Dockerfile -t senche-erp:v1 .
 ```
 
-`build:release` 同时生成 Web 静态资源、Nest 服务和 authBridge。容器监听 `0.0.0.0:9000`，同源挂载 `apps/web/dist`，健康检查使用 `/api/health/live` 与 `/api/health/ready`。生产配置模板为 `apps/server/config/production.example`，复制到部署环境后替换所有占位值，不提交真实凭据。`SENCHE_PUBLIC_ORIGIN` 必须与 CloudBase Run 的公网 HTTPS origin 一致，小程序发布配置 `apiOrigin` 使用相同地址，`workspaceId` 使用绑定仓库 ID；配置示例见 `apps/miniprogram/config/generated/cloud-release.example.ts`，正式发布时生成同目录 `cloud-release.js` 并写入当前提交 SHA。
+`build:release` 同时生成 Web 静态资源、Nest 服务和 authBridge。容器监听 `0.0.0.0:9000`，同源挂载 `apps/web/dist`，健康检查使用 `/api/health/live` 与 `/api/health/ready`。生产配置模板为 `apps/server/config/production.example`，复制到部署环境后替换所有占位值，不提交真实凭据。`SENCHE_PUBLIC_ORIGIN` 必须与 CloudBase Run 的公网 HTTPS origin 一致，小程序发布配置 `apiOrigin` 使用相同地址，`workspaceId` 使用绑定仓库 ID；配置示例见 `apps/miniprogram/config/generated/cloud-release.example.ts`，正式发布时生成同目录 `cloud-release.js` 并写入当前提交 SHA。小程序原生 `authBridge` 独立部署到微信绑定的 `senche-erp-env-d2gpc6fa34f0b10e2`，与统一 Server 所在的 `combined-pony-d8g6eu28363d20b29` 分离；开发版、体验版和正式版共用这套配置。
 
 生产采用 PostgreSQL 网关路径，不需要 `DATABASE_URL` 或 VPC 直连。`CLOUDBASE_API_KEY` 必须是目标环境独立签发的服务端 API Key，通过部署环境变量注入并按服务轮换。COS 临时凭据同样只在服务端使用；不要在 Web、小程序或镜像中写入密钥。
 

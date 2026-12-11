@@ -11,10 +11,6 @@ function initialize() {
   const { appId, envVersion } = wx.getAccountInfoSync().miniProgram;
   status = { ...status, appId };
   if (appId !== config.appId) { status = { ...status, state: 'mismatch', message: 'AppID 与云开发配置不一致' }; return getStatus(); }
-  if (config.mode === 'production' && envVersion !== 'release') {
-    status = { ...status, state: 'mismatch', message: '共享云配置仅可用于正式发布版本' };
-    return getStatus();
-  }
   if (config.mode === 'demo' && envVersion === 'release') {
     status = { ...status, state: 'mismatch', message: '演示配置不可用于正式发布版本' };
     return getStatus();

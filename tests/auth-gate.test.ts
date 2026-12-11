@@ -1,13 +1,34 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
+test('auth gate preserves the specific unavailable reason', t => {
+  const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
+  const pagePath = require.resolve('../apps/miniprogram/pages/auth-gate/index.ts');
+  const original = new Map([apiPath, pagePath].map(path => [path, require.cache[path]]));
+  require.cache[apiPath] = { exports: { authReason: () => 'UNAVAILABLE' } };
+  delete require.cache[pagePath];
+  let definition;
+  globalThis.Page = value => { definition = value; };
+  t.after(() => {
+    delete globalThis.Page;
+    for (const [path, module] of original) {
+      if (module) require.cache[path] = module;
+      else delete require.cache[path];
+    }
+  });
+  require(pagePath);
+  const page = { data: {}, setData(update) { Object.assign(this.data, update); } };
+  definition.showReason.call(page, 'UNAVAILABLE', '无法连接统一服务，请检查网络后重试');
+  assert.equal(page.data.message, '无法连接统一服务，请检查网络后重试');
+});
+
 test('mini launch waits for admission, attaches the issued token and redirects when a session is revoked', async t => {
   const configPath = require.resolve('../apps/miniprogram/config/cloudbase.js');
   const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
   const original = new Map([configPath, apiPath, serverPath].map(path => [path, require.cache[path]]));
   require.cache[configPath] = { exports: {
-    appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29',
+    appId: 'wx0d1335302a36aa18', envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
     apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'production',
   } };
   for (const path of [apiPath, serverPath]) delete require.cache[path];
@@ -54,5 +75,10 @@ test('mini launch waits for admission, attaches the issued token and redirects w
   await assert.rejects(api.getSnapshot(), { code: 'ACCOUNT_DISABLED' });
   assert.equal(api.hasPerm('sample:list:view'), false);
   assert.equal(api.authReason(), 'ACCOUNT_DISABLED');
+  assert.deepEqual(routes, ['/pages/auth-gate/index']);
+  const gateReasons = [];
+  globalThis.getCurrentPages = () => [{ route: 'pages/auth-gate/index', showReason: code => gateReasons.push(code) }];
+  api.clearSession('PHONE_REQUIRED');
+  assert.deepEqual(gateReasons, ['PHONE_REQUIRED']);
   assert.deepEqual(routes, ['/pages/auth-gate/index']);
 });

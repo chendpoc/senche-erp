@@ -47,9 +47,12 @@ export function createUploadActions({ imageDirectory, filePrefix, phoneSecret, e
     typeof filePrefix === 'string' && filePrefix.startsWith(demoPrefix!) &&
     /^[a-z0-9-]+\/$/.test(filePrefix.slice(demoPrefix!.length))
   );
-  const photoKey = demoRelease && createEnv.SENCHE_WAREHOUSE_SIGNING_KEY;
-  const photoUpload = validStorage && photoKey && createPhotoUpload({
-    filePrefix, directory: imageDirectory, key: photoKey, download, upload,
+  // Resolve the storage signing key. A dedicated key wins; otherwise a purpose-bound key is derived from the
+  // phone binding secret so direct upload works on deployments that never set the warehouse signing key.
+  const storageKey = createEnv.SENCHE_WAREHOUSE_SIGNING_KEY ||
+    (phoneSecret ? createHmac('sha256', phoneSecret).update('senche-photo-signing:' + workspaceId).digest('hex') : undefined);
+  const photoUpload = validStorage && storageKey && createPhotoUpload({
+    filePrefix, directory: imageDirectory, key: storageKey, download, upload,
   });
   const sheetKey = createEnv.SENCHE_WAREHOUSE_SIGNING_KEY || phoneSecret;
   const sheetTicket = (owner: string, ownerScope: string, fileId: string, name: string) => createHmac('sha256', sheetKey)
