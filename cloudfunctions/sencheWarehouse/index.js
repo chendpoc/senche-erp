@@ -22,6 +22,7 @@ const { sharedMpAuth, supportsSharedMpAuth } = require('./postgres/shared-mp-aut
 const { sharedWebSession, supportsSharedWebSession } = require('./postgres/shared-web-session.js');
 const { sharedCreate, supportsSharedCreate } = require('./postgres/shared-create.js');
 const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.js');
+const { sharedMiniStage, supportsSharedMiniStage } = require('./postgres/shared-mini-stage.js');
 const { handleBusinessRequest } = require('./postgres/bff.js');
 const pgGateway = createGateway(createPool, workspaceId);
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
@@ -193,6 +194,8 @@ const main = (event) => {
   if (isExchange(event?.action) && cloudSettings.cloudRunOrigin && cloudSettings.bridgeSigningKey)
     return exchangeSession(event.action,event.args ?? [],credentials,context.APPID,
       cloudSettings.cloudRunOrigin,cloudSettings.bridgeSigningKey);
+  if (supportsSharedMiniStage(context.ENV || '', event?.action))
+    return sharedMiniStage(event, credentials, workspaceId, cloudSettings.cloudBaseApiKey, cloudSettings.phoneSecret);
   if (demoRelease && cloudSettings.cloudRunWebLogin && supportsSharedWebSession(demoRelease.envId,event?.action,'miniprogram'))
     return sharedWebSession(event.action,credentials,workspaceId,cloudSettings.cloudBaseApiKey);
   if (demoRelease && cloudSettings.cloudRunAuthBridge && isBridgeLogin(event?.action))
@@ -203,7 +206,7 @@ const main = (event) => {
   if (demoRelease && supportsSharedCreate(demoRelease.envId,event))
     return sharedCreate(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,
       (read,commit)=>handler(event,context,undefined,undefined,{read,commit}));
-  if (demoRelease && supportsSharedRead(demoRelease.envId,event?.action,event?.args))
+  if (supportsSharedRead(context.ENV || '',event?.action,event?.args))
     return sharedWarehouseRead(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,doc=>handler(event,context,undefined,doc));
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));
 };

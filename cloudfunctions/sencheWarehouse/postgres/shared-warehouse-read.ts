@@ -19,7 +19,7 @@ const isCreatePreflight = (action: string | undefined, args: unknown) =>
   ));
 
 export function supportsSharedRead(env: string, action: string, args?: unknown) {
-  return env === targetEnvironment && (action === 'getSnapshot' || action === 'getSample' || isCreatePreflight(action, args));
+  return env === targetEnvironment && (action === 'getSnapshot' || action === 'getSample' || action === 'uploadImage' || isCreatePreflight(action, args));
 }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const fields = z.record(z.string(), z.unknown());

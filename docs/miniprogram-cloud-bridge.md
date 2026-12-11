@@ -58,7 +58,7 @@
 | 读 | `getSnapshot` / `getSample` | `postgres/shared-warehouse-read.ts` → `senche_mp_read_v1` |
 | 建档前置 | `reviewCreate` / `getCreateRequestResult` | 同上 → `senche_mp_preflight_v1` |
 | 建档 | 创建类 action | `postgres/shared-create.ts` → `senche_mp_create_v1` |
-| 业务读写 | `samples.*` / `inbound.*` / `master.*` / `qrcode.resolve` / `audit.list` / `operations.result` | `server-api.ts` 映射 REST 路由，`postgres/stage.ts` 直连 `stage_material_v1` |
+| 业务读写 | `samples.*` / `inbound.*` / `master.*` / `qrcode.resolve` / `audit.list` / `operations.result` | `server-api.ts` 映射 REST 路由，`postgres/shared-mini-stage.ts` 校验身份后调用 `senche_material_v1`；RBAC 仍由 `postgres/stage.ts` 处理 |
 | 成员管理 | `rbac.users.list` / `rbac.users.create` / `rbac.users.update` | `postgres/stage.ts` 复用 RBAC 分发与写幂等；仍受 `client_scope` 限制，默认权限为 web |
 | 网页登录码 | `issueWebLogin` | 复用原有身份 action |
 | 旧业务 action | 其余既有业务写 | 云函数直连 PostgreSQL（`postgres/bff.ts`） |

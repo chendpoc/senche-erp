@@ -297,6 +297,7 @@ test(
 
 test('shared create attachment routing requires an explicitly empty sample id', () => {
   const env = 'combined-pony-d8g6eu28363d20b29';
+  assert.equal(supportsSharedRead(env, 'uploadImage', []), true);
   for (const [action, index] of [['reserveSamplePhoto',1],['finalizeSamplePhoto',1],['uploadSampleSheet',3]] as const) {
     assert.equal(supportsSharedRead(env,action,[]),false);
     const args = Array(index).fill(null);
