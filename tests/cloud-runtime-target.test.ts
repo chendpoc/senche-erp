@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runtimeFunctionName } from '../cloudfunctions/sencheWarehouse/config/env.ts';
+import { cloudInitOptions, runtimeFunctionName } from '../cloudfunctions/sencheWarehouse/config/env.ts';
 
 const demo = { functionName: 'sencheWarehouseDemo' };
+
+test('cloud SDK initialization pins the approved Shanghai region', () => {
+  assert.deepEqual(cloudInitOptions('current-env'), { env: 'current-env', region: 'ap-shanghai' });
+});
 
 test('runtime function identity prefers platform metadata and supports the fixed V2 demo package', () => {
   assert.equal(runtimeFunctionName({ SCF_FUNCTIONNAME: 'sencheWarehouseDemo' }, demo), 'sencheWarehouseDemo');

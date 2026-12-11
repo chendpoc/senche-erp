@@ -1,6 +1,7 @@
 import { environmentKey } from '@senche/constants';
 
 export const runtimeEnvironment = (): NodeJS.ProcessEnv => process.env;
+export const cloudInitOptions = (env: unknown) => ({ env, region: 'ap-shanghai' });
 export const runtimeFunctionName = (env: NodeJS.ProcessEnv, demoRelease?: { functionName: string }) =>
   env.SCF_FUNCTIONNAME || env.FUNCTION_NAME || demoRelease?.functionName;
 

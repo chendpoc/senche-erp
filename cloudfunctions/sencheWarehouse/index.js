@@ -1,4 +1,4 @@
-const { cloudSettings, runtimeFunctionName } = require('./config/env.ts');
+const { cloudSettings, runtimeFunctionName, cloudInitOptions } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
 const { createHash } = require('node:crypto');
@@ -213,7 +213,7 @@ const main = (event) => {
 
 function invoke(operation, event) {
   if (!cloudInitialized) {
-    cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+    cloud.init(cloudInitOptions(cloud.DYNAMIC_CURRENT_ENV));
     cloudInitialized = true;
   }
   return pgGateway.run(() => operation(event));
