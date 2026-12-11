@@ -61,6 +61,11 @@ function withReceiptSummary(sample, receipts) {
     receipt: latest ? { ...latest, quantity: latest.quantity } : undefined,
   };
 }
+/** @typedef {import('./contracts').WarehouseSnapshot} WarehouseSnapshot */
+/**
+ * 拉取工作台快照。分类原始 parentId 允许为 null，页面选择器统一经 catalogOptions 归一化。
+ * @returns {Promise<WarehouseSnapshot>}
+ */
 async function getSnapshot() {
   const [samplePage, categories, suppliers, shelves] = await Promise.all([
     server.call('samples?pageSize=200'),

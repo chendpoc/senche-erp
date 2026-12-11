@@ -162,6 +162,14 @@ Object.assign(module.exports, { PHOTO_KINDS, photoSections, previewPhotoGroup, o
 
 // Older snapshots expose only the two-level picker. Matching the seed IDs also preserves a
 // selection when the client sees the first snapshot from an upgraded warehouse.
+/**
+ * @typedef {import('./contracts').CategoryNodeInput} CategoryNodeInput
+ * @typedef {import('./contracts').CategoryNode} CategoryNode
+ */
+/**
+ * @param {{ categoryNodes?: CategoryNodeInput[], categories?: { name: string, children: string[] }[] }} snapshot
+ * @returns {CategoryNode[]}
+ */
 function catalogOptions(snapshot) {
   const nodes = snapshot.categoryNodes || (snapshot.categories || []).flatMap((group, i) => {
     const root = { id: 'initial-category-' + i, parentId: '', name: group.name, path: [group.name] };

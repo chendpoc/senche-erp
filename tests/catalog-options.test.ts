@@ -10,11 +10,13 @@ test('catalog options normalize null root parent ids for category pickers', () =
     categoryNodes: [
       { id: 'root', parentId: null, name: '家居生活', path: ['家居生活'] },
       { id: 'child', parentId: 'root', name: '杯壶器皿', path: ['家居生活', '杯壶器皿'] },
+      { id: 'root-undefined', name: '食品饮料', path: ['食品饮料'] },
     ],
   });
-  assert.equal(nodes.length, 2);
+  assert.equal(nodes.length, 3);
   assert.equal(nodes[0].parentId, '');
   assert.equal(nodes[1].parentId, 'root');
+  assert.equal(nodes[2].parentId, '');
   assert.equal(nodes[0].label, '家居生活');
   assert.equal(nodes[1].label, '家居生活 / 杯壶器皿');
 });
