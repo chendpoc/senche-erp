@@ -47,8 +47,11 @@ export async function exchangeSession(
         if (String(phone.countryCode) !== '86' || !/^1[3-9]\d{9}$/.test(phone.purePhoneNumber)) return failure('PHONE_AUTH');
         phone_e164 = '+86' + phone.purePhoneNumber;
       } catch (error) {
-        const e = error as { code?: unknown; errCode?: unknown; name?: unknown };
-        console.error('auth.exchange.phone', (e && (e.code ?? e.errCode ?? e.name)) || 'unknown');
+        const e = error as { code?: unknown; errCode?: unknown; name?: unknown; errMsg?: unknown; message?: unknown };
+        const code = (e && (e.code ?? e.errCode ?? e.name)) || 'unknown';
+        const detail = String(e?.errMsg ?? e?.message ?? '')
+          .replace(/1[3-9]\d{9}/g, '<phone>').replace(/[A-Za-z0-9_-]{24,}/g, '<redacted>').slice(0, 300);
+        console.error('auth.exchange.phone', code, detail);
         return failure('PHONE_AUTH');
       }
     }
