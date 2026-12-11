@@ -57,5 +57,6 @@ test('main workflow gates deployment and pins both manifests to the triggering S
   assert.match(workflow, /prepare demo "\$GITHUB_SHA"/);
   assert.match(workflow, /demo-function-sync\.ts "\$GITHUB_SHA"/);
   assert.match(workflow, /TENCENTCLOUD_SECRETID: \$\{\{ secrets\.TENCENTCLOUD_SECRETID \}\}/);
+  assert.match(workflow, /tcb login --apiKeyId/);
   assert.doesNotMatch(workflow, /fn deploy|config update fn/);
 });

@@ -61,4 +61,9 @@ jobs:
             echo '::error::Configure TENCENTCLOUD_SECRETID and TENCENTCLOUD_SECRETKEY for demo function sync.'
             exit 1
           fi
+          if [[ -n "$TENCENTCLOUD_SESSIONTOKEN" ]]; then
+            tcb login --apiKeyId "$TENCENTCLOUD_SECRETID" --apiKey "$TENCENTCLOUD_SECRETKEY" --token "$TENCENTCLOUD_SESSIONTOKEN" --json
+          else
+            tcb login --apiKeyId "$TENCENTCLOUD_SECRETID" --apiKey "$TENCENTCLOUD_SECRETKEY" --json
+          fi
           node --experimental-strip-types scripts/demo-function-sync.ts "$GITHUB_SHA"
