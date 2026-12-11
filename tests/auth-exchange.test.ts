@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exchangeSession, isExchange } from '../cloudfunctions/sencheWarehouse/postgres/auth-exchange.ts';
+import { exchangeErrorDetails, exchangeSession, isExchange } from '../cloudfunctions/sencheWarehouse/postgres/auth-exchange.ts';
 import { verifyBridgeAssertion } from '../cloudfunctions/sencheWarehouse/postgres/bridge.ts';
 
 const app = 'wx0d1335302a36aa18';
@@ -78,4 +78,22 @@ test('only the named actions route to the exchange channel', () => {
   assert.equal(isExchange('auth.exchangeRefresh'), true);
   assert.equal(isExchange('auth.wechat'), false);
   assert.equal(isExchange('saveSample'), false);
+});
+
+test('exchange diagnostics retain useful context without leaking credentials', () => {
+  const token = 'sensitive-token-'.repeat(4);
+  const details = exchangeErrorDetails({
+    errCode: -501001,
+    errMsg: `phonenumber.getPhoneNumber:fail ${token} 13800001234`,
+    response: { status: 500 },
+    cause: { code: 'UPSTREAM_FAILURE', message: 'upstream rejected the request' },
+  });
+  assert.equal(details.code, '-501001');
+  assert.equal(details.status, '500');
+  assert.equal(details.causeCode, 'UPSTREAM_FAILURE');
+  assert.equal(details.causeMessage, 'upstream rejected the request');
+  assert.ok(!details.message.includes(token));
+  assert.ok(!details.message.includes('13800001234'));
+  assert.match(details.message, /<redacted>/);
+  assert.match(details.message, /<phone>/);
 });

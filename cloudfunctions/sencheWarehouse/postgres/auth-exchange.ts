@@ -12,6 +12,43 @@ export const isExchange = (action: string): action is ExchangeAction =>
   (EXCHANGE_ACTIONS as readonly string[]).includes(action);
 
 const ACCESS_TOKEN = /^[A-Za-z0-9._~+/-]{16,4096}$/;
+const object = (value: unknown) =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const clean = (value: unknown) => String(value ?? '')
+  .replace(/1[3-9]\d{9}/g, '<phone>')
+  .replace(/[A-Za-z0-9_-]{24,}/g, '<redacted>')
+  .slice(0, 500);
+
+export function exchangeErrorDetails(error: unknown) {
+  const e = object(error);
+  const response = object(e.response);
+  const cause = object(e.cause);
+  return {
+    code: clean(e.code ?? e.errCode ?? e.name ?? 'unknown'),
+    message: clean(e.errMsg ?? e.message ?? ''),
+    ...(response.status || response.statusCode ? { status: clean(response.status ?? response.statusCode) } : {}),
+    ...(cause.code || cause.errCode || cause.message ? {
+      causeCode: clean(cause.code ?? cause.errCode ?? cause.name ?? ''),
+      causeMessage: clean(cause.message ?? cause.errMsg ?? ''),
+    } : {}),
+    keys: Object.keys(e).sort().slice(0, 16),
+  };
+}
+
+function credentialMode() {
+  if (process.env.CLOUDBASE_APIKEY) return 'cloudbase-apikey';
+  if (process.env.SENCHE_TENCENTCLOUD_SECRETID && process.env.SENCHE_TENCENTCLOUD_SECRETKEY) return 'custom-secret';
+  return 'platform';
+}
+function log(stage: string, details: Record<string, unknown> = {}) {
+  console.log('auth.exchange.' + stage, JSON.stringify(details));
+}
+function logError(stage: string, error: unknown, details: Record<string, unknown> = {}) {
+  console.error('auth.exchange.' + stage, JSON.stringify({ ...exchangeErrorDetails(error), ...details }));
+}
+function validOrigin(origin: string | undefined) {
+  return Boolean(origin && URL.canParse(origin) && new URL(origin).origin === origin && origin.startsWith('https://'));
+}
 
 export async function exchangeSession(
   action: string,
@@ -22,17 +59,36 @@ export async function exchangeSession(
   signingKey: string | undefined,
   request: typeof fetch = fetch,
 ) {
-  if (!origin || !URL.canParse(origin) || new URL(origin).origin !== origin || !origin.startsWith('https://') ||
-      !signingKey || Buffer.byteLength(signingKey) < 32) return failure('AUTH_SETUP');
-  if (ctx.client !== 'miniprogram' || !ctx.openId) return failure('UNAUTHORIZED');
-  if (!Array.isArray(args)) return failure('INVALID_INPUT');
+  const started = Date.now();
+  const mode = credentialMode();
+  log('start', {
+    action: clean(action), region: 'ap-shanghai', credentialMode: mode,
+    argsArray: Array.isArray(args), client: clean(ctx.client), hasOpenId: Boolean(ctx.openId),
+    originConfigured: Boolean(origin), originValid: validOrigin(origin),
+    signingKeyConfigured: Boolean(signingKey), signingKeyValid: Boolean(signingKey && Buffer.byteLength(signingKey) >= 32),
+  });
+  if (!validOrigin(origin) || !signingKey || Buffer.byteLength(signingKey) < 32) {
+    log('setup.invalid', { originValid: validOrigin(origin), signingKeyValid: Boolean(signingKey && Buffer.byteLength(signingKey) >= 32) });
+    return failure('AUTH_SETUP');
+  }
+  if (ctx.client !== 'miniprogram' || !ctx.openId) {
+    log('identity.invalid', { client: clean(ctx.client), hasOpenId: Boolean(ctx.openId) });
+    return failure('UNAUTHORIZED');
+  }
+  if (!Array.isArray(args)) {
+    log('arguments.invalid', { argsArray: false });
+    return failure('INVALID_INPUT');
+  }
 
   let path: string;
   let body: unknown;
   if (action === 'auth.exchangeRefresh') {
     // A refresh must not mint a fresh assertion: the caller proves possession of the refresh token instead.
     const token = args[0];
-    if (typeof token !== 'string' || !ACCESS_TOKEN.test(token)) return failure('INVALID_INPUT');
+    if (typeof token !== 'string' || !ACCESS_TOKEN.test(token)) {
+      log('refresh.invalid', { tokenType: typeof token, tokenLength: typeof token === 'string' ? token.length : 0 });
+      return failure('INVALID_INPUT');
+    }
     path = '/api/auth/refresh';
     body = { refresh_token: token };
   } else {
@@ -41,40 +97,78 @@ export async function exchangeSession(
     let phone_e164: string | undefined;
     const bind = args[0] && typeof args[0] === 'object' ? (args[0] as Record<string, unknown>) : undefined;
     if (bind && typeof bind.code === 'string' && bind.code) {
-      if (!ctx.getPhoneNumber) return failure('AUTH_SETUP');
+      if (!ctx.getPhoneNumber) {
+        log('phone.unavailable', { credentialMode: mode });
+        return failure('AUTH_SETUP');
+      }
+      const phoneStarted = Date.now();
+      log('phone.start', { credentialMode: mode, codeLength: bind.code.length });
       try {
         const phone = await ctx.getPhoneNumber(bind.code);
-        if (String(phone.countryCode) !== '86' || !/^1[3-9]\d{9}$/.test(phone.purePhoneNumber)) return failure('PHONE_AUTH');
+        const countryCode = String(phone?.countryCode ?? '');
+        const hasPurePhoneNumber = typeof phone?.purePhoneNumber === 'string';
+        const valid = countryCode === '86' && hasPurePhoneNumber && /^1[3-9]\d{9}$/.test(phone.purePhoneNumber);
+        log('phone.response', {
+          credentialMode: mode, countryCode, hasPurePhoneNumber, valid,
+          durationMs: Date.now() - phoneStarted,
+        });
+        if (!valid) return failure('PHONE_AUTH');
         phone_e164 = '+86' + phone.purePhoneNumber;
       } catch (error) {
-        const e = error as { code?: unknown; errCode?: unknown; name?: unknown; errMsg?: unknown; message?: unknown };
-        const code = (e && (e.code ?? e.errCode ?? e.name)) || 'unknown';
-        const detail = String(e?.errMsg ?? e?.message ?? '')
-          .replace(/1[3-9]\d{9}/g, '<phone>').replace(/[A-Za-z0-9_-]{24,}/g, '<redacted>').slice(0, 300);
-        console.error('auth.exchange.phone', code, detail);
+        logError('phone.error', error, { credentialMode: mode, durationMs: Date.now() - phoneStarted });
         return failure('PHONE_AUTH');
       }
+    } else {
+      log('phone.skipped', { hasBindObject: Boolean(bind), hasCode: Boolean(bind?.code) });
     }
-    const assertion = signBridgeAssertion({ openid: ctx.openId, appid, unionid: ctx.unionId,
-      operation: phone_e164 ? 'bind' : 'session', phone_e164 }, signingKey);
+    try {
+      const assertion = signBridgeAssertion({ openid: ctx.openId, appid, unionid: ctx.unionId,
+        operation: phone_e164 ? 'bind' : 'session', phone_e164 }, signingKey);
+      body = { assertion };
+      log('assertion.ready', { operation: phone_e164 ? 'bind' : 'session', durationMs: Date.now() - started });
+    } catch (error) {
+      logError('assertion.error', error);
+      return failure('AUTH_SETUP');
+    }
     path = '/api/auth/wechat';
-    body = { assertion };
   }
 
+  const upstreamStarted = Date.now();
+  log('upstream.start', { path, operation: path === '/api/auth/refresh' ? 'refresh' : body && typeof body === 'object' && 'assertion' in body ? 'exchange' : 'unknown' });
+  let response: Awaited<ReturnType<typeof fetch>>;
   try {
-    const response = await request(origin + path, {
+    response = await request(origin + path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       redirect: 'error',
       signal: AbortSignal.timeout(12000),
     });
-    const reply = await response.json();
-    if (typeof reply?.ok !== 'boolean' || reply.ok !== response.ok) return failure('UNAVAILABLE');
-    // Credentials never leave the function unparsed: the shape is validated so a malformed upstream reply
-    // cannot put the client into a half-authenticated state.
-    if (reply.ok && (!reply.data || typeof reply.data.access_token !== 'string' ||
-        !Array.isArray(reply.data.permissions))) return failure('UNAVAILABLE');
-    return reply.ok ? reply : { ...reply, status: response.status };
-  } catch { return failure('UNAVAILABLE'); }
+  } catch (error) {
+    logError('upstream.error', error, { path, durationMs: Date.now() - upstreamStarted });
+    return failure('UNAVAILABLE');
+  }
+  let reply: Record<string, unknown>;
+  try {
+    reply = object(await response.json());
+  } catch (error) {
+    logError('upstream.json', error, { path, status: response.status });
+    return failure('UNAVAILABLE');
+  }
+  if (typeof reply.ok !== 'boolean' || reply.ok !== response.ok) {
+    log('upstream.invalid', { path, status: response.status, responseOk: response.ok, replyOk: reply.ok, code: clean(reply.code) });
+    return failure('UNAVAILABLE');
+  }
+  // Credentials never leave the function unparsed: the shape is validated so a malformed upstream reply
+  // cannot put the client into a half-authenticated state.
+  const data = object(reply.data);
+  if (reply.ok && (typeof data.access_token !== 'string' || !Array.isArray(data.permissions))) {
+    log('upstream.credentials_invalid', { path, status: response.status });
+    return failure('UNAVAILABLE');
+  }
+  log('upstream.response', {
+    path, status: response.status, ok: reply.ok, code: clean(reply.code),
+    durationMs: Date.now() - upstreamStarted,
+  });
+  return reply.ok ? reply : { ...reply, status: response.status };
 }

@@ -213,8 +213,15 @@ const main = (event) => {
 
 function invoke(operation, event) {
   if (!cloudInitialized) {
-    cloud.init(cloudInitOptions(cloud.DYNAMIC_CURRENT_ENV));
-    cloudInitialized = true;
+    try {
+      cloud.init(cloudInitOptions(cloud.DYNAMIC_CURRENT_ENV));
+      cloudInitialized = true;
+      console.log('cloud.init.ready', JSON.stringify({ region: 'ap-shanghai', cloudbaseApiKey: Boolean(process.env.CLOUDBASE_APIKEY) }));
+    } catch (error) {
+      const e = error || {};
+      console.error('cloud.init.error', e.code || e.errCode || e.name || 'unknown');
+      throw error;
+    }
   }
   return pgGateway.run(() => operation(event));
 }
