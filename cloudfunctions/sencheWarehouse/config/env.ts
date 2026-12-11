@@ -26,5 +26,6 @@ export const cloudSettings = {
   get cloudRunAuthBridge() { return process.env.SENCHE_CLOUDRUN_AUTH_BRIDGE === '1'; },
   get cloudRunOrigin() { return process.env.SENCHE_CLOUDRUN_ORIGIN; },
   get cloudBaseApiKey() { return process.env[environmentKey.cloudbaseApiKey]; },
+  get wechatAppSecret() { return process.env.SENCHE_WX_APP_SECRET; },
   get bridgeSigningKey() { return process.env[environmentKey.bridgeSigningKey] || process.env.SENCHE_WX_BRIDGE_SIGNING_KEY; },
 };

@@ -24,7 +24,15 @@ const { sharedCreate, supportsSharedCreate } = require('./postgres/shared-create
 const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.js');
 const { sharedMiniStage, supportsSharedMiniStage } = require('./postgres/shared-mini-stage.js');
 const { handleBusinessRequest } = require('./postgres/bff.js');
+const { createWechatPhoneService } = require('./postgres/wechat-phone.js');
 const pgGateway = createGateway(createPool, workspaceId);
+// 手机号只走微信官方 HTTPS 路线：云调用在当前运行时拿不到可用的微信 OpenAPI 凭据。
+// 模块级实例让 access_token 缓存跨授权复用；日志只带阶段、错误码与耗时。
+const wechatPhone = createWechatPhoneService({
+  appId: APP_ID,
+  appSecret: () => cloudSettings.wechatAppSecret,
+  log(stage, details) { console.log('wechat.phone.' + stage, JSON.stringify(details)); },
+});
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
 const { createWorkflowService } = require('./cloudfunctions/sencheWarehouse/workflow/service');
 const workflow = createWorkflowService(pgGateway.workflowStore);
@@ -137,8 +145,7 @@ const handler = createHandler({
     return fileList.map((id) => urls.get(id) || '');
   },
   async getPhoneNumber(code) {
-    const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });
-    return result.phoneInfo;
+    return wechatPhone.getPhoneNumber(code);
   },
   phoneSecret: cloudSettings.phoneSecret,
   filePrefix: cloudSettings.storagePrefix,
@@ -187,7 +194,7 @@ const main = (event) => {
   const credentials = {
     client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,accessToken:event?.access_token,
     phoneSecret:cloudSettings.phoneSecret,
-    getPhoneNumber:async code=>(await cloud.openapi.phonenumber.getPhoneNumber({code})).phoneInfo,
+    getPhoneNumber: code => wechatPhone.getPhoneNumber(code),
   };
   // Token exchange is deliberately independent of the demo release marker: it is the transport that keeps the
   // mini program reachable when no filed custom domain exists. It requires the CloudRun origin and bridge key.

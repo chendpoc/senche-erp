@@ -5,7 +5,7 @@
 1. 手机号验证的两条官方实现方案。
 2. 每条方案需要哪些环境变量、在哪里查看和配置。
 
-当前代码使用方案一。方案二是备选实现，配置 AppSecret 不代表已经接线或生效。
+当前工作区已实现方案二，但尚未部署。方案一仍是线上版本，方案二是候选实现；配置 AppSecret 是方案二的必需项。
 
 ## 1. 客户端共同要求
 
@@ -26,11 +26,11 @@
 | CloudBase `CLOUDBASE_APIKEY` | V2 数据库、存储需要；不能据此证明微信 OpenAPI 可用 | 不使用 |
 | 腾讯云 SecretId／SecretKey | 不作为默认方案要求 | 不需要 |
 | `request` 合法域名 | 不需要 | 不需要，微信接口由服务端访问 |
-| 当前状态 | 当前线上实现 | 备选实现，尚未接线 |
+| 当前状态 | 线上失败版本 | 候选实现，未部署 |
 
 两条方案都在服务端完成，不要求小程序直接请求微信接口，也不要求新增独立公网 IP。
 
-## 3. 方案一：CloudBase 云调用
+## 3. 方案一：CloudBase 云调用（线上失败版本）
 
 ### 调用链
 
@@ -44,19 +44,13 @@ button code
 → PostgreSQL 白名单、成员绑定和会话
 ```
 
+实测结果为 `-501001 INVALID_ACCESS_TOKEN`，`SENCHE_TENCENTCLOUD_SECRETID/SECRETKEY`、`CLOUDBASE_APIKEY` 与
+本机登录态签发的临时凭据都不能让这条路线通过。换凭据不能解决问题，不要再回到这条路线。
+
 ### 云函数权限声明
 
-`cloudfunctions/sencheWarehouse/config.json`：
-
-```json
-{
-  "permissions": {
-    "openapi": ["phonenumber.getPhoneNumber"]
-  }
-}
-```
-
-声明必须随部署在云端实际生效，不能只看仓库文件。参考：[微信云调用说明](https://developers.weixin.qq.com/minigame/dev/wxcloud/guide/openapi/openapi.html)。
+`cloudfunctions/sencheWarehouse/config.json` 仍保留 `permissions.openapi` 声明；它对方案二没有作用，
+在确认没有其他云调用依赖后可以移除。
 
 ### 初始化示例
 
@@ -69,27 +63,51 @@ const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });
 
 CloudBase V2 使用 `@cloudbase/node-sdk` 4.x，并通过函数的“API Key 设置”自动注入 `CLOUDBASE_APIKEY`。该变量在官方文档中明确用于**本环境数据库和存储**，不能据此推断微信 OpenAPI 一定可用。参考：[CloudBase V2 文档](https://docs.cloudbase.net/cloud-function/v2)。
 
-## 4. 方案二：微信官方 HTTPS
+## 4. 方案二：微信官方 HTTPS（候选实现，未部署）
 
 ### 调用链
 
 ```text
-AppID + SENCHE_WX_APP_SECRET
-→ GET https://api.weixin.qq.com/cgi-bin/token
-→ 缓存 access_token
-→ POST https://api.weixin.qq.com/wxa/business/getuserphonenumber
-→ 继续原有桥接与 PostgreSQL 链路
+button code
+→ sencheWarehouse / auth.exchange
+→ postgres/wechat-phone.ts
+   POST https://api.weixin.qq.com/cgi-bin/stable_token   （AppID + SENCHE_WX_APP_SECRET）
+   POST https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=…   （只提交 code）
+→ 桥接 assertion
+→ CloudRun /api/auth/wechat
+→ senche_mp_bridge_v1
+→ PostgreSQL 白名单、成员绑定和会话
 ```
 
-参考：[获取接口调用凭据](https://developers.weixin.qq.com/miniprogram/dev/server/API/mp-access-token/api_getaccesstoken.html)、[手机号服务端接口](https://developers.weixin.qq.com/miniprogram/dev/server/API/user-info/phone-number/api_getphonenumber.html)。
+参考：[获取稳定版接口调用凭据](https://developers.weixin.qq.com/miniprogram/dev/server/API/mp-access-token/api_getstableaccesstoken.html)、[手机号服务端接口](https://developers.weixin.qq.com/miniprogram/dev/server/API/user-info/phone-number/api_getphonenumber.html)。
 
-### 实现要求
+### 实现要点
 
+`cloudfunctions/sencheWarehouse/postgres/wechat-phone.ts`：
+
+- 凭据走 `stable_token` 普通模式（`force_refresh: false`）：有效期内重复调用不会轮换 token，适合多实例 Serverless。
+  强制刷新每天限 20 次且需间隔 30 秒，业务路径不使用。
+- access_token 按 `expires_in` 在实例内缓存并提前 5 分钟刷新（有效期短于 10 分钟时按半衰期刷新）；
+  并发授权共用同一次取凭据请求，不会每次授权都重新取 token。
+- 提交给 `getuserphonenumber` 的请求体只有 `code`；响应必须带 `phone_info.countryCode`、`purePhoneNumber`，
+  且 `phone_info.watermark.appid` 必须等于当前小程序 AppID。
+- code 只能消费一次。只有 `40001`／`42001` 这类「凭据被拒、code 未被消费」的错误才换新凭据再提交一次；
+  网络超时、HTTP 错误、响应无法解析等结果不明的失败一律不重试，由用户重新授权取得新 code。
 - AppSecret 只保存在服务端环境变量中，不下发小程序、不写入 Git、不记录日志。
-- access_token 必须在服务端缓存，并在过期前刷新，不能每次授权都重新获取。
-- 手机号 code 只能消费一次，失败重试必须使用客户端重新授权获得的新 code。
-- 校验 `phone_info.countryCode`、`purePhoneNumber` 和水印 AppID。
-- 获取 access_token、解析响应和调用手机号接口的错误必须分别记录脱敏错误码，不得记录 secret、token、手机号或授权 code。
+- 日志只有阶段、微信错误码、布尔值、长度与耗时（`wechat.phone.*`），不含 secret、token、手机号或授权 code。
+
+### 错误分类
+
+`auth-exchange.ts` 按 `wechatPhoneFailureCode` 把失败映射成三种结果，用户看到的下一步不同：
+
+| 结果码 | 触发条件 | 含义 |
+| --- | --- | --- |
+| `AUTH_SETUP` | 未配置 AppSecret；取凭据返回 `40002`／`40013`／`40125`／`40164`／`41002`／`41004` | 部署配置问题，需要管理员处理 |
+| `UNAVAILABLE` | 取凭据阶段的系统错误与限流；网络失败、HTTP 错误 | 暂时不可用，可以稍后重试 |
+| `PHONE_AUTH` | 手机号接口错误（含 `40029` code 无效、`45009` 额度用尽）、响应字段或水印不符 | 需要用户重新授权 |
+
+若取凭据返回 `40164`（IP 不在白名单），说明微信侧开启了接口 IP 白名单，而 CloudBase V2 没有固定出口 IP，
+需改由具备固定出口的服务（如云托管）调用。
 
 ### 环境变量
 
@@ -97,7 +115,7 @@ AppID + SENCHE_WX_APP_SECRET
 SENCHE_WX_APP_SECRET=<当前小程序的 AppSecret>
 ```
 
-当前该变量已配置，但代码尚未使用方案二。实施时需要修改 `getPhoneNumber` 的服务端实现、补充测试并重新部署，不能只修改环境变量。
+缺少该变量时手机号授权直接返回 `AUTH_SETUP`，不会发起任何微信请求。
 
 ## 5. `sencheWarehouse` 环境变量
 
@@ -116,8 +134,8 @@ SENCHE_WX_APP_SECRET=<当前小程序的 AppSecret>
 | `SENCHE_WAREHOUSE_SIGNING_KEY` | Excel、建档等签名 | 与桥接密钥用途不同 |
 | `SENCHE_STORAGE_PREFIX` | 云存储 fileID 前缀 | 按实际存储桶配置 |
 | `SENCHE_ATTACHMENT_BUCKET` / `SENCHE_ATTACHMENT_REGION` | 附件 COS 配置 | 按实际桶和地域配置 |
-| `SENCHE_WX_APP_SECRET` | 方案二的微信 AppSecret | 仅方案二需要；当前尚未接线 |
-| `SENCHE_TENCENTCLOUD_SECRETID` / `SENCHE_TENCENTCLOUD_SECRETKEY` | 自定义腾讯云 SDK 凭据 | 不是两条方案的默认要求；当前探测对微信 OpenAPI 无效，方案二接线后删除 |
+| `SENCHE_WX_APP_SECRET` | 方案二的微信 AppSecret | 当前实现必需；缺失时手机号授权返回 `AUTH_SETUP` |
+| `SENCHE_TENCENTCLOUD_SECRETID` / `SENCHE_TENCENTCLOUD_SECRETKEY` | 自定义腾讯云 SDK 凭据 | 不是两条方案的默认要求；对微信 OpenAPI 无效，确认无其他 SDK 依赖后删除 |
 | `SENCHE_TENCENTCLOUD_SESSIONTOKEN` | 临时腾讯云会话令牌 | 不配置 |
 | `TENCENTCLOUD_REGION` | 平台保留地域变量 | 不手动配置；代码指定 `ap-shanghai` |
 | `DATABASE_URL` / `PG_*` | 数据库直连功能 | 不是手机号验证必需项；共享网关核心链路不依赖 |

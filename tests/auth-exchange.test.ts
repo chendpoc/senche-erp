@@ -80,6 +80,40 @@ test('only the named actions route to the exchange channel', () => {
   assert.equal(isExchange('saveSample'), false);
 });
 
+test('phone failures separate setup, availability and re-authorization without leaking the code', async () => {
+  const upstream: typeof fetch = async () => Response.json({ ok: true, data: { access_token: 'a', permissions: [] } });
+  const ctx = { client: 'miniprogram' as const, openId };
+  const secret = 'wechat-app-secret-0123456789abcdef';
+  const code = 'phone-code-' + 'a'.repeat(40);
+  const captured: string[] = [];
+  const record = (...values: unknown[]) => { captured.push(values.map(String).join(' ')); };
+  const console_ = { log: console.log, error: console.error };
+  console.log = record;
+  console.error = record;
+  try {
+    const run = async (getPhoneNumber: () => Promise<never>, errorCode: string) => {
+      const result = await exchangeSession('auth.exchange', [{ code }], { ...ctx, getPhoneNumber }, app, origin, key, upstream);
+      assert.equal(result.code, errorCode);
+    };
+    await run(async () => { throw Object.assign(new Error('wechat phone token 40125'), { stage: 'token', errcode: 40125 }); }, 'AUTH_SETUP');
+    await run(async () => { throw Object.assign(new Error('wechat phone network'), { stage: 'network' }); }, 'UNAVAILABLE');
+    await run(async () => { throw Object.assign(new Error('wechat phone phone 40029'), { stage: 'phone', errcode: 40029 }); }, 'PHONE_AUTH');
+    // A number the server cannot accept still must not reach the upstream exchange.
+    let forwarded = 0;
+    const denied: typeof fetch = async () => { forwarded += 1; return upstream('https://example.com'); };
+    const result = await exchangeSession('auth.exchange', [{ code }],
+      { ...ctx, getPhoneNumber: async () => ({ countryCode: '852', purePhoneNumber: '13800001234' }) },
+      app, origin, key, denied);
+    assert.equal(result.code, 'PHONE_AUTH');
+    assert.equal(forwarded, 0);
+  } finally {
+    console.log = console_.log;
+    console.error = console_.error;
+  }
+  assert.ok(captured.some(line => line.includes('auth.exchange.phone.error')));
+  for (const line of captured) assert.ok(!line.includes(code) && !line.includes(secret), line);
+});
+
 test('exchange diagnostics retain useful context without leaking credentials', () => {
   const token = 'sensitive-token-'.repeat(4);
   const details = exchangeErrorDetails({

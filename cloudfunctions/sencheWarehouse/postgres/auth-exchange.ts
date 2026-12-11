@@ -1,6 +1,7 @@
 import { signBridgeAssertion } from './bridge.ts';
 import type { AuthContext } from './auth.ts';
 import { failure } from './shared-rpc.ts';
+import { wechatPhoneFailureCode } from './wechat-phone.ts';
 
 // The action channel exists so the mini program can reach the unified server without a filed custom domain.
 // wx.cloud.callFunction is not subject to the request-domain allowlist, so the function performs the token
@@ -35,10 +36,10 @@ export function exchangeErrorDetails(error: unknown) {
   };
 }
 
+// 手机号只走微信官方 HTTPS 路线，credentialMode 不再描述 SDK 凭据（它不能证明实际生效的凭据），
+// 只说明这条路线是否已配置。
 function credentialMode() {
-  if (process.env.CLOUDBASE_APIKEY) return 'cloudbase-apikey';
-  if (process.env.SENCHE_TENCENTCLOUD_SECRETID && process.env.SENCHE_TENCENTCLOUD_SECRETKEY) return 'custom-secret';
-  return 'platform';
+  return process.env.SENCHE_WX_APP_SECRET ? 'wechat-https' : 'unconfigured';
 }
 function log(stage: string, details: Record<string, unknown> = {}) {
   console.log('auth.exchange.' + stage, JSON.stringify(details));
@@ -115,8 +116,10 @@ export async function exchangeSession(
         if (!valid) return failure('PHONE_AUTH');
         phone_e164 = '+86' + phone.purePhoneNumber;
       } catch (error) {
-        logError('phone.error', error, { credentialMode: mode, durationMs: Date.now() - phoneStarted });
-        return failure('PHONE_AUTH');
+        // 区分配置问题、暂时不可用与需要重新授权：三者对用户的下一步完全不同。
+        const code = wechatPhoneFailureCode(error);
+        logError('phone.error', error, { credentialMode: mode, failure: code, durationMs: Date.now() - phoneStarted });
+        return failure(code);
       }
     } else {
       log('phone.skipped', { hasBindObject: Boolean(bind), hasCode: Boolean(bind?.code) });
