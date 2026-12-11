@@ -53,6 +53,7 @@ test('main workflow gates deployment and pins both manifests to the triggering S
   assert.match(workflow, /push:\s*\n\s*branches: \[main\]/);
   assert.match(workflow, /group: demo-function-sync-main/);
   assert.match(workflow, /cancel-in-progress: false/);
+  assert.match(workflow, /SENCHE_MP_TRANSPORT: cloud/);
   assert.match(workflow, /prepare demo "\$GITHUB_SHA"/);
   assert.match(workflow, /demo-function-sync\.ts "\$GITHUB_SHA"/);
   assert.match(workflow, /TENCENTCLOUD_SECRETID: \$\{\{ secrets\.TENCENTCLOUD_SECRETID \}\}/);

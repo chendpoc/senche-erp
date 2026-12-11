@@ -43,6 +43,8 @@ jobs:
           pnpm --dir tools run check --tree HEAD --base "$base"
       - run: pnpm test:quality
       - name: Prepare matching client and function manifests
+        env:
+          SENCHE_MP_TRANSPORT: cloud
         run: |
           node --experimental-strip-types scripts/root-release.ts prepare demo "$GITHUB_SHA"
           node --experimental-strip-types scripts/root-release.ts verify demo
