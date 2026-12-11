@@ -50,7 +50,7 @@ function manifest(mode: 'demo' | 'production', sourceSha: string) {
   if (requested !== 'http' && requested !== 'cloud') throw new Error('SENCHE_MP_TRANSPORT 只能是 http 或 cloud。');
   const transport = requested;
   return mode === 'demo' ? { ...approvedTarget, apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha, transport } : {
-    appId: approvedTarget.appId, envId: 'senche-erp-env-d2gpc6fa34f0b10e2', functionName: 'sencheWarehouse',
+    appId: approvedTarget.appId, envId: approvedTarget.envId, functionName: 'sencheWarehouse',
     apiOrigin, workspaceId: '65bfcd63b4754c74', sourceSha, transport,
   };
 }

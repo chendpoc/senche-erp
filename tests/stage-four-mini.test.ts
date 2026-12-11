@@ -8,7 +8,7 @@ function loadConfig() {
   require.cache[path] = {
     id: path, filename: path, loaded: true,
     exports: {
-      appId: 'wx0d1335302a36aa18', envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
+      appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29',
       apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'production',
     },
   } as NodeModule;
@@ -24,9 +24,9 @@ function sessionData() {
 test('mini authBridge signs in through Nest and refreshes a revoked request once', async () => {
   loadConfig();
   const requests: { url: string; method?: string; header: Record<string, string>; data: unknown }[] = [];
-  const bridges: { name: string; data: unknown }[] = [];
+  const bridges: { name: string; data: unknown; config?: { env: string } }[] = [];
   Object.assign(globalThis, { wx: {
-    cloud: { callFunction: async (input: { name: string; data: unknown }) => {
+    cloud: { callFunction: async (input: { name: string; data: unknown; config?: { env: string } }) => {
       bridges.push(input);
       return { result: { assertion: 'signed-proof' } };
     } },
@@ -48,6 +48,7 @@ test('mini authBridge signs in through Nest and refreshes a revoked request once
     await server.call('samples');
     assert.equal(bridges.length, 1);
     assert.equal(bridges[0].name, 'authBridge');
+    assert.deepEqual(bridges[0].config, { env: 'combined-pony-d8g6eu28363d20b29' });
     assert.equal(requests[0].url, 'http://127.0.0.1:9000/api/auth/wechat');
     assert.deepEqual(requests[0].data, { assertion: 'signed-proof' });
     assert.equal(requests.filter(row => row.url.endsWith('/auth/refresh')).length, 1);

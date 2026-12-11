@@ -13,7 +13,7 @@ function loadServer(transport: 'cloud' | 'http', wx: unknown) {
     loaded: true,
     exports: {
       appId: 'wx0d1335302a36aa18',
-      envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
+      envId: 'combined-pony-d8g6eu28363d20b29',
       functionName: 'sencheWarehouse',
       apiOrigin: 'http://127.0.0.1:9000',
       workspaceId: '65bfcd63b4754c74',

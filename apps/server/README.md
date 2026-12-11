@@ -56,7 +56,7 @@ pnpm build:release
 docker build -f apps/server/Dockerfile -t senche-erp:v1 .
 ```
 
-`build:release` 同时生成 Web 静态资源、Nest 服务和 authBridge。容器监听 `0.0.0.0:9000`，同源挂载 `apps/web/dist`，健康检查使用 `/api/health/live` 与 `/api/health/ready`。生产配置模板为 `apps/server/config/production.example`，复制到部署环境后替换所有占位值，不提交真实凭据。`SENCHE_PUBLIC_ORIGIN` 必须与 CloudBase Run 的公网 HTTPS origin 一致，小程序发布配置 `apiOrigin` 使用相同地址，`workspaceId` 使用绑定仓库 ID；配置示例见 `apps/miniprogram/config/generated/cloud-release.example.ts`，正式发布时生成同目录 `cloud-release.js` 并写入当前提交 SHA。小程序原生 `authBridge` 独立部署到微信绑定的 `senche-erp-env-d2gpc6fa34f0b10e2`，与统一 Server 所在的 `combined-pony-d8g6eu28363d20b29` 分离；开发版、体验版和正式版共用这套配置。
+`build:release` 同时生成 Web 静态资源、Nest 服务和 authBridge。容器监听 `0.0.0.0:9000`，同源挂载 `apps/web/dist`，健康检查使用 `/api/health/live` 与 `/api/health/ready`。生产配置模板为 `apps/server/config/production.example`，复制到部署环境后替换所有占位值，不提交真实凭据。`SENCHE_PUBLIC_ORIGIN` 必须与 CloudBase Run 的公网 HTTPS origin 一致，小程序发布配置 `apiOrigin` 使用相同地址，`workspaceId` 使用绑定仓库 ID；配置示例见 `apps/miniprogram/config/generated/cloud-release.example.ts`，正式发布时生成同目录 `cloud-release.js` 并写入当前提交 SHA。小程序原生 `authBridge` 与业务云函数统一使用 `combined-pony-d8g6eu28363d20b29`；开发版、体验版和正式版共用这套配置。
 
 生产采用 PostgreSQL 网关路径，不需要 `DATABASE_URL` 或 VPC 直连。`CLOUDBASE_API_KEY` 必须是目标环境独立签发的服务端 API Key，通过部署环境变量注入并按服务轮换。COS 临时凭据同样只在服务端使用；不要在 Web、小程序或镜像中写入密钥。
 

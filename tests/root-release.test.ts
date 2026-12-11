@@ -35,12 +35,11 @@ test('root runtime keeps an invalid manifest or a cross-mode build off the cloud
     return { status: cloudbase.exports.initialize().state, calls };
   }
   const prepared = { ...demo, apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'demo', sourceSha: releaseSha };
-  const production = { ...prepared, envId: 'senche-erp-env-d2gpc6fa34f0b10e2', mode: 'production', functionName: 'sencheWarehouse' };
+  const production = { ...prepared, envId: demo.envId, mode: 'production', functionName: 'sencheWarehouse' };
   assert.deepEqual(boot(undefined, 'develop'), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot({ ...prepared, sourceSha: 'a' }, 'develop'), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot({ ...prepared, document: 'other' }, 'develop'), { status: 'unprepared', calls: 0 });
-  assert.deepEqual(boot({ ...production, envId: demo.envId }, 'release'), { status: 'unprepared', calls: 0 });
-  assert.deepEqual(boot({ ...prepared, envId: production.envId }, 'develop'), { status: 'unprepared', calls: 0 });
+  assert.deepEqual(boot({ ...production, envId: 'senche-erp-env-d2gpc6fa34f0b10e2' }, 'release'), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot(production, 'develop'), { status: 'initialized', calls: 1 });
   assert.deepEqual(boot(production, 'trial'), { status: 'initialized', calls: 1 });
   assert.deepEqual(boot(prepared, 'release'), { status: 'mismatch', calls: 0 });
@@ -123,6 +122,9 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   assert.equal(readFileSync(client, 'utf8'), before);
   assert.equal(JSON.parse(readFileSync(fn, 'utf8')).sourceSha, head);
   assert.equal(command('prepare', 'production', git('rev-parse', 'HEAD')).status, 0);
+  const productionManifest = readFileSync(client, 'utf8');
+  assert.match(productionManifest, /"envId": "combined-pony-d8g6eu28363d20b29"/);
+  assert.doesNotMatch(productionManifest, /"authEnvId"/);
   const unverified = command('verify', 'production');
   assert.notEqual(unverified.status, 0);
   assert.match(unverified.stderr, /未配置正式仓库的 GitHub origin/);

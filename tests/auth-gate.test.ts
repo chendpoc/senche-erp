@@ -28,7 +28,7 @@ test('mini launch waits for admission, attaches the issued token and redirects w
   const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   const original = new Map([configPath, apiPath, serverPath].map(path => [path, require.cache[path]]));
   require.cache[configPath] = { exports: {
-    appId: 'wx0d1335302a36aa18', envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
+    appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29',
     apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'production',
   } };
   for (const path of [apiPath, serverPath]) delete require.cache[path];
