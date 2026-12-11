@@ -34,7 +34,7 @@
 | 鉴权 | `access_token` 放在 event 里，由云函数换取 principal |
 | 响应 | `{ ok, data }`（与链路一相同，共用 `parseApiResponse`） |
 | 适用范围 | 小程序 `call()` 使用的业务读写；Excel 文件下载仍走 HTTP |
-| 当前状态 | 可用 |
+| 当前状态 | 业务 action 可用；手机号云调用凭据链接受阻，见下文 |
 
 配置位置：`apps/miniprogram/config/cloudbase.js` 的 `functionName` / `envId`。
 
@@ -67,9 +67,111 @@
 
 `auth.exchange` 与 `auth.exchangeRefresh` 只做传输，不做授权判定：云函数用桥接签名密钥签发 assertion（`auth.exchange`）或透传 refresh token（`auth.exchangeRefresh`），把结果取回后原样交给客户端。客户端无法通过该 action 指定 openid、工作区或权限——这些都由云函数从微信上下文重建。
 
-该 action 的路由**不依赖** `demoRelease`，只要求 `SENCHE_CLOUDRUN_ORIGIN` 与桥接签名密钥已配置；缺少任一项时返回 `AUTH_SETUP`。
+该 action 的桥接路由**不依赖** `demoRelease`，基本要求是 `SENCHE_CLOUDRUN_ORIGIN` 与桥接签名密钥已配置；缺少任一项时返回 `AUTH_SETUP`。请求携带手机号 code 时，还必须具备下文所述的一种有效手机号服务端凭据链路。
 
-云函数 V2 不自动下发微信 OpenAPI 临时密钥时，通过 `SENCHE_TENCENTCLOUD_SECRETID`、`SENCHE_TENCENTCLOUD_SECRETKEY` 和可选的 `SENCHE_TENCENTCLOUD_SESSIONTOKEN` 注入服务端凭据。`cloud.init()` 显式传入上海地域及这些凭据；不得把密钥写入小程序包或日志。
+## 手机号验证：官方链路与配置基线（2026-12-11）
+
+本节是手机号验证排障和配置的统一依据。不要混用 CloudBase API Key、腾讯云 API 密钥与微信 AppSecret。
+
+### 客户端硬性要求
+
+- 使用 `button open-type="getPhoneNumber"`，由用户主动同意。
+- 小程序必须为非个人主体并完成认证；成功调用还涉及体验额度或付费资源包。
+- 回调中的动态 code 有效期为 5 分钟且只能消费一次，与 `wx.login` 的 code 不能混用。
+- 新方式不需要提前调用 `wx.login`。
+
+参考：[手机号快速验证组件](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/getPhoneNumber.html)。
+
+### 路线 A：CloudBase 云调用（当前线上实现）
+
+```text
+button code
+→ sencheWarehouse / auth.exchange
+→ cloud.openapi.phonenumber.getPhoneNumber({ code })
+→ 桥接 assertion
+→ CloudRun /api/auth/wechat
+→ senche_mp_bridge_v1
+→ PostgreSQL 白名单、成员绑定和会话
+```
+
+云函数必须在 `config.json` 声明并实际下发权限：
+
+```json
+{
+  "permissions": {
+    "openapi": ["phonenumber.getPhoneNumber"]
+  }
+}
+```
+
+仓库中的 `cloudfunctions/sencheWarehouse/config.json` 已包含该声明，但部署时仍须确认权限在云端实际生效。参考：[微信云调用说明](https://developers.weixin.qq.com/minigame/dev/wxcloud/guide/openapi/openapi.html)。
+
+这条路线不需要微信 AppSecret。CloudBase V2 文档中的 `CLOUDBASE_APIKEY` 明确用于**本环境数据库和存储**，不能仅凭该变量存在就推断微信 OpenAPI 一定可用。参考：[CloudBase V2 文档](https://docs.cloudbase.net/cloud-function/v2)。
+
+2026-12-11 的线上日志在该阶段返回 `-501001 / INVALID_ACCESS_TOKEN`，并包含 JWT 签名密钥无法匹配的信息。后续不带手机号 code 的请求能够到达 CloudRun 并返回 `PHONE_REQUIRED`，因此故障边界在手机号云调用凭据，而不是桥接、数据库或小程序按钮。
+
+### 路线 B：微信官方 HTTPS（拟实施，尚未接线）
+
+```text
+AppID + SENCHE_WX_APP_SECRET
+→ GET https://api.weixin.qq.com/cgi-bin/token
+→ 缓存 access_token
+→ POST https://api.weixin.qq.com/wxa/business/getuserphonenumber
+→ 继续原有桥接与 PostgreSQL 链路
+```
+
+这条路线只需要当前小程序的 AppID 和 AppSecret，不需要 `CLOUDBASE_APIKEY`，也不需要腾讯云 SecretId／SecretKey。参考：[获取接口调用凭据](https://developers.weixin.qq.com/miniprogram/dev/server/API/mp-access-token/api_getaccesstoken.html)、[手机号服务端接口](https://developers.weixin.qq.com/miniprogram/dev/server/API/user-info/phone-number/api_getphonenumber.html)。
+
+`SENCHE_WX_APP_SECRET` 已在 CloudBase 函数环境变量中配置，但**当前代码尚未使用该路线**。实施时必须修改 `getPhoneNumber` 的服务端实现，加入 access_token 缓存、错误处理、测试和部署，不能只修改环境变量。
+
+### 两条路线的共同边界
+
+- 两条路线都在服务端完成，不要求小程序直接 `wx.request` 微信接口。
+- 都不要求为手机号验证新增 `request` 合法域名或独立公网 IP。
+- AppSecret、SecretKey、access_token、手机号和授权 code 都不得进入小程序包、Git 或日志。
+
+### `sencheWarehouse` 环境变量边界
+
+| 变量 | 用途 | 配置要求与现状 |
+| --- | --- | --- |
+| `SENCHE_CLOUDRUN_ORIGIN` | 云函数访问 CloudRun 的 HTTPS origin | 已配置，保留 |
+| `SENCHE_WX_BRIDGE_SIGNING_KEY` | 签发桥接 assertion，至少 32 字节 | 已配置；必须与 CloudRun 的 `WX_BRIDGE_SIGNING_KEY` 相同 |
+| `SENCHE_PHONE_BINDING_SECRET` | 手机号 HMAC、白名单和绑定，至少 32 字节 | 已配置；必须与 CloudRun 一致，不是 AppSecret |
+| `CLOUDBASE_API_KEY` | 业务 PostgreSQL 共享 RPC 网关 | 已配置；与 `CLOUDBASE_APIKEY` 不同 |
+| `CLOUDBASE_APIKEY` | CloudBase V2 数据库、存储 SDK | 平台注入，不要手动修改 |
+| `CLOUDBASE_APIKEY_ID` | 平台 API Key 元数据 | 不要手动修改 |
+| `SENCHE_WORKSPACE_ID` | 工作区标识 | `65bfcd63b4754c74` |
+| `SENCHE_WX_APP_ID` | 微信小程序 AppID | `wx0d1335302a36aa18` |
+| `SENCHE_WAREHOUSE_SIGNING_KEY` | Excel、建档等签名 | 已配置，与桥接密钥用途不同 |
+| `SENCHE_STORAGE_PREFIX` | 云存储 fileID 前缀 | 已配置 |
+| `SENCHE_ATTACHMENT_BUCKET` / `SENCHE_ATTACHMENT_REGION` | 附件 COS 配置 | 已配置 |
+| `SENCHE_WX_APP_SECRET` | 仅用于路线 B 的微信官方 HTTPS 调用 | 已配置，当前尚未接线 |
+| `SENCHE_TENCENTCLOUD_SECRETID` / `SENCHE_TENCENTCLOUD_SECRETKEY` | 自定义腾讯云 SDK 凭据 | 当前探测对微信 OpenAPI 无效；路线 B 接线后删除 |
+| `SENCHE_TENCENTCLOUD_SESSIONTOKEN` | 临时腾讯云会话令牌 | 不配置 |
+| `TENCENTCLOUD_REGION` | 平台保留地域变量 | 不手动配置；代码显式指定 `ap-shanghai` |
+| `DATABASE_URL` / `PG_*` | 数据库直连功能 | 不是手机号验证必需项；共享网关核心链路不依赖 |
+| `SENCHE_DEMO_DIRECT_UPLOAD` | 图片文件直传开关 | 可选；base64 图片通道不需要 |
+
+### CloudRun 环境变量边界
+
+| 变量 | 用途 |
+| --- | --- |
+| `SENCHE_PUBLIC_ORIGIN` | 与函数的 `SENCHE_CLOUDRUN_ORIGIN` 相同 |
+| `SENCHE_WORKSPACE_ID` | 与函数工作区一致 |
+| `WX_APP_ID` | 与小程序 AppID 一致 |
+| `WX_BRIDGE_SIGNING_KEY` | 与函数的 `SENCHE_WX_BRIDGE_SIGNING_KEY` 相同 |
+| `SENCHE_PHONE_BINDING_SECRET` | 与函数一致 |
+| `CLOUDBASE_API_KEY` | 业务共享 RPC 凭据 |
+| `SENCHE_WAREHOUSE_SIGNING_KEY` | 按现有部署保持一致 |
+| `SENCHE_ATTACHMENT_BUCKET` / `SENCHE_ATTACHMENT_REGION` | 附件 COS 配置 |
+| `PORT` / `NODE_ENV` / `CLOUDBASE_ENV_ID` | `9000` / `production` / `combined-pony-d8g6eu28363d20b29` |
+| `REDIS_URL` | 可选的认证缓存 |
+
+CloudRun 中的 `TENCENTCLOUD_SECRETID`、`TENCENTCLOUD_SECRETKEY`、`TENCENTCLOUD_SESSIONTOKEN` 主要用于 COS 上传签名，不是手机号验证的必需项。临时凭据轮换应与手机号链路分开处理。
+
+### 后续实施约束
+
+当前优先实施路线 B，只替换手机号获取实现，保留桥接、数据库、业务读写和预览配置。实施后删除无效的 `SENCHE_TENCENTCLOUD_*` 自定义凭据，避免 SDK 回退到错误的凭据模式。
 
 ## 图片上传：文件直传优先
 
