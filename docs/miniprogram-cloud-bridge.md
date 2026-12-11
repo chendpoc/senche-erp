@@ -69,6 +69,8 @@
 
 该 action 的路由**不依赖** `demoRelease`，只要求 `SENCHE_CLOUDRUN_ORIGIN` 与桥接签名密钥已配置；缺少任一项时返回 `AUTH_SETUP`。
 
+云函数 V2 不自动下发微信 OpenAPI 临时密钥时，通过 `SENCHE_TENCENTCLOUD_SECRETID`、`SENCHE_TENCENTCLOUD_SECRETKEY` 和可选的 `SENCHE_TENCENTCLOUD_SESSIONTOKEN` 注入服务端凭据。`cloud.init()` 显式传入上海地域及这些凭据；不得把密钥写入小程序包或日志。
+
 ## 图片上传：文件直传优先
 
 图片有两条实现，优先使用文件直传。

@@ -1,7 +1,15 @@
 import { environmentKey } from '@senche/constants';
 
 export const runtimeEnvironment = (): NodeJS.ProcessEnv => process.env;
-export const cloudInitOptions = (env: unknown) => ({ env, region: 'ap-shanghai' });
+export const cloudInitOptions = (env: unknown, credentials: NodeJS.ProcessEnv = process.env) => ({
+  env,
+  region: 'ap-shanghai',
+  ...(credentials.SENCHE_TENCENTCLOUD_SECRETID && credentials.SENCHE_TENCENTCLOUD_SECRETKEY ? {
+    secretId: credentials.SENCHE_TENCENTCLOUD_SECRETID,
+    secretKey: credentials.SENCHE_TENCENTCLOUD_SECRETKEY,
+    ...(credentials.SENCHE_TENCENTCLOUD_SESSIONTOKEN ? { sessionToken: credentials.SENCHE_TENCENTCLOUD_SESSIONTOKEN } : {}),
+  } : {}),
+});
 export const runtimeFunctionName = (env: NodeJS.ProcessEnv, demoRelease?: { functionName: string }) =>
   env.SCF_FUNCTIONNAME || env.FUNCTION_NAME || demoRelease?.functionName;
 

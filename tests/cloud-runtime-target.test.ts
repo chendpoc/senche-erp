@@ -5,7 +5,15 @@ import { cloudInitOptions, runtimeFunctionName } from '../cloudfunctions/sencheW
 const demo = { functionName: 'sencheWarehouseDemo' };
 
 test('cloud SDK initialization pins the approved Shanghai region', () => {
-  assert.deepEqual(cloudInitOptions('current-env'), { env: 'current-env', region: 'ap-shanghai' });
+  assert.deepEqual(cloudInitOptions('current-env', {}), { env: 'current-env', region: 'ap-shanghai' });
+  assert.deepEqual(cloudInitOptions('current-env', {
+    SENCHE_TENCENTCLOUD_SECRETID: 'fixture-id',
+    SENCHE_TENCENTCLOUD_SECRETKEY: 'fixture-key',
+    SENCHE_TENCENTCLOUD_SESSIONTOKEN: 'fixture-token',
+  }), {
+    env: 'current-env', region: 'ap-shanghai',
+    secretId: 'fixture-id', secretKey: 'fixture-key', sessionToken: 'fixture-token',
+  });
 });
 
 test('runtime function identity prefers platform metadata and supports the fixed V2 demo package', () => {

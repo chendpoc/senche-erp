@@ -46,7 +46,11 @@ export async function exchangeSession(
         const phone = await ctx.getPhoneNumber(bind.code);
         if (String(phone.countryCode) !== '86' || !/^1[3-9]\d{9}$/.test(phone.purePhoneNumber)) return failure('PHONE_AUTH');
         phone_e164 = '+86' + phone.purePhoneNumber;
-      } catch { return failure('PHONE_AUTH'); }
+      } catch (error) {
+        const e = error as { code?: unknown; errCode?: unknown; name?: unknown };
+        console.error('auth.exchange.phone', (e && (e.code ?? e.errCode ?? e.name)) || 'unknown');
+        return failure('PHONE_AUTH');
+      }
     }
     const assertion = signBridgeAssertion({ openid: ctx.openId, appid, unionid: ctx.unionId,
       operation: phone_e164 ? 'bind' : 'session', phone_e164 }, signingKey);
