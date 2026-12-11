@@ -169,7 +169,7 @@ function catalogOptions(snapshot) {
       id: root.id + '-' + j, parentId: root.id, name, path: [group.name, name],
     }))];
   });
-  return nodes.map(node => ({ ...node, label: node.path.join(' / ') }));
+  return nodes.map(node => ({ ...node, parentId: node.parentId || '', label: node.path.join(' / ') }));
 }
 module.exports.catalogOptions = catalogOptions;
 
