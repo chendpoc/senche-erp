@@ -358,7 +358,9 @@ const api = {
     role_ids: [fields.role === 'admin' ? 'warehouse_manager' : fields.role === 'internalBuyer' ? 'internal_buyer' : 'external_buyer'],
   } }),
   setMemberActive: async (userId, active, oldRole) => {
-    const current = await server.call('rbac/users/' + userId);
+    const result = await server.call('rbac/users?pageSize=200');
+    const current = result.rows.find(row => row.id === userId);
+    if (!current) throw Object.assign(new Error('成员不存在或已移除'), { code: 'NOT_FOUND', status: 404 });
     return server.call('rbac/users/' + userId, { method: 'PATCH', body: { version: current.version,
       status: active ? 'active' : 'disabled', role_ids: current.role_ids } });
   },

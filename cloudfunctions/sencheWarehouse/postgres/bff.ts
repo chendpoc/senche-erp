@@ -16,6 +16,7 @@ import {
 import { dispatchFlowRuntime } from './flow-runtime.ts';
 import { dispatchFlowDefinition } from './flow-definition.ts';
 import { dispatchFlowInsight } from './flow-insights.ts';
+import { dispatchMiniRbac, dispatchMiniStage, miniStageArgs, supportsMiniStage } from './stage.ts';
 
 import type { ExcelFiles } from './excel-service.ts';
 type Client = 'web' | 'miniprogram';
@@ -174,6 +175,15 @@ export async function handleBusinessRequest<T>(
       tx: gateway.system,
       auth: async (tx: TransactionContext) => (await actorFor(tx)).actor,
     };
+    if (native && supportsMiniStage(action)) {
+      const request = miniStageArgs(action, args);
+      return await defineAction(policy, async (tx, actor) => ({
+        ok: true,
+        data: await (action.startsWith('rbac.') ? dispatchMiniRbac : dispatchMiniStage)(
+          tx, actor, action, request.input, request.key, credentials.phoneSecret ?? '',
+        ),
+      }))(request.input);
+    }
     const input = args[0] ?? {};
     if (action.startsWith('excel.')) {
       const { dispatchExcel } = await import('./excel-service.ts');

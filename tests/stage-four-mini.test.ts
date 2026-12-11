@@ -40,7 +40,7 @@ test('mini authBridge signs in through Nest and refreshes a revoked request once
     },
     reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
   } });
-  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[path];
   const server = require(path);
   try {
@@ -66,7 +66,7 @@ test('mini auth accepts a pre-parsed JSON response object', async () => {
       reLaunch: () => {},
     },
   });
-  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[path];
   const server = require(path);
   try {
@@ -87,7 +87,7 @@ test('mini auth waits for callback-based wx.request responses', async () => {
     },
     reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
   } });
-  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[path];
   const server = require(path);
   try {
@@ -109,7 +109,7 @@ test('mini auth preserves wx.request failure details', async () => {
       reLaunch: () => {},
     },
   });
-  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[path];
   const server = require(path);
   try {
@@ -126,7 +126,7 @@ test('mini auth preserves wx.request failure details', async () => {
 
 test('mini compatibility maps samples and separates receipt registration from confirmation', async () => {
   loadConfig();
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[serverPath];
   const server = require(serverPath);
   const calls: { path: string; options: Record<string, unknown> }[] = [];
@@ -194,7 +194,7 @@ test('mini downloads refresh an expired token and retry the same file', async ()
     },
     reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
   } });
-  const path = require.resolve('../apps/miniprogram/services/server-api.js');
+  const path = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[path];
   const server = require(path);
   try {
@@ -209,7 +209,7 @@ test('mini downloads refresh an expired token and retry the same file', async ()
 
 test('mini detail sums confirmed batches and recovers real operation results', async () => {
   loadConfig();
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[serverPath];
   const server = require(serverPath);
   const calls: string[] = [];
@@ -265,7 +265,7 @@ test('mini detail sums confirmed batches and recovers real operation results', a
 
 test('mini drafts hide sensitive fields and clear local slots after create permission is revoked', async () => {
   loadConfig();
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   delete require.cache[serverPath];
   const server = require(serverPath);
   let canCreate = true;

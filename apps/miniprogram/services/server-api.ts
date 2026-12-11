@@ -25,10 +25,22 @@ function openGate(reason) {
   gateReason = reason || errorCode.sessionRevoked;
   const pages = getCurrentPages();
   const page = pages[pages.length - 1];
-  if (page?.route !== 'pages/auth-gate/index') wx.reLaunch({ url: '/pages/auth-gate/index' });
+  if (page?.route === 'pages/auth-gate/index') page.showReason?.(gateReason);
+  else wx.reLaunch({ url: '/pages/auth-gate/index' });
 }
 function idempotency(value) {
   return value || 'mini-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 14);
+}
+function invokeWx(api, options) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const succeed = value => { if (!settled) { settled = true; resolve(value); } };
+    const fail = error => { if (!settled) { settled = true; reject(error); } };
+    let task;
+    try { task = api({ ...options, success: succeed, fail }); }
+    catch (error) { fail(error); return; }
+    if (task && typeof task.then === 'function') task.then(succeed, fail);
+  });
 }
 async function bridge(code) {
   let response;
@@ -49,7 +61,7 @@ async function raw(path, { method = 'GET', body, auth = true, key } = {}) {
   if (method !== 'GET') headers[httpHeader.idempotencyKey] = idempotency(key);
   let response;
   try {
-    response = await wx.request({
+    response = await invokeWx(wx.request.bind(wx), {
       url: origin() + '/api/' + path,
       method,
       header: headers,
@@ -57,11 +69,12 @@ async function raw(path, { method = 'GET', body, auth = true, key } = {}) {
       responseType: 'text',
     });
   } catch (error) {
-    throw failure('无法连接统一服务，请检查网络后重试', 'UNAVAILABLE');
+    throw failure('无法连接统一服务，请检查网络后重试' + (error?.errMsg ? '：' + error.errMsg : ''), 'UNAVAILABLE');
   }
   let result;
-  try { result = JSON.parse(response.data); }
+  try { result = typeof response.data === 'string' ? JSON.parse(response.data) : response.data; }
   catch { throw failure('统一服务返回异常', 'UNAVAILABLE', response.statusCode); }
+  if (!result || typeof result !== 'object') throw failure('统一服务返回异常', 'UNAVAILABLE', response.statusCode);
   if (!result.ok || response.statusCode >= 400)
     throw failure(result.message || '操作未完成，请重试', result.code, response.statusCode);
   return result.data;
@@ -93,15 +106,82 @@ function startSession() {
   }).finally(() => { signingIn = undefined; });
   return signingIn;
 }
+function queryInput(search) {
+  const input = {};
+  if (!search) return input;
+  for (const pair of search.split('&')) {
+    const separator = pair.indexOf('=');
+    const key = decodeURIComponent((separator < 0 ? pair : pair.slice(0, separator)).replace(/\+/g, ' '));
+    const value = decodeURIComponent((separator < 0 ? '' : pair.slice(separator + 1)).replace(/\+/g, ' '));
+    if (Object.hasOwn(input, key)) throw failure('请求参数无效', 'INVALID_ARGUMENT', 400);
+    input[key] = ['page', 'pageSize', 'limit', 'minPrice', 'maxPrice'].includes(key) && value !== '' && Number.isFinite(Number(value))
+      ? Number(value) : value;
+  }
+  return input;
+}
+function actionRequest(path, options) {
+  const separator = path.indexOf('?');
+  const pathname = separator < 0 ? path : path.slice(0, separator);
+  const method = options.method || 'GET';
+  const parts = pathname.split('/');
+  const body = options.body === undefined ? {} : options.body;
+  if (method !== 'GET' && (!body || typeof body !== 'object' || Array.isArray(body)))
+    throw failure('请求参数无效', 'INVALID_ARGUMENT', 400);
+  const input = method === 'GET' ? queryInput(separator < 0 ? '' : path.slice(separator + 1)) : body;
+  const result = (action, fields = input) => ({
+    action, args: method === 'GET' ? [fields] : [fields, idempotency(options.key)],
+  });
+  if (pathname === 'auth/web-code' && method === 'POST') return { action: 'issueWebLogin', args: [] };
+  if (pathname === 'samples' && method === 'GET') return result('samples.list');
+  if (pathname === 'samples' && method === 'POST') return result('samples.create');
+  if (pathname === 'samples/pool' && method === 'GET') return result('samples.pool');
+  if (pathname === 'samples/reassign' && method === 'POST') return result('samples.reassign');
+  if (parts[0] === 'samples' && parts.length === 3 && parts[2] === 'archive' && method === 'POST')
+    return result('samples.archive', { ...body, id: decodeURIComponent(parts[1]) });
+  if (parts[0] === 'samples' && parts.length === 2) {
+    const id = decodeURIComponent(parts[1]);
+    if (method === 'GET') return result('samples.detail', { id });
+    if (method === 'PATCH') return result('samples.update', { ...body, id });
+  }
+  if (pathname === 'inbound/receipts' && method === 'GET') return result('inbound.batches');
+  if (pathname === 'inbound/receipts' && method === 'POST') return result('inbound.receipts');
+  if (pathname === 'inbound/confirm' && method === 'POST') return result('inbound.confirm');
+  if (pathname === 'inbound/claim' && method === 'POST') return result('inbound.claim');
+  if (parts[0] === 'master' && ['categories', 'suppliers', 'shelves'].includes(parts[1])) {
+    const entity = parts[1];
+    if (parts.length === 3 && parts[2] === 'lookup' && method === 'GET') return result(`master.${entity}.lookup`);
+    if (parts.length === 2 && method === 'POST') return result(`master.${entity}.create`);
+    if (parts.length === 3 && parts[2] !== 'lookup') {
+      const id = decodeURIComponent(parts[2]);
+      if (method === 'GET') return result(`master.${entity}.get`, { id });
+      if (method === 'PATCH') return result(`master.${entity}.update`, { ...body, id });
+      if (method === 'DELETE') return result(`master.${entity}.delete`, { ...body, id });
+    }
+  }
+  if (pathname === 'qrcode/resolve' && method === 'GET') return result('qrcode.resolve');
+  if (pathname === 'audit' && method === 'GET') return result('audit.list');
+  if (parts[0] === 'operations' && parts.length === 2 && method === 'GET')
+    return result('operations.result', { key: decodeURIComponent(parts[1]) });
+  if (pathname === 'rbac/users' && method === 'GET') return result('rbac.users.list');
+  if (pathname === 'rbac/users' && method === 'POST') return result('rbac.users.create');
+  if (parts[0] === 'rbac' && parts[1] === 'users' && parts.length === 3 && method === 'PATCH')
+    return result('rbac.users.update', { ...body, id: decodeURIComponent(parts[2]) });
+  throw failure('该业务接口尚未接入云函数通道', 'ACTION_UNKNOWN', 400);
+}
 async function call(path, options = {}) {
   if (!session && options.auth !== false) await startSession();
   if (session?.expiresAt <= Date.now()) await startSession();
+  const send = opts => {
+    if (config.transport !== 'cloud') return raw(path, opts);
+    const request = actionRequest(path, opts);
+    return callAction(request.action, request.args);
+  };
   try {
-    return await raw(path, options);
+    return await send(options);
   } catch (error) {
     if (error.status === 401 && options.auth !== false && options.retry !== false) {
       await startSession();
-      try { return await raw(path, { ...options, retry: false }); }
+      try { return await send({ ...options, retry: false }); }
       catch (retryError) {
         if (retryError.status === 401) openGate(retryError.code || errorCode.sessionRevoked);
         throw retryError;
@@ -120,6 +200,7 @@ async function callAction(action, args = [], options = {}) {
   options.beforeSend?.();
   const data = { action, args };
   if (session?.access_token) data.access_token = session.access_token;
+  if (config.sourceSha) data.sourceSha = config.sourceSha;
   let response;
   try {
     response = await wx.cloud.callFunction({ name, config: { env: config.envId }, data });
@@ -156,7 +237,7 @@ async function uploadPhoto({ filePath, base64, mime, requestId, sampleId, scope,
 }
 async function uploadAttachment({ mime, bytes, base64 }) {
   const grant = await call('attachments/sign', { method: 'POST', body: { mime, bytes } });
-  const response = await wx.request({
+  const response = await invokeWx(wx.request.bind(wx), {
     url: grant.url, method: 'PUT', data: wx.base64ToArrayBuffer(base64),
     header: { 'Content-Disposition': 'attachment', 'Content-Type': mime, 'x-cos-forbid-overwrite': 'true' },
   });
@@ -168,7 +249,7 @@ async function download(path, fileName) {
   if (session?.expiresAt <= Date.now()) await startSession();
   const fetchFile = async () => {
     try {
-      return await wx.downloadFile({
+      return await invokeWx(wx.downloadFile.bind(wx), {
         url: origin() + '/api/' + path,
         header: { Authorization: 'Bearer ' + session?.access_token },
       });

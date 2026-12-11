@@ -33,7 +33,7 @@
 | 域名要求 | 无 |
 | 鉴权 | `access_token` 放在 event 里，由云函数换取 principal |
 | 响应 | `{ ok, data }`（与链路一相同，共用 `parseApiResponse`） |
-| 适用范围 | 阶段性覆盖，见下表 |
+| 适用范围 | 小程序 `call()` 使用的业务读写；Excel 文件下载仍走 HTTP |
 | 当前状态 | 可用 |
 
 配置位置：`apps/miniprogram/config/cloudbase.js` 的 `functionName` / `envId`。
@@ -58,7 +58,10 @@
 | 读 | `getSnapshot` / `getSample` | `postgres/shared-warehouse-read.ts` → `senche_mp_read_v1` |
 | 建档前置 | `reviewCreate` / `getCreateRequestResult` | 同上 → `senche_mp_preflight_v1` |
 | 建档 | 创建类 action | `postgres/shared-create.ts` → `senche_mp_create_v1` |
-| 写 | 其余业务写 | 云函数直连 PostgreSQL（`postgres/bff.ts`） |
+| 业务读写 | `samples.*` / `inbound.*` / `master.*` / `qrcode.resolve` / `audit.list` / `operations.result` | `server-api.ts` 映射 REST 路由，`postgres/stage.ts` 直连 `stage_material_v1` |
+| 成员管理 | `rbac.users.list` / `rbac.users.create` / `rbac.users.update` | `postgres/stage.ts` 复用 RBAC 分发与写幂等；仍受 `client_scope` 限制，默认权限为 web |
+| 网页登录码 | `issueWebLogin` | 复用原有身份 action |
+| 旧业务 action | 其余既有业务写 | 云函数直连 PostgreSQL（`postgres/bff.ts`） |
 | 图片 | `uploadImage`（base64，≤512 KiB） | `actions/uploads.ts` |
 | 图片 | `reserveSamplePhoto` / `finalizeSamplePhoto`（文件直传） | `actions/uploads.ts` + `storage/photo.ts` |
 
@@ -92,7 +95,11 @@
 - 权限、工作区隔离、盲审投影由服务端决定，不因链路不同而放宽。
 - 错误码、状态、`{ ok, data }` 响应结构跨链路一致。
 
-链路二的读路径会经过 `materializeMpSnapshot` 投影；链路一的读路径会经过 `stage_material_v1`。两者服务于同一套约束，改动任一侧时须同步核对另一侧。
+链路二的旧 `getSnapshot` / `getSample` 读路径会经过 `materializeMpSnapshot` 投影；`call()` 映射的业务读写在两条链路上都进入 `stage_material_v1`。两者服务于同一套约束，改动任一侧时须同步核对另一侧。
+
+`call()` 在云通道下只接受显式登记的路由和方法。GET 查询中的分页、数量限制和价格会转成数值，路径参数会解码，写操作会把路径 `id` 合并进 input，并将 `X-Idempotency-Key` 对应的值作为第二个 action 参数传给云函数。未知路由返回 `ACTION_UNKNOWN`，不会静默回退 HTTP。
+
+Excel 台账仍通过 `wx.downloadFile` 获取，不在本次云函数业务映射范围内；未备案域名下该能力仍不可用。
 
 ## 迁移方向
 

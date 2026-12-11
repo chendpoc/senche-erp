@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const configPath = require.resolve('../apps/miniprogram/config/cloudbase.js');
+const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
+
+function loadServer(transport: 'cloud' | 'http', wx: unknown) {
+  require.cache[configPath] = {
+    id: configPath,
+    filename: configPath,
+    loaded: true,
+    exports: {
+      appId: 'wx0d1335302a36aa18',
+      envId: 'senche-erp-env-d2gpc6fa34f0b10e2',
+      functionName: 'sencheWarehouse',
+      apiOrigin: 'http://127.0.0.1:9000',
+      workspaceId: '65bfcd63b4754c74',
+      mode: 'production',
+      sourceSha: 'a'.repeat(40),
+      transport,
+    },
+  } as NodeModule;
+  delete require.cache[serverPath];
+  Object.assign(globalThis, { wx });
+  return require(serverPath);
+}
+
+function sessionData() {
+  return {
+    access_token: 'a'.repeat(64),
+    refresh_token: 'b'.repeat(64),
+    expires_in: 900,
+    user: { id: 'admin', name: '管理员' },
+    permissions: ['sample:list:view', 'sample:record:create'],
+    menus: [],
+    roleIds: ['super_admin'],
+  };
+}
+
+test('cloud call maps every mini program REST route to its stage action', async t => {
+  const events: { action: string; args: unknown[] }[] = [];
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
+        events.push({ action: data.action, args: data.args });
+        return { result: { ok: true, data: {} } };
+      },
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, serverPath]) delete require.cache[path];
+  });
+  const create = { name: '样品', supplierId: 'supplier', categoryId: 'category', deliveryMode: 'courier', material: { quantity: 1 } };
+  const update = { version: 2, name: '更新' };
+  const cases: [string, Record<string, unknown> | undefined, string, unknown[]][] = [
+    ['samples?pageSize=200', undefined, 'samples.list', [{ pageSize: 200 }]],
+    ['samples/pool?page=2&pageSize=200', undefined, 'samples.pool', [{ page: 2, pageSize: 200 }]],
+    ['samples', { method: 'POST', body: create }, 'samples.create', [create, 'test-key']],
+    ['samples/sample%2Done', undefined, 'samples.detail', [{ id: 'sample-one' }]],
+    ['samples/sample', { method: 'PATCH', body: update }, 'samples.update', [{ ...update, id: 'sample' }, 'test-key']],
+    ['samples/sample/archive', { method: 'POST', body: { version: 2 } }, 'samples.archive', [{ id: 'sample', version: 2 }, 'test-key']],
+    ['samples/reassign', { method: 'POST', body: { fromUserId: 'a', toUserId: 'b', samples: [{ id: 'sample', version: 2 }] } }, 'samples.reassign', [{ fromUserId: 'a', toUserId: 'b', samples: [{ id: 'sample', version: 2 }] }, 'test-key']],
+    ['inbound/receipts?sampleId=sample%2Done&limit=200', undefined, 'inbound.batches', [{ sampleId: 'sample-one', limit: 200 }]],
+    ['inbound/receipts', { method: 'POST', body: { sampleId: 'sample', quantity: 1 } }, 'inbound.receipts', [{ sampleId: 'sample', quantity: 1 }, 'test-key']],
+    ['inbound/confirm', { method: 'POST', body: { receiptBatchId: 'receipt', version: 1, shelfId: 'shelf' } }, 'inbound.confirm', [{ receiptBatchId: 'receipt', version: 1, shelfId: 'shelf' }, 'test-key']],
+    ['inbound/claim', { method: 'POST', body: { receiptBatchId: 'receipt', sampleId: 'sample', version: 1 } }, 'inbound.claim', [{ receiptBatchId: 'receipt', sampleId: 'sample', version: 1 }, 'test-key']],
+    ['master/categories/lookup', undefined, 'master.categories.lookup', [{}]],
+    ['master/suppliers/lookup', undefined, 'master.suppliers.lookup', [{}]],
+    ['master/shelves/lookup', undefined, 'master.shelves.lookup', [{}]],
+    ['master/categories', { method: 'POST', body: { name: '品类' } }, 'master.categories.create', [{ name: '品类' }, 'test-key']],
+    ['master/categories/category', undefined, 'master.categories.get', [{ id: 'category' }]],
+    ['master/categories/category', { method: 'PATCH', body: { name: '新品类', version: 1 } }, 'master.categories.update', [{ id: 'category', name: '新品类', version: 1 }, 'test-key']],
+    ['master/categories/category', { method: 'DELETE', body: { version: 1 } }, 'master.categories.delete', [{ id: 'category', version: 1 }, 'test-key']],
+    ['master/shelves', { method: 'POST', body: { name: 'A-01', code: 'A-01' } }, 'master.shelves.create', [{ name: 'A-01', code: 'A-01' }, 'test-key']],
+    ['master/shelves/shelf', undefined, 'master.shelves.get', [{ id: 'shelf' }]],
+    ['master/shelves/shelf', { method: 'PATCH', body: { name: 'A-02', version: 1 } }, 'master.shelves.update', [{ id: 'shelf', name: 'A-02', version: 1 }, 'test-key']],
+    ['master/shelves/shelf', { method: 'DELETE', body: { version: 1 } }, 'master.shelves.delete', [{ id: 'shelf', version: 1 }, 'test-key']],
+    ['qrcode/resolve?code=SENCHE%3ASQ1%3Aabc%26def&mode=presentation', undefined, 'qrcode.resolve', [{ code: 'SENCHE:SQ1:abc&def', mode: 'presentation' }]],
+    ['audit?objectId=sample&pageSize=100', undefined, 'audit.list', [{ objectId: 'sample', pageSize: 100 }]],
+    ['operations/create%3A1', undefined, 'operations.result', [{ key: 'create:1' }]],
+    ['auth/web-code', { method: 'POST' }, 'issueWebLogin', []],
+    ['rbac/users?pageSize=200', undefined, 'rbac.users.list', [{ pageSize: 200 }]],
+    ['rbac/users', { method: 'POST', body: { name: '买手', dept_id: 'root', status: 'active', role_ids: ['external_buyer'] } }, 'rbac.users.create', [{ name: '买手', dept_id: 'root', status: 'active', role_ids: ['external_buyer'] }, 'test-key']],
+    ['rbac/users/user', { method: 'PATCH', body: { version: 1, status: 'disabled', role_ids: ['external_buyer'] } }, 'rbac.users.update', [{ id: 'user', version: 1, status: 'disabled', role_ids: ['external_buyer'] }, 'test-key']],
+  ];
+  for (const [path, options, action, args] of cases) {
+    events.length = 0;
+    await server.call(path, { ...options, key: options?.method ? 'test-key' : undefined, auth: false });
+    assert.deepEqual(events, [{ action, args }], path);
+  }
+  events.length = 0;
+  await assert.rejects(server.call('excel/ledger', { auth: false }), { code: 'ACTION_UNKNOWN', status: 400 });
+  await assert.rejects(server.call('samples?page=1&page=2', { auth: false }), { code: 'INVALID_ARGUMENT', status: 400 });
+  assert.equal(events.length, 0);
+});
+
+test('cloud call refreshes a revoked session and retries a write with the same idempotency key', async t => {
+  const events: { action: string; args: unknown[]; access_token?: string; sourceSha?: string }[] = [];
+  let updates = 0;
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string; args: unknown[]; access_token?: string; sourceSha?: string } }) => {
+        events.push(data);
+        if (data.action === 'auth.exchange' || data.action === 'auth.exchangeRefresh')
+          return { result: { ok: true, data: sessionData() } };
+        if (data.action === 'samples.update' && updates++ === 0)
+          return { result: { ok: false, status: 401, code: 'SESSION_REVOKED', message: 'revoked' } };
+        return { result: { ok: true, data: { id: 'sample', version: 3 } } };
+      },
+    },
+    reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
+  });
+  Object.assign(globalThis, { getCurrentPages: () => [{ route: 'pages/samples/index' }] });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+    for (const path of [configPath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  const result = await server.call('samples/sample', { method: 'PATCH', key: 'update-1', body: { version: 2, name: '更新' } });
+  assert.equal(result.version, 3);
+  assert.deepEqual(events.map(event => event.action), ['auth.exchange', 'samples.update', 'auth.exchangeRefresh', 'samples.update']);
+  assert.equal(events[1].args[1], 'update-1');
+  assert.equal(events[3].args[1], 'update-1');
+  assert.equal(events[1].access_token, 'a'.repeat(64));
+  assert.ok(events.every(event => event.sourceSha === 'a'.repeat(40)));
+});
+
+test('HTTP transport keeps the original request path', async t => {
+  const requests: { url: string; data: unknown }[] = [];
+  const server = loadServer('http', {
+    request: async ({ url, data }: { url: string; data: unknown }) => {
+      requests.push({ url, data });
+      return { statusCode: 200, data: JSON.stringify({ ok: true, data: { rows: [] } }) };
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, serverPath]) delete require.cache[path];
+  });
+  await server.call('samples?pageSize=200', { auth: false });
+  assert.deepEqual(requests, [{ url: 'http://127.0.0.1:9000/api/samples?pageSize=200', data: undefined }]);
+});
+
+test('member status reads the existing user list before updating its version', async () => {
+  const server = require(serverPath);
+  const calls: [string, Record<string, unknown>][] = [];
+  Object.assign(server, {
+    call: async (path: string, options: Record<string, unknown> = {}) => {
+      calls.push([path, options]);
+      if (path === 'rbac/users?pageSize=200') return { rows: [{ id: 'user', version: 4, role_ids: ['external_buyer'] }] };
+      return { id: 'user', version: 5 };
+    },
+  });
+  const warehousePath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
+  delete require.cache[warehousePath];
+  const warehouse = require(warehousePath);
+  await warehouse.setMemberActive('user', false);
+  assert.deepEqual(calls, [
+    ['rbac/users?pageSize=200', {}],
+    ['rbac/users/user', { method: 'PATCH', body: { version: 4, status: 'disabled', role_ids: ['external_buyer'] } }],
+  ]);
+});

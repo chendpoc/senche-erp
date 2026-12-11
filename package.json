@@ -11,7 +11,7 @@
     "db:migrate": "node cloudfunctions/sencheWarehouse/postgres/migrate.ts",
     "test:postgres": "node scripts/test-postgres.ts",
     "typecheck": "pnpm --filter senche-erp-quality run typecheck && pnpm --filter senche-warehouse typecheck && pnpm --filter @senche/web run typecheck && pnpm --filter @senche/server typecheck",
-    "test:business": "node --test \"tests/**/!(postgres-*|shared-demo-bootstrap).test.{js,ts}\"",
+    "test:business": "node --import ./tests/helpers/mini-module-resolver.ts --test \"tests/**/!(postgres-*|shared-demo-bootstrap).test.{js,ts}\"",
     "lint": "pnpm --filter senche-warehouse lint && pnpm --filter @senche/server lint && pnpm --filter @senche/web lint",
     "format:check": "pnpm --filter @senche/server format:check && pnpm --filter @senche/web format:check",
     "test:quality": "pnpm lint && pnpm format:check && pnpm --filter senche-erp-quality run test:quality",

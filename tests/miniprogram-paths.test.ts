@@ -63,13 +63,7 @@ test('mini first-party runtime paths resolve with case-sensitive WeChat semantic
       const specifier = match[1];
       if (!/^(?:\.|\/)/.test(specifier)) continue;
       if (/\.(?:ts|tsx|mts|cts)$/.test(specifier)) report('SOURCE_EXTENSION', source, specifier, 'remove the TypeScript extension');
-      const found = resolveReference(source, specifier, ['.js', '.ts', '.json'], 'UNRESOLVED_MODULE');
-      if (found && source.endsWith('.js') && !path.posix.extname(specifier)) {
-        const candidates = candidatesFor(source, specifier, ['.js', '.ts', '.json']);
-        const hasJs = candidates.some(candidate => candidate.endsWith('.js') && fileSet.has(candidate));
-        const hasTs = candidates.some(candidate => candidate.endsWith('.ts') && fileSet.has(candidate));
-        if (!hasJs && hasTs) report('JS_TO_TS_EXTENSIONLESS', source, specifier, 'Node cannot resolve this extensionless TypeScript module');
-      }
+      resolveReference(source, specifier, ['.js', '.ts', '.json'], 'UNRESOLVED_MODULE');
     }
   }
 

@@ -81,6 +81,28 @@ test(
       assert.equal(b.ok, true, JSON.stringify(b));
       const token = b.data.access_token,
         uid = b.data.user.id;
+      const adminToken = a.data.access_token;
+      const stageList = await call(admin, adminToken, 'samples.list', [{ pageSize: 200 }]);
+      assert.equal(stageList.ok, true, JSON.stringify(stageList));
+      const category = { name: '云函数桥接品类' };
+      const created = await call(admin, adminToken, 'master.categories.create', [category, 'bridge-category-1']);
+      assert.equal(created.ok, true, JSON.stringify(created));
+      const categoryReplay = await call(admin, adminToken, 'master.categories.create', [category, 'bridge-category-1']);
+      assert.deepEqual(categoryReplay, created);
+      const categoryConflict = await call(admin, adminToken, 'master.categories.create', [{ name: '另一品类' }, 'bridge-category-1']);
+      assert.equal(categoryConflict.status, 409);
+      const users = await call(admin, adminToken, 'rbac.users.list', [{ pageSize: 200 }]);
+      assert.equal(users.status, 403);
+      await transaction(pool, tx => tx.query("UPDATE sys_menu SET client_scope='both' WHERE id='sys:user:manage'"));
+      const miniUsers = await call(admin, adminToken, 'rbac.users.list', [{ pageSize: 200 }]);
+      assert.equal(miniUsers.ok, true, JSON.stringify(miniUsers));
+      const userInput = { name: '桥接买手', dept_id: 'root', status: 'active', role_ids: ['external_buyer'] };
+      const userCreated = await call(admin, adminToken, 'rbac.users.create', [userInput, 'bridge-user-1']);
+      assert.equal(userCreated.ok, true, JSON.stringify(userCreated));
+      const userReplay = await call(admin, adminToken, 'rbac.users.create', [userInput, 'bridge-user-1']);
+      assert.deepEqual(userReplay, userCreated);
+      assert.equal((await call(buyer, token, 'rbac.users.list', [{ pageSize: 200 }])).status, 403);
+      assert.equal((await call(buyer, token, 'samples.list', [])).status, 400);
       const credentialMix = await call(admin, token, 'getSnapshot');
       assert.equal(credentialMix.status, 401);
       await gateway.run(async () => {

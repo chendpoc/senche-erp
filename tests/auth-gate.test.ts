@@ -25,7 +25,7 @@ test('auth gate preserves the specific unavailable reason', t => {
 test('mini launch waits for admission, attaches the issued token and redirects when a session is revoked', async t => {
   const configPath = require.resolve('../apps/miniprogram/config/cloudbase.js');
   const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
-  const serverPath = require.resolve('../apps/miniprogram/services/server-api.js');
+  const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   const original = new Map([configPath, apiPath, serverPath].map(path => [path, require.cache[path]]));
   require.cache[configPath] = { exports: {
     appId: 'wx0d1335302a36aa18', envId: 'senche-erp-env-d2gpc6fa34f0b10e2',

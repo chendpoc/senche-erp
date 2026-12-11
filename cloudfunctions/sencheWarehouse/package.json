@@ -43,6 +43,7 @@
     "./postgres/shared-rpc": "./postgres/shared-rpc.ts",
     "./postgres/shared-web-allowlist": "./postgres/shared-web-allowlist.ts",
     "./postgres/shared-web-session": "./postgres/shared-web-session.ts",
+    "./postgres/stage-write": "./postgres/stage-write.ts",
     "./postgres/workspace": "./postgres/workspace.ts",
     "./workflow/definition": "./workflow/definition.ts",
     "./workflow/onsite-definition": "./workflow/onsite-definition.ts"
