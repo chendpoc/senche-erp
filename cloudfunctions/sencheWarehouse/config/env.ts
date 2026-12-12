@@ -29,12 +29,12 @@ export function checkProductionRelease(value: unknown, workspaceId: string, requ
       manifest.envId !== productionTarget.envId || manifest.functionName !== productionTarget.functionName ||
       manifest.workspaceId !== workspaceId || typeof manifest.sourceSha !== 'string' ||
       !/^[a-f0-9]{40}$/.test(manifest.sourceSha)) {
-    return { ok: false, status: 503, code: 'SETUP', message: '仓库云函数缺少有效的发布清单' };
+    return { ok: false as const, status: 503, code: 'SETUP', message: '仓库云函数缺少有效的发布清单' };
   }
   if (requestedSha !== undefined && requestedSha !== manifest.sourceSha) {
-    return { ok: false, status: 403, code: 'TARGET', message: '小程序与仓库云函数的发布版本不一致' };
+    return { ok: false as const, status: 403, code: 'TARGET', message: '小程序与仓库云函数的发布版本不一致' };
   }
-  return { ok: true, data: {
+  return { ok: true as const, data: {
     mode: 'production', appId: productionTarget.appId, envId: productionTarget.envId,
     functionName: productionTarget.functionName, workspaceId, sourceSha: manifest.sourceSha,
   } };
