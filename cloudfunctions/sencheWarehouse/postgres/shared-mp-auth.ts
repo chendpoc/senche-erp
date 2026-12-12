@@ -18,6 +18,8 @@ const rpcResult = z.object({
     id: z.string(), role_id: z.string(), name: z.string(), type: z.string(),
     parent_id: z.string().nullable(), client_scope: z.string(),
   })).min(1),
+  expires_in: z.number().int().positive(),
+  refresh_expires_in: z.number().int().positive(),
 });
 export async function sharedMpAuth(
   action: string, args: unknown, ctx: AuthContext, workspace: string,
@@ -72,7 +74,7 @@ export async function issueSharedMpSession(proof: {
     const parsed = rpcResult.safeParse(body);
     if (!parsed.success) return failure('UNAVAILABLE');
     const { menus, permissions } = accessFromRows(parsed.data.access);
-    return {ok: true, data: {access_token: accessToken, refresh_token: refreshToken, expires_in: 900,
+    return {ok: true, data: {access_token: accessToken, refresh_token: refreshToken, expires_in: parsed.data.expires_in,
       user: parsed.data.user, menus, permissions}};
   } catch { return failure('UNAVAILABLE'); }
 }

@@ -251,6 +251,17 @@ async function uploadAttachment({ mime, bytes, base64 }) {
   if (response.statusCode < 200 || response.statusCode >= 300) throw failure('附件上传失败', 'UNAVAILABLE');
   return grant.object_key;
 }
+async function logout() {
+  let error;
+  try {
+    if (config.transport === 'cloud') await callAction('auth.logout', []);
+    else await raw('auth/logout', { method: 'POST' });
+  } catch (cause) {
+    error = cause;
+  }
+  openGate(error?.code || errorCode.phoneRequired);
+  if (error) throw error;
+}
 async function download(path, fileName) {
   if (!session) await startSession();
   if (session?.expiresAt <= Date.now()) await startSession();
@@ -276,7 +287,7 @@ async function download(path, fileName) {
 }
 
 module.exports = {
-  call, startSession, bindSession: code => signIn(code), uploadAttachment, download,
+  call, startSession, bindSession: code => signIn(code), uploadAttachment, download, logout,
   callAction, uploadPhoto,
   hasPerm: (code, snapshot) => (snapshot?.permissions ?? session?.permissions ?? []).includes(code),
   authReason: () => gateReason,

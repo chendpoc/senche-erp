@@ -46,6 +46,7 @@ test('shared WeChat RPC verifies admission, serializes refresh and never sends r
   try {
     await migrate(pool);
     const sql = await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/101_mp_auth_rpc.sql',import.meta.url),'utf8');
+    await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/sql/029_session_policy.sql', import.meta.url), 'utf8'));
     await pool.query(sql);
     assert.ok(supportsSharedMpAuth('combined-pony-d8g6eu28363d20b29','auth.mpSession'));
     assert.ok(!supportsSharedMpAuth('other-env','auth.mpSession'));

@@ -23,6 +23,8 @@ const actor = z.object({
     id: z.string(), name: z.string(), role_id: z.string(), type: z.string(),
     parent_id: z.string().nullable(), client_scope: z.string(),
   })).min(1),
+  expires_in: z.number().int().positive(),
+  refresh_expires_in: z.number().int().positive(),
 });
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const token = () => randomBytes(32).toString('hex');
@@ -59,5 +61,5 @@ export async function sharedWebSession(
     user: { id: user.id, name: user.name, active: true, role: roleIds[0] }, permissions,
     workspace: { id: workspace, memberId: user.id, accountId: user.id },
   } };
-  return { ok: true as const, data: { access_token: access, refresh_token: refresh, expires_in: 900, user, permissions, menus } };
+  return { ok: true as const, data: { access_token: access, refresh_token: refresh, expires_in: parsed.data.expires_in, user, permissions, menus } };
 }

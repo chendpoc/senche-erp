@@ -304,6 +304,7 @@ async function operationResult(requestId) {
 }
 const api = {
   ...server, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  logout: () => server.logout(),
   loginPhone: code => server.bindSession(code),
   receiptResult: async (commandId, rows = []) => {
     if (!rows.length) return { status: 'absent' };

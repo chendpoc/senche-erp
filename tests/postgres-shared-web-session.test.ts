@@ -55,6 +55,7 @@ test('shared administrator code redemption, rotation, revocation and warehouse c
           await pool.query('CREATE ROLE ' + role);
       }
       await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/103_web_session.sql', import.meta.url), 'utf8'));
+      await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/sql/029_session_policy.sql', import.meta.url), 'utf8'));
       const query = "SELECT has_function_privilege($1,'public.senche_web_session_v1(text,text,text,text,text,text)','EXECUTE') AS allowed";
       for (const [role,want] of [['anon',false],['authenticated',false],['service_role',true]])
         assert.equal((await pool.query(query,[role])).rows[0].allowed,want);

@@ -42,6 +42,8 @@ const actor = z.object({
       }),
     )
     .min(1),
+  expires_in: z.number().int().positive(),
+  refresh_expires_in: z.number().int().positive(),
 });
 function profile(body: unknown, clientScope: 'web' | 'miniprogram') {
   const a = actor.parse(body);
@@ -52,6 +54,8 @@ function profile(body: unknown, clientScope: 'web' | 'miniprogram') {
     deptId: a.user.dept_id,
     identity: a.identity ?? hash('web-principal:' + a.user.id),
     clientScope,
+    expiresIn: a.expires_in,
+    refreshExpiresIn: a.refresh_expires_in,
   };
 }
 type Op =
@@ -198,7 +202,7 @@ export async function sharedAuth(rt: Runtime, op: Op, input: unknown, rateKey?: 
     return {
       access_token: access,
       refresh_token: refresh,
-      expires_in: 900,
+      expires_in: p.expiresIn,
       user: p.user,
       permissions: p.permissions,
       menus: p.menus,

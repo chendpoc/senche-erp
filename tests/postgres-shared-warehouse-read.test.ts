@@ -41,6 +41,7 @@ test(
       assert.equal(await readiness(), false, 'business readiness requires the identity bridge');
       for (const file of ['101_mp_auth_rpc.sql','110_mp_bridge.sql'])
         await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/'+file,import.meta.url),'utf8'));
+      await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/sql/029_session_policy.sql', import.meta.url), 'utf8'));
       assert.equal(await readiness(), true);
       const gateway = createGateway(pool, workspace);
       const secret = 'bff-test-secret'.repeat(4);

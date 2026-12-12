@@ -145,6 +145,33 @@ test('HTTP transport keeps the original request path', async t => {
   assert.deepEqual(requests, [{ url: 'http://127.0.0.1:9000/api/samples?pageSize=200', data: undefined }]);
 });
 
+test('logout revokes the current token and returns to the authorization gate', async t => {
+  const events: { action: string; args: unknown[] }[] = [];
+  const routes: string[] = [];
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
+        events.push({ action: data.action, args: data.args });
+        if (data.action === 'auth.exchange' || data.action === 'auth.exchangeRefresh')
+          return { result: { ok: true, data: sessionData() } };
+        return { result: { ok: true, data: {} } };
+      },
+    },
+    reLaunch: ({ url }: { url: string }) => routes.push(url),
+  });
+  Object.assign(globalThis, { getCurrentPages: () => [{ route: 'pages/samples/index' }] });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+    for (const path of [configPath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  await server.logout();
+  assert.equal(events.at(-1)?.action, 'auth.logout');
+  assert.equal(server.sessionReady(), false);
+  assert.deepEqual(routes, ['/pages/auth-gate/index']);
+});
+
 test('member status reads the existing user list before updating its version', async () => {
   const server = require(serverPath);
   const calls: [string, Record<string, unknown>][] = [];

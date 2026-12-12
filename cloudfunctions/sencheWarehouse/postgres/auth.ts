@@ -186,10 +186,12 @@ async function issue(tx: TransactionContext, user: User, client: Client, wx?: st
   const access_token = token(),
     refresh_token = token();
   const identity = await wxIdentity(tx, user.id);
+  const policy = await tx.query<{ access_seconds: number }>('SELECT access_seconds FROM senche.session_policy_v1()');
   await tx.query(
     `INSERT INTO sys_user_access_token(id,user_id,token_digest,refresh_digest,expires_at,
     refresh_expires_at,client_scope,token_version,identity_digest)
-    VALUES ($1,$2,$3,$4,clock_timestamp()+interval '15 minutes',clock_timestamp()+interval '7 days',$5,$6,$7)`,
+    VALUES ($1,$2,$3,$4,clock_timestamp()+(SELECT access_interval FROM senche.session_policy_v1()),
+      clock_timestamp()+(SELECT refresh_interval FROM senche.session_policy_v1()),$5,$6,$7)`,
     [
       randomUUID(),
       user.id,
@@ -203,7 +205,7 @@ async function issue(tx: TransactionContext, user: User, client: Client, wx?: st
   return {
     access_token,
     refresh_token,
-    expires_in: 900,
+    expires_in: policy.rows[0].access_seconds,
     user: { id: user.id, name: user.name, dept_id: user.dept_id },
     permissions: p.permissions,
     menus: p.menus,

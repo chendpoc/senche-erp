@@ -175,6 +175,16 @@ export async function handleBusinessRequest<T>(
       tx: gateway.system,
       auth: async (tx: TransactionContext) => (await actorFor(tx)).actor,
     };
+    if (action === 'auth.logout') {
+      return await gateway.system(async (tx) => {
+        const { actor } = await actorFor(tx);
+        await tx.query(
+          'UPDATE sys_user_access_token SET revoked_at=clock_timestamp(),version=version+1,updated_at=now() WHERE token_digest=$1 AND client_scope=$2 AND revoked_at IS NULL',
+          [digest(raw), actor.clientScope],
+        );
+        return { ok: true, data: {} };
+      });
+    }
     if (native && supportsMiniStage(action)) {
       const request = miniStageArgs(action, args);
       return await defineAction(policy, async (tx, actor) => ({
