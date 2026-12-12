@@ -19,10 +19,17 @@ function origin() {
     throw failure('统一服务地址尚未配置，请重新准备发布配置', 'SETUP');
   return value;
 }
+const exitOnDeniedAdmission = new Set([
+  errorCode.allowlistNotFound, errorCode.allowlistExpired, errorCode.accountDisabled,
+]);
 function openGate(reason) {
   authGeneration += 1;
   session = undefined;
   gateReason = reason || errorCode.sessionRevoked;
+  if (exitOnDeniedAdmission.has(gateReason)) {
+    wx.exitMiniProgram();
+    return;
+  }
   const pages = getCurrentPages();
   const page = pages[pages.length - 1];
   if (page?.route === 'pages/auth-gate/index') page.showReason?.(gateReason);
