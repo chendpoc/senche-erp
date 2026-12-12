@@ -191,3 +191,46 @@ test('member status reads the existing user list before updating its version', a
     ['rbac/users/user', { method: 'PATCH', body: { version: 4, status: 'disabled', role_ids: ['external_buyer'] } }],
   ]);
 });
+
+test('photo upload sends the original file directly without preprocessing or base64 fallback', async t => {
+  const calls: { action: string; args: unknown[] }[] = [];
+  const uploads: { cloudPath: string; filePath: string }[] = [];
+  let directEnabled = true;
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
+        calls.push(data);
+        if (data.action === 'reserveSamplePhoto') {
+          return directEnabled
+            ? { result: { ok: true, data: { cloudPath: 'incoming/signed.upload' } } }
+            : { result: { ok: false, code: 'SETUP', status: 503, message: '直传未启用' } };
+        }
+        if (data.action === 'finalizeSamplePhoto') return { result: { ok: true, data: { fileId: 'cloud://sealed/photo.jpg' } } };
+        throw new Error('unexpected action: ' + data.action);
+      },
+      uploadFile: async (options: { cloudPath: string; filePath: string }) => {
+        uploads.push(options);
+        return { fileID: 'cloud://staged/photo.jpg' };
+      },
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, serverPath]) delete require.cache[path];
+  });
+  const scope = { id: 'workspace', accountId: 'account', memberId: 'member' };
+  const fileId = await server.uploadPhoto({ filePath: '/tmp/original.jpg', requestId: 'request-1', sampleId: '', scope });
+  assert.equal(fileId, 'cloud://sealed/photo.jpg');
+  assert.deepEqual(uploads, [{ cloudPath: 'incoming/signed.upload', filePath: '/tmp/original.jpg' }]);
+  assert.deepEqual(calls.map(call => call.action), ['reserveSamplePhoto', 'finalizeSamplePhoto']);
+
+  directEnabled = false;
+  calls.length = 0;
+  uploads.length = 0;
+  await assert.rejects(
+    server.uploadPhoto({ filePath: '/tmp/original.jpg', requestId: 'request-2', sampleId: '', scope }),
+    { code: 'SETUP' },
+  );
+  assert.deepEqual(uploads, []);
+  assert.equal(calls.some(call => call.action === 'uploadImage'), false);
+});

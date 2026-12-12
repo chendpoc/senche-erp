@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { errorCode, uploadLimit, warehouseAction } from '../packages/constants/src/index.ts';
@@ -28,12 +28,13 @@ test('auth actions and error codes come from the shared contract', () => {
   }
 });
 
-test('sample photo limits have one source and are synchronized to the mini program', () => {
+test('sample photo limit is shared and the client has no preprocessing or base64 fallback', () => {
   assert.equal(MAX_PHOTO_BYTES, uploadLimit.samplePhotoBytes);
   assert.equal(uploadLimit.samplePhotoBytes, 5_000_000);
-  assert.equal(uploadLimit.legacySamplePhotoBytes, 512 * 1024);
-  assert.equal(source('apps/miniprogram/services/sample-photo.ts').includes('5_000_000'), false);
-  assert.equal(source('apps/miniprogram/services/sample-photo.ts').includes('512 * 1024'), false);
+  assert.equal('legacySamplePhotoBytes' in uploadLimit, false);
+  assert.equal(existsSync(new URL('../apps/miniprogram/services/sample-photo.ts', import.meta.url)), false);
+  assert.equal(source('apps/miniprogram/services/warehouse-api.js').includes('preparePhoto'), false);
+  assert.equal(source('apps/miniprogram/services/server-api.ts').includes("callAction('uploadImage'"), false);
   assert.equal(source('cloudfunctions/sencheWarehouse/storage/photo.ts').includes('5_000_000'), false);
   const miniActions = require('../apps/miniprogram/miniprogram_npm/@senche/constants/actions.js');
   const miniErrors = require('../apps/miniprogram/miniprogram_npm/@senche/constants/error-codes.js');

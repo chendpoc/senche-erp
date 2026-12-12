@@ -220,28 +220,17 @@ async function callAction(action, args = [], options = {}) {
   if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status);
   return result.data;
 }
-// Direct-to-storage upload: reserve a signed staging path, push bytes with wx.cloud.uploadFile, then let the
-// function verify and seal the object. Falls back to the base64 action when direct upload is disabled.
-async function uploadPhoto({ filePath, base64, mime, requestId, sampleId, scope, beforeSend }) {
-  if (requestId && scope) {
-    try {
-      const grant = await callAction('reserveSamplePhoto', [requestId, sampleId || '', scope], { beforeSend });
-      const uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath });
-      const staged = uploaded?.fileID;
-      if (!staged) throw failure('图片暂存未完成，请重试', errorCode.unavailable);
-      const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged]);
-      if (sealed?.fileId) return sealed.fileId;
-      throw failure('图片归档未完成，请重试', errorCode.unavailable);
-    } catch (error) {
-      // Only a disabled or unconfigured direct channel should degrade; real upload failures must surface.
-      if (![errorCode.setup, errorCode.action].includes(error?.code)) throw error;
-    }
-  }
-  // The base64 channel is the last resort and needs the compressed payload, so it is produced lazily.
-  const encode = typeof base64 === 'function' ? await base64() : base64;
-  const data = await callAction('uploadImage', [encode], { beforeSend });
-  if (!data?.fileId) throw failure('图片上传未完成，请重试', errorCode.unavailable);
-  return data.fileId;
+// Direct-to-storage upload: reserve a signed staging path, push the original file with
+// wx.cloud.uploadFile, then let the function verify and seal it. No client-side preprocessing or base64 fallback.
+async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend }) {
+  if (!requestId || !scope) throw failure('图片提交信息不完整，请重新提交', errorCode.invalidArgument);
+  const grant = await callAction('reserveSamplePhoto', [requestId, sampleId || '', scope], { beforeSend });
+  const uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath });
+  const staged = uploaded?.fileID;
+  if (!staged) throw failure('图片暂存未完成，请重试', errorCode.unavailable);
+  const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged]);
+  if (sealed?.fileId) return sealed.fileId;
+  throw failure('图片归档未完成，请重试', errorCode.unavailable);
 }
 async function uploadAttachment({ mime, bytes, base64 }) {
   const grant = await call('attachments/sign', { method: 'POST', body: { mime, bytes } });

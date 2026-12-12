@@ -413,10 +413,5 @@
       bind:tap="copyFailureDiagnostic"
     >复制故障诊断</t-button>
   </view>
-  <canvas
-    type="2d"
-    id="sample-photo-canvas"
-    class="photo-canvas"
-    aria-hidden="true"
-  />
+  <!-- Original photos are uploaded directly without a preprocessing canvas. -->
 </view>

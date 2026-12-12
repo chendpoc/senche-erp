@@ -850,12 +850,7 @@ Page(guardPage({
           try {
             base.images = await api.uploadImages(base.images, this.uploaded, () => {
               if (this.unloaded) throw new Error(UNLOADED_STOP);
-            }, () => new Promise((resolve, reject) => {
-              wx.createSelectorQuery().select('#sample-photo-canvas').node((result) => {
-                if (result?.node) resolve(result.node);
-                else reject(new Error('photo canvas unavailable'));
-              }).exec();
-            }), { requestId: this.data.requestId, sampleId: this.data.id, scope: this.data.workspace });
+            }, { requestId: this.data.requestId, sampleId: this.data.id, scope: this.data.workspace });
           } catch (error) {
             const { origin } = error?.diagnostic || {};
             if (origin === 'local') {
