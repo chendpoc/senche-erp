@@ -141,7 +141,7 @@ node scripts/test-release.ts
 | 02 #126 | 邀请并发和撤权回归通过 | 小程序真机邀请准入、双端角色一致性及撤权 |
 | 03 #127 | 过期凭据退出及并发 refresh/logout 的隔离测试通过，旧 `authBridge` 仍有系统请求记录 | 查明旧入口调用来源及确认下线窗口，完成真机验证 |
 | 04 #128 | 本地 Nest 与隔离 PG 可独立启动，共享 RPC 在本地验证 | 隔离环境分开停止一个运行时，验证另一个运行时业务与审计 |
-| 05 #129 | 双端资产模型与 Web 文件处理回归 | 真实 SDK 直传越权、撤权窗口、临时 URL 和双端同资产 |
+| 05 #129 | 双端资产模型与 Web 文件处理回归；目标函数的照片直传开关未启用 | 在候选发布配置中核验照片直传，再用真机验证上传、越权、撤权窗口、临时 URL 和双端同资产 |
 | 06 #130 | 双端请求生命周期、跨端入库同键确认及结果查询回归 | 隔离 CloudBase 上的客户端端到端提交、失败恢复与结果查询 |
 | 07 #131 | 本地候选构建和门禁配置 | GitHub merge 阻断、真实部署/迁移 SHA、Web/微信真机 E2E 和回滚 |
 
@@ -198,6 +198,11 @@ node scripts/test-release.ts
 
 ### 小程序 Excel 导入单独跟踪
 
-用户确认将小程序 Excel 导入拆出 #143。原候选保留在本地分支 `codex/senche-mini-excel-import`，待用微信原生文件上传验证目标 Bucket 权限、身份绑定、服务端原文件读取及真机行为。#143 保留 Web Excel 和小程序台账导出，未包含小程序导入入口、Base64 预览链路或仅用于该链路的 `120_excel_preview_actor.sql`。只读核对目标 CloudBase，该迁移尚未应用。
+小程序 Excel 导入已拆出 #143，由 [#144](https://github.com/chendpoc/senche-erp/issues/144) 跟踪。原候选保留在本地分支 `codex/senche-mini-excel-import`，待用微信原生文件上传验证目标 Bucket 权限、身份绑定、服务端原文件读取及真机行为。#143 保留 Web Excel 和小程序台账导出，未包含小程序导入入口、Base64 预览链路或仅用于该链路的 `120_excel_preview_actor.sql`。只读核对目标 CloudBase，该迁移尚未应用。
 
-Nest 原生附件独立修复保留。在 Node SDK 4.2.0 上，解构 `init` 后会抛出 `dealNodeAdapterConfig` TypeError。修复通过 `cloudbase.init(...)` 保留接收者，已有本地回归。候选保留本地。
+Nest 原生附件独立修复已随 #143 合入。在 Node SDK 4.2.0 上，解构 `init` 后会抛出 `dealNodeAdapterConfig` TypeError。修复通过 `cloudbase.init(...)` 保留接收者，已有本地回归。
+
+### 2026-12-12 · 目标环境原生文件复查
+
+- 只读检查 `combined-pony` 的 `sencheWarehouse`。当前部署已配置 `SENCHE_STORAGE_PREFIX`，`SENCHE_DIRECT_UPLOAD` 未启用。#143 合入的小程序照片流程依次申请上传路径、调用 `wx.cloud.uploadFile` 并归档。候选函数在开关关闭时会对申请和归档返回 `SETUP`。发布前需核验候选函数配置，并以测试身份在真机验证这条路径。证据见 [`server-api.ts`](../../apps/miniprogram/services/server-api.ts) 与 [`uploads.ts`](../../cloudfunctions/sencheWarehouse/actions/uploads.ts)。本次没有向线上提交照片或修改环境配置。
+- 微信云开发 PG 模式提供原生文件上传。照片归档校验 JPG 或 PNG，Excel 导入需验证独立的业务路径。用同一测试身份在真机选择普通 `.xlsx`、原生上传并传 `fileID` 给服务端，验证服务端读取原文件、预览和提交，并验证另一成员无法预览该文件。目标环境查询到一个私有 Bucket。Bucket 列表和 PG 读取计划只能佐证配置，原生上传、身份映射与跨成员拒绝仍待真机验收。参考 [CloudBase 小程序 PG 模式](https://docs.cloudbase.net/quick-start/pg-in-miniprogram) 和 [OPA 鉴权](https://docs.cloudbase.net/envconfig/authz-opa/intro)。
