@@ -24,6 +24,8 @@ const reasons = {
   WORKBOOK_INVALID: [400, '工作簿内容无效'],
   READONLY_COLUMN_TAMPERED: [400, '只读列已被修改'],
   EXCEL_SETUP: [503, 'Excel 服务尚未配置'],
+  EXPORT_STALE: [409, '数据或筛选范围已变化，请重新预览'],
+  EXPORT_LIMIT: [400, '没有可导出的样品，或文件超过现有导出限额'],
   ALREADY_EXISTS: [409, '该记录已存在'],
   INVALID_INPUT: [400, '请求字段无效'],
   TARGET: [403, '演示云函数版本或目标不一致'],

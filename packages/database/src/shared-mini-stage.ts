@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { permissionCode } from '@senche/constants';
+import { permissionCode, sampleStatusLabels } from '@senche/constants';
 import { AppError } from './actions/app-error.ts';
 import { basicExcelCommit, basicExcelPreviewResult, basicExcelReceiptPath, prepareBasicExcelPreview } from './basic-excel-import.ts';
 import { FlowError } from './flow-fields.ts';
@@ -26,6 +26,17 @@ type ImportStorage = {
 type SignPhotoUrls = (fileIds: string[]) => Promise<ReadonlyMap<string, string>>;
 const photoMaterial = z.object({ material: z.object({ productImages: z.array(z.string()).optional() }) });
 const samplePage = z.looseObject({ rows: z.array(z.unknown()) });
+const ledgerRows = z.array(z.record(z.string(), z.unknown()));
+const ledgerQuery = z.record(z.string(), z.unknown());
+const ledgerPreview = z.strictObject({ query: ledgerQuery });
+const ledgerDownload = ledgerPreview.extend({ previewToken: z.string().regex(/^[0-9a-f]{64}$/) });
+const filteredLedger = z.object({
+  total: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  revision: z.string().regex(/^[0-9a-f]{64}$/),
+  rows: ledgerRows,
+});
+const miniLedgerMaxBytes = 512 * 1024;
 const photoUrlBatchSize = 50;
 
 function photoIds(row: unknown, thumbnailOnly: boolean) {
@@ -158,6 +169,35 @@ export async function sharedMiniStage(
   }
   if (event.action === 'excel.commitImport' && !basicExcelCommit.safeParse(input).success) return failure('INVALID_ARGUMENT');
 
+  if (event.action === 'excel.ledgerPreview' ||
+      (event.action === 'excel.ledgerWorkbook' && input && typeof input === 'object' && 'query' in input)) {
+    const preview = event.action === 'excel.ledgerPreview';
+    const parsed = (preview ? ledgerPreview : ledgerDownload).safeParse(input);
+    if (!parsed.success) return failure('INVALID_ARGUMENT');
+    const reply = await send('excel.miniLedger', { query: parsed.data.query, preview });
+    if (!reply.ok) return reply;
+    const ledger = filteredLedger.safeParse(reply.body);
+    if (!ledger.success) return failure('UNAVAILABLE');
+    const { rows, total, limit, revision } = ledger.data;
+    if (preview) {
+      const summary = rows.map(row => {
+        const status = String(row.status ?? '');
+        return { code: String(row.productCode ?? ''), name: String(row.name ?? ''),
+          status: sampleStatusLabels[status as keyof typeof sampleStatusLabels] ?? status };
+      });
+      return { ok: true as const, data: { total, limit, revision, previewToken: revision, preview: summary } };
+    }
+    if (!('previewToken' in parsed.data) || parsed.data.previewToken !== revision) return failure('EXPORT_STALE');
+    if (!total || total > limit) return failure('EXPORT_LIMIT');
+    if (rows.length !== total) return failure('UNAVAILABLE');
+    const { buildLedgerWorkbook } = await import('./excel-ledger.ts');
+    const file = await buildLedgerWorkbook(rows);
+    if (file.length > miniLedgerMaxBytes) return failure('EXPORT_LIMIT');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/\D/g, '');
+    return { ok: true as const, data: { fileName: `样品台账_${stamp}.xlsx`, bytes: file.length,
+      base64: file.toString('base64'), count: total, revision } };
+  }
+
   let reply: Awaited<ReturnType<typeof send>>;
   try {
     reply = await send(event.action === 'excel.ledgerWorkbook' ? 'excel.ledger' : event.action, input, key);
@@ -167,7 +207,7 @@ export async function sharedMiniStage(
   if (!reply.ok) return reply;
   if (!reply.body || typeof reply.body !== 'object' || Array.isArray(reply.body)) return failure('UNAVAILABLE');
   if (event.action === 'excel.ledgerWorkbook') {
-    const rows = z.object({ rows: z.array(z.record(z.string(), z.unknown())) }).safeParse(reply.body);
+    const rows = z.object({ rows: ledgerRows }).safeParse(reply.body);
     if (!rows.success) return failure('UNAVAILABLE');
     const { buildLedgerWorkbook } = await import('./excel-ledger.ts');
     return { ok: true as const, data: { fileName: '样品台账.xlsx', base64: (await buildLedgerWorkbook(rows.data.rows)).toString('base64') } };

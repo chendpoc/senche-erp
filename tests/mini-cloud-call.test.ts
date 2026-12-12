@@ -391,3 +391,83 @@ test('sample photo links are only for display and an edit uploads only newly sel
   await api.saveSample({ ...result.sample, images }, 'sample-1', 'edit-1');
   assert.deepEqual(calls.at(-1)?.[1]?.body?.productImages, [stored, withoutPreview, newFile]);
 });
+
+test('real sample export page sends the same ledger filters to preview and workbook without a scratch file', async t => {
+  const actions: [string, unknown[]][] = [];
+  const writes: [string, string, string][] = [];
+  let opened = '';
+  loadServer('cloud', {
+    env: { USER_DATA_PATH: '/private' },
+    getFileSystemManager: () => ({
+      accessSync() {},
+      readdirSync: () => [],
+      writeFileSync: (path: string, data: string, encoding: string) => writes.push([path, data, encoding]),
+      statSync: () => ({ size: 1 }),
+    }),
+    openDocument: ({ filePath, success }) => { opened = filePath; success(); },
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
+        actions.push([data.action, data.args]);
+        const results = {
+          'auth.mpSession': { ...sessionData(), permissions: ['sample:export:xlsx'] },
+          'excel.ledgerOptions': {
+            categories: [{ id: 'drinkware', name: '杯壶' }], shelves: [], owners: [], blind: true,
+          },
+          'excel.ledgerPreview': {
+            total: 1, limit: 5000, preview: [{ code: 'A001', name: '试验样品', status: 'stored' }],
+            revision: 7, previewToken: 'sample-preview-token',
+          },
+          'excel.ledgerWorkbook': {
+            fileName: '样品台账_20261212101010.xlsx', count: 1, bytes: 1, base64: 'eA==', revision: 7,
+          },
+        };
+        return { result: { ok: true, data: results[data.action] || { rows: [] } } };
+      },
+    },
+  });
+  const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
+  const pagePath = require.resolve('../apps/miniprogram/pages/sample-export/index.ts');
+  delete require.cache[apiPath];
+  delete require.cache[pagePath];
+  let page;
+  Object.assign(globalThis, { Page: data => {
+    page = { ...data, data: structuredClone(data.data), setData(patch) { Object.assign(this.data, patch); } };
+  } });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'Page');
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [apiPath, pagePath, configPath, serverPath]) delete require.cache[path];
+  });
+  require(pagePath);
+  page.onLoad({ id: 'sample-1' });
+  await page.onShow();
+  assert.equal(page.data.allowed, true);
+  assert.equal(page.data.ledgerAllowed, true);
+  assert.deepEqual(page.data.categories, [{ id: '', name: '全部分类' }, { id: 'drinkware', name: '杯壶' }]);
+  assert.deepEqual(page.data.fields.map(field => field.id), ['name', 'code']);
+  assert.deepEqual(actions.find(([action]) => action === 'excel.ledgerOptions')?.[1], [{}]);
+  await page.previewRows();
+  await page.download();
+  assert.match(opened, /\/senche-sample-exports\/.+\/样品台账_20261212101010_export-.+\.xlsx$/);
+  assert.deepEqual(writes, [[opened, 'eA==', 'base64']]);
+  const [previewArgs, workbookArgs] = actions
+    .filter(([action]) => ['excel.ledgerPreview', 'excel.ledgerWorkbook'].includes(action))
+    .map(([, args]) => args);
+  assert.deepEqual(previewArgs, [{ query: {
+    scope: 'single', sampleId: 'sample-1', categoryId: '', statuses: [], ownerIds: [], shelfIds: [],
+    from: '', until: '', mode: 'text', field: 'name', search: '',
+  } }]);
+  assert.deepEqual(workbookArgs, [{ ...(previewArgs[0] as object), previewToken: 'sample-preview-token' }]);
+
+  page.scope({ currentTarget: { dataset: { value: 'filtered' } } });
+  page.category({ detail: { value: '1' } });
+  page.multiple({ currentTarget: { dataset: { key: 'statuses' } }, detail: { value: ['stored'] } });
+  page.date({ currentTarget: { dataset: { key: 'from' } }, detail: { value: '2026-12-01' } });
+  page.search({ detail: { value: '杯' } });
+  assert.equal(page.data.preview, null);
+  await page.previewRows();
+  assert.deepEqual(actions.at(-1), ['excel.ledgerPreview', [{ query: {
+    scope: 'filtered', sampleId: '', categoryId: 'drinkware', statuses: ['stored'], ownerIds: [], shelfIds: [],
+    from: '2026-12-01', until: '', mode: 'text', field: 'name', search: '杯',
+  } }]]);
+});

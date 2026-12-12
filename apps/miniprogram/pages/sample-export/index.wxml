@@ -163,8 +163,12 @@
             wx:for="{{statuses}}"
             wx:key="id"
           ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
-        <text class="label">负责人</text>
+        <text
+          wx:if="{{!blind}}"
+          class="label"
+        >负责人</text>
         <checkbox-group
+          wx:if="{{!blind}}"
           bindchange="multiple"
           data-key="ownerIds"
         ><label
@@ -221,7 +225,7 @@
         <input
           value="{{query.search}}"
           maxlength="128"
-          placeholder="{{query.mode === 'pattern' ? '例如：杯|壶' : '名称、编号、品牌或厂家'}}"
+          placeholder="{{query.mode === 'pattern' ? '例如：杯|壶' : (blind ? '名称或编号' : '名称、编号、品牌或厂家')}}"
           bindinput="search"
         />
       </view>

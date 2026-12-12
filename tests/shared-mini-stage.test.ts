@@ -145,6 +145,44 @@ test('shared mini stage rejects an identity mismatch before the business call', 
   assert.equal(calls, 0);
 });
 
+test('mini ledger previews and exports the same server-side filters and rejects a stale revision', async () => {
+  const query = { scope: 'single', sampleId: 'one-sample' };
+  const rows = [{ productCode: 'S-1', name: '保温杯', status: 'stored' }];
+  const calls: { operation: string; input: unknown; request_key: unknown }[] = [];
+  let revision = 'a'.repeat(64);
+  const request: typeof fetch = async (_, options) => {
+    const body = JSON.parse(String(options?.body));
+    calls.push(body);
+    if (body.operation === 'excel.ledgerOptions') return Response.json({ categories: [], owners: [], shelves: [], blind: false });
+    return Response.json({ rows, total: 1, limit: 500, revision });
+  };
+  const call = (action: string, input: unknown) => sharedMiniStage(
+    { action, args: [input] }, ctx, workspace, 'service-key', secret, request,
+  );
+  const choices = await call('excel.ledgerOptions', {});
+  assert.deepEqual(choices, { ok: true, data: { categories: [], owners: [], shelves: [], blind: false } });
+  const preview = await call('excel.ledgerPreview', { query });
+  assert.deepEqual(preview, { ok: true, data: { total: 1, limit: 500, revision, previewToken: revision,
+    preview: [{ code: 'S-1', name: '保温杯', status: '核收结算' }] } });
+  const download = { query, previewToken: revision };
+  const workbook = await call('excel.ledgerWorkbook', download);
+  assert.ok(workbook.ok && 'base64' in workbook.data);
+  const { base64, bytes, count, fileName } = workbook.data as { base64: string; bytes: number; count: number; fileName: string };
+  assert.equal(count, 1);
+  assert.match(fileName, /^样品台账_\d{14}\.xlsx$/);
+  assert.equal(Buffer.from(base64, 'base64').length, bytes);
+  assert.equal(Buffer.from(base64, 'base64').subarray(0, 4).toString('hex'), '504b0304');
+  revision = 'b'.repeat(64);
+  const stale = await call('excel.ledgerWorkbook', download);
+  assert.equal(!stale.ok && stale.code, 'EXPORT_STALE');
+  assert.deepEqual(calls.map(({ operation, input, request_key }) => [operation, input, request_key]), [
+    ['excel.ledgerOptions', {}, null],
+    ['excel.miniLedger', { query, preview: true }, null],
+    ['excel.miniLedger', { query, preview: false }, null],
+    ['excel.miniLedger', { query, preview: false }, null],
+  ]);
+});
+
 test('shared mini stage preserves gateway business errors and rejects bad arguments offline', async () => {
   const request: typeof fetch = async url => {
     return Response.json({ code: 'P0001', message: 'VERSION_CONFLICT' }, { status: 400 });

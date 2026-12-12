@@ -202,21 +202,9 @@ async function resolveCode(code, presentation = false) {
   const result = await server.call('qrcode/resolve?code=' + encodeURIComponent(code) + '&mode=' + (presentation ? 'presentation' : 'normal'));
   return { kind: 'sample', sampleId: result.sample.id, presentation: Boolean(presentation), resolved: result };
 }
-async function exportSamplesXlsx(query) {
-  const params = [];
-  if (query?.sampleIds?.length) params.push('sampleIds=' + encodeURIComponent(query.sampleIds.join(',')));
-  if (query?.categoryId) params.push('categoryId=' + encodeURIComponent(query.categoryId));
-  if (query?.supplierId) params.push('supplierId=' + encodeURIComponent(query.supplierId));
-  const file = await server.download('excel/ledger' + (params.length ? '?' + params.join('&') : ''), '样品台账.xlsx');
-  const fs = wx.getFileSystemManager();
-  const base64 = fs.readFileSync(file.path, 'base64');
-  const bytes = fs.statSync(file.path).size;
-  const count = (snapshot?.samples || []).filter(sample =>
-    (!query?.sampleIds?.length || query.sampleIds.includes(sample.id)) &&
-    (!query?.categoryId || sample.categoryId === query.categoryId) &&
-    (!query?.supplierId || sample.supplierId === query.supplierId)).length;
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-  return { ...file, fileName: '样品台账_' + stamp + '.xlsx', bytes, base64, count, revision: 1 };
+function exportSamplesXlsx(query, previewToken) {
+  return server.call('excel/ledger?query=' + encodeURIComponent(JSON.stringify(query)) +
+    '&previewToken=' + encodeURIComponent(previewToken));
 }
 async function uploadImages(paths, uploaded, beforeSend, context) {
   const files = [];
@@ -338,13 +326,8 @@ const api = {
     const current = await getSample(sampleId);
     return { payload: current.qrCode || current.productCode || current.code };
   },
-  previewSampleExport: async query => ({
-    total: (snapshot?.samples || []).filter(sample =>
-      (!query?.sampleIds?.length || query.sampleIds.includes(sample.id)) &&
-      (!query?.categoryId || sample.categoryId === query.categoryId) &&
-      (!query?.supplierId || sample.supplierId === query.supplierId)).length,
-    limit: 5000, previewToken: 'v1', revision: 1,
-  }),
+  sampleExportOptions: () => server.call('excel/ledger-options'),
+  previewSampleExport: query => server.call('excel/ledger-preview?query=' + encodeURIComponent(JSON.stringify(query))),
   exportSamplesXlsx,
   issueWebLogin: () => server.call('auth/web-code', { method: 'POST' }),
   getMembershipAdmin: async () => {

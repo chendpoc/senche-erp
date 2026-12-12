@@ -20,6 +20,8 @@ const reads = new Set([
   'operations.result',
   'excel.ledger',
   'excel.ledgerWorkbook',
+  'excel.ledgerOptions',
+  'excel.ledgerPreview',
   'excel.reserveImport',
   'rbac.users.list',
 ]);

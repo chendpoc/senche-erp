@@ -219,3 +219,13 @@ Nest 原生附件独立修复已随 #143 合入。在 Node SDK 4.2.0 上，解�
 - `121_native_sample_photos.sql` 将私有 Bucket 的照片暂存写入绑定到微信身份、有效 ERP 准入、工作区、提报或样品更新权限。Excel 暂存也复核 ERP 准入与导入权限。隔离 PostgreSQL 验证未绑定、换绑或解除绑定、越权样品和错误 Bucket 拒绝，验证新增 PNG、编辑加入 JPG、重复归档、已存在照片保留和授权详情临时链接。归档前仍须验证签发凭据，暂存对象不会自动成为业务资产。
 - 真机需要复核 `auth.uid()` 与原生上传身份对应、SDK 返回的文件 ID、跨端同资产、撤权后无法再次申请 URL，以及此前签发链接的有效时间。临时链接配置为五分钟，真实失效时间尚未实测。CloudBase 迁移未应用。
 - 暂存原件在重试窗口内可复用。验收结束后，管理员可用 `tcb storage objects list -b senche-demo --prefix photos/65bfcd63b4754c74/incoming/` 列出照片暂存对象，确认测试对象与重试窗口已过后，用 `tcb storage objects rm -b senche-demo <object-key>` 清理对应键。Excel 暂存对应 `excel/65bfcd63b4754c74/incoming/`，正式 `material/` 对象和回执目录不在清理范围。自动清理和目标环境的清理演练仍待完成。参考 [PG 云存储管理](https://docs.cloudbase.net/storage/pg/introduce) 和 [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)。
+
+### #130 小程序台账导出候选
+
+- 用真实页面和请求适配器配合微信 SDK 替身复现：已授权成员因快照缺少导出选项无法进入，单样品 ID 被丢弃，多样品 ID 被转成错误的逗号字符串，预览计数受列表缓存限制。候选由共享 PG 返回授权选项、筛选结果和计数，预览与工作簿使用同一服务端查询；生成时数据变化会要求重新预览。
+- 保留现有列序、工作簿上限和 Web 接口。导出条件包含单样品、分类及子分类、状态、负责人、在库货架、北京时间日期与搜索。模式匹配使用 PostgreSQL 正则，简单表达式及非法输入已回归。盲审隐藏负责人、厂家和品牌筛选并保留现有工作簿投影。26 项小程序、路由和文件回归，以及隔离 PG 筛选、撤权与迁移回归通过。目标 CloudBase 与 iPhone 验收待执行。
+
+### 现行部署的数据库目标核对
+
+- 只读复核 `combined-pony` 中 `sencheWarehouse` 和 CloudRun `senche-warehouse-preview-005`。两者都有共享 PG 网关配置，均使用工作区 `65bfcd63b4754c74`，均未配置直连备选库；CloudRun 就绪返回 PostgreSQL 正常，数据库登记的唯一工作区相符。
+- 小程序已校验正式 AppID、环境和函数名；现行云函数无法回读正式包的提交 SHA。同库配置已验证，同一提交及同一条样品的 Web 与 iPhone 对读仍待验证。验收要求和后续配置统一记在 [#124](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7647733288)。
