@@ -31,7 +31,7 @@ function repository() {
     ...process.env,
     PATH: bin + delimiter + process.env.PATH,
     REFRESH_CALLS: calls,
-    SENCHE_PUBLIC_ORIGIN: 'https://preview.example.test',
+    SENCHE_WORKSPACE_ID: '65bfcd63b4754c74',
     GIT_CONFIG_GLOBAL: devNull,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Fixture',
@@ -65,6 +65,7 @@ function repository() {
   chmodSync(pre, 0o755);
   // Hook fixtures test local manifest invalidation. The real CI verifier is tested separately.
   write('scripts/release-ci.ts', "export async function verifyProductionReleaseCi() { return 'release/1.2.3'; }\n");
+  write('scripts/production-release.ts', readFileSync(new URL('../scripts/production-release.ts', import.meta.url), 'utf8'));
   write('packages/constants/src/workspace.ts', readFileSync(new URL('../packages/constants/src/workspace.ts', import.meta.url), 'utf8'));
   write('packages/constants/src/target.ts', readFileSync(new URL('../packages/constants/src/target.ts', import.meta.url), 'utf8'));
   git('add', '.');
@@ -84,6 +85,8 @@ function repository() {
       return r.stdout.trim();
     },
     count: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0),
+    stampFunction: (sourceSha: string) => write('build/tracking-function/production-release.json',
+      JSON.stringify({ ...demo, workspaceId: env.SENCHE_WORKSPACE_ID, sourceSha, mode: 'production' }, null, 2) + '\n'),
     prepare: (sha: string, mode = 'production') =>
       run(process.execPath, ['scripts/root-release.ts', 'prepare', mode, sha]),
     verify: (mode = 'production') => run(process.execPath, ['scripts/root-release.ts', 'verify', mode]),
@@ -124,6 +127,7 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   assert.notEqual(f.verify().status, 0);
   const prepared = f.prepare(feature);
   assert.equal(prepared.status, 0, prepared.stderr);
+  f.stampFunction(feature);
   assert.equal(f.verify().status, 0);
   f.git('switch', '--detach', before);
   assert.equal(existsSync(join(f.root, 'scripts', 'root-release-hooks.ts')), false);
@@ -141,6 +145,7 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   assert.equal(f.mode(), 'unprepared');
   assert.equal(f.count(), 4);
   assert.equal(f.prepare(f.git('rev-parse', 'HEAD')).status, 0);
+  f.stampFunction(f.git('rev-parse', 'HEAD'));
   assert.equal(f.verify().status, 0);
 });
 
@@ -226,6 +231,7 @@ test('a newer prepare started during invalidation retains its verified client ma
     NODE_OPTIONS: '--require=' + JSON.stringify(preload),
   });
   assert.equal(result.status, 0, result.stderr);
+  f.stampFunction(head);
   const verified = f.verify('production');
   assert.equal(verified.status, 0, verified.stderr);
 });

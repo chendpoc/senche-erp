@@ -9,6 +9,13 @@
 - 两端源码依赖：`@senche/constants`、`@senche/types`、`@senche/utils`、`@senche/request`、`@senche/database`。Nest 不再依赖云函数入口包。
 - `authBridge`、跨服务签名断言、小程序 Access/Refresh、手机号 OpenAPI、HTTP 备用业务通道和旧预览服务已从运行路径删除。现存云端函数是否已删除属于部署清理，必须另行核对，不能以源码删除代替。
 
+### 正式云目标和发布版本
+
+- 正式 AppID、环境 ID 和函数名来自 `productionTarget`。从一个干净提交、使用同一个显式工作区依次运行 `pnpm build:function` 和 `node scripts/root-release.ts prepare production <完整 SHA>`。正式 `verify` 比较本地小程序与函数包清单，并沿用既有同提交 CI 检查。仅本地编译仍可独立验证。
+- 正式云函数使用平台上下文核对 AppID、环境和运行函数名，再进入业务路由。新小程序在建立会话前调用同一目标的 `checkRelease`，核对实际运行包里的提交与工作区，后续请求也核对同一个提交。云端清单缺失或版本不同会明确提示。旧客户端的普通业务调用继续走既有协议，现场验收须用新版体验码。
+- 真实验收先记录 CloudRun、函数部署与小程序候选提交，再用 Web 和 iPhone 对读同一个样品的标识、版本和可见字段。目标环境仍未部署本候选，云端同一 SHA 与真机对读待验证。见 [#124 配置核查](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7647733288)。
+- 维护者已在微信公众平台配置 `combined-pony` 相关合法域名。真机验收开启合法域名校验，核对照片预览与 Excel 回执实际使用的临时链接域名，并测试 `wx.cloud.uploadFile`。参考 [CloudBase 微信小程序合法域名说明](https://docs.cloudbase.net/api-reference/webv3/quick-start/wechat-miniprogram#合法域名)。
+
 ## 能力支持矩阵
 
 | 场景 | 预期 | 实际证据 | 状态 |

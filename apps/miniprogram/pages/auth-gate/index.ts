@@ -10,6 +10,8 @@ const messages: Record<string, string> = {
   INVITE_EXPIRED: '邀请码已过期，请联系管理员。',
   IDENTITY_CONFLICT: '当前微信或目标账号已绑定其他身份，请联系管理员。',
   [errorCode.accountDisabled]: '账号已停用，请联系仓库管理员核实。',
+  [errorCode.target]: '小程序与云仓库版本不一致，请更新后重试。',
+  [errorCode.setup]: '仓库发布配置未就绪，请联系管理员。',
   UNAVAILABLE: '暂时无法连接仓库，请重试。',
 };
 Page({

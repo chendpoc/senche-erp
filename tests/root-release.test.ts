@@ -12,19 +12,17 @@ const target = json('apps/miniprogram/config/target-contract.json');
 const releaseSha = 'a'.repeat(40);
 const releaseEnv = {
   ...process.env,
-  SENCHE_PUBLIC_ORIGIN: 'https://preview.example.test',
   SENCHE_WORKSPACE_ID: '65bfcd63b4754c74',
-  SENCHE_MP_TRANSPORT: 'cloud',
 };
 
 function productionManifest(overrides: Record<string, unknown> = {}) {
   return {
-    ...target,
-    apiOrigin: 'https://preview.example.test',
+    appId: target.appId,
+    envId: target.envId,
+    functionName: target.functionName,
     workspaceId: '65bfcd63b4754c74',
     mode: 'production',
     sourceSha: releaseSha,
-    transport: 'cloud',
     ...overrides,
   };
 }
@@ -75,7 +73,8 @@ test('root preparation is production-only and rejects stale or missing configura
   }
   const command = (...args: string[]) => spawnSync(process.execPath,
     ['--experimental-strip-types', 'scripts/root-release.ts', ...args], { cwd: root, encoding: 'utf8', env: releaseEnv });
-  for (const file of ['root-release.ts', 'root-release-hooks.ts', 'release-ci.ts']) write('scripts/' + file, source('scripts/' + file));
+  for (const file of ['root-release.ts', 'root-release-hooks.ts', 'release-ci.ts', 'production-release.ts'])
+    write('scripts/' + file, source('scripts/' + file));
   for (const file of ['workspace.ts', 'target.ts']) write('packages/constants/src/' + file, source('packages/constants/src/' + file));
   write('apps/miniprogram/config/target-contract.json', source('apps/miniprogram/config/target-contract.json'));
   write('project.config.json', JSON.stringify({ appid: target.appId, miniprogramRoot: 'apps/miniprogram/' }));
@@ -108,6 +107,16 @@ test('root preparation is production-only and rejects stale or missing configura
   assert.match(manifest, /"mode": "production"/);
   assert.match(manifest, /"functionName": "sencheWarehouse"/);
   assert.doesNotMatch(manifest, /sencheWarehouseDemo/);
+  const missingFunction = command('verify', 'production');
+  assert.notEqual(missingFunction.status, 0);
+  assert.match(missingFunction.stderr, /云函数发布清单/);
+  const functionManifestPath = 'build/tracking-function/production-release.json';
+  const release = JSON.parse(manifest.slice('module.exports = '.length, -2));
+  write(functionManifestPath, JSON.stringify({ ...release, workspaceId: '0123456789abcdef' }, null, 2) + '\n');
+  const wrongWorkspace = command('verify', 'production');
+  assert.notEqual(wrongWorkspace.status, 0);
+  assert.match(wrongWorkspace.stderr, /云函数发布清单/);
+  write(functionManifestPath, JSON.stringify(release, null, 2) + '\n');
   const unverified = command('verify', 'production');
   assert.notEqual(unverified.status, 0);
   assert.match(unverified.stderr, /未配置正式仓库的 GitHub origin/);
@@ -115,4 +124,5 @@ test('root preparation is production-only and rejects stale or missing configura
   git('-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '--allow-empty', '-qm', 'next');
   assert.notEqual(command('verify', 'production').status, 0);
   assert.equal(command('prepare', 'production', git('rev-parse', 'HEAD')).status, 0);
+  assert.match(command('verify', 'production').stderr, /云函数发布清单/);
 });

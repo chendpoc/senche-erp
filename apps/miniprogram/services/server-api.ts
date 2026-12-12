@@ -1,4 +1,4 @@
-const config = require('../config/cloudbase');
+const cloudbase = require('./cloudbase');
 const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
 const { warehouseAction } = require('../miniprogram_npm/@senche/constants/actions');
 
@@ -132,17 +132,11 @@ function actionRequest(path, options) {
   throw failure('该业务接口尚未接入云函数通道', errorCode.actionUnknown, 400);
 }
 async function callAction(action, args = [], options = {}) {
-  const name = config.functionName;
-  if (!name) throw failure('仓库云函数尚未配置，请重新准备发布配置', errorCode.setup);
-  options.beforeSend?.();
-  const data = { action, args };
-  if (config.sourceSha) data.sourceSha = config.sourceSha;
-  let response;
-  try {
-    response = await wx.cloud.callFunction({ name, config: { env: config.envId }, data });
-  } catch (error) {
-    throw failure('无法连接云仓库，请检查网络后重试', errorCode.unavailable);
-  }
+  const generation = sessionGeneration;
+  const response = await cloudbase.callFunction(action, args, () => {
+    if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
+    options.beforeSend?.();
+  });
   const result = response?.result;
   if (!result || typeof result !== 'object') throw failure('云仓库返回异常', errorCode.unavailable);
   if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status);
