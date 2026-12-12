@@ -129,7 +129,8 @@ node scripts/test-release.ts
 ### #142 · 已确认重复执行，命令计划回归通过
 
 - Business 负责业务及 Nest 测试，Quality 负责类型、构建和工具检查。Nest 测试自带编译。两者不重复执行同一套件。分支完整 checkout，缺失或不可达基线时按全量文件计划。
-- `node --test tests/affected-ci.test.ts tests/repository-ci.test.ts` 覆盖文档、单端、共享包、测试、根依赖、无效 SHA 与首次推送的计划。GitHub Actions 实际运行仍待候选提交。
+- `node --test tests/affected-ci.test.ts tests/repository-ci.test.ts` 覆盖文档、单端、共享包、测试、根依赖、无效 SHA 与首次推送的计划。
+- PR #143 首次 GitHub Business 检查发现目标契约测试依赖被 Git 忽略的 `apps/miniprogram/config.json`，干净的 CI 检出没有这个文件。测试改用受版本控制的生成契约、根项目配置和 CloudBase 配置。PostgreSQL 集成用例由 Release 全量门禁运行。
 
 ## 八阶段后续验收
 
