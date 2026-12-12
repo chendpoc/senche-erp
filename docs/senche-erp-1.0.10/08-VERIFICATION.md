@@ -128,10 +128,13 @@ node scripts/test-release.ts
 - Web 以摘要作为键，认证路径直发。小程序的认证和含密码的用户创建不进入重试缓存。只保留未知结果的隐式请求键，最多 100 条、30 分钟，明确失败、成功和主动取消不保留。退出或切换会话清理及隔离挂起请求。
 - `node --test tests/client-request.test.ts tests/web-request.test.ts` 覆盖连点合并、未知结果同键、明确失败新键、取消及会话变更。仍需浏览器和真机端到端验收。
 
-### #141 · 已确认发布配置缺口，仓库门禁实测待完成
+### #141 · 发布门禁已验证失败拦截，正式候选检查待通过
 
 - release PR、分支推送及版本 tag 均触发 Release gate。PG runner 初始化测试库和角色，并执行镜像构建、全量回归和迁移检查。
-- 全量回归发现旧快照夹具仍用自定义 schema，现改为在可丢弃库内运行真实迁移。修复构建前 TypeScript 入口与仓库质量检查发现的存量问题。提交整改 PR 前复查 GitHub，`release/1.0.10` 分支尚未创建，该分支名的有效规则接口返回空列表，仓库仅列出启用的 `main-protect`。`CONTRIBUTING.md` 记录了所需的 release ruleset。发布分支的实际失败阻断和发布 SHA 验收仍待独立验证。
+- 全量回归发现旧快照夹具仍用自定义 schema，现改为在可丢弃库内运行真实迁移。修复构建前 TypeScript 入口与仓库质量检查发现的存量问题。
+- GitHub 已启用只匹配 `release/**` 的规则集，合并需通过 `release-gate`。临时发布分支的探针 PR 因两个 Dockerfile 不一致被拦截。[规则集](https://github.com/chendpoc/senche-erp/rules/29354471) · [失败拦截证据](https://github.com/chendpoc/senche-erp/pull/150#issuecomment-7648354754)
+- `29e2ea5` 在正式发布分支的 Docker 构建通过。全量回归先运行 Nest HTTP 测试，随后才构建 Web，导致干净 runner 的 `/mini/` 在两种 PostgreSQL 接入方式下均返回 404。现将发布构建提前到 Nest 测试之前，等待 GitHub 验证通过路径和正式发布提交。[首次发布检查](https://github.com/chendpoc/senche-erp/actions/runs/48952742161)
+- CloudRun `026` 从同一 `29e2ea5` 的完整仓库构建，实例就绪，流量为 0%。数据库迁移、同提交云函数和 Web／iPhone 业务验收仍待完成。[CloudRun 构建证据](https://github.com/chendpoc/senche-erp/issues/131#issuecomment-7648273839)
 
 ### #142 · 已确认重复执行，命令计划回归通过
 
