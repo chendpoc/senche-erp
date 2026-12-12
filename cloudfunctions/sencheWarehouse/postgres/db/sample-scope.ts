@@ -1,13 +1,11 @@
-// The dedicated demo requires the warehouse owner's individual approval in addition
-// to a role grant. Production workspaces retain the normal role/data-scope policy.
+// Workspace isolation never changes a member's explicit export approval.
 export const approvedDemoWorkspaceId = '65bfcd63b4754c74';
 export const effective = `FROM sys_user u JOIN sys_user_role ur ON ur.user_id=u.id AND ur.deleted_at IS NULL
  JOIN sys_role r ON r.id=ur.role_id AND r.deleted_at IS NULL
  JOIN sys_role_menu rm ON rm.role_id=r.id AND rm.deleted_at IS NULL
  JOIN sys_menu m ON m.id=rm.menu_id AND m.deleted_at IS NULL
  WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL AND m.client_scope IN ('both',$2)
- AND (m.id <> 'sample:export:xlsx' OR u.service_fields #> '{attributes,sampleExport}' = 'true'::jsonb
- OR NOT EXISTS (SELECT 1 FROM gateway_workspace gw WHERE gw.singleton AND gw.workspace_id IN ('${approvedDemoWorkspaceId}', 'c6cdd4ea81daaa32', '3dcb4208a93909f4', 'a5aa78e211f95189')))`;
+ AND (m.id <> 'sample:export:xlsx' OR u.service_fields #> '{attributes,sampleExport}' = 'true'::jsonb)`;
 
 // Only a role that grants the current operation contributes its data scope.
 const sampleSql = `WITH RECURSIVE grants AS (SELECT r.id,r.data_scope,u.dept_id ${effective} AND m.id=$3),
