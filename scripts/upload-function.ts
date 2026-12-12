@@ -96,8 +96,10 @@ function run() {
     const route = JSON.parse(execFileSync(npm, [...cli, 'fn', 'get-route', functionName, '-e', envId, '--json'], {
       cwd: temporary, encoding: 'utf8',
     }));
-    const rules = route.data?.Traffic?.Rules;
-    if (!Array.isArray(rules) || rules.length !== 1 || rules[0].Weight !== 100 || !/^[1-9]\d*$/.test(rules[0].Version)) {
+    const traffic = route.data?.Traffic;
+    const rules = traffic?.Rules;
+    if (traffic?.Type !== 'FLOW' || !Array.isArray(rules) || rules.length !== 1 ||
+        rules[0].Weight !== 100 || !/^[1-9]\d*$/.test(rules[0].Version)) {
       throw new Error('先将线上流量固定在已经发布的版本，再上传 $LATEST。');
     }
     verifyProduction(root);
