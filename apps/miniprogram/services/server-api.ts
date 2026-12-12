@@ -108,6 +108,9 @@ function actionRequest(path, options) {
   if (parts[0] === 'operations' && parts.length === 2 && method === 'GET')
     return result('operations.result', { key: decodeURIComponent(parts[1]) });
   if (pathname === 'excel/ledger' && method === 'GET') return result('excel.ledgerWorkbook');
+  if (pathname === 'excel/reserve' && method === 'POST') return { action: 'excel.reserveImport', args: [{}] };
+  if (pathname === 'excel/preview' && method === 'POST') return result('excel.previewImport', body);
+  if (pathname === 'excel/commit' && method === 'POST') return result('excel.commitImport', body);
   if (pathname === 'rbac/users' && method === 'GET') return result('rbac.users.list');
   if (pathname === 'rbac/users' && method === 'POST') return result('rbac.users.create');
   if (parts[0] === 'rbac' && parts[1] === 'users' && parts.length === 3 && method === 'PATCH')
@@ -221,6 +224,27 @@ async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend })
   photoPending.set(key, task);
   return task;
 }
+async function uploadImportWorkbook(filePath, memberId) {
+  const generation = sessionGeneration;
+  const verifySession = () => {
+    if (generation !== sessionGeneration || session?.user.id !== memberId)
+      throw failure('会话已变更，请重新进入', errorCode.sessionRevoked, 401);
+  };
+  verifySession();
+  const grant = await call('excel/reserve', { method: 'POST' });
+  verifySession();
+  if (!grant?.cloudPath || !grant.ticket) throw failure('无法申请工作簿上传路径', errorCode.unavailable);
+  let uploaded;
+  try {
+    uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath });
+  } catch {
+    verifySession();
+    throw failure('工作簿上传失败，请重试', errorCode.unavailable);
+  }
+  verifySession();
+  if (!uploaded?.fileID) throw failure('工作簿上传未完成，请重试', errorCode.unavailable);
+  return { fileId: uploaded.fileID, ticket: grant.ticket };
+}
 async function logout() {
   try { await callAction(warehouseAction.authLogout, []); }
   finally { openGate(errorCode.sessionRevoked); }
@@ -237,7 +261,7 @@ async function download(path, fileName) {
 
 module.exports = {
   call, startSession, redeemInvite, download, logout,
-  callAction, uploadPhoto,
+  callAction, uploadPhoto, uploadImportWorkbook,
   hasPerm: (code, snapshot) => (snapshot?.permissions ?? session?.permissions ?? []).includes(code),
   authReason: () => gateReason,
   sessionReady: () => Boolean(session),

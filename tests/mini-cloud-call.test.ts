@@ -79,6 +79,9 @@ test('cloud call maps every mini program REST route to its stage action', async 
     ['qrcode/resolve?code=SENCHE%3ASQ1%3Aabc%26def&mode=presentation', undefined, 'qrcode.resolve', [{ code: 'SENCHE:SQ1:abc&def', mode: 'presentation' }]],
     ['audit?objectId=sample&pageSize=100', undefined, 'audit.list', [{ objectId: 'sample', pageSize: 100 }]],
     ['operations/create%3A1', undefined, 'operations.result', [{ key: 'create:1' }]],
+    ['excel/reserve', { method: 'POST' }, 'excel.reserveImport', [{}]],
+    ['excel/preview', { method: 'POST', body: { fileId: 'cloud://storage/file.xlsx', ticket: 'ticket' } }, 'excel.previewImport', [{ fileId: 'cloud://storage/file.xlsx', ticket: 'ticket' }, 'test-key']],
+    ['excel/commit', { method: 'POST', body: { jobId: 'job', commitMode: 'atomic' } }, 'excel.commitImport', [{ jobId: 'job', commitMode: 'atomic' }, 'test-key']],
     ['auth/web-code', { method: 'POST' }, 'issueWebLogin', []],
     ['rbac/users?pageSize=200', undefined, 'rbac.users.list', [{ pageSize: 200 }]],
     ['rbac/users', { method: 'POST', body: { name: '买手', dept_id: 'root', status: 'active', role_ids: ['external_buyer'] } }, 'rbac.users.create', [{ name: '买手', dept_id: 'root', status: 'active', role_ids: ['external_buyer'] }, 'test-key']],
@@ -295,3 +298,46 @@ for (const action of ['auth.inviteRedeem', 'auth.mpSession']) {
     assert.equal(server.currentUser().id, 'new-member');
   });
 }
+
+test('Excel sends the original file to native storage and rejects an upload returned to a different member', async t => {
+  const attempts: { cloudPath: string; filePath: string }[] = [];
+  let memberId = 'admin';
+  let finishUpload!: () => void;
+  let signalUpload!: () => void;
+  const uploading = new Promise<void>(resolve => { signalUpload = resolve; });
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string } }) => {
+        if (data.action === 'excel.reserveImport') {
+          return { result: { ok: true, data: {
+            cloudPath: 'incoming/workbook.xlsx', fileId: 'cloud://reserved/workbook.xlsx', ticket: 'owner-ticket',
+          } } };
+        }
+        return { result: { ok: true, data: { ...sessionData(), user: { id: memberId } } } };
+      },
+      uploadFile: async (options: { cloudPath: string; filePath: string }) => {
+        attempts.push(options);
+        if (attempts.length === 2) await new Promise<void>(resolve => {
+          finishUpload = resolve;
+          signalUpload();
+        });
+        return { fileID: 'cloud://returned/workbook.xlsx' };
+      },
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  assert.deepEqual(await server.uploadImportWorkbook('/tmp/workbook.xlsx', memberId), {
+    fileId: 'cloud://returned/workbook.xlsx', ticket: 'owner-ticket',
+  });
+  assert.deepEqual(attempts, [{ cloudPath: 'incoming/workbook.xlsx', filePath: '/tmp/workbook.xlsx' }]);
+  const pending = server.uploadImportWorkbook('/tmp/other.xlsx', memberId);
+  await uploading;
+  memberId = 'next-member';
+  await server.redeemInvite('new-invite');
+  finishUpload();
+  await assert.rejects(pending, { code: 'SESSION_REVOKED', status: 401 });
+});

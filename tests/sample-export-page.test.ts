@@ -148,3 +148,62 @@ test('RBAC template download binds the selected sample and discards a link retur
   assert.equal(ui.data.templateLink,'');
   assert.equal(ui.data.allowed,false);
 });
+
+test('an import-only member retries the same native file and keeps the submission key', async t => {
+  const { ui, snapshot } = page(t);
+  snapshot.permissions = ['sample:import:xlsx'];
+  delete snapshot.user.active;
+  t.mock.method(api, 'currentUser', () => ({ id: 'member-1' }));
+  const source = { fileId: 'cloud://storage/workbook.xlsx', ticket: 'upload-ticket' };
+  const upload = t.mock.method(api, 'uploadImportWorkbook', async () => source);
+  let losePreview = true;
+  let loseCommit = true;
+  const call = t.mock.method(api, 'call', async (path) => {
+    if (path === 'excel/preview') {
+      if (losePreview) {
+        losePreview = false;
+        throw Object.assign(new Error('网络中断'), { status: 503 });
+      }
+      return { jobId: 'job-1', total: 1, passed: 1, failed: 0, rows: [] };
+    }
+    if (loseCommit) {
+      loseCommit = false;
+      throw Object.assign(new Error('网络中断'), { status: 503 });
+    }
+    return { jobId: 'job-1', status: 'committed', committed: 1, failed: 0 };
+  });
+  global.wx.chooseMessageFile = ({ success }) => success({
+    tempFiles: [{ path: '/tmp/import.xlsx', name: 'import.xlsx' }],
+  });
+  await ui.onShow();
+  assert.equal(ui.data.ledgerAllowed, false);
+  assert.equal(ui.data.importAllowed, true);
+  ui.chooseImportFile();
+  await ui.previewImport();
+  await ui.previewImport();
+  assert.deepEqual(upload.mock.calls.map(({ arguments: args }) => args), [['/tmp/import.xlsx', 'member-1']]);
+  const [firstPreview, retryPreview] = call.mock.calls;
+  assert.deepEqual(firstPreview.arguments, retryPreview.arguments);
+  assert.deepEqual(retryPreview.arguments[1].body, source);
+  await ui.commitImport();
+  assert.equal(ui.data.importCommitPending, true);
+  await ui.commitImport();
+  assert.equal(ui.data.importResult.committed, 1);
+  const [, , firstCommit, retryCommit] = call.mock.calls;
+  assert.deepEqual(firstCommit.arguments, retryCommit.arguments);
+  assert.deepEqual(retryCommit.arguments[1].body, { jobId: 'job-1', commitMode: 'atomic' });
+});
+
+test('export accepts the native principal shape, while an explicitly inactive user cannot import or export', async t => {
+  const { ui, snapshot } = page(t);
+  delete snapshot.user.active;
+  snapshot.permissions = ['sample:export:xlsx', 'sample:import:xlsx'];
+  t.mock.method(api, 'flowRequest', async () => ({ rows: [], hasMore: false }));
+  await ui.onShow();
+  assert.equal(ui.data.ledgerAllowed, true);
+  assert.equal(ui.data.importAllowed, true);
+  snapshot.user.active = false;
+  await ui.onShow();
+  assert.equal(ui.data.allowed, false);
+  assert.equal(ui.data.importAllowed, false);
+});

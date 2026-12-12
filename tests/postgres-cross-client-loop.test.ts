@@ -73,9 +73,38 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     await pool.query(await sharedMigration('115_material_gateway.sql'));
     await pool.query(await sharedMigration('115_workspace_authority.sql'));
     await pool.query(await sharedMigration('116_native_invitations.sql'));
+    await pool.query(`
+      CREATE SCHEMA auth;
+      CREATE FUNCTION auth.uid() RETURNS text LANGUAGE sql AS $$ SELECT current_setting('request.jwt.claim.sub', true) $$;
+      CREATE SCHEMA storage;
+      CREATE TABLE storage.objects (bucket_id text, name text, owner_id text);
+      ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+      GRANT USAGE ON SCHEMA auth, storage TO authenticated;
+      GRANT SELECT, INSERT ON storage.objects TO authenticated;
+    `);
+    await pool.query(await sharedMigration('120_native_excel_import.sql'));
 
     const admin = 'trusted-cross-client-admin';
     const buyer = 'trusted-cross-client-buyer';
+    const incoming = (owner: string) => `excel/${workspace}/incoming/${owner}/1770000000000-${randomUUID()}.xlsx`;
+    const tryUpload = async (bucket: string, path: string, owner: string) => {
+      const connection = await pool.connect();
+      try {
+        await connection.query('BEGIN');
+        await connection.query('SET LOCAL ROLE authenticated');
+        await connection.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [admin]);
+        await connection.query('INSERT INTO storage.objects VALUES ($1, $2, $3)', [bucket, path, owner]);
+        const { rows } = await connection.query('SELECT * FROM storage.objects');
+        assert.equal(rows.length, 0);
+      } finally {
+        await connection.query('ROLLBACK');
+        connection.release();
+      }
+    };
+    await tryUpload('senche-demo', incoming(admin), admin);
+    await assert.rejects(tryUpload('senche-demo', incoming(buyer), admin), { code: '42501' });
+    await assert.rejects(tryUpload('senche-demo', incoming(admin), buyer), { code: '42501' });
+    await assert.rejects(tryUpload('other-bucket', incoming(admin), admin), { code: '42501' });
     const { phoneHmac, phoneMasked } = phoneNumberFields('13800000001', config.phoneSecret);
     await provisionGatewayAdmin(pool, { identityDigest: hash(admin), phoneHmac, maskedPhone: phoneMasked }, workspace);
     const adminInvite = await transaction(pool, async tx => {
@@ -85,6 +114,13 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     });
     const adminNative = await sharedNativeAuth('auth.inviteRedeem', [adminInvite.code], { client: 'miniprogram', appId: APP_ID, openId: admin }, workspace, config.apiKey, request);
     assert.ok(adminNative.ok, adminNative.code);
+    const wrongExcelActor = await sharedRpc('senche_native_material_v1', {
+      workspace, app_id: APP_ID, identity_hash: nativeIdentityDigest(APP_ID, admin),
+      operation: 'excel.templateContext', input: { sampleIds: [], expectedActor: 'buyer-user' },
+      request_key: null, fingerprint: null,
+    }, config.apiKey, request);
+    assert.equal(wrongExcelActor.ok, false);
+    assert.equal(!wrongExcelActor.ok && wrongExcelActor.code, 'SESSION_REVOKED');
     const webCode = await sharedNativeAuth('issueWebLogin', [], { client: 'miniprogram', appId: APP_ID, openId: admin }, workspace, config.apiKey, request);
     assert.ok(webCode.ok, webCode.code);
     const webLogin = await sharedWebSession('webLogin', { client: 'web', accessToken: webCode.data!.token }, workspace, config.apiKey, request);
