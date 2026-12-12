@@ -1,13 +1,14 @@
 // Public identifiers only. Never put API keys or other credentials here.
+const target = require('./target-contract.json');
 const demo = {
-  appId: 'wx0d1335302a36aa18',
-  envId: 'combined-pony-d8g6eu28363d20b29',
+  appId: target.appId,
+  envId: target.envId,
   functionName: 'sencheWarehouseDemo',
   collection: 'senche_demo_warehouse',
   document: 'demo-20261123',
   imageDirectory: 'senche-demo/20261123/',
 };
-const productionEnvId = 'combined-pony-d8g6eu28363d20b29';
+const productionEnvId = target.envId;
 let release;
 try {
   release = require('./generated/cloud-release.js');
@@ -24,7 +25,7 @@ const validTransport = release?.transport === undefined || release.transport ===
 const validDemo = validTransport && pinned && release.mode === 'demo' && validServer && validWorkspace &&
   Object.keys(demo).every((key) => release[key] === demo[key]);
 const validProduction = validTransport && pinned && release.mode === 'production' && validServer && validWorkspace &&
-  release.appId === demo.appId && release.envId === productionEnvId && release.functionName === 'sencheWarehouse';
+  release.appId === target.appId && release.envId === productionEnvId && release.functionName === target.functionName;
 
 module.exports = validDemo ? { ...demo, apiOrigin: release.apiOrigin, workspaceId: release.workspaceId, mode: 'demo', sourceSha: release.sourceSha, transport } :
   validProduction ? { appId: demo.appId, envId: productionEnvId, functionName: release.functionName,

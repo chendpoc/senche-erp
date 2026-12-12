@@ -1,11 +1,11 @@
-import { workspaceIdFrom } from '@senche/constants';
+import { productionTarget, workspaceIdFrom } from '@senche/constants';
 import { runtimeEnvironment } from '../config/env.ts';
 import { createHash } from 'node:crypto';
 
 export { workspaceIdFrom };
 
-export const APP_ID = 'wx0d1335302a36aa18';
-const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
+export const APP_ID = productionTarget.appId;
+const DEFAULT_FUNCTION_NAME = productionTarget.functionName;
 const DEFAULT_COLLECTION = 'senche_warehouse';
 const DEFAULT_DOCUMENT = 'main';
 export const DEFAULT_IMAGE_DIRECTORY = 'senche-warehouse/';

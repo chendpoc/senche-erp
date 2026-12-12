@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { productionTarget } from '../../packages/constants/src/target.ts';
 
-const target = 'combined-pony-d8g6eu28363d20b29';
+const target = productionTarget.envId;
 const endpoint = 'https://' + target + '.api.tcloudbasegateway.com/v1/rdb/rest/rpc/';
 type ProbeOperation = 'read' | 'rollback' | 'commit' | 'clean';
 type RpcBody = {

@@ -1,4 +1,4 @@
-import { environmentKey, workspaceIdFrom } from '@senche/constants';
+import { environmentKey, productionTarget, workspaceIdFrom } from '@senche/constants';
 import { createBridgeHandler } from './bridge-http.ts';
 import { exchangeBridgeAssertion } from './postgres/bridge.ts';
 import { adminHttp } from './assets/http.js';
@@ -13,8 +13,8 @@ import { targetEnvironment } from './postgres/shared-rpc.ts';
 
 const workspace = workspaceIdFrom(process.env);
 const key = process.env[environmentKey.cloudbaseApiKey];
-const base = process.env[environmentKey.adminUrl] ?? 'https://admin-next.senche.space/mini';
-if (!['https://admin-next.senche.space/mini', 'https://senche.space/mini'].includes(base))
+const base = process.env[environmentKey.adminUrl] ?? productionTarget.previewAdminUrl;
+if (![productionTarget.previewAdminUrl, productionTarget.adminUrl].includes(base))
   throw new Error('Unexpected warehouse admin URL');
 const handler = createAdminHandler({
   adminHttp, base,
@@ -31,7 +31,7 @@ const handler = createAdminHandler({
   },
 });
 const bridge = createBridgeHandler(assertion => exchangeBridgeAssertion(assertion, {
-  appid:'wx0d1335302a36aa18', workspace, apiKey:key, signingKey:process.env[environmentKey.bridgeSigningKey],
+  appid: productionTarget.appId, workspace, apiKey:key, signingKey:process.env[environmentKey.bridgeSigningKey],
   phoneSecret:process.env[environmentKey.phoneBindingSecret],
 }));
 const authConfigured = [process.env[environmentKey.bridgeSigningKey], process.env[environmentKey.phoneBindingSecret]]

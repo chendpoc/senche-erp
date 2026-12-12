@@ -1,4 +1,4 @@
-import { environmentKey, workspaceIdFrom } from '@senche/constants';
+import { environmentKey, productionTarget, workspaceIdFrom } from '@senche/constants';
 import { z } from 'zod';
 import { targetEnvironment } from '@senche/warehouse/postgres/shared-rpc';
 
@@ -45,7 +45,7 @@ export function parseEnvironment(env: NodeJS.ProcessEnv = process.env) {
     gateway &&
     (env.CLOUDBASE_ENV_ID !== targetEnvironment ||
       !env[environmentKey.cloudbaseApiKey] ||
-      config[environmentKey.wechatAppId] !== 'wx0d1335302a36aa18')
+      config[environmentKey.wechatAppId] !== productionTarget.appId)
   ) {
     throw new Error(
       'Production requires the bound combined-pony gateway, warehouse and WeChat app',

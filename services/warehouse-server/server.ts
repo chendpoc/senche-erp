@@ -1,8 +1,10 @@
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { targetEnvironment } from '../../cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts';
+import { productionTarget } from '../../packages/constants/src/target.ts';
 
-const rpcBase = 'https://combined-pony-d8g6eu28363d20b29.api.tcloudbasegateway.com/v1/rdb/rest/rpc/';
+const rpcBase = 'https://' + targetEnvironment + '.api.tcloudbasegateway.com/v1/rdb/rest/rpc/';
 
 export async function databaseReady(key: string | undefined, request = fetch, service: 'business' | 'probe' = 'business') {
   if (!key) return false;
@@ -43,7 +45,7 @@ export function warehouseServer(ready: () => Promise<boolean>, admin: (request: 
         if (typeof value === 'string') headers.set(name, value);
       }
       const hasBody = incoming.method !== 'GET' && incoming.method !== 'HEAD';
-      const request = new Request('https://senche.space' + path, {
+      const request = new Request(new URL(productionTarget.adminUrl).origin + path, {
         method: incoming.method, headers,
         ...(hasBody ? { body: Readable.toWeb(incoming), duplex: 'half' } : {}),
       } as RequestInit);

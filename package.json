@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build:mini-packages": "node scripts/sync-mini-packages.ts",
+    "sync:target": "node scripts/sync-target-contract.ts",
     "db:bootstrap": "node scripts/postgres-bootstrap.ts",
     "db:migrate": "node cloudfunctions/sencheWarehouse/postgres/migrate.ts",
     "test:postgres": "node scripts/test-postgres.ts",

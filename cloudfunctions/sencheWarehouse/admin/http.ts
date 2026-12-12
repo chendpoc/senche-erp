@@ -1,6 +1,6 @@
-import { warehouseAction } from '@senche/constants';
+import { productionTarget, warehouseAction } from '@senche/constants';
 
-export const adminUrl = 'https://senche.space/mini';
+export const adminUrl = productionTarget.adminUrl;
 type Event = {
   httpMethod?: string;
   path?: string;

@@ -1,5 +1,6 @@
+import { productionTarget } from '@senche/constants';
 import { z } from 'zod';
-export const targetEnvironment = 'combined-pony-d8g6eu28363d20b29';
+export const targetEnvironment = productionTarget.envId;
 const reasons = {
   NOT_FOUND:[404,'记录不可见或不存在'],
   QR_NOT_FOUND:[404,'二维码不存在或已失效'],

@@ -57,6 +57,7 @@ function repository() {
   write('.gitignore', '/bin/\n/refresh-log\n/apps/miniprogram/config/generated/\n/build/\n');
   const client = 'apps/miniprogram/config/generated/cloud-release.js';
   write('apps/miniprogram/config/cloudbase.js', readFileSync(new URL('../apps/miniprogram/config/cloudbase.js', import.meta.url), 'utf8'));
+  write('apps/miniprogram/config/target-contract.json', readFileSync(new URL('../apps/miniprogram/config/target-contract.json', import.meta.url), 'utf8'));
   const demo = JSON.parse(readFileSync(new URL('../config/demo-target.json', import.meta.url), 'utf8'));
   write('config/demo-target.json', JSON.stringify(demo));
   write('project.config.json', JSON.stringify({ appid: demo.appId, miniprogramRoot: 'apps/miniprogram/' }));
@@ -65,6 +66,7 @@ function repository() {
   // Hook fixtures test local manifest invalidation. The real CI verifier is tested separately.
   write('scripts/release-ci.ts', "export async function verifyProductionReleaseCi() { return 'release/1.2.3'; }\n");
   write('packages/constants/src/workspace.ts', readFileSync(new URL('../packages/constants/src/workspace.ts', import.meta.url), 'utf8'));
+  write('packages/constants/src/target.ts', readFileSync(new URL('../packages/constants/src/target.ts', import.meta.url), 'utf8'));
   git('add', '.');
   git('commit', '-qm', 'before tracked release hooks');
   return {

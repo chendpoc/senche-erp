@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { disabledClient, invalidate, withClientLock } from './root-release-hooks.ts';
 import { workspaceIdFrom } from '../packages/constants/src/workspace.ts';
+import { productionTarget } from '../packages/constants/src/target.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const build = join(root, 'build');
@@ -17,8 +18,8 @@ const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encodi
 const completeSha = /^[a-f0-9]{40}$/;
 const demo = JSON.parse(readFileSync(join(root, 'config', 'demo-target.json'), 'utf8'));
 const approvedTarget = {
-  appId: 'wx0d1335302a36aa18',
-  envId: 'combined-pony-d8g6eu28363d20b29',
+  appId: productionTarget.appId,
+  envId: productionTarget.envId,
   functionName: 'sencheWarehouseDemo',
   collection: 'senche_demo_warehouse',
   document: 'demo-20261123',
@@ -37,6 +38,9 @@ function checkTree() {
 
 function manifest(mode: 'demo' | 'production', sourceSha: string) {
   const project = JSON.parse(readFileSync(join(root, 'project.config.json'), 'utf8'));
+  const targetCopy = JSON.parse(readFileSync(join(root, 'apps/miniprogram/config/target-contract.json'), 'utf8'));
+  if (JSON.stringify(targetCopy) !== JSON.stringify(productionTarget))
+    throw new Error('小程序目标契约副本已过期，请运行 pnpm sync:target。');
   if (project.miniprogramRoot !== 'apps/miniprogram/' || project.appid !== approvedTarget.appId ||
     Object.keys(demo).length !== Object.keys(approvedTarget).length ||
     Object.entries(approvedTarget).some(([key, value]) => demo[key] !== value)) {
@@ -52,7 +56,7 @@ function manifest(mode: 'demo' | 'production', sourceSha: string) {
   const transport = requested;
   const workspaceId = workspaceIdFrom(process.env);
   return mode === 'demo' ? { ...approvedTarget, apiOrigin, workspaceId, sourceSha, transport } : {
-    appId: approvedTarget.appId, envId: approvedTarget.envId, functionName: 'sencheWarehouse',
+    appId: productionTarget.appId, envId: productionTarget.envId, functionName: productionTarget.functionName,
     apiOrigin, workspaceId, sourceSha, transport,
   };
 }

@@ -11,6 +11,7 @@
     "./permissions": "./src/permissions.ts",
     "./sample-status": "./src/sample-status.ts",
     "./workflow": "./src/workflow.ts",
-    "./workspace": "./src/workspace.ts"
+    "./workspace": "./src/workspace.ts",
+    "./target": "./src/target.ts"
   }
 }

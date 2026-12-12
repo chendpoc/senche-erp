@@ -8,6 +8,7 @@ import { runInNewContext } from 'node:vm';
 
 const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const demo = JSON.parse(source('config/demo-target.json'));
+const json = (file: string) => JSON.parse(source(file));
 const releaseSha = 'a'.repeat(40);
 const releaseEnv = { ...process.env, SENCHE_PUBLIC_ORIGIN: 'https://preview.example.test', SENCHE_WORKSPACE_ID: '65bfcd63b4754c74' };
 
@@ -16,7 +17,8 @@ test('root runtime keeps an invalid manifest or a cross-mode build off the cloud
     const configModule = { exports: {} };
     runInNewContext(source('apps/miniprogram/config/cloudbase.js'), {
       module: configModule,
-      require() {
+      require(path: string) {
+        if (path === './target-contract.json') return json('apps/miniprogram/config/target-contract.json');
         if (!release) throw new Error('Missing generated module');
         return release;
       },
@@ -66,7 +68,9 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   write('scripts/root-release-hooks.ts', source('scripts/root-release-hooks.ts'));
   write('scripts/release-ci.ts', source('scripts/release-ci.ts'));
   write('packages/constants/src/workspace.ts', source('packages/constants/src/workspace.ts'));
+  write('packages/constants/src/target.ts', source('packages/constants/src/target.ts'));
   write('config/demo-target.json', JSON.stringify(demo));
+  write('apps/miniprogram/config/target-contract.json', source('apps/miniprogram/config/target-contract.json'));
   write('project.config.json', JSON.stringify({ appid: demo.appId, miniprogramRoot: 'apps/miniprogram/' }));
   write('.gitignore', 'build/\n/apps/miniprogram/config/generated/\n');
   write('scripts/build-tracking.ts', `
