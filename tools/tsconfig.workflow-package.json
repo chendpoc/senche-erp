@@ -7,5 +7,5 @@
     "rootDir": "..",
     "outDir": "../build/tracking-function"
   },
-  "include": ["../cloudfunctions/sencheWarehouse/workflow/**/*.ts", "../cloudfunctions/sencheWarehouse/storage/**/*.ts", "../cloudfunctions/sencheWarehouse/onsite-*.ts", "../cloudfunctions/sencheWarehouse/actions/**/*.ts", "../cloudfunctions/sencheWarehouse/warehouse/**/*.ts"]
+  "include": ["../cloudfunctions/sencheWarehouse/workflow/**/*.ts", "../cloudfunctions/sencheWarehouse/storage/**/*.ts", "../cloudfunctions/sencheWarehouse/onsite-*.ts", "../cloudfunctions/sencheWarehouse/actions/**/*.ts", "../packages/database/src/warehouse/**/*.ts"]
 }

@@ -10,8 +10,8 @@ const json = (file: string) => JSON.parse(source(file));
 test('mini program target is generated from the public target contract', () => {
   assert.deepEqual(json('apps/miniprogram/config/target-contract.json'), productionTarget);
   assert.equal(json('project.config.json').appid, productionTarget.appId);
-  assert.equal(json('apps/miniprogram/config.json').appID, productionTarget.appId);
   assert.equal(json('cloudbaserc.json').envId, productionTarget.envId);
+  assert.equal(productionTarget.adminUrl, productionTarget.apiOrigin + '/mini');
 });
 
 test('development proxy requires an explicit target and build uses the contract', () => {
@@ -27,10 +27,8 @@ test('runtime consumers reference the contract instead of copying target literal
     'cloudfunctions/sencheWarehouse/actions/warehouse-target.ts',
     'cloudfunctions/sencheWarehouse/actions/request-policy.ts',
     'cloudfunctions/sencheWarehouse/admin/http.ts',
-    'cloudfunctions/sencheWarehouse/postgres/shared-rpc.ts',
-    'services/warehouse-server/start.ts',
-    'services/warehouse-server/server.ts',
-    'scripts/root-release.ts',
+    'packages/database/src/shared-rpc.ts',
+    'scripts/root-release.ts',    'scripts/root-release.ts',
     'scripts/migrate-shared.ts',
     'scripts/deploy/warehouse-route.ts',
     'scripts/cloudrun-probe/verify.ts',

@@ -13,7 +13,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiHeader, ApiParam, ApiTags } from '@nestjs/swagger';
-import { AuthError } from '@senche/warehouse/postgres/auth';
+import { AuthError } from '@senche/database/auth';
 import type { AuthRequest } from './auth.guard.js';
 import { StageTwoModule, StageTwoService } from './stage-two.service.js';
 

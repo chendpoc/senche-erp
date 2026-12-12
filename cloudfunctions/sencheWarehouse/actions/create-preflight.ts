@@ -1,6 +1,6 @@
 import { errorCode } from '@senche/constants';
 import { createHash } from 'node:crypto';
-import { canReadSample, createWarehouseApi, categoryCatalog, selectedCategory, typeShared, typeSelectable, typeVisible, typeCategory, mayViewSensitive } from '../warehouse.js';
+import { canReadSample, createWarehouseApi, categoryCatalog, selectedCategory, typeShared, typeSelectable, typeVisible, typeCategory, mayViewSensitive } from '@senche/database/warehouse';
 import { createEntryShape, storedEntry, isDigest, SEAL_REASON } from './create-receipts.ts';
 import { canonicalCreate, flatText, flatName, reviewToken, type CreateFields } from './create-signature.ts';
 import { readScope } from './request-scope.ts';

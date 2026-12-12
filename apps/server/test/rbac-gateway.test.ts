@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool } from '@senche/warehouse/postgres/database';
-import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
+import { createPool } from '@senche/database/database';
+import { migrate, migrationDirectory } from '@senche/database/migrate';
 import { migrationStatement } from '@senche/scripts/migrate-shared.ts';
 import { sharedRbac } from '../src/shared-rbac.module.js';
 
@@ -87,7 +87,12 @@ test(
           await ctl.query('CREATE ROLE ' + role);
       const dir = migrationDirectory(true);
       for (const file of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort())
-        await pool.query(migrationStatement({ name: 'shared/' + file, sql: await readFile(new URL(file, dir), 'utf8') }));
+        await pool.query(
+          migrationStatement({
+            name: 'shared/' + file,
+            sql: await readFile(new URL(file, dir), 'utf8'),
+          }),
+        );
       await pool.query('INSERT INTO senche.gateway_workspace(workspace_id) VALUES ($1)', [
         workspace,
       ]);

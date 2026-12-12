@@ -1,13 +1,21 @@
 <view class="gate">
-  <view class="title">样品仓库登录</view>
+  <view class="title">样品仓库准入</view>
   <view class="message">{{message}}</view>
-  <button
-    wx:if="{{canBind}}"
-    type="primary"
+  <input
+    value="{{inviteCode}}"
+    password
     disabled="{{busy}}"
-    open-type="getPhoneNumber"
-    bindgetphonenumber="bindPhone"
-  >授权手机号</button>
+    bindinput="input"
+    placeholder="输入一次性邀请码"
+    confirm-type="done"
+    bindconfirm="enter"
+  />
+  <button
+    type="primary"
+    disabled="{{busy || !inviteCode}}"
+    loading="{{busy}}"
+    bindtap="enter"
+  >完成准入</button>
   <button
     disabled="{{busy}}"
     bindtap="retry"

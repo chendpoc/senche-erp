@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createPool } from '@senche/warehouse/postgres/database';
-import { migrate } from '@senche/warehouse/postgres/migrate';
+import { createPool } from '@senche/database/database';
+import { migrate } from '@senche/database/migrate';
 
 test(
   'sample submission, SELF scope, freight, pool transitions and atomic reassignment preserve original attribution',

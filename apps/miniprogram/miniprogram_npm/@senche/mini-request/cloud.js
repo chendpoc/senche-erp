@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createCloudRequest = createCloudRequest;
 const error_codes_1 = require("../constants/error-codes");
-function createCloudRequest({ config, initialize, session, describeFailure, retainFirstCloudFailure, }, parse) {
+function createCloudRequest({ config, initialize, describeFailure, retainFirstCloudFailure, }, parse) {
     return async function invoke(action, args, beforeSend) {
         const status = initialize();
         if (status.state !== 'initialized')
@@ -11,9 +11,6 @@ function createCloudRequest({ config, initialize, session, describeFailure, reta
         beforeSend?.();
         try {
             const data = { action, args };
-            const current = session();
-            if (current && !action.startsWith('auth.'))
-                data.access_token = current.access_token;
             if (config.sourceSha)
                 data.sourceSha = config.sourceSha;
             response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data });

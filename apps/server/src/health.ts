@@ -7,9 +7,9 @@ import {
 } from '@nestjs/terminus';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import { migrationDirectory } from '@senche/warehouse/postgres/migrate';
-import { transaction } from '@senche/warehouse/postgres/database';
-import { assertDatabaseWorkspace } from '@senche/warehouse/postgres/workspace';
+import { migrationDirectory } from '@senche/database/migrate';
+import { transaction } from '@senche/database/database';
+import { assertDatabaseWorkspace } from '@senche/database/workspace';
 import type { Runtime } from './runtime.js';
 import { sharedReadiness } from './shared-admin.js';
 import { Public } from './auth.guard.js';

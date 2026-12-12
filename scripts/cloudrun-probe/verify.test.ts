@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool } from '../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { createPool } from '../../packages/database/src/database.ts';
 
 test('preview RPCs bound synthetic writes, reject public calls, roll back and serialize concurrent retries',
   {skip:!process.env.PG_TEST_URL}, async () => {

@@ -448,7 +448,7 @@ test('native scanner return waits for foreground admission and discards the resu
   read = () => new Promise((_, fail) => { reject = fail; });
   const returning = page.onShow();
   await camera().success({ result: SAMPLE_QR });
-  reject(Object.assign(new Error('手机号白名单已停用'), { code: 'PHONE_NOT_ALLOWED' }));
+  reject(Object.assign(new Error('邀请准入已失效'), { code: 'INVITE_REQUIRED' }));
   await returning;
   assert.equal(page.data.state, 'access');
   assert.equal(resolve.mock.callCount(), 1);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createPool } from '@senche/warehouse/postgres/database';
-import { migrate } from '@senche/warehouse/postgres/migrate';
+import { createPool } from '@senche/database/database';
+import { migrate } from '@senche/database/migrate';
 
 test(
   'receipt ownership, late shelf confirmation, quarantine and per-batch reconciliation',

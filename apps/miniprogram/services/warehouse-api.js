@@ -296,7 +296,7 @@ async function operationResult(requestId) {
 const api = {
   ...server, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
   logout: () => server.logout(),
-  loginPhone: code => server.bindSession(code),
+  redeemInvite: code => server.redeemInvite(code),
   receiptResult: async (commandId, rows = []) => {
     if (!rows.length) return { status: 'absent' };
     const registered = await Promise.all(rows.map(row => operationResult(commandId + ':' + row.id)));
@@ -348,7 +348,7 @@ const api = {
   getMembershipAdmin: async () => {
     const result = await server.call('rbac/users?pageSize=200');
     return { users: result.rows.map(row => ({ ...row, active: row.status === 'active' })), applications: [], duties: [],
-      currentId: server.currentUser()?.id, webAdminUrl: config.apiOrigin + '/mini/', webPhoneRequired: true };
+      currentId: server.currentUser()?.id, webAdminUrl: config.adminUrl + '/', webPhoneRequired: false };
   },
   addUser: async fields => server.call('rbac/users', { method: 'POST', body: {
     name: fields.name, dept_id: fields.dept_id || 'root', status: 'active',

@@ -1,4 +1,4 @@
-import { canReadSample } from '../warehouse.js';
+import { canReadSample } from '@senche/database/warehouse';
 
 // 详情、发码与扫码共用同一条档案可见规则：归档只有管理员还能打开
 export const sampleOpen = <S extends { id: string }>(data: { state: { samples: S[] } }, sampleId: unknown, member: unknown) => {

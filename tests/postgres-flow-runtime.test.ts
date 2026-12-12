@@ -1,8 +1,8 @@
 import { createTestActor, createTestSample, withIsolatedPg } from './helpers/postgres.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { transaction } from '../packages/database/src/database.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
 import {
   dispatchFlowRuntime,
   assignIntakeIdentifiers,
@@ -10,8 +10,8 @@ import {
   previewFlowAction,
   startFlowInstance,
   legacyFlowProjection,
-} from '../cloudfunctions/sencheWarehouse/postgres/flow-runtime.ts';
-import type { NodeConfig, FormSchema } from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts';
+} from '../packages/database/src/flow-runtime.ts';
+import type { NodeConfig, FormSchema } from '../packages/database/src/flow-fields.ts';
 
 test(
   'pinned runtime enforces field permissions, roles, rework, fork/join, attachment scope and concurrent version checks',

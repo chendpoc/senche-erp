@@ -98,8 +98,8 @@ function makeScope(snapshot) {
 
 function errorView(error) {
   switch (error?.code) {
-    case 'PHONE_REQUIRED':
-    case 'PHONE_NOT_ALLOWED':
+    case 'INVITE_REQUIRED':
+    case 'ACCOUNT_DISABLED':
       return { state: 'access', message: error.message };
     case 'MEMBERSHIP':
       return { state: 'access', message: '当前账号未加入仓库，请联系管理员开通后重试。' };

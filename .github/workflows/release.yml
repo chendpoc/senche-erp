@@ -1,0 +1,76 @@
+name: Release gate
+
+on:
+  pull_request:
+    branches: ['release/**']
+  push:
+    branches: ['release/**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-gate:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Check workflow syntax
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.11
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check release candidate tree
+        env:
+          CANDIDATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          if [[ "$CANDIDATE_BASE" =~ ^[0-9a-f]{40}$ ]] &&
+            git cat-file -e "$CANDIDATE_BASE^{commit}" 2>/dev/null &&
+            git merge-base --is-ancestor "$CANDIDATE_BASE" HEAD; then
+            base=$CANDIDATE_BASE
+          else
+            base=$(git rev-parse --verify --quiet HEAD^ || git hash-object -w -t tree /dev/null)
+          fi
+          pnpm --dir tools run check --tree HEAD --base "$base"
+      - name: Prepare disposable PostgreSQL
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
+          docker exec "${{ job.services.postgres.id }}" createdb -U postgres senche_shared_test
+      - name: Verify deployment build context
+        run: |
+          cmp Dockerfile apps/server/Dockerfile
+          docker build -t senche-release-check .
+      - name: Run the complete release gate
+        env:
+          SENCHE_WORKSPACE_ID: 65bfcd63b4754c74
+          PG_TEST_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          PG_SHARED_TEST_URL: postgresql://postgres:postgres@127.0.0.1:5432/senche_shared_test
+        run: node scripts/test-release.ts

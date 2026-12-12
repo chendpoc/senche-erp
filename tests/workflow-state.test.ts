@@ -1,3 +1,4 @@
+import { productionTarget } from '../packages/constants/src/target.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
@@ -221,7 +222,7 @@ test('the warehouse handler validates approval identities and updates only an ac
     return true;
   } });
   const handler = createHandler({ workflow, allowLegacyEnrollment: true,
-    env: { SENCHE_ADMIN_URL: 'https://senche.space/mini' }, read: async () => ({ ...doc }),
+    env: { SENCHE_ADMIN_URL: productionTarget.adminUrl }, read: async () => ({ ...doc }),
     commit: async (revision: number, payload: string) => {
       if (doc.revision !== revision) return false;
       doc = { revision: revision + 1, payload: admitFixtureMembers(payload) };
@@ -427,7 +428,7 @@ test('trusted Web session publishes JSON while the same native admin cannot', as
   const http = adminHttp(adminUrl, fixture.web);
   const post = (action: string, args: unknown[], cookie?: string) => http({
     path: '/mini', httpMethod: 'POST',
-    headers: { origin: 'https://senche.space', 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    headers: { origin: new URL(adminUrl).origin, 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
     body: JSON.stringify({ action, args }),
   });
   const publish = { definition: seedDraft(), expectedRevision: 0, requestId: 'web-release-test-01234' };

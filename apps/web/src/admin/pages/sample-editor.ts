@@ -66,7 +66,7 @@ export default defineComponent({
     const creating = computed(() => !props.sample);
     async function upload(file: File, target: 'images' | 'qualifications') {
       try {
-        const objectKey = await uploadAttachment(file);
+        const objectKey = await uploadAttachment(file, props.sample?.id);
         (target === 'images' ? images : qualifications).value.push(objectKey);
         message.success('附件已上传');
       } catch (cause) {

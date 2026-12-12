@@ -9,24 +9,13 @@ export type ActionName = typeof actionName[keyof typeof actionName];
 export declare const webAction: {
     readonly access: {
         readonly addUser: "addUser";
-        readonly allowlistBatchImport: "allowlist.batchImport";
-        readonly allowlistCreate: "allowlist.create";
-        readonly allowlistList: "allowlist.list";
-        readonly allowlistOptions: "allowlist.options";
-        readonly allowlistRebindPhone: "allowlist.rebindPhone";
-        readonly allowlistRevoke: "allowlist.revoke";
-        readonly allowlistUnbindWechat: "allowlist.unbindWechat";
-        readonly allowlistUpdate: "allowlist.update";
         readonly getMembershipAdmin: "getMembershipAdmin";
-        readonly grantPhoneAccess: "grantPhoneAccess";
-        readonly listPhoneAllowlist: "listPhoneAllowlist";
         readonly rbacRolesCreate: "rbac.roles.create";
         readonly rbacRolesList: "rbac.roles.list";
         readonly rbacRolesOptions: "rbac.roles.options";
         readonly rbacRolesUpdate: "rbac.roles.update";
         readonly reviewMembership: "reviewMembership";
         readonly revokeInvite: "revokeInvite";
-        readonly revokePhoneAccess: "revokePhoneAccess";
         readonly setMemberActive: "setMemberActive";
     };
     readonly auth: {
@@ -92,7 +81,6 @@ export declare const warehouseAction: {
     readonly applyMembership: "applyMembership";
     readonly createInvite: "createInvite";
     readonly assignMemberDuty: "assignMemberDuty";
-    readonly loginPhone: "loginPhone";
     readonly resolveCode: "resolveCode";
     readonly shipSample: "shipSample";
     readonly receiveSamples: "receiveSamples";
@@ -114,12 +102,9 @@ export declare const warehouseAction: {
     readonly queryTracking: "queryTracking";
     readonly getSampleSheet: "getSampleSheet";
     readonly reviewCreate: "reviewCreate";
-    readonly authMpBindPhone: "auth.mpBindPhone";
-    readonly authRefresh: "auth.refresh";
-    readonly authExchange: "auth.exchange";
-    readonly authExchangeRefresh: "auth.exchangeRefresh";
     readonly authLogout: "auth.logout";
     readonly authMpSession: "auth.mpSession";
+    readonly authInviteRedeem: "auth.inviteRedeem";
     readonly checkRelease: "checkRelease";
     readonly workflowGetRuntime: "workflow.getRuntime";
     readonly workflowComplete: "workflow.complete";

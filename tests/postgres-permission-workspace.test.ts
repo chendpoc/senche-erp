@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withIsolatedPg } from './helpers/postgres.ts';
-import { transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
-import { loadPermissions } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { transaction } from '../packages/database/src/database.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+import { loadPermissions } from '../packages/database/src/rbac-access.ts';
 
 test('sample export permission is independent of the bound workspace', { skip: !process.env.PG_TEST_URL }, async () => {
   await withIsolatedPg(async (pool) => {

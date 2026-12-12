@@ -1,5 +1,6 @@
 // Isolated acceptance warehouse. This module is excluded from both deployment packages.
 const { createHandler, emptyWarehouse, APP_ID } = require('../../cloudfunctions/sencheWarehouse/handler');
+const { productionTarget } = require('../../packages/constants/src/target.ts');
 const { randomBytes, createHash } = require('node:crypto');
 const fixtureAdmin = 'fixture-admin-openid-0000001';
 async function webFixture(exportService: unknown, workflow?: unknown) {
@@ -31,7 +32,7 @@ async function webFixture(exportService: unknown, workflow?: unknown) {
       },
     },
     env: {
-      SENCHE_ADMIN_URL: 'https://senche.space/mini',
+      SENCHE_ADMIN_URL: productionTarget.adminUrl,
       SENCHE_WAREHOUSE_SIGNING_KEY: randomBytes(32).toString('hex'),
     },
     temporaryUrls: async () => [],

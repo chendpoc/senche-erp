@@ -25,7 +25,6 @@ interface Diagnostic {
 interface CloudOptions {
   config: CloudConfig;
   initialize(): { state: string; message: string };
-  session(): { access_token: string } | null | undefined;
   describeFailure(action: string, error: unknown, origin: string): Diagnostic;
   retainFirstCloudFailure(diagnostic: Diagnostic): void;
 }
@@ -35,13 +34,13 @@ declare const wx: {
     callFunction<T>(request: {
       name: string;
       config: { env: string };
-      data: RequestConfig & { access_token?: string; sourceSha?: string };
+      data: RequestConfig & { sourceSha?: string };
     }): Promise<CloudResponse<T>>;
   };
 };
 
 export function createCloudRequest({
-  config, initialize, session, describeFailure, retainFirstCloudFailure,
+  config, initialize, describeFailure, retainFirstCloudFailure,
 }: CloudOptions, parse: typeof import('@senche/request').parseApiResponse):
     <T>(action: string, args: unknown[], beforeSend?: () => void) => Promise<T> {
   return async function invoke<T>(action: string, args: unknown[], beforeSend?: () => void) {
@@ -50,9 +49,7 @@ export function createCloudRequest({
     let response: CloudResponse<T>;
     beforeSend?.();
     try {
-      const data: RequestConfig & { access_token?: string; sourceSha?: string } = { action, args };
-      const current = session();
-      if (current && !action.startsWith('auth.')) data.access_token = current.access_token;
+      const data: RequestConfig & { sourceSha?: string } = { action, args };
       if (config.sourceSha) data.sourceSha = config.sourceSha;
       response = await wx.cloud.callFunction<T>({ name: config.functionName, config: { env: config.envId }, data });
     } catch (error) {

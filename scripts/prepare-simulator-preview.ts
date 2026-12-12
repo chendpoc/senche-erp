@@ -7,8 +7,7 @@ import { packageWorkspaceModules } from './package-workspace.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = 'scripts/simulator-preview/warehouse-api.cts';
-const warehouse = 'cloudfunctions/sencheWarehouse/warehouse.js';
-const warehouseModules = 'cloudfunctions/sencheWarehouse/warehouse';
+const warehouseModules = 'packages/database/src/warehouse';
 const nativeRoot = 'apps/miniprogram/';
 const included = ['app.json', 'app.d.ts', 'app.wxss', 'sitemap.json', 'theme.json', 'assets', 'behaviors', 'components',
   'miniprogram_npm', 'pages', 'services', 'styles', 'utils', 'vendor', 'demos'];
@@ -19,16 +18,19 @@ if (!existsSync(source(fixture))) throw new Error('缺少本地审核预览数�
 const workspace = process.argv[2] || join(root, 'build', 'simulator-preview');
 mkdirSync(workspace, { recursive: true });
 const output = mkdtempSync(join(workspace, 'session-'));
-const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...included.map((file) => nativeRoot + file), warehouse, warehouseModules, 'services/mock-api.js'],
+const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...included.map((file) => nativeRoot + file), warehouseModules, 'services/mock-api.js'],
   { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
 for (const path of new Set(files)) {
   const copiedPath = path.startsWith(nativeRoot) ? path.slice(nativeRoot.length) : path;
-  const warehouseSource = path === warehouse || path.startsWith(warehouseModules + '/');
+  const warehouseSource = path.startsWith(warehouseModules + '/');
   const runtimePath = warehouseSource && path.endsWith('.ts') ? copiedPath.slice(0, -3) + '.js' : copiedPath;
   if (replaced.has(runtimePath) || !existsSync(source(path)) || !lstatSync(source(path)).isFile()) continue;
   const target = join(output, runtimePath);
   mkdirSync(dirname(target), { recursive: true });
-  if (!warehouseSource) {
+  if (path === 'services/mock-api.js') {
+    const input = readFileSync(source(path), 'utf8');
+    writeFileSync(target, input.replace('/warehouse/index.ts', '/warehouse/index.js'));
+  } else if (!warehouseSource) {
     copyFileSync(source(path), target);
   } else {
     const input = readFileSync(source(path), 'utf8');

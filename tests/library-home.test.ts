@@ -51,6 +51,9 @@ type PageDefinition = {
   changeTab(event: { currentTarget: { dataset: { tab: string } } }): void;
   receive(): void;
   showLogs(): void;
+  openScan(): void;
+  realScan(): void;
+  finishCamera(): Promise<void>;
 };
 let definition: PageDefinition;
 runtime.Page = (page: PageDefinition) => { definition = page; };
@@ -109,6 +112,42 @@ test('administrator library actions open the receiving page, logs, workbench, an
   }
 });
 
+test('library camera ignores repeated taps until cancellation or lookup completion', async () => {
+  type Camera = { fail(error: { errMsg: string }): void; success(result: { result: string }): void };
+  const cameras: Camera[] = [];
+  runtime.wx = { scanCode(options: Camera) { cameras.push(options); } };
+  let complete!: () => void;
+  let resolvedCode = '';
+  const page = {
+    ...definition, data: { ...definition.data, loading: false, user: { id: 'member' } },
+    libraryHidden: false,
+    setData(patch: Scope) { Object.assign(this.data, patch); },
+    resolveInput(code: string) {
+      resolvedCode = code;
+      return new Promise<void>(resolve => { complete = resolve; });
+    },
+  };
+  page.openScan();
+  page.realScan();
+  page.realScan();
+  assert.equal(cameras.length, 1);
+  cameras[0].fail({ errMsg: 'scanCode:fail cancel' });
+  page.realScan();
+  assert.equal(cameras.length, 2);
+  page.libraryHidden = true;
+  cameras[1].success({ result: 'SP-15' });
+  assert.equal(resolvedCode, '');
+  page.libraryHidden = false;
+  const lookup = page.finishCamera();
+  assert.equal(resolvedCode, 'SP-15');
+  page.realScan();
+  assert.equal(cameras.length, 2);
+  complete();
+  await lookup;
+  page.realScan();
+  assert.equal(cameras.length, 3);
+});
+
 test('compact cards distinguish original submitter, quantity and archived physical stock by role', () => {
   function cardText(adminView: boolean, deleted: boolean) {
     const tags = visibleTags(card, { sample: { ...sample, deleted }, compact: true, adminView, imageSrc: '', shelfText: '', compactStatus: '已入库' });
@@ -132,9 +171,9 @@ test('cloud profiles omit the admission shortcut while workbench membership mana
     assert.equal(bound(screen(role, 'workbench'), 'manageUsers'), role === 'admin');
   }
   const gate = { ...definition.data, isCloud: true, user: {}, loading: false, accessDenied: true };
-  const button = visibleTags(home, { ...gate, canAuthorizePhone: true }).find(({ attrs }) => attrs['open-type'] === 'getPhoneNumber');
-  assert.equal(button?.attrs['bind:getphonenumber'], 'authorizePhone');
-  const revoked = visibleTags(home, { ...gate, canAuthorizePhone: false });
+  const button = visibleTags(home, gate).find(({ attrs }) => attrs.bindtap === 'openAdmission');
+  assert.ok(button);
+  const revoked = visibleTags(home, gate);
   assert.ok(!bound(revoked, 'authorizePhone'));
   assert.ok(!bound(revoked, 'openScan'));
   assert.ok(bound(revoked, 'refresh'));

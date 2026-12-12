@@ -6,11 +6,11 @@ import {
   inspectWorkbook,
   parseImport,
   createReceipt,
-} from "../cloudfunctions/sencheWarehouse/postgres/excel-workbook.ts";
+} from "../packages/database/src/excel-workbook.ts";
 import type {
   WorkbookSpec,
   WorkbookRow,
-} from "../cloudfunctions/sencheWarehouse/postgres/excel-workbook.ts";
+} from "../packages/database/src/excel-workbook.ts";
 const Excel = createRequire(import.meta.url)("../tools/node_modules/exceljs"),
   secret = "test-fixture-secret".repeat(3);
 const list: WorkbookSpec = {
@@ -179,7 +179,7 @@ test("1000 filled create rows parse within ten seconds and oversized files fail 
 });
 test("food and nonfood BOM templates keep native formulas and unlock the projected zone for each role", async () => {
   const { structuredBomLayout } =
-    await import("../cloudfunctions/sencheWarehouse/postgres/excel-layout.ts");
+    await import("../packages/database/src/excel-layout.ts");
   for (const kind of ["food", "nonfood"] as const) {
     const zones: Set<string>[] = [];
     for (const side of ["buyer", "pricing"] as const) {

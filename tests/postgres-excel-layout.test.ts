@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   recomputeBom,
   structuredBomLayout,
-} from '../cloudfunctions/sencheWarehouse/postgres/excel-layout.ts';
+} from '../packages/database/src/excel-layout.ts';
 
 test('both sanitized workbook layouts give each side disjoint editable cells and immutable formulas', () => {
   for (const kind of ['food', 'nonfood'] as const) {

@@ -6,12 +6,11 @@ import {
   challengeDigest,
   phoneNumberFields,
   verifyPassword,
-} from '@senche/warehouse/postgres/auth';
-import { challengeImage } from '@senche/warehouse/postgres/auth-captcha';
-import { exchangeBridgeAssertion } from '@senche/warehouse/postgres/bridge';
-import { accessFromRows } from '@senche/warehouse/postgres/rbac-access';
-import { sharedRpc } from '@senche/warehouse/postgres/shared-rpc';
-import { sharedWebSession } from '@senche/warehouse/postgres/shared-web-session';
+} from '@senche/database/auth';
+import { challengeImage } from '@senche/database/auth-captcha';
+import { accessFromRows } from '@senche/database/rbac-access';
+import { sharedRpc } from '@senche/database/shared-rpc';
+import { sharedWebSession } from '@senche/database/shared-web-session';
 import type { Runtime } from './runtime.js';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -58,8 +57,7 @@ function profile(body: unknown, clientScope: 'web' | 'miniprogram') {
     refreshExpiresIn: a.refresh_expires_in,
   };
 }
-type Op =
-  'profile' | 'captcha' | 'password' | 'issue' | 'exchange' | 'refresh' | 'logout' | 'wechat';
+type Op = 'profile' | 'captcha' | 'password' | 'issue' | 'exchange' | 'refresh' | 'logout';
 function valid<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) throw new AuthError('INVALID_INPUT', '请求字段无效', 400);
@@ -98,31 +96,16 @@ export async function sharedAuth(rt: Runtime, op: Op, input: unknown, rateKey?: 
     return result.body;
   }
   const source = hash('login-source/' + (rateKey || 'unavailable'));
-  if (op === 'wechat' || op === 'exchange') {
-    const result =
-      op === 'wechat'
-        ? await exchangeBridgeAssertion(
-            valid(z.object({ assertion: z.string().max(2048) }).strict(), input).assertion,
-            { ...rtConfig(), apiKey: shared.apiKey },
-            shared.request,
-          )
-        : await sharedWebSession(
-            'webLogin',
-            { client: 'web', accessToken: valid(z.object({ code: secret }).strict(), input).code },
-            rt.workspace,
-            shared.apiKey,
-            shared.request,
-          );
+  if (op === 'exchange') {
+    const result = await sharedWebSession(
+      'webLogin',
+      { client: 'web', accessToken: valid(z.object({ code: secret }).strict(), input).code },
+      rt.workspace,
+      shared.apiKey,
+      shared.request,
+    );
     if ('code' in result) throw new AuthError(result.code, result.message, result.status);
     return result.data;
-  }
-  function rtConfig() {
-    return {
-      workspace: rt.workspace,
-      phoneSecret: rt.phoneSecret,
-      signingKey: rt.signingKey,
-      appid: rt.appid,
-    };
   }
   async function cacheBudget(bucket: string, maximum: number, seconds: number) {
     if (rt.authCache && (await rt.authCache.attempts(hash(bucket), seconds)) > maximum)
@@ -181,8 +164,19 @@ export async function sharedAuth(rt: Runtime, op: Op, input: unknown, rateKey?: 
     await call(op, { access: hash(c.token), code: hash(code) });
     return { token: code, expires_in: 60 };
   }
-  await call('logout', { client: c.client, access: hash(c.token) });
-  return {};
+  if (op === 'logout') {
+    if (c.client !== 'web') throw new AuthError(errorCode.forbidden, '仅支持 Web 会话退出', 403);
+    const result = await sharedWebSession(
+      'webLogout',
+      { client: 'web', accessToken: c.token },
+      rt.workspace,
+      shared.apiKey,
+      shared.request,
+    );
+    if ('code' in result) throw new AuthError(result.code, result.message, result.status);
+    return {};
+  }
+  throw new AuthError('INVALID_INPUT', '请求字段无效', 400);
   async function issue(
     operation: string,
     scope: 'web' | 'miniprogram',

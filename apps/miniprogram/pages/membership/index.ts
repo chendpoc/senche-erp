@@ -1,6 +1,6 @@
 const { warehouseRole, permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const api = require('../../services/warehouse-api');
-const { confirm, toast, phoneAuthorizationMessage } = require('../../services/page-utils');
+const { confirm, toast } = require('../../services/page-utils');
 
 const roleOptions = ['外部买手', '样品间管理员', '内部买手'];
 const roles = [warehouseRole.buyer, warehouseRole.admin, warehouseRole.internalBuyer];
@@ -9,7 +9,7 @@ Page({
   data: { loading: true, busy: false, roleOptions, roleIndex: 0, people: null, error: '' },
   onLoad(options) {
     const adminMode = options.mode === 'admin';
-    wx.setNavigationBarTitle({ title: adminMode ? '成员管理' : '手机号登录' });
+    wx.setNavigationBarTitle({ title: adminMode ? '成员管理' : '仓库准入' });
     this.setData({ adminMode });
   },
   async onShow() {
@@ -65,22 +65,12 @@ Page({
     this.setData({ people: { users, applications, duties: duties.map(duty => ({ ...duty, receivers: receivers.filter(item => !duty.receiverIds || duty.receiverIds.includes(item.id)) })), currentId, webAdminUrl, webPhoneRequired } });
   },
   setRole(event) { this.setData({ roleIndex: Number(event.detail.value) }); },
-  authorizeWebPhone(event) {
-    const code = event.detail?.code;
-    if (typeof code !== 'string' || !code.trim()) { this.setData({ error: phoneAuthorizationMessage(event.detail || {}) }); return; }
-    return this.run(async (current, session) => {
-      try { await api.loginPhone(code); }
-      catch (error) {
-        if (!['PHONE_AUTH', 'PHONE_NOT_ALLOWED'].includes(error.code)) throw error;
-        if (current()) this.setData({ error: error.message });
-        return;
-      }
-      if (current()) await this.refresh(session);
-    });
+  openWebLogin() {
+    return this.issueWebLogin();
   },
   issueWebLogin() {
     return this.run(async (current) => {
-      if (!await confirm('登录网页后台', '仅在自己的设备打开 ' + this.data.people.webAdminUrl + '，登录码 5 分钟内有效。重新领取会退出之前的网页登录。') || !current()) return;
+      if (!await confirm('登录网页后台', '仅在自己的设备打开 ' + this.data.people.webAdminUrl + '。登录码只能使用一次，领取后请立即使用。') || !current()) return;
       const grant = await api.issueWebLogin();
       if (current()) wx.setClipboardData({ data: grant.token, success: () => toast('已复制一次性登录码') });
     });

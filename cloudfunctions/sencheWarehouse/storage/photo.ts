@@ -1,6 +1,6 @@
 import { uploadLimit } from '@senche/constants';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { imageFormat } from './image-format.ts';
+import { imageFormat } from '@senche/database/image-format';
 
 type PhotoScope = { id: string; memberId: string; accountId: string };
 type PhotoStore = {

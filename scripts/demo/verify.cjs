@@ -5,7 +5,7 @@
 
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
-const { validateState } = require('../../cloudfunctions/sencheWarehouse/warehouse');
+const { validateState } = require('../../packages/database/src/warehouse/index.ts');
 const { SCENARIOS, USERS, SHELVES, UNSUPPORTED, RUN_ID } = require('./manifest.cjs');
 
 const LIMIT = 384 * 1024;

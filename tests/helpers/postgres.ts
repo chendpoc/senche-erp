@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Actor } from '../../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
-import { type TransactionContext, createPool } from '../../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import type { Actor } from '../../packages/database/src/rbac-access.ts';
+import { type TransactionContext, createPool } from '../../packages/database/src/database.ts';
 
 export async function withIsolatedPg(run: (pool: ReturnType<typeof createPool>) => Promise<void>) {
   const url = new URL(process.env.PG_TEST_URL!);

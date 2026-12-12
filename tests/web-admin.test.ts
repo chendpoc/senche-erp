@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { webFixture } = require('../scripts/demo/web-admin-fixture.cts');
-const exp = require('../cloudfunctions/sencheWarehouse/export/index.ts');
+const exp = require('../packages/database/src/export/index.ts');
 const Excel = require('../tools/node_modules/exceljs');
 const re2 = require('../tools/node_modules/re2js');
 const { adminHttp, adminUrl } = require('../cloudfunctions/sencheWarehouse/admin/http.ts');
@@ -14,7 +14,7 @@ async function setup() {
     args: unknown[] = [],
     cookie = '',
     revision?: number,
-    origin = 'https://senche.space',
+    origin = new URL(adminUrl).origin,
   ) => {
     const r = await http({
       path: '/mini',
@@ -180,7 +180,7 @@ test('web login code cookie follows the code lifetime', async () => {
   }));
   const response = await http({
     path: '/mini', httpMethod: 'POST',
-    headers: { origin: 'https://senche.space', 'content-type': 'application/json' },
+    headers: { origin: new URL(adminUrl).origin, 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'webLogin', args: ['a'.repeat(64)] }),
   });
   assert.match(response.headers['Set-Cookie'], /Max-Age=45;/);
@@ -196,7 +196,7 @@ test('auth transport stores and rotates the web token pair in a cookie, excludes
     return {ok:true,data:{access_token:access,refresh_token:refresh,expires_in:1234,refresh_expires_in:5678,user:{id:'test'},permissions:[],menus:[]}};
   }, __dirname);
   const call=(action:string,cookie='',args:unknown[]=[])=>http({
-    path:'/mini',httpMethod:'POST',headers:{origin:'https://senche.space','content-type':'application/json',cookie,'x-forwarded-for':'spoofed'},
+    path:'/mini',httpMethod:'POST',headers:{origin:new URL(adminUrl).origin,'content-type':'application/json',cookie,'x-forwarded-for':'spoofed'},
     requestContext:{identity:{sourceIp:'trusted-source'}}, body:JSON.stringify({action,args}),
   });
   const login=await call('auth.passwordLogin');

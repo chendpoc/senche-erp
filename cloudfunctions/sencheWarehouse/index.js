@@ -10,21 +10,14 @@ const runningFunction = runtimeFunctionName(process.env);
 let cloudInitialized = false;
 const workspaceId = WORKSPACE_ID;
 
-const { createPool } = require('./postgres/database.js');
-const { createGateway } = require('./postgres/gateway.js');
-const { exchangeSession, isExchange } = require('./postgres/auth-exchange.js');
-const { sharedWarehouseRead, supportsSharedRead } = require('./postgres/shared-warehouse-read.js');
-const { sharedMiniStage, supportsSharedMiniStage } = require('./postgres/shared-mini-stage.js');
-const { handleBusinessRequest } = require('./postgres/bff.js');
-const { createWechatPhoneService } = require('./postgres/wechat-phone.js');
+const { createPool } = require('@senche/database/database');
+const { createGateway } = require('@senche/database/gateway');
+const { sharedNativeAuth } = require('@senche/database/shared-native-auth');
+const { sharedCreate, supportsSharedCreate } = require('@senche/database/shared-create');
+const { sharedWarehouseRead, supportsSharedRead } = require('@senche/database/shared-warehouse-read');
+const { sharedMiniStage, supportsSharedMiniStage } = require('@senche/database/shared-mini-stage');
+const { handleBusinessRequest } = require('@senche/database/bff');
 const pgGateway = createGateway(createPool, workspaceId);
-// 手机号只走微信官方 HTTPS 路线：云调用在当前运行时拿不到可用的微信 OpenAPI 凭据。
-// 模块级实例让 access_token 缓存跨授权复用；日志只带阶段、错误码与耗时。
-const wechatPhone = createWechatPhoneService({
-  appId: APP_ID,
-  appSecret: () => cloudSettings.wechatAppSecret,
-  log(stage, details) { console.log('wechat.phone.' + stage, JSON.stringify(details)); },
-});
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
 const { createWorkflowService } = require('./cloudfunctions/sencheWarehouse/workflow/service');
 const workflow = createWorkflowService(pgGateway.workflowStore);
@@ -133,9 +126,6 @@ const handler = createHandler({
     const urls = new Map(result.fileList.filter((item) => item.status === 0).map((item) => [item.fileID, item.tempFileURL]));
     return fileList.map((id) => urls.get(id) || '');
   },
-  async getPhoneNumber(code) {
-    return wechatPhone.getPhoneNumber(code);
-  },
   phoneSecret: cloudSettings.phoneSecret,
   filePrefix: cloudSettings.storagePrefix,
   report(stage, error) { console.error(stage, error.code || error.errCode || error.name); },
@@ -160,27 +150,19 @@ const main = (event) => {
   if (runningFunction === 'sencheOnsitePublisher') return publishOnsite(event);
   const wxContext = cloud.getWXContext();
   const context = { ...wxContext, ENV: cloudEnv(wxContext) };
-  if (event?.httpMethod) {
-    if (context.OPENID) return {statusCode:403,body:''};
-    const { adminHttp, adminUrl } = require('./admin/http');
-    if (cloudSettings.adminUrl !== adminUrl) return { statusCode: 404, body: '' };
-    return adminHttp(adminUrl, (command, web) => handleBusinessRequest(pgGateway,command,{
-      client:'web',excelFiles,uploadAttachment,accessToken:web.credential,refreshToken:web.refreshCredential,rateKey:web.rateKey,
-      phoneSecret:cloudSettings.phoneSecret,
-    },()=>handler(command,{APPID:deployment.appId,ENV:context.ENV || cloudSettings.cloudEnvironment},web)))(event);
-  }
+  if (event?.httpMethod) return { statusCode: 404, body: '' };
   if (context.APPID !== APP_ID) return {ok:false,status:401,code:'IDENTITY',message:'微信身份校验失败'};
   if (event?.action === 'checkRelease') return handler(event,context);
   const credentials = {
-    client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,accessToken:event?.access_token,
-    phoneSecret:cloudSettings.phoneSecret,
-    getPhoneNumber: code => wechatPhone.getPhoneNumber(code),
+    client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,
+    appId:context.APPID,workspace:workspaceId,phoneSecret:cloudSettings.phoneSecret,
   };
-  // Token exchange keeps the mini program reachable without a filed custom domain.
-  // It requires the CloudRun origin and bridge key.
-  if (isExchange(event?.action) && cloudSettings.cloudRunOrigin && cloudSettings.bridgeSigningKey)
-    return exchangeSession(event.action,event.args ?? [],credentials,context.APPID,
-      cloudSettings.cloudRunOrigin,cloudSettings.bridgeSigningKey);
+  if (['auth.mpSession','auth.inviteRedeem','joinStatus','issueWebLogin'].includes(event?.action))
+    return sharedNativeAuth(event.action === 'joinStatus' ? 'auth.mpSession' : event.action,event.args ?? [],credentials,workspaceId,cloudSettings.cloudBaseApiKey);
+  if (event?.action === 'auth.logout') return { ok: true, data: {} };
+  if (supportsSharedCreate(context.ENV || '', event))
+    return sharedCreate(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,
+      (read,commit) => handler(event,context,undefined,undefined,{read,commit}));
   if (supportsSharedMiniStage(context.ENV || '', event?.action))
     return sharedMiniStage(event, credentials, workspaceId, cloudSettings.cloudBaseApiKey, cloudSettings.phoneSecret);
   if (supportsSharedRead(context.ENV || '',event?.action,event?.args))

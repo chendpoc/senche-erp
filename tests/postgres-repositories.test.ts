@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
-import { createRepositories, RepositoryError } from '../cloudfunctions/sencheWarehouse/postgres/repositories.ts';
+import { transaction } from '../packages/database/src/database.ts';
+import { withIsolatedPg } from './helpers/postgres.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+import { createRepositories, RepositoryError } from '../packages/database/src/repositories.ts';
 
 const url = process.env.PG_TEST_URL;
 test('repositories enforce row versions, rollback, stable paging, and immutable published versions', { skip: !url }, async () => {
-  const pool = createPool({ DATABASE_URL: url });
+  await withIsolatedPg(async (pool) => {
   const id = randomUUID();
   const sampleId = 'sample-' + id;
-  try {
     await migrate(pool);
     const sample = await transaction(pool, async tx => {
       const { samples, users } = createRepositories(tx);
@@ -73,7 +73,5 @@ test('repositories enforce row versions, rollback, stable paging, and immutable 
     await assert.rejects(transaction(pool, async tx => {
       await tx.query('UPDATE wf_definition_version SET snapshot=$1 WHERE id=$2', [{ edited: true }, id]);
     }), /immutable/i);
-  } finally {
-    await pool.end();
-  }
+  });
 });

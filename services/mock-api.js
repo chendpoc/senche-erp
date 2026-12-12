@@ -77,7 +77,7 @@ function db() {
   }
   return memory;
 }
-const { text, assert, int, CATEGORIES, createWarehouseApi, canReadSample, validateState, snapshot, parcel, mint, key, current } = require('../cloudfunctions/sencheWarehouse/warehouse');
+const { text, assert, int, CATEGORIES, createWarehouseApi, canReadSample, validateState, snapshot, parcel, mint, key, current } = require('../packages/database/src/warehouse/index.ts');
 const persist = (state) => { wx.setStorageSync(STORAGE_KEY, clone(state)); memory = state; };
 const api = createWarehouseApi(db, persist);
 function localDraftKey(expected) {

@@ -14,9 +14,10 @@ import {
 import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import type { Response } from 'express';
-import { AuthError } from '@senche/warehouse/postgres/auth';
+import { AuthError } from '@senche/database/auth';
 import type { AuthRequest } from './auth.guard.js';
 import { ExcelService } from './excel.service.js';
+import { UploadModule } from './upload.module.js';
 
 const ids = z
   .array(z.string().trim().min(1).max(160))
@@ -77,5 +78,10 @@ class ExcelController {
     return this.service.commit(req, input);
   }
 }
-@Module({ controllers: [ExcelController], providers: [ExcelService], exports: [ExcelService] })
+@Module({
+  imports: [UploadModule],
+  controllers: [ExcelController],
+  providers: [ExcelService],
+  exports: [ExcelService],
+})
 export class ExcelModule {}

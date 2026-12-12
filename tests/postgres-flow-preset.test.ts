@@ -2,15 +2,15 @@ import { createTestActor } from './helpers/postgres.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
-import { dispatchFlowRuntime, executeFlowAction } from '../cloudfunctions/sencheWarehouse/postgres/flow-runtime.ts';
-import { dispatchFlowInsight } from '../cloudfunctions/sencheWarehouse/postgres/flow-insights.ts';
+import { createPool, transaction } from '../packages/database/src/database.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+import { dispatchFlowRuntime, executeFlowAction } from '../packages/database/src/flow-runtime.ts';
+import { dispatchFlowInsight } from '../packages/database/src/flow-insights.ts';
 import {
   pricingCategoryRouter,
   standardJoinReady,
   standardPricing,
-} from '../cloudfunctions/sencheWarehouse/postgres/flow-preset.ts';
+} from '../packages/database/src/flow-preset.ts';
 
 test('business gate waits for submitted BOM, QC, design and complete selected-route price', () => {
   const nodes = ['N6A_BUYER_DETAIL', 'N6B_PRICING_BOM', 'N6C_QC_AUDIT', 'N6D_DESIGN', 'N6E_LOGISTICS'];

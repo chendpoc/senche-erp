@@ -4,8 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['release/[0-9]+.[0-9]+.[0-9]+']
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    branches: [main]
 
 permissions:
   contents: read
@@ -33,11 +32,10 @@ jobs:
       - name: Check workflow syntax
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.11
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm typecheck
-      # 物流适配层是 TypeScript，云函数入口仍是 CommonJS：这条把源码编译成临时函数包
-      # 并跑合成夹具冒烟，生成物落在 .gitignore 覆盖的 build/ 里，不入库。
-      - name: Build the tracking function package
-        run: pnpm build:function
+      - name: Run affected quality and build checks
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/test-affected.ts quality
       - name: Check committed tree
         env:
           RELEASE_BEFORE: ${{ github.event.before }}
@@ -46,7 +44,7 @@ jobs:
         run: |
           head=$(git rev-parse HEAD)
           base=''
-          if [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]]; then
+          if [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$PR_BASE^{commit}" 2>/dev/null; then
             base=$PR_BASE
           fi
           if [[ -z "$base" && "$GITHUB_REF_TYPE" == branch && "$RELEASE_BEFORE" =~ ^[0-9a-f]{40}$ && "$RELEASE_BEFORE" != "$head" ]] &&
@@ -69,7 +67,6 @@ jobs:
             base=$(git merge-base "$head" refs/remotes/origin/main || true)
           fi
           if [[ -z "$base" || "$base" == "$head" ]]; then
-            base=$(git rev-parse 'HEAD^')
+            base=$(git rev-parse --verify --quiet HEAD^ || git hash-object -w -t tree /dev/null)
           fi
           pnpm --dir tools run check --tree HEAD --base "$base"
-      - run: pnpm test:quality

@@ -3,11 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { workspaceIdFrom } from '../packages/constants/src/workspace.ts';
-import { executableMigrationSql } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { executableMigrationSql } from '../packages/database/src/migrate.ts';
 import { productionTarget } from '../packages/constants/src/target.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const directory = 'cloudfunctions/sencheWarehouse/postgres/';
+const directory = 'packages/database/src/';
 const envId = productionTarget.envId;
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
