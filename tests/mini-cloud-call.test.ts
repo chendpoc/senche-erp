@@ -341,3 +341,53 @@ test('Excel sends the original file to native storage and rejects an upload retu
   finishUpload();
   await assert.rejects(pending, { code: 'SESSION_REVOKED', status: 401 });
 });
+
+test('sample photo links are only for display and an edit uploads only newly selected local files', async t => {
+  const stored = 'cloud://private-storage/material/existing.png';
+  const withoutPreview = 'cloud://private-storage/material/without-preview.png';
+  const newFile = 'cloud://private-storage/material/new.png';
+  const issuedUrl = 'https://storage.example.invalid/preview.png?signature=example';
+  const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
+  const server = loadServer('cloud', {});
+  const calls: [string, { body?: Record<string, unknown> } | undefined][] = [];
+  t.mock.method(server, 'call', async (path, options) => {
+    calls.push([path, options]);
+    if (path.startsWith('inbound/receipts')) return { rows: [] };
+    if (options?.method === 'PATCH') return { id: 'sample-1' };
+    return {
+      id: 'sample-1', name: '样品', version: 3,
+      material: { productImages: [stored, withoutPreview] },
+      photoUrls: { [stored]: issuedUrl },
+    };
+  });
+  const upload = t.mock.method(server, 'uploadPhoto', async () => newFile);
+  delete require.cache[apiPath];
+  const api = require(apiPath);
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [apiPath, configPath, serverPath]) delete require.cache[path];
+  });
+
+  const result = await api.getSample('sample-1');
+  assert.deepEqual(result.sample.images, [stored, withoutPreview]);
+  assert.deepEqual(result.sample.imageUrls, [issuedUrl, '']);
+  assert.equal(result.sample.thumbnailUrl, issuedUrl);
+
+  const localPath = '/tmp/new.png';
+  const uploaded = new Map();
+  const scope = { id: 'workspace', memberId: 'member', accountId: 'account' };
+  const context = { requestId: 'edit-1', sampleId: 'sample-1', scope };
+  const paths = [...result.sample.images, localPath];
+  const images = await api.uploadImages(paths, uploaded, undefined, context);
+  assert.deepEqual(images, [stored, withoutPreview, newFile]);
+  assert.deepEqual(await api.uploadImages(paths, uploaded, undefined, context), images);
+  assert.deepEqual(upload.mock.calls.map(({ arguments: args }) => args), [[{
+    filePath: localPath,
+    requestId: 'edit-1',
+    sampleId: 'sample-1',
+    scope,
+    beforeSend: undefined,
+  }]]);
+  await api.saveSample({ ...result.sample, images }, 'sample-1', 'edit-1');
+  assert.deepEqual(calls.at(-1)?.[1]?.body?.productImages, [stored, withoutPreview, newFile]);
+});

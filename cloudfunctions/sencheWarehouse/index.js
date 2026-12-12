@@ -16,6 +16,8 @@ const { sharedNativeAuth } = require('@senche/database/shared-native-auth');
 const { sharedCreate, supportsSharedCreate } = require('@senche/database/shared-create');
 const { sharedWarehouseRead, supportsSharedRead } = require('@senche/database/shared-warehouse-read');
 const { sharedMiniStage, supportsSharedMiniStage } = require('@senche/database/shared-mini-stage');
+const { sharedNativePhoto } = require('@senche/database/shared-native-photo');
+const { targetEnvironment } = require('@senche/database/shared-rpc');
 const { handleBusinessRequest } = require('@senche/database/bff');
 const pgGateway = createGateway(createPool, workspaceId);
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
@@ -146,17 +148,21 @@ const publishOnsite = async (event) => {
 const uploadAttachment=async(path,bytes)=>(await cloud.uploadFile({cloudPath:path,fileContent:bytes})).fileID;
 const excelFiles={workspaceId,secret:cloudSettings.warehouseSigningKey||'',upload:uploadAttachment,
   async url(fileId){const r=await cloud.getTempFileURL({fileList:[{fileID:fileId,maxAge:300}]});const f=r.fileList?.[0];if(f?.status!==0||!f.tempFileURL)throw new Error('Excel download unavailable');return f.tempFileURL;}};
-const excelImportStorage = {
+const sharedStorage = {
   bucket: 'senche-demo',
   get secret() { return cloudSettings.warehouseSigningKey ?? cloudSettings.phoneSecret ?? ''; },
   async download(fileID) {
     const { fileContent } = await cloud.downloadFile({ fileID });
-    if (!Buffer.isBuffer(fileContent)) throw new Error('Excel file unavailable');
+    if (!Buffer.isBuffer(fileContent)) throw new Error('Cloud file unavailable');
     return fileContent;
   },
   upload: uploadAttachment,
   url: excelFiles.url,
 };
+async function signPhotoUrls(fileIds) {
+  const reply = await cloud.getTempFileURL({ fileList: fileIds.map(fileID => ({ fileID, maxAge: 300 })) });
+  return new Map(reply.fileList.filter(file => file.status === 0 && file.tempFileURL).map(file => [file.fileID, file.tempFileURL]));
+}
 const main = (event) => {
   if (runningFunction === 'sencheOnsitePublisher') return publishOnsite(event);
   const wxContext = cloud.getWXContext();
@@ -171,11 +177,13 @@ const main = (event) => {
   if (['auth.mpSession','auth.inviteRedeem','joinStatus','issueWebLogin'].includes(event?.action))
     return sharedNativeAuth(event.action === 'joinStatus' ? 'auth.mpSession' : event.action,event.args ?? [],credentials,workspaceId,cloudSettings.cloudBaseApiKey);
   if (event?.action === 'auth.logout') return { ok: true, data: {} };
+  if (context.ENV === targetEnvironment && ['reserveSamplePhoto', 'finalizeSamplePhoto'].includes(event?.action))
+    return sharedNativePhoto(event, credentials, workspaceId, cloudSettings.cloudBaseApiKey, cloudSettings.phoneSecret, sharedStorage);
   if (supportsSharedCreate(context.ENV || '', event))
     return sharedCreate(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,
       (read,commit) => handler(event,context,undefined,undefined,{read,commit}));
   if (supportsSharedMiniStage(context.ENV || '', event?.action))
-    return sharedMiniStage(event, credentials, workspaceId, cloudSettings.cloudBaseApiKey, cloudSettings.phoneSecret, fetch, excelImportStorage);
+    return sharedMiniStage(event, credentials, workspaceId, cloudSettings.cloudBaseApiKey, cloudSettings.phoneSecret, fetch, sharedStorage, signPhotoUrls);
   if (supportsSharedRead(context.ENV || '',event?.action,event?.args))
     return sharedWarehouseRead(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,doc=>handler(event,context,undefined,doc));
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));
