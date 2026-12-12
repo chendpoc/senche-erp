@@ -1,4 +1,4 @@
-const { cloudSettings, runtimeFunctionName, cloudInitOptions, checkProductionRelease } = require('./config/env.ts');
+const { cloudSettings, runtimeFunctionName, cloudInitOptions } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
 const { productionTarget } = require('@senche/constants');
@@ -7,12 +7,13 @@ const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
 const { MAX_PHOTO_BYTES } = require('./storage/photo.ts');
 const deployment = configuredTarget();
+const runningFunction = runtimeFunctionName(process.env);
 let cloudInitialized = false;
 const workspaceId = WORKSPACE_ID;
 let productionRelease;
 try { productionRelease = require('./production-release.json'); }
 catch { /* Source checkouts have no packaged release manifest. */ }
-const runningFunction = runtimeFunctionName(process.env, productionRelease, workspaceId);
+const sourceSha = productionRelease?.sourceSha ?? 'unversioned';
 
 const { createPool } = require('@senche/database/database');
 const { createGateway } = require('@senche/database/gateway');
@@ -172,17 +173,8 @@ const main = (event) => {
   const context = { ...wxContext, ENV: cloudEnv(wxContext) };
   if (event?.httpMethod) return { statusCode: 404, body: '' };
   if (context.APPID !== productionTarget.appId) return {ok:false,status:401,code:'IDENTITY',message:'微信身份校验失败'};
-  if (context.ENV !== productionTarget.envId || runningFunction !== productionTarget.functionName) {
-    console.warn('senche.target.mismatch', {
-      environmentMatches: context.ENV === productionTarget.envId,
-      functionNameMatches: runningFunction === productionTarget.functionName,
-    });
-    return { ok: false, status: 403, code: 'TARGET', message: '仓库云函数的部署目标不一致' };
-  }
-  if (event?.action === 'checkRelease' || event?.releaseSha !== undefined) {
-    const release = checkProductionRelease(productionRelease, workspaceId,
-      event.releaseSha === undefined ? event.sourceSha : event.releaseSha);
-    if (event.action === 'checkRelease' || !release.ok) return release;
+  if (context.ENV && context.ENV !== productionTarget.envId) {
+    return { ok: false, status: 403, code: 'TARGET', message: '仓库云环境不一致' };
   }
   const credentials = {
     client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,
@@ -206,13 +198,13 @@ const main = (event) => {
 function invoke(operation, event) {
   if (!cloudInitialized) {
     try {
-      const environment = runningFunction === productionTarget.functionName ? productionTarget.envId : cloud.DYNAMIC_CURRENT_ENV;
-      cloud.init(cloudInitOptions(environment));
+      cloud.init(cloudInitOptions(cloud.DYNAMIC_CURRENT_ENV));
       cloudInitialized = true;
-      console.log('cloud.init.ready', JSON.stringify({ region: 'ap-shanghai', cloudbaseApiKey: Boolean(cloudSettings.cloudBaseApiKey) }));
+      console.log('cloud.init.ready', JSON.stringify({ region: 'ap-shanghai', sourceSha,
+        cloudbaseApiKey: Boolean(cloudSettings.cloudBaseApiKey) }));
     } catch (error) {
       const e = error || {};
-      console.error('cloud.init.error', e.code || e.errCode || e.name || 'unknown');
+      console.error('cloud.init.error', e.code || e.errCode || e.name || 'unknown', sourceSha);
       throw error;
     }
   }

@@ -1,7 +1,6 @@
 interface CloudConfig {
     functionName: string;
     envId: string;
-    sourceSha?: string;
 }
 interface Diagnostic {
     kind: string;
