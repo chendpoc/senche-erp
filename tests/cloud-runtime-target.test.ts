@@ -12,7 +12,7 @@ test('cloud SDK initialization pins the approved Shanghai region', () => {
   assert.deepEqual(cloudInitOptions('current-env'), { env: 'current-env', region: 'ap-shanghai' });
 });
 
-test('runtime function identity only accepts platform metadata', () => {
+test('runtime function identity prefers the platform function name', () => {
   assert.equal(runtimeFunctionName({ SCF_FUNCTIONNAME: 'sencheWarehouse' }), 'sencheWarehouse');
   assert.equal(runtimeFunctionName({ FUNCTION_NAME: 'sencheWarehouse' }), 'sencheWarehouse');
   assert.equal(runtimeFunctionName({}), undefined);
@@ -28,6 +28,7 @@ const entrySource = readFileSync(new URL('../cloudfunctions/sencheWarehouse/inde
 function entry(functionName: string | undefined, wxContext: { APPID: string; ENV: string }, manifest?: unknown) {
   const initializations: unknown[] = [];
   const actions: string[] = [];
+  const logs: unknown[][] = [];
   const exports: { main?: (event: Record<string, unknown>) => Promise<unknown> } = {};
   const modules: Record<string, unknown> = {
     './config/env.ts': cloudConfig,
@@ -66,58 +67,40 @@ function entry(functionName: string | undefined, wxContext: { APPID: string; ENV
   runInNewContext(entrySource, {
     exports,
     process: { env: { SCF_FUNCTIONNAME: functionName } },
-    console: { log() {} },
+    console: { log(...args: unknown[]) { logs.push(args); } },
     require(path: string) {
       if (modules[path] === undefined) throw new Error('Missing ' + path);
       return modules[path];
     },
   });
   assert.ok(exports.main);
-  return { main: exports.main, initializations, actions };
+  return { main: exports.main, initializations, actions, logs };
 }
 
 const wxContext = { APPID: productionTarget.appId, ENV: productionTarget.envId };
 
-test('production entry checks trusted target before native RPC even if event supplies matching values', async () => {
-  const event = { action: 'auth.mpSession', APPID: wxContext.APPID, ENV: wxContext.ENV, functionName: productionTarget.functionName };
-  for (const [functionName, platform, code] of [
-    [productionTarget.functionName, { ...wxContext, ENV: 'alternate-env' }, 'TARGET'],
-    ['alternate-function', wxContext, 'TARGET'],
-    [undefined, wxContext, 'TARGET'],
-    [productionTarget.functionName, { ...wxContext, APPID: 'alternate-app' }, 'IDENTITY'],
-  ] as const) {
-    const { main, actions } = entry(functionName, platform);
-    assert.equal((await main(event) as { code: string }).code, code);
-    assert.deepEqual(actions, []);
-  }
-
-  const { main, initializations, actions } = entry(productionTarget.functionName, wxContext);
-  assert.deepEqual(await main({ ...event, ENV: 'forged-env', sourceSha: 'old-client' }), { ok: true });
-  assert.deepEqual(actions, ['auth.mpSession']);
-  assert.deepEqual(initializations, [{ env: productionTarget.envId, region: 'ap-shanghai' }]);
+test('CloudBase V2 calls native business actions without a platform function name or client SHA', async () => {
+  const { main, initializations, actions, logs } = entry(undefined, wxContext, release);
+  assert.deepEqual(await main({ action: 'auth.mpSession' }), { ok: true });
+  assert.deepEqual(await main({ action: 'auth.mpSession', releaseSha: 'older-preview' }), { ok: true });
+  assert.deepEqual(actions, ['auth.mpSession', 'auth.mpSession']);
+  assert.deepEqual(initializations, [{ env: 'dynamic', region: 'ap-shanghai' }]);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0][0], 'cloud.init.ready');
+  assert.equal(JSON.parse(String(logs[0][1])).sourceSha, release.sourceSha);
 });
 
-test('production entry attests the packaged release and rejects missing or mismatched manifests', async () => {
-  const checkRelease = { action: 'checkRelease' };
-  const valid = entry(productionTarget.functionName, wxContext, { ...release, extra: 'exclude' });
-  assert.deepEqual(await valid.main(checkRelease), { ok: true, data: release });
-  assert.deepEqual(await valid.main({ ...checkRelease, sourceSha: release.sourceSha }), { ok: true, data: release });
-  assert.deepEqual(await valid.main({ ...checkRelease, releaseSha: release.sourceSha }), { ok: true, data: release });
-  assert.equal((await valid.main({ ...checkRelease, sourceSha: 'b'.repeat(40) }) as { code: string }).code, 'TARGET');
-  for (const releaseSha of ['b'.repeat(40), null]) {
-    const rejected = await valid.main({ action: 'auth.mpSession', releaseSha, sourceSha: release.sourceSha });
-    assert.equal((rejected as { code: string }).code, 'TARGET');
-  }
-  assert.deepEqual(valid.actions, []);
-  assert.deepEqual(await valid.main({ action: 'auth.mpSession', releaseSha: release.sourceSha }), { ok: true });
-  assert.deepEqual(valid.actions, ['auth.mpSession']);
+test('missing deployment metadata does not block business calls and a caller cannot spoof WeChat identity', async () => {
+  const event = { action: 'auth.mpSession', APPID: wxContext.APPID, ENV: wxContext.ENV, functionName: productionTarget.functionName };
+  const local = entry(undefined, wxContext);
+  assert.deepEqual(await local.main(event), { ok: true });
+  assert.equal(JSON.parse(String(local.logs[0][1])).sourceSha, 'unversioned');
 
-  const wrong = [undefined, { ...release, workspaceId: 'bad-workspace' }, { ...release, sourceSha: 'b' },
-    { ...release, envId: 'alternate-env' }, { ...release, functionName: 'alternate-function' },
-    { ...release, appId: 'alternate-app' }, { ...release, mode: 'alternate-mode' }];
-  for (const manifest of wrong) {
-    const { main, actions } = entry(productionTarget.functionName, wxContext, manifest);
-    assert.equal((await main(checkRelease) as { code: string }).code, 'SETUP');
-    assert.deepEqual(actions, []);
-  }
+  const rejected = entry(undefined, { ...wxContext, APPID: 'alternate-app' }, release);
+  assert.equal((await rejected.main(event) as { code: string }).code, 'IDENTITY');
+  assert.deepEqual(rejected.actions, []);
+
+  const otherEnvironment = entry(undefined, { ...wxContext, ENV: 'alternate-env' }, release);
+  assert.equal((await otherEnvironment.main(event) as { code: string }).code, 'TARGET');
+  assert.deepEqual(otherEnvironment.actions, []);
 });

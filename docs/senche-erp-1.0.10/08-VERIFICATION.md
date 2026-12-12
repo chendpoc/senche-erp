@@ -12,10 +12,11 @@
 ### 正式云目标和发布版本
 
 - 正式 AppID、环境 ID 和函数名来自 `productionTarget`。从一个干净提交、使用同一个显式工作区依次运行 `pnpm build:function` 和 `node scripts/root-release.ts prepare production <完整 SHA>`。正式 `verify` 比较本地小程序与函数包清单，并沿用既有同提交 CI 检查。仅本地编译仍可独立验证。
-- 正式云函数使用平台上下文核对 AppID、环境和运行函数名，再进入业务路由。新小程序在建立会话前调用同一目标的 `checkRelease`，核对实际运行包里的提交与工作区，后续请求也核对同一个提交。云端清单缺失或版本不同会明确提示。旧客户端的普通业务调用继续走既有协议，现场验收须用新版体验码。
+- 正式部署继续由发布脚本核验目标。云函数构建时写入 Git 提交 SHA，启动日志记录 `sourceSha` 便于排障。小程序直接发起业务请求。服务端继续核对微信身份、已知的环境、工作区和业务权限。
 - 真实验收先记录 CloudRun、函数部署与小程序候选提交，再用 Web 和 iPhone 对读同一个样品的标识、版本和可见字段。目标环境仍未部署本候选，云端同一 SHA 与真机对读待验证。见 [#124 配置核查](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7647733288)。
 - 维护者已在微信公众平台配置 `combined-pony` 相关合法域名。真机验收开启合法域名校验，核对照片预览与 Excel 回执实际使用的临时链接域名，并测试 `wx.cloud.uploadFile`。参考 [CloudBase 微信小程序合法域名说明](https://docs.cloudbase.net/api-reference/webv3/quick-start/wechat-miniprogram#合法域名)。
-- 微信开发者工具复现首屏空白。`config/cloudbase.js` 加载 JSON 时，微信运行时尝试解析 `config/target-contract.json.js`，中断 `app.js`。目标契约改为由 `productionTarget` 生成的 CommonJS 模块，发布和迁移继续校验同一份生成结果。运行 `npm run build:mini-packages` 后重新编译，模拟器已渲染仓库准入页面，控制台未再出现该模块错误。正式云端握手及真机业务验收待同一发布提交验证。
+- `6bfc7a4` 已在 `combined-pony` 应用 16 条迁移，回读确认全部 57 条校验和与发布提交一致。停写通过 CloudBase OPA 对微信函数调用和数据库网关实施，真实请求分别被拒绝。迁移后恢复原策略，CloudRun `030` 的 `/mini/`、静态资源和数据库 readiness 均返回 200。云函数同 SHA 已回读并发布 `3`，真机前的微信 SDK 握手因部署目标校验返回 `403`。维护者确认部署版本仅用于排障，改用冷启动日志，并以真实微信业务调用验证新版。 [CloudBase V2 环境变量](https://docs.cloudbase.net/cloud-function/v2/env-vars)
+- 微信开发者工具复现首屏空白。`config/cloudbase.js` 加载 JSON 时，微信运行时尝试解析 `config/target-contract.json.js`，中断 `app.js`。目标契约改为由 `productionTarget` 生成的 CommonJS 模块，发布和迁移继续校验同一份生成结果。运行 `npm run build:mini-packages` 后重新编译，模拟器已渲染仓库准入页面，控制台未再出现该模块错误。真实云端业务调用和真机验收待新版发布。
 
 ## 能力支持矩阵
 

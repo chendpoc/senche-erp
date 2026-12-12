@@ -52,7 +52,7 @@ test('root runtime only initializes a valid production manifest', () => {
     return { status: cloudbase.exports.initialize().state, calls };
   }
   assert.deepEqual(boot(undefined), { status: 'unprepared', calls: 0 });
-  assert.deepEqual(boot(productionManifest({ sourceSha: 'a' })), { status: 'unprepared', calls: 0 });
+  assert.deepEqual(boot(productionManifest({ sourceSha: undefined })), { status: 'initialized', calls: 1 });
   assert.deepEqual(boot(productionManifest({ envId: 'other-env' })), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot(productionManifest({ mode: 'demo' })), { status: 'unprepared', calls: 0 });
   assert.deepEqual(boot(productionManifest()), { status: 'initialized', calls: 1 });
