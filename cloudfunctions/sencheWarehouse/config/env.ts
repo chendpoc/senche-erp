@@ -2,7 +2,14 @@ import { environmentKey, productionTarget } from '@senche/constants';
 
 export const runtimeEnvironment = (): NodeJS.ProcessEnv => process.env;
 export const cloudInitOptions = (env: unknown) => ({ env, region: 'ap-shanghai' });
-export const runtimeFunctionName = (env: NodeJS.ProcessEnv) => env.SCF_FUNCTIONNAME || env.FUNCTION_NAME;
+export function runtimeFunctionName(env: NodeJS.ProcessEnv, manifest?: unknown, workspaceId = '') {
+  const name = env.SCF_FUNCTIONNAME || env.FUNCTION_NAME;
+  if (name || env.TCB_ENV !== productionTarget.envId) return name;
+
+  // CloudBase V2 exposes TCB_ENV but does not guarantee the SCF function-name variables.
+  const release = checkProductionRelease(manifest, workspaceId, undefined);
+  return release.ok ? release.data.functionName : undefined;
+}
 
 // Deployment identity is captured at startup. Credentials and operation gates are read at their point of use.
 export const cloudSettings = {

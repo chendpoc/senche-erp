@@ -37,6 +37,8 @@ PR 与 `main` 使用 `test-affected.ts` 按变更范围运行 lint、类型、�
 
 `main` 不再自动部署专用演示函数。正式环境只在发布评审确认后部署 `sencheWarehouse`；数据库迁移、CloudRun 和小程序上传必须分别核对目标与回读证据。历史演示流程仅保留在归档文档中。
 
+准备并核验正式提交后，在仓库根目录运行 `npm run upload:function` 上传 `sencheWarehouse`。命令使用 CloudBase CLI 3.10.0，包含本地运行依赖，并关闭在线安装依赖。线上需先路由到已发布的数字版本；这条命令只更新 `$LATEST`，发布新版本和切流单独执行。使用 `npm run upload:function -- --check` 可核对包大小和依赖，无需上传。
+
 ## 发布前 CI
 
 推送 `release/1.0.0` 一类的发布分支或 `v1.0.0` 一类的版本标签会触发 `release-gate`。目标为 `main` 的 PR 运行受影响检查，`main` 推送运行依赖感知集成检查。本地切换分支或打标签后，将该 ref 推送到 GitHub 才会触发。
