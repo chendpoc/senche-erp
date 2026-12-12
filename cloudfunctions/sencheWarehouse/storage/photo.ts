@@ -1,3 +1,4 @@
+import { uploadLimit } from '@senche/constants';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { imageFormat } from './image-format.ts';
 
@@ -10,7 +11,7 @@ type PhotoStore = {
   upload: (cloudPath: string, bytes: Buffer) => Promise<string>;
 };
 
-export const MAX_PHOTO_BYTES = 5_000_000;
+export const MAX_PHOTO_BYTES = uploadLimit.samplePhotoBytes;
 const UPLOAD_WINDOW_MS = 15 * 60_000;
 const STAGED_NAME = /^(\d{13})-([a-f0-9-]{36})-([a-f0-9]{64})\.upload$/;
 const SEALED_NAME = /^([a-f0-9]{64})-([a-f0-9]{64})\.(jpg|png)$/;

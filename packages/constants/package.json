@@ -12,6 +12,7 @@
     "./sample-status": "./src/sample-status.ts",
     "./workflow": "./src/workflow.ts",
     "./workspace": "./src/workspace.ts",
-    "./target": "./src/target.ts"
+    "./target": "./src/target.ts",
+    "./upload": "./src/upload.ts"
   }
 }

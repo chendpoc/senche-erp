@@ -1,3 +1,4 @@
+import { errorCode, warehouseAction } from '@senche/constants';
 import { signBridgeAssertion } from './bridge.ts';
 import type { AuthContext } from './auth.ts';
 import { failure } from './shared-rpc.ts';
@@ -6,7 +7,7 @@ import { wechatPhoneFailureCode } from './wechat-phone.ts';
 // The action channel exists so the mini program can reach the unified server without a filed custom domain.
 // wx.cloud.callFunction is not subject to the request-domain allowlist, so the function performs the token
 // exchange on the client's behalf. See docs/miniprogram-cloud-bridge.md.
-export const EXCHANGE_ACTIONS = ['auth.exchange', 'auth.exchangeRefresh'] as const;
+export const EXCHANGE_ACTIONS = [warehouseAction.authExchange, warehouseAction.authExchangeRefresh] as const;
 export type ExchangeAction = (typeof EXCHANGE_ACTIONS)[number];
 
 export const isExchange = (action: string): action is ExchangeAction =>
@@ -70,25 +71,25 @@ export async function exchangeSession(
   });
   if (!validOrigin(origin) || !signingKey || Buffer.byteLength(signingKey) < 32) {
     log('setup.invalid', { originValid: validOrigin(origin), signingKeyValid: Boolean(signingKey && Buffer.byteLength(signingKey) >= 32) });
-    return failure('AUTH_SETUP');
+    return failure(errorCode.authSetup);
   }
   if (ctx.client !== 'miniprogram' || !ctx.openId) {
     log('identity.invalid', { client: clean(ctx.client), hasOpenId: Boolean(ctx.openId) });
-    return failure('UNAUTHORIZED');
+    return failure(errorCode.unauthorized);
   }
   if (!Array.isArray(args)) {
     log('arguments.invalid', { argsArray: false });
-    return failure('INVALID_INPUT');
+    return failure(errorCode.invalidInput);
   }
 
   let path: string;
   let body: unknown;
-  if (action === 'auth.exchangeRefresh') {
+  if (action === warehouseAction.authExchangeRefresh) {
     // A refresh must not mint a fresh assertion: the caller proves possession of the refresh token instead.
     const token = args[0];
     if (typeof token !== 'string' || !ACCESS_TOKEN.test(token)) {
       log('refresh.invalid', { tokenType: typeof token, tokenLength: typeof token === 'string' ? token.length : 0 });
-      return failure('INVALID_INPUT');
+      return failure(errorCode.invalidInput);
     }
     path = '/api/auth/refresh';
     body = { refresh_token: token };
@@ -100,7 +101,7 @@ export async function exchangeSession(
     if (bind && typeof bind.code === 'string' && bind.code) {
       if (!ctx.getPhoneNumber) {
         log('phone.unavailable', { credentialMode: mode });
-        return failure('AUTH_SETUP');
+        return failure(errorCode.authSetup);
       }
       const phoneStarted = Date.now();
       log('phone.start', { credentialMode: mode, codeLength: bind.code.length });
@@ -113,7 +114,7 @@ export async function exchangeSession(
           credentialMode: mode, countryCode, hasPurePhoneNumber, valid,
           durationMs: Date.now() - phoneStarted,
         });
-        if (!valid) return failure('PHONE_AUTH');
+        if (!valid) return failure(errorCode.phoneAuth);
         phone_e164 = '+86' + phone.purePhoneNumber;
       } catch (error) {
         // 区分配置问题、暂时不可用与需要重新授权：三者对用户的下一步完全不同。
@@ -131,7 +132,7 @@ export async function exchangeSession(
       log('assertion.ready', { operation: phone_e164 ? 'bind' : 'session', durationMs: Date.now() - started });
     } catch (error) {
       logError('assertion.error', error);
-      return failure('AUTH_SETUP');
+      return failure(errorCode.authSetup);
     }
     path = '/api/auth/wechat';
   }
@@ -149,25 +150,25 @@ export async function exchangeSession(
     });
   } catch (error) {
     logError('upstream.error', error, { path, durationMs: Date.now() - upstreamStarted });
-    return failure('UNAVAILABLE');
+    return failure(errorCode.unavailable);
   }
   let reply: Record<string, unknown>;
   try {
     reply = object(await response.json());
   } catch (error) {
     logError('upstream.json', error, { path, status: response.status });
-    return failure('UNAVAILABLE');
+    return failure(errorCode.unavailable);
   }
   if (typeof reply.ok !== 'boolean' || reply.ok !== response.ok) {
     log('upstream.invalid', { path, status: response.status, responseOk: response.ok, replyOk: reply.ok, code: clean(reply.code) });
-    return failure('UNAVAILABLE');
+    return failure(errorCode.unavailable);
   }
   // Credentials never leave the function unparsed: the shape is validated so a malformed upstream reply
   // cannot put the client into a half-authenticated state.
   const data = object(reply.data);
   if (reply.ok && (typeof data.access_token !== 'string' || !Array.isArray(data.permissions))) {
     log('upstream.credentials_invalid', { path, status: response.status });
-    return failure('UNAVAILABLE');
+    return failure(errorCode.unavailable);
   }
   log('upstream.response', {
     path, status: response.status, ok: reply.ok, code: clean(reply.code),

@@ -6,3 +6,4 @@ export * from './sample-status.ts';
 export * from './workflow.ts';
 export * from './workspace.ts';
 export * from './target.ts';
+export * from './upload.ts';

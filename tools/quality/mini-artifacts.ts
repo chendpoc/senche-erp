@@ -8,6 +8,7 @@ const entries = {
   'constants/permissions': 'packages/constants/src/permissions.ts',
   'constants/actions': 'packages/constants/src/actions.ts',
   'constants/sample-status': 'packages/constants/src/sample-status.ts',
+  'constants/upload': 'packages/constants/src/upload.ts',
   'utils/calendar': 'packages/utils/src/calendar.ts',
   'utils/sample-view': 'packages/utils/src/sample-view.ts',
   'request/index': 'packages/request/src/index.ts',

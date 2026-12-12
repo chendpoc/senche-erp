@@ -3,12 +3,18 @@ export declare const errorCode: {
     readonly sessionRevoked: "SESSION_REVOKED";
     readonly forbidden: "FORBIDDEN";
     readonly invalidArgument: "INVALID_ARGUMENT";
+    readonly invalidInput: "INVALID_INPUT";
+    readonly action: "ACTION";
+    readonly actionUnknown: "ACTION_UNKNOWN";
     readonly unavailable: "UNAVAILABLE";
     readonly internalError: "INTERNAL_ERROR";
     readonly conflictVersionMismatch: "CONFLICT_VERSION_MISMATCH";
     readonly readonlyColumnTampered: "READONLY_COLUMN_TAMPERED";
     readonly unauthorized: "UNAUTHORIZED";
     readonly phoneRequired: "PHONE_REQUIRED";
+    readonly phoneAuth: "PHONE_AUTH";
+    readonly authSetup: "AUTH_SETUP";
+    readonly identityConflict: "IDENTITY_CONFLICT";
     readonly phoneNotAllowed: "PHONE_NOT_ALLOWED";
     readonly membership: "MEMBERSHIP";
     readonly identity: "IDENTITY";

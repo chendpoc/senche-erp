@@ -1,5 +1,6 @@
 const config = require('../config/cloudbase');
 const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
+const { warehouseAction } = require('../miniprogram_npm/@senche/constants/actions');
 const { httpHeader } = require('../miniprogram_npm/@senche/constants/http');
 
 let session;
@@ -16,7 +17,7 @@ function failure(message, code, status) {
 function origin() {
   const value = String(config.apiOrigin || '').replace(/\/+$/, '');
   if (!/^https:\/\//.test(value) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value))
-    throw failure('统一服务地址尚未配置，请重新准备发布配置', 'SETUP');
+    throw failure('统一服务地址尚未配置，请重新准备发布配置', errorCode.setup);
   return value;
 }
 const exitOnDeniedAdmission = new Set([
@@ -56,11 +57,11 @@ async function bridge(code) {
       name: 'authBridge', config: { env: config.envId }, data: code ? { code } : {},
     });
   } catch (error) {
-    throw failure('微信身份桥接不可用，请稍后重试', 'UNAVAILABLE');
+    throw failure('微信身份桥接不可用，请稍后重试', errorCode.unavailable);
   }
   const result = response?.result;
   if (result?.assertion) return result.assertion;
-  throw failure(result?.message || '微信身份验证失败', result?.code || 'UNAUTHORIZED');
+  throw failure(result?.message || '微信身份验证失败', result?.code || errorCode.unauthorized);
 }
 async function raw(path, { method = 'GET', body, auth = true, key } = {}) {
   const headers = { 'Content-Type': 'application/json' };
@@ -76,12 +77,12 @@ async function raw(path, { method = 'GET', body, auth = true, key } = {}) {
       responseType: 'text',
     });
   } catch (error) {
-    throw failure('无法连接统一服务，请检查网络后重试' + (error?.errMsg ? '：' + error.errMsg : ''), 'UNAVAILABLE');
+    throw failure('无法连接统一服务，请检查网络后重试' + (error?.errMsg ? '：' + error.errMsg : ''), errorCode.unavailable);
   }
   let result;
   try { result = typeof response.data === 'string' ? JSON.parse(response.data) : response.data; }
-  catch { throw failure('统一服务返回异常', 'UNAVAILABLE', response.statusCode); }
-  if (!result || typeof result !== 'object') throw failure('统一服务返回异常', 'UNAVAILABLE', response.statusCode);
+  catch { throw failure('统一服务返回异常', errorCode.unavailable, response.statusCode); }
+  if (!result || typeof result !== 'object') throw failure('统一服务返回异常', errorCode.unavailable, response.statusCode);
   if (!result.ok || response.statusCode >= 400)
     throw failure(result.message || '操作未完成，请重试', result.code, response.statusCode);
   return result.data;
@@ -89,10 +90,10 @@ async function raw(path, { method = 'GET', body, auth = true, key } = {}) {
 async function signIn(code, refreshToken) {
   const generation = ++authGeneration;
   const data = refreshToken
-    ? await exchange('auth.exchangeRefresh', [refreshToken])
-    : await exchange('auth.exchange', [code ? { code } : {}]);
+    ? await exchange(warehouseAction.authExchangeRefresh, [refreshToken])
+    : await exchange(warehouseAction.authExchange, [code ? { code } : {}]);
   if (generation !== authGeneration) throw failure('登录状态已变化', errorCode.sessionRevoked, 401);
-  if (!data?.access_token || !Array.isArray(data.permissions)) throw failure('登录凭据无效', 'UNAUTHORIZED', 401);
+  if (!data?.access_token || !Array.isArray(data.permissions)) throw failure('登录凭据无效', errorCode.unauthorized, 401);
   session = { ...data, expiresAt: Date.now() + Number(data.expires_in) * 1000 };
   gateReason = '';
   return data.user;
@@ -101,7 +102,7 @@ async function signIn(code, refreshToken) {
 // so a filed domain keeps its existing behaviour; see docs/miniprogram-cloud-bridge.md.
 async function exchange(action, args) {
   if (config.transport === 'cloud') return callAction(action, args);
-  if (action === 'auth.exchangeRefresh')
+  if (action === warehouseAction.authExchangeRefresh)
     return raw('auth/refresh', { method: 'POST', body: { refresh_token: args[0] }, auth: false });
   return raw('auth/wechat', { method: 'POST', body: { assertion: await bridge(args[0]?.code) }, auth: false });
 }
@@ -120,7 +121,7 @@ function queryInput(search) {
     const separator = pair.indexOf('=');
     const key = decodeURIComponent((separator < 0 ? pair : pair.slice(0, separator)).replace(/\+/g, ' '));
     const value = decodeURIComponent((separator < 0 ? '' : pair.slice(separator + 1)).replace(/\+/g, ' '));
-    if (Object.hasOwn(input, key)) throw failure('请求参数无效', 'INVALID_ARGUMENT', 400);
+    if (Object.hasOwn(input, key)) throw failure('请求参数无效', errorCode.invalidArgument, 400);
     input[key] = ['page', 'pageSize', 'limit', 'minPrice', 'maxPrice'].includes(key) && value !== '' && Number.isFinite(Number(value))
       ? Number(value) : value;
   }
@@ -133,7 +134,7 @@ function actionRequest(path, options) {
   const parts = pathname.split('/');
   const body = options.body === undefined ? {} : options.body;
   if (method !== 'GET' && (!body || typeof body !== 'object' || Array.isArray(body)))
-    throw failure('请求参数无效', 'INVALID_ARGUMENT', 400);
+    throw failure('请求参数无效', errorCode.invalidArgument, 400);
   const input = method === 'GET' ? queryInput(separator < 0 ? '' : path.slice(separator + 1)) : body;
   const result = (action, fields = input) => ({
     action, args: method === 'GET' ? [fields] : [fields, idempotency(options.key)],
@@ -173,7 +174,7 @@ function actionRequest(path, options) {
   if (pathname === 'rbac/users' && method === 'POST') return result('rbac.users.create');
   if (parts[0] === 'rbac' && parts[1] === 'users' && parts.length === 3 && method === 'PATCH')
     return result('rbac.users.update', { ...body, id: decodeURIComponent(parts[2]) });
-  throw failure('该业务接口尚未接入云函数通道', 'ACTION_UNKNOWN', 400);
+  throw failure('该业务接口尚未接入云函数通道', errorCode.actionUnknown, 400);
 }
 async function call(path, options = {}) {
   if (!session && options.auth !== false) await startSession();
@@ -201,9 +202,9 @@ async function call(path, options = {}) {
 // The action channel reaches the same warehouse through wx.cloud.callFunction, which is not subject to the
 // request-domain allowlist. See docs/miniprogram-cloud-bridge.md for the two-link model.
 async function callAction(action, args = [], options = {}) {
-  if (config.transport !== 'cloud') throw failure('该发布未启用云函数通道', 'SETUP');
+  if (config.transport !== 'cloud') throw failure('该发布未启用云函数通道', errorCode.setup);
   const name = config.functionName;
-  if (!name) throw failure('仓库云函数尚未配置，请重新准备发布配置', 'SETUP');
+  if (!name) throw failure('仓库云函数尚未配置，请重新准备发布配置', errorCode.setup);
   options.beforeSend?.();
   const data = { action, args };
   if (session?.access_token) data.access_token = session.access_token;
@@ -212,10 +213,10 @@ async function callAction(action, args = [], options = {}) {
   try {
     response = await wx.cloud.callFunction({ name, config: { env: config.envId }, data });
   } catch (error) {
-    throw failure('无法连接云仓库，请检查网络后重试', 'UNAVAILABLE');
+    throw failure('无法连接云仓库，请检查网络后重试', errorCode.unavailable);
   }
   const result = response?.result;
-  if (!result || typeof result !== 'object') throw failure('云仓库返回异常', 'UNAVAILABLE');
+  if (!result || typeof result !== 'object') throw failure('云仓库返回异常', errorCode.unavailable);
   if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status);
   return result.data;
 }
@@ -227,19 +228,19 @@ async function uploadPhoto({ filePath, base64, mime, requestId, sampleId, scope,
       const grant = await callAction('reserveSamplePhoto', [requestId, sampleId || '', scope], { beforeSend });
       const uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath });
       const staged = uploaded?.fileID;
-      if (!staged) throw failure('图片暂存未完成，请重试', 'UNAVAILABLE');
+      if (!staged) throw failure('图片暂存未完成，请重试', errorCode.unavailable);
       const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged]);
       if (sealed?.fileId) return sealed.fileId;
-      throw failure('图片归档未完成，请重试', 'UNAVAILABLE');
+      throw failure('图片归档未完成，请重试', errorCode.unavailable);
     } catch (error) {
       // Only a disabled or unconfigured direct channel should degrade; real upload failures must surface.
-      if (!['SETUP', 'ACTION'].includes(error?.code)) throw error;
+      if (![errorCode.setup, errorCode.action].includes(error?.code)) throw error;
     }
   }
   // The base64 channel is the last resort and needs the compressed payload, so it is produced lazily.
   const encode = typeof base64 === 'function' ? await base64() : base64;
   const data = await callAction('uploadImage', [encode], { beforeSend });
-  if (!data?.fileId) throw failure('图片上传未完成，请重试', 'UNAVAILABLE');
+  if (!data?.fileId) throw failure('图片上传未完成，请重试', errorCode.unavailable);
   return data.fileId;
 }
 async function uploadAttachment({ mime, bytes, base64 }) {
@@ -248,13 +249,13 @@ async function uploadAttachment({ mime, bytes, base64 }) {
     url: grant.url, method: 'PUT', data: wx.base64ToArrayBuffer(base64),
     header: { 'Content-Disposition': 'attachment', 'Content-Type': mime, 'x-cos-forbid-overwrite': 'true' },
   });
-  if (response.statusCode < 200 || response.statusCode >= 300) throw failure('附件上传失败', 'UNAVAILABLE');
+  if (response.statusCode < 200 || response.statusCode >= 300) throw failure('附件上传失败', errorCode.unavailable);
   return grant.object_key;
 }
 async function logout() {
   let error;
   try {
-    if (config.transport === 'cloud') await callAction('auth.logout', []);
+    if (config.transport === 'cloud') await callAction(warehouseAction.authLogout, []);
     else await raw('auth/logout', { method: 'POST' });
   } catch (cause) {
     error = cause;
@@ -272,7 +273,7 @@ async function download(path, fileName) {
         header: { Authorization: 'Bearer ' + session?.access_token },
       });
     } catch {
-      throw failure('无法连接统一服务，请检查网络后重试', 'UNAVAILABLE');
+      throw failure('无法连接统一服务，请检查网络后重试', errorCode.unavailable);
     }
   };
   let response = await fetchFile();
@@ -281,8 +282,8 @@ async function download(path, fileName) {
     response = await fetchFile();
   }
   if (response.statusCode === 401) openGate(errorCode.sessionRevoked);
-  if (response.statusCode !== 200) throw failure('文件下载失败', 'UNAVAILABLE', response.statusCode);
-  if (!response.tempFilePath) throw failure('文件下载失败', 'UNAVAILABLE');
+  if (response.statusCode !== 200) throw failure('文件下载失败', errorCode.unavailable, response.statusCode);
+  if (!response.tempFilePath) throw failure('文件下载失败', errorCode.unavailable);
   return { path: response.tempFilePath, fileName };
 }
 
