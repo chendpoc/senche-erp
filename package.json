@@ -17,6 +17,7 @@
     "format:check": "pnpm --filter @senche/server format:check && pnpm --filter @senche/web format:check",
     "test:quality": "pnpm lint && pnpm format:check && pnpm --filter senche-erp-quality run test:quality",
     "build:function": "pnpm --filter senche-erp-quality run build:tracking",
+    "upload:function": "node scripts/upload-function.ts",
     "test:server": "pnpm --filter @senche/server test",
     "build:server": "pnpm --filter @senche/server build",
     "build:release": "pnpm build:web && pnpm build:server",
