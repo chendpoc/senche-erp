@@ -1,6 +1,6 @@
 const { warehouseRole, permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const api = require('../../services/warehouse-api');
-const { confirm, toast, phoneAuthorizationMessage } = require('../../services/page-utils');
+const { confirm, toast } = require('../../services/page-utils');
 
 const roleOptions = ['外部买手', '样品间管理员', '内部买手'];
 const roles = [warehouseRole.buyer, warehouseRole.admin, warehouseRole.internalBuyer];
@@ -9,7 +9,7 @@ Page({
   data: { loading: true, busy: false, roleOptions, roleIndex: 0, people: null, error: '' },
   onLoad(options) {
     const adminMode = options.mode === 'admin';
-    wx.setNavigationBarTitle({ title: adminMode ? '成员管理' : '手机号登录' });
+    wx.setNavigationBarTitle({ title: adminMode ? '成员管理' : '仓库准入' });
     this.setData({ adminMode });
   },
   async onShow() {
@@ -65,18 +65,8 @@ Page({
     this.setData({ people: { users, applications, duties: duties.map(duty => ({ ...duty, receivers: receivers.filter(item => !duty.receiverIds || duty.receiverIds.includes(item.id)) })), currentId, webAdminUrl, webPhoneRequired } });
   },
   setRole(event) { this.setData({ roleIndex: Number(event.detail.value) }); },
-  authorizeWebPhone(event) {
-    const code = event.detail?.code;
-    if (typeof code !== 'string' || !code.trim()) { this.setData({ error: phoneAuthorizationMessage(event.detail || {}) }); return; }
-    return this.run(async (current, session) => {
-      try { await api.loginPhone(code); }
-      catch (error) {
-        if (!['PHONE_AUTH', 'PHONE_NOT_ALLOWED'].includes(error.code)) throw error;
-        if (current()) this.setData({ error: error.message });
-        return;
-      }
-      if (current()) await this.refresh(session);
-    });
+  openWebLogin() {
+    return this.issueWebLogin();
   },
   issueWebLogin() {
     return this.run(async (current) => {

@@ -132,9 +132,9 @@ test('cloud profiles omit the admission shortcut while workbench membership mana
     assert.equal(bound(screen(role, 'workbench'), 'manageUsers'), role === 'admin');
   }
   const gate = { ...definition.data, isCloud: true, user: {}, loading: false, accessDenied: true };
-  const button = visibleTags(home, { ...gate, canAuthorizePhone: true }).find(({ attrs }) => attrs['open-type'] === 'getPhoneNumber');
-  assert.equal(button?.attrs['bind:getphonenumber'], 'authorizePhone');
-  const revoked = visibleTags(home, { ...gate, canAuthorizePhone: false });
+  const button = visibleTags(home, gate).find(({ attrs }) => attrs.bindtap === 'openAdmission');
+  assert.ok(button);
+  const revoked = visibleTags(home, gate);
   assert.ok(!bound(revoked, 'authorizePhone'));
   assert.ok(!bound(revoked, 'openScan'));
   assert.ok(bound(revoked, 'refresh'));

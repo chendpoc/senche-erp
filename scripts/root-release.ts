@@ -33,18 +33,13 @@ function manifest(sourceSha: string) {
     throw new Error('小程序目标契约副本已过期，请运行 pnpm sync:target。');
   if (project.miniprogramRoot !== 'apps/miniprogram/' || project.appid !== productionTarget.appId)
     throw new Error('项目与正式目标不一致。');
-  const apiOrigin = process.env.SENCHE_PUBLIC_ORIGIN;
-  if (!apiOrigin) throw new Error('生产发布必须配置 SENCHE_PUBLIC_ORIGIN。');
-  const transport = process.env.SENCHE_MP_TRANSPORT ?? 'http';
-  if (transport !== 'http' && transport !== 'cloud') throw new Error('SENCHE_MP_TRANSPORT 只能是 http 或 cloud。');
+  if (!process.env.SENCHE_PUBLIC_ORIGIN) throw new Error('生产发布必须配置 SENCHE_PUBLIC_ORIGIN。');
   return {
     appId: productionTarget.appId,
     envId: productionTarget.envId,
     functionName: productionTarget.functionName,
-    apiOrigin,
     workspaceId: workspaceIdFrom(process.env),
     sourceSha,
-    transport,
   };
 }
 

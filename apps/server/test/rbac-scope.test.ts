@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { createPool, transaction } from '@senche/warehouse/postgres/database';
-import { migrate } from '@senche/warehouse/postgres/migrate';
-import {
-  accessibleSampleIds,
-  assertSampleAccess,
-  dispatchRbac,
-} from '@senche/warehouse/postgres/rbac';
+import { createPool, transaction } from '@senche/database/database';
+import { migrate } from '@senche/database/migrate';
+import { accessibleSampleIds, assertSampleAccess, dispatchRbac } from '@senche/database/rbac';
 
 test(
   'custom category and bound-warehouse grants select only rows attached to that operation',

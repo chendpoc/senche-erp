@@ -7,8 +7,8 @@ import { packageWorkspaceModules } from './package-workspace.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = 'scripts/simulator-preview/warehouse-api.cts';
-const warehouse = 'cloudfunctions/sencheWarehouse/warehouse.js';
-const warehouseModules = 'cloudfunctions/sencheWarehouse/warehouse';
+const warehouse = 'packages/database/src/warehouse.cjs';
+const warehouseModules = 'packages/database/src/warehouse';
 const nativeRoot = 'apps/miniprogram/';
 const included = ['app.json', 'app.d.ts', 'app.wxss', 'sitemap.json', 'theme.json', 'assets', 'behaviors', 'components',
   'miniprogram_npm', 'pages', 'services', 'styles', 'utils', 'vendor', 'demos'];

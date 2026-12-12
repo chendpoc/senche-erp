@@ -65,7 +65,7 @@ const routes: RouteRecordRaw[] = [
       title: '权限与白名单',
       icon: 'ant-design:team-outlined',
       permission: [
-        permissionCode.mpAllowlistView,
+        permissionCode.sysUserManage,
         permissionCode.sysUserManage,
         permissionCode.sysRoleManage,
         permissionCode.sysMenuManage,

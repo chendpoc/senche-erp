@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { TransactionContext } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import type { TransactionContext } from '../packages/database/src/database.ts';
 import {
   dispatchMiniStage,
   miniStageArgs,
   supportsMiniStage,
-} from '../cloudfunctions/sencheWarehouse/postgres/stage.ts';
-import { writeFingerprint } from '../cloudfunctions/sencheWarehouse/postgres/stage-write.ts';
+} from '../packages/database/src/stage.ts';
+import { writeFingerprint } from '../packages/database/src/stage-write.ts';
 
 const actor = { userId: 'admin', clientScope: 'miniprogram' as const };
 
@@ -17,9 +17,9 @@ test('mini stage only accepts the explicitly mapped operations and argument shap
     'master.categories.lookup', 'master.categories.get', 'master.categories.create', 'master.categories.update', 'master.categories.delete',
     'master.shelves.lookup', 'master.shelves.get', 'master.shelves.create', 'master.shelves.update', 'master.shelves.delete',
     'master.suppliers.lookup', 'qrcode.resolve', 'audit.list', 'operations.result',
-    'rbac.users.list', 'rbac.users.create', 'rbac.users.update',
+    'rbac.users.list', 'rbac.users.create', 'rbac.users.update', 'excel.ledger', 'excel.ledgerWorkbook',
   ]) assert.equal(supportsMiniStage(action), true, action);
-  for (const action of ['samples.quick', 'rbac.users.delete', 'excel.ledger', 'auth.exchange', 'getSnapshot'])
+  for (const action of ['samples.quick', 'rbac.users.delete', 'auth.exchange', 'getSnapshot'])
     assert.equal(supportsMiniStage(action), false, action);
   assert.deepEqual(miniStageArgs('samples.list', [{ pageSize: 200 }]), { input: { pageSize: 200 }, key: undefined });
   assert.deepEqual(miniStageArgs('samples.create', [{ name: '样品' }, 'create-1']), { input: { name: '样品' }, key: 'create-1' });

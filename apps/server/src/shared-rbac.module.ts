@@ -1,16 +1,16 @@
 import { errorCode } from '@senche/constants';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { hashPassword } from '@senche/warehouse/postgres/auth';
+import { hashPassword } from '@senche/database/auth';
 import {
   departmentFields,
   menuFields,
   roleFields,
   userFields,
   type Resource,
-} from '@senche/warehouse/postgres/rbac-admin';
-import { id, paging, revision } from '@senche/warehouse/postgres/rbac-store';
-import { failure, sharedRpc } from '@senche/warehouse/postgres/shared-rpc';
+} from '@senche/database/rbac-admin';
+import { id, paging, revision } from '@senche/database/rbac-store';
+import { failure, sharedRpc } from '@senche/database/shared-rpc';
 import { writeFingerprint } from './store.js';
 
 const fields = {

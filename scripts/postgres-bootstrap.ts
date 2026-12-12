@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { createPool } from "../cloudfunctions/sencheWarehouse/postgres/database.ts";
-import { provisionGatewayAdmin } from "../cloudfunctions/sencheWarehouse/postgres/gateway.ts";
+import { createPool } from "../packages/database/src/database.ts";
+import { provisionGatewayAdmin } from "../packages/database/src/gateway.ts";
 
 async function main() {
   const {

@@ -18,44 +18,37 @@ test('auth gate preserves the specific unavailable reason', t => {
   });
   require(pagePath);
   const page = { data: {}, setData(update) { Object.assign(this.data, update); } };
-  definition.showReason.call(page, 'UNAVAILABLE', '无法连接统一服务，请检查网络后重试');
-  assert.equal(page.data.message, '无法连接统一服务，请检查网络后重试');
+  definition.showReason.call(page, 'UNAVAILABLE', '无法连接云仓库，请检查网络后重试');
+  assert.equal(page.data.message, '无法连接云仓库，请检查网络后重试');
 });
 
-test('mini launch waits for admission, attaches the issued token and redirects when a session is revoked', async t => {
+test('mini launch uses tokenless cloud admission and opens the gate on revocation', async t => {
   const configPath = require.resolve('../apps/miniprogram/config/cloudbase.js');
   const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
   const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   const original = new Map([configPath, apiPath, serverPath].map(path => [path, require.cache[path]]));
   require.cache[configPath] = { exports: {
     appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29',
-    apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'production',
+    functionName: 'sencheWarehouse', workspaceId: '65bfcd63b4754c74', mode: 'production',
   } };
   for (const path of [apiPath, serverPath]) delete require.cache[path];
-  const calls = [], routes = [], exits = [];
+  const calls = [], routes = [];
   let revoked = false;
   const session = {
-    access_token: 'proof', refresh_token: 'refresh', expires_in: 900,
     user: { id: 'u', name: 'User' }, permissions: ['sample:list:view'], menus: [], roleIds: ['internal_buyer'],
   };
   Object.assign(globalThis, {
     getCurrentPages: () => [{ route: 'pages/samples/index' }],
     wx: {
       reLaunch: ({ url }) => routes.push(url),
-      exitMiniProgram: () => exits.push('exit'),
-      cloud: { callFunction: async () => ({ result: { assertion: 'signed' } }) },
-      request: async ({ url, data, header }) => {
-        calls.push({ url, data, header });
-        if (url.endsWith('/auth/wechat') || url.endsWith('/auth/refresh')) {
-          if (revoked) return { statusCode: 401, data: JSON.stringify({ ok: false, code: 'ACCOUNT_DISABLED', message: 'disabled' }) };
-          return { statusCode: 200, data: JSON.stringify({ ok: true, data: session }) };
-        }
-        if (revoked) return { statusCode: 401, data: JSON.stringify({ ok: false, code: 'ACCOUNT_DISABLED', message: 'disabled' }) };
-        if (url.endsWith('/samples?pageSize=200')) return { statusCode: 200, data: JSON.stringify({ ok: true, data: { rows: [] } }) };
-        if (url.endsWith('/master/categories/lookup') || url.endsWith('/master/suppliers/lookup') || url.endsWith('/master/shelves/lookup'))
-          return { statusCode: 200, data: JSON.stringify({ ok: true, data: { rows: [] } }) };
-        throw new Error('unexpected ' + url);
-      },
+      cloud: { callFunction: async ({ data }) => {
+        calls.push(data);
+        if (data.action === 'auth.mpSession') return { result: { ok: true, data: session } };
+        if (revoked) return { result: { ok: false, status: 401, code: 'ACCOUNT_DISABLED', message: 'disabled' } };
+        if (['samples.list', 'master.categories.lookup', 'master.suppliers.lookup', 'master.shelves.lookup'].includes(data.action))
+          return { result: { ok: true, data: { rows: [] } } };
+        throw new Error('unexpected ' + data.action);
+      } },
     },
   });
   t.after(() => {
@@ -69,46 +62,37 @@ test('mini launch waits for admission, attaches the issued token and redirects w
   });
   const api = require(apiPath);
   await Promise.all([api.startSession(), api.getSnapshot()]);
-  assert.equal(calls.filter(call => call.url.endsWith('/auth/wechat')).length, 1);
-  assert.equal(calls.find(call => call.url.endsWith('/samples?pageSize=200')).header.Authorization, 'Bearer proof');
+  assert.equal(calls.filter(call => call.action === 'auth.mpSession').length, 1);
+  assert.equal(calls.every(call => !('access_token' in call)), true);
   assert.equal(api.hasPerm('sample:list:view'), true);
   revoked = true;
   await assert.rejects(api.getSnapshot(), { code: 'ACCOUNT_DISABLED' });
   assert.equal(api.hasPerm('sample:list:view'), false);
   assert.equal(api.authReason(), 'ACCOUNT_DISABLED');
-  assert.deepEqual(exits, ['exit']);
-  assert.deepEqual(routes, []);
+  assert.deepEqual(routes, ['/pages/auth-gate/index']);
   const gateReasons = [];
   globalThis.getCurrentPages = () => [{ route: 'pages/auth-gate/index', showReason: code => gateReasons.push(code) }];
-  api.clearSession('PHONE_REQUIRED');
-  assert.deepEqual(gateReasons, ['PHONE_REQUIRED']);
-  assert.deepEqual(routes, []);
+  api.clearSession('INVITE_REQUIRED');
+  assert.deepEqual(gateReasons, ['INVITE_REQUIRED']);
 });
 
-test('non-whitelisted accounts exit the mini program instead of showing a retry gate', () => {
+test('admission failures always offer the invitation gate instead of forcing an exit', () => {
   const configPath = require.resolve('../apps/miniprogram/config/cloudbase.js');
   const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
   const original = new Map([configPath, serverPath].map(path => [path, require.cache[path]]));
   require.cache[configPath] = { exports: {
-    appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29', mode: 'production', transport: 'cloud',
+    appId: 'wx0d1335302a36aa18', envId: 'combined-pony-d8g6eu28363d20b29', functionName: 'sencheWarehouse',
   } } as NodeModule;
   delete require.cache[serverPath];
-  const exits: string[] = [];
   const routes: string[] = [];
   Object.assign(globalThis, {
     getCurrentPages: () => [],
-    wx: {
-      exitMiniProgram: () => exits.push('exit'),
-      reLaunch: ({ url }: { url: string }) => routes.push(url),
-    },
+    wx: { reLaunch: ({ url }: { url: string }) => routes.push(url) },
   });
   const server = require(serverPath);
   try {
-    for (const code of ['ALLOWLIST_NOT_FOUND', 'ALLOWLIST_EXPIRED', 'ACCOUNT_DISABLED']) {
-      server.clearSession(code);
-    }
-    assert.deepEqual(exits, ['exit', 'exit', 'exit']);
-    assert.deepEqual(routes, []);
+    for (const code of ['INVITE_REQUIRED', 'INVITE_EXPIRED', 'ACCOUNT_DISABLED']) server.clearSession(code);
+    assert.deepEqual(routes, ['/pages/auth-gate/index']);
     server.clearSession('UNAVAILABLE');
     assert.deepEqual(routes, ['/pages/auth-gate/index']);
   } finally {

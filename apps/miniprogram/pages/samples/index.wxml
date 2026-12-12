@@ -41,26 +41,14 @@
     class="membership-entry-content"
   >
     <view class="membership-entry-title">样品仓储</view>
-    <view class="membership-entry-hint">{{error || '使用已加入仓库白名单的微信手机号登录。'}}</view>
+    <view class="membership-entry-hint">{{error || '使用管理员提供的一次性邀请码完成准入。'}}</view>
     <button
-      wx:if="{{canAuthorizePhone}}"
       class="membership-entry-primary"
-      open-type="getPhoneNumber"
-      bind:getphonenumber="authorizePhone"
-      disabled="{{authorizingPhone}}"
-      loading="{{authorizingPhone}}"
-    >
-      <t-icon
-        name="logo-wechat-stroke-filled"
-        size="22"
-      />
-      <text>{{authorizingPhone ? '正在登录' : '微信手机号登录'}}</text>
-    </button>
+      bindtap="openAdmission"
+    >输入邀请码</button>
     <button
-      wx:if="{{!canAuthorizePhone}}"
       class="membership-entry-retry"
       bindtap="refresh"
-      disabled="{{authorizingPhone}}"
     >重新检查访问权限</button>
   </view>
   <view

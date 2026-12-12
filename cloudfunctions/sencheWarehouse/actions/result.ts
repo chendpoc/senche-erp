@@ -1,4 +1,4 @@
-import { mayViewSensitive, stripSensitiveResult } from '../warehouse.js';
+import { mayViewSensitive, stripSensitiveResult } from '@senche/database/warehouse';
 import { addThumbnails } from './thumbnails.ts';
 import { CREATE_PROTOCOL } from './create-receipts.ts';
 import { createPaused } from './warehouse-target.ts';

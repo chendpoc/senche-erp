@@ -4,11 +4,12 @@ import { join } from 'node:path';
 
 const compiler = createRequire(new URL('../tools/package.json', import.meta.url))('typescript') as typeof import('../tools/node_modules/typescript/lib/typescript.js');
 const packageNames = ['constants', 'utils'] as const;
+const workspaceManifests = [...packageNames, 'database'] as const;
 const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
 const writeJson = (path: string, value: unknown) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
 
 export function copyWorkspaceManifests(root: string, installer: string) {
-  for (const name of packageNames) {
+  for (const name of workspaceManifests) {
     const path = join('packages', name, 'package.json');
     cpSync(join(root, path), join(installer, path));
   }
@@ -58,7 +59,19 @@ export function packageFunctionWorkspace(root: string, output: string) {
     return [key, deployed];
   }));
   packageWorkspaceModules(root, vendor);
-  for (const name of packageNames) {
+  const databaseSource = join(root, 'packages', 'database');
+  const databaseManifest = readJson(join(databaseSource, 'package.json'));
+  const databaseDestination = join(vendor, databaseManifest.name);
+  rmSync(databaseDestination, { force: true, recursive: true });
+  cpSync(join(output, 'postgres'), join(databaseDestination, 'src'), { recursive: true });
+  writeJson(join(databaseDestination, 'package.json'), {
+    name: databaseManifest.name,
+    version: databaseManifest.version,
+    type: 'module',
+    exports: JSON.parse(JSON.stringify(databaseManifest.exports).replaceAll('.ts"', '.js"')),
+    dependencies: databaseManifest.dependencies,
+  });
+  for (const name of workspaceManifests) {
     const id = '@senche/' + name;
     const path = 'vendor/' + id;
     const target = join(output, 'node_modules', id);

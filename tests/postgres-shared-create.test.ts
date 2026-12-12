@@ -1,14 +1,15 @@
 import { withIsolatedPg } from './helpers/postgres.ts';
+import { inviteNativeUser } from './helpers/native-fixture.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sharedMigration } from './helpers/shared-migration.ts';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
-import { provisionGatewayAdmin, createGateway } from '../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+import { provisionGatewayAdmin, createGateway } from '../packages/database/src/gateway.ts';
 import { testWorkspaceId as workspace } from '../scripts/fixtures/workspace.ts';
-import { handleBusinessRequest } from '../cloudfunctions/sencheWarehouse/postgres/bff.ts';
-import { sharedCreate } from '../cloudfunctions/sencheWarehouse/postgres/shared-create.ts';
+import { nativeIdentityDigest } from '../packages/database/src/native-auth.ts';
+import { sharedCreate } from '../packages/database/src/shared-create.ts';
 
 const require = createRequire(import.meta.url);
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler.js');
@@ -35,13 +36,14 @@ test(
       for (const name of ['102_mp_warehouse_read', '103_web_session', '105_mp_create', '106_web_snapshot'])
         await pool.query(await sharedMigration(name));
       await pool.query(await sharedMigration('115_workspace_authority.sql'));
+      await pool.query(await sharedMigration('116_native_invitations.sql'));
       const openId = 'trusted-wx-fixture-member';
       const secret = 'test-create-phone-secret'.repeat(3);
       const phone = phoneNumberFields('13800000001', secret);
       await provisionGatewayAdmin(
         pool,
         {
-          identityDigest: hash(openId),
+          identityDigest: hash('unused-bootstrap-openid'),
           phoneHmac: phone.phoneHmac,
           maskedPhone: phone.phoneMasked,
         },
@@ -49,25 +51,23 @@ test(
       );
       const ctx = {
         client: 'miniprogram' as const,
+        appId: APP_ID,
+        workspace,
         openId,
-        phoneSecret: secret,
-        getPhoneNumber: async () => ({
-          countryCode: '86',
-          purePhoneNumber: '13800000001',
-        }),
       };
       const gateway = createGateway(pool, workspace);
-      const auth = await handleBusinessRequest(
-        gateway,
-        { action: 'auth.mpBindPhone', args: [{ code: 'code' }] },
-        ctx,
-        async () => null,
-      );
-      assert.ok(auth.ok, JSON.stringify(auth));
+      const auth = await inviteNativeUser(pool, {
+        id: 'native-member',
+        name: '原生成员',
+        openId,
+        appId: APP_ID,
+        workspace,
+        roleIds: ['super_admin'],
+      });
       const scope = {
         id: WORKSPACE_ID,
-        memberId: auth.data.user.id,
-        accountId: hash(openId),
+        memberId: auth.user.id,
+        accountId: nativeIdentityDigest(APP_ID, openId),
       };
       const bridge: typeof fetch = async (_url, init) => {
         const p = JSON.parse(String(init?.body));
@@ -102,7 +102,7 @@ test(
       const call = (action: string, args: unknown[]) =>
         sharedCreate(
           { action, args },
-          { ...ctx, accessToken: auth.data.access_token },
+          ctx,
           workspace,
           'service-key',
           (read, commit) =>
@@ -255,8 +255,8 @@ test(
       );
       assert.equal(written.rowCount, 0);
       beforeCommit = async () => {
-        await pool.query('UPDATE senche.sys_user_access_token SET revoked_at=now() WHERE token_digest=$1', [
-          hash(auth.data.access_token),
+        await pool.query('UPDATE senche.sys_user_identity SET deleted_at=now(),version=version+1 WHERE user_id=$1', [
+          scope.memberId,
         ]);
       };
       const revoked = await call('saveSample', [
@@ -265,9 +265,9 @@ test(
         'atomic-create-request-006',
         args[3],
       ]);
-      assert.equal(revoked.code, 'UNAUTHORIZED');
+      assert.equal(revoked.code, 'INVITE_REQUIRED');
       assert.equal((await pool.query('SELECT count(*)::int AS n FROM senche.biz_sample')).rows[0].n, 2);
-      assert.equal((await call('sealCreateRequest', [requestId, scope])).code, 'UNAUTHORIZED');
+      assert.equal((await call('sealCreateRequest', [requestId, scope])).code, 'INVITE_REQUIRED');
     });
   },
 );

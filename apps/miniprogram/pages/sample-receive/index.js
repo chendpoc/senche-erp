@@ -3,7 +3,7 @@ const api = require('../../services/warehouse-api');
 const { toast, backToList, guardPage } = require('../../services/page-utils');
 
 // 这些错误码都发生在 commit 之前，可以确定未落账；其余一律按「结果未知」核实
-const NOT_LANDED = new Set(['REJECTED', 'PHONE_REQUIRED', 'PHONE_NOT_ALLOWED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
+const NOT_LANDED = new Set(['REJECTED', 'INVITE_REQUIRED', 'ACCOUNT_DISABLED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
 const blank = (value) => value === '' || value === null || value === undefined || String(value).trim() === '';
 
 // 入库核验窗的弹层行为：打开、关闭、取消/确认、键盘高度与数量步进。

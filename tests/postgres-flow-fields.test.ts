@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectWorkbookFields } from '../cloudfunctions/sencheWarehouse/postgres/projection/workbook.ts';
-import { computeFieldDiffs } from '../cloudfunctions/sencheWarehouse/postgres/audit/index.ts';
+import { projectWorkbookFields } from '../packages/database/src/projection/workbook.ts';
+import { computeFieldDiffs } from '../packages/database/src/audit/index.ts';
 import {
   computeFieldPatches,
   evaluateFieldPermissions,
   parseForm,
   projectFields,
   readFieldValues,
-} from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts';
-import type { Field, NodeConfig, FormSchema } from '../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts';
+} from '../packages/database/src/flow-fields.ts';
+import type { Field, NodeConfig, FormSchema } from '../packages/database/src/flow-fields.ts';
 
 const f = (k: string, overrides: Partial<Field> = {}): Field => ({
   field_key: k,

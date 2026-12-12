@@ -2,14 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { createPool } from '@senche/warehouse/postgres/database';
-import { migrate } from '@senche/warehouse/postgres/migrate';
-import {
-  buildWorkbook,
-  inspectWorkbook,
-  parseImport,
-} from '@senche/warehouse/postgres/excel-workbook';
-import type { WorkbookRow, WorkbookSpec } from '@senche/warehouse/postgres/excel-workbook';
+import { createPool } from '@senche/database/database';
+import { migrate } from '@senche/database/migrate';
+import { buildWorkbook, inspectWorkbook, parseImport } from '@senche/database/excel-workbook';
+import type { WorkbookRow, WorkbookSpec } from '@senche/database/excel-workbook';
 import type * as ExcelJS from 'exceljs' with { 'resolution-mode': 'require' };
 import { basicExcelColumns } from '../src/excel.service.js';
 

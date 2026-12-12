@@ -1,14 +1,5 @@
-function phoneAuthorizationMessage(result) {
-  const message = typeof result.errMsg === 'string' ? result.errMsg : '';
-  const number = /^-?\d{1,8}$/.test(String(result.errno)) ? String(result.errno) : '';
-  const reference = number ? '（微信错误码 ' + number + '）' : '';
-  if (number === '1400001') return '小程序的手机号验证额度已用完，请联系管理员检查微信公众平台的付费管理。' + reference;
-  if (/scope is not declared|privacy.*not declared/i.test(message)) return '小程序尚未声明获取手机号的用途，请联系管理员更新微信公众平台的用户隐私保护指引。' + reference;
-  if (/user (?:deny|denied|cancel)|auth deny|:cancel/i.test(message)) return '你已取消手机号授权，可重新授权后登录。';
-  if (/no permission|permission denied|has no auth/i.test(message)) return '微信未开放当前小程序的取号权限，请联系管理员核对小程序认证状态和手机号验证能力。' + reference;
-  if (result.encryptedData && result.iv) return '当前微信返回了旧版授权结果，请更新微信后重试。' + reference;
-  if (/network|timeout/i.test(message)) return '微信手机号服务连接失败，请检查网络后重试。' + reference;
-  return '微信未返回手机号授权凭证，请联系管理员核对手机号验证能力。' + (reference || '（微信未提供错误码）');
+function inviteAuthorizationMessage() {
+  return '请使用管理员提供的一次性邀请码完成准入。';
 }
 
 function toast(title) { wx.showToast({ title, icon: 'none' }); }
@@ -33,11 +24,11 @@ function recordResolvedScan(api, attempt, result) {
   const field = { sample: 'sampleId', unit: 'unitId', type: 'typeId', shelf: 'shelfId' }[result.kind];
   return api.recordCameraScan(result.kind, result[field], attempt.memberId, attempt.id);
 }
-module.exports = { phoneAuthorizationMessage, toast, confirm, eventValue, detail, backToList, sampleThumbnail, cameraAttempt, recordResolvedScan };
+module.exports = { inviteAuthorizationMessage, toast, confirm, eventValue, detail, backToList, sampleThumbnail, cameraAttempt, recordResolvedScan };
 
 const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
 function isAdmissionDenied(code) {
-  return [errorCode.phoneRequired, errorCode.phoneNotAllowed, errorCode.membership, errorCode.identity].includes(code);
+  return ['INVITE_REQUIRED', errorCode.accountDisabled, errorCode.membership, errorCode.identity].includes(code);
 }
 
 function activePage() {
@@ -68,8 +59,8 @@ function resumableScan(code, memberId, attempt) {
   return { code, memberId, attempt };
 }
 function showAdmission(page, action, error, lookup) {
-  if (!page || activePage() !== page || !isAdmissionDenied(error.code) || action === 'loginPhone') return;
-  let resume = ['resolveCode', 'recordCameraScan'].includes(action) && error.code === 'PHONE_REQUIRED' && lookup?.current()
+  if (!page || activePage() !== page || !isAdmissionDenied(error.code) || action === 'redeemInvite') return;
+  let resume = ['resolveCode', 'recordCameraScan'].includes(action) && error.code === 'INVITE_REQUIRED' && lookup?.current()
     ? resumableScan(lookup.code, lookup.memberId, lookup.attempt) : null;
   if (page.route === 'pages/samples/index') {
     if (resume) page.returnScan = resume;
@@ -77,7 +68,7 @@ function showAdmission(page, action, error, lookup) {
     if (action !== 'getSnapshot') page.clearWarehouse(error);
     return;
   }
-  if (action === 'getSnapshot' && error.code === 'PHONE_REQUIRED') resume = page.interruptedCamera?.();
+  if (action === 'getSnapshot' && error.code === 'INVITE_REQUIRED') resume = page.interruptedCamera?.();
   if (page.admissionRedirecting) return;
   page.admissionRedirecting = true;
   page.onAdmissionLost?.(error);

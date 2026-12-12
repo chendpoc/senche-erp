@@ -1,4 +1,4 @@
-import axios, { CanceledError } from 'axios';
+import axios, { AxiosHeaders, CanceledError } from 'axios';
 import qs from 'qs';
 import { httpHeader } from '@senche/constants';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
@@ -20,6 +20,19 @@ export class ApiError extends Error {
 
 let unauthorized: (() => void) | undefined;
 let refreshTask: Promise<unknown> | undefined;
+const pendingWrites = new Map<string, Promise<unknown>>();
+const operationIds = new Map<string, string>();
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, item]) => [key, canonical(item)]),
+    );
+  return value;
+}
 
 export function onUnauthorized(handler: () => void) {
   unauthorized = handler;
@@ -77,6 +90,35 @@ service.interceptors.response.use(undefined, async (error: unknown) => {
 });
 
 export async function request<T = unknown>(url: string, config: RequestOptions = {}): Promise<T> {
+  if ((config.method ?? 'get').toLowerCase() === 'get') return runRequest<T>(url, config);
+  const fingerprint = JSON.stringify(
+    canonical([url, config.method ?? 'post', config.data ?? {}, config.params ?? {}]),
+  );
+  const headers =
+    config.headers instanceof AxiosHeaders
+      ? config.headers
+      : new AxiosHeaders(config.headers as ConstructorParameters<typeof AxiosHeaders>[0]);
+  config.headers = headers;
+  const headerValue = headers.get(httpHeader.idempotencyKey);
+  const explicit = headerValue === undefined ? undefined : String(headerValue);
+  const operationId = explicit || operationIds.get(fingerprint) || crypto.randomUUID();
+  if (!explicit && !operationIds.has(fingerprint)) operationIds.set(fingerprint, operationId);
+  headers.set(httpHeader.idempotencyKey, operationId);
+  const lockKey = operationId + ':' + fingerprint;
+  if (pendingWrites.has(lockKey)) return pendingWrites.get(lockKey) as Promise<T>;
+  const task = runRequest<T>(url, config)
+    .then((result) => {
+      operationIds.delete(fingerprint);
+      return result;
+    })
+    .finally(() => {
+      pendingWrites.delete(lockKey);
+    });
+  pendingWrites.set(lockKey, task);
+  return task;
+}
+
+async function runRequest<T>(url: string, config: RequestOptions): Promise<T> {
   const response = (await service.request({ url, ...config })) as AxiosResponse<{
     ok: boolean;
     code?: string;

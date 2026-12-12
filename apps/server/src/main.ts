@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { RuntimeModule } from './runtime.js';
 import { HealthModule } from './health.js';
 import { AuthModule } from './auth.module.js';
-import { AllowlistModule, RbacModule } from './rbac.module.js';
+import { RbacModule } from './rbac.module.js';
 
 import { StageTwoModule } from './stage-two.service.js';
 import { UploadModule } from './upload.module.js';
@@ -36,7 +36,7 @@ import { OperationModule } from './operation.module.js';
     RuntimeModule,
     AuthModule,
     RbacModule,
-    AllowlistModule,
+    StageTwoModule,
     HealthModule,
     StageTwoModule,
     UploadModule,
@@ -60,7 +60,7 @@ export async function createApp() {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  app.useBodyParser('json', { limit: '12mb' });
+  app.useBodyParser('json', { limit: '16mb' });
   const staticRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   const assets = new Map([
     ['admin', 'admin.js'],

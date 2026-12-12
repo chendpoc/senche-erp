@@ -9,8 +9,6 @@ exports.permissionCode = {
     sampleVerify: 'sample:verify',
     auditLogView: 'audit:log:view',
     auditLogExport: 'audit:log:export',
-    mpAllowlistManage: 'mp:allowlist:manage',
-    mpAllowlistView: 'mp:allowlist:view',
     sampleExportXlsx: 'sample:export:xlsx',
     sampleImportXlsx: 'sample:import:xlsx',
     sampleListView: 'sample:list:view',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defineAction } from '../cloudfunctions/sencheWarehouse/postgres/actions/define-action.ts';
-import type { TransactionContext } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
+import { defineAction } from '../packages/database/src/actions/define-action.ts';
+import type { TransactionContext } from '../packages/database/src/database.ts';
 
 test('action policies reject inside the transaction and stop subsequent stages', async () => {
   for (const failure of ['', 'auth', 'perm', 'schema', 'handler', 'audit']) {

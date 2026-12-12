@@ -4,8 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['release/[0-9]+.[0-9]+.[0-9]+']
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    branches: [main]
 
 permissions:
   contents: read
@@ -22,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -33,5 +33,7 @@ jobs:
       # cases resolve jsqr from tools/), so this same job installs them before running.
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Run offline business tests
-        run: sh scripts/test-business.sh
+      - name: Run affected module tests
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/test-affected.ts

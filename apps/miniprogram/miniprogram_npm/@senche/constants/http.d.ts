@@ -9,7 +9,5 @@ export declare const sessionCookie: {
 export declare const environmentKey: {
     readonly cloudbaseApiKey: "CLOUDBASE_API_KEY";
     readonly phoneBindingSecret: "SENCHE_PHONE_BINDING_SECRET";
-    readonly bridgeSigningKey: "WX_BRIDGE_SIGNING_KEY";
     readonly adminUrl: "SENCHE_ADMIN_URL";
-    readonly wechatAppId: "WX_APP_ID";
 };

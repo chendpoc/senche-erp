@@ -8,24 +8,20 @@ import { MAX_PHOTO_BYTES } from '../cloudfunctions/sencheWarehouse/storage/photo
 const require = createRequire(import.meta.url);
 const source = (file: string) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
-test('auth actions and error codes come from the shared contract', () => {
-  assert.equal(warehouseAction.authExchange, 'auth.exchange');
-  assert.equal(warehouseAction.authExchangeRefresh, 'auth.exchangeRefresh');
+test('native auth actions and error codes come from the shared contract', () => {
+  assert.equal(warehouseAction.authMpSession, 'auth.mpSession');
   assert.equal(warehouseAction.authLogout, 'auth.logout');
-  assert.equal(errorCode.phoneAuth, 'PHONE_AUTH');
   assert.equal(errorCode.authSetup, 'AUTH_SETUP');
   assert.equal(errorCode.invalidInput, 'INVALID_INPUT');
   const server = source('apps/miniprogram/services/server-api.ts');
-  const exchange = source('cloudfunctions/sencheWarehouse/postgres/auth-exchange.ts');
-  const bff = source('cloudfunctions/sencheWarehouse/postgres/bff.ts');
-  for (const action of ['auth.exchange', 'auth.exchangeRefresh', 'auth.logout']) {
+  const bff = source('packages/database/src/bff.ts');
+  for (const action of ['auth.exchange', 'auth.exchangeRefresh', 'auth.mpBindPhone']) {
     assert.equal(server.includes(`'${action}'`), false, `server-api ${action}`);
-    assert.equal(exchange.includes(`'${action}'`), false, `auth-exchange ${action}`);
     assert.equal(bff.includes(`'${action}'`), false, `bff ${action}`);
   }
-  for (const code of ['UNAVAILABLE', 'UNAUTHORIZED', 'INVALID_ARGUMENT', 'INVALID_INPUT', 'ACTION_UNKNOWN', 'SETUP']) {
-    assert.equal(server.includes(`'${code}'`), false, `server-api ${code}`);
-  }
+  assert.equal(server.includes('wx.request'), false);
+  assert.equal(server.includes('access_token'), false);
+  assert.equal(server.includes('refresh_token'), false);
 });
 
 test('sample photo limit is shared and the client has no preprocessing or base64 fallback', () => {
@@ -39,8 +35,8 @@ test('sample photo limit is shared and the client has no preprocessing or base64
   const miniActions = require('../apps/miniprogram/miniprogram_npm/@senche/constants/actions.js');
   const miniErrors = require('../apps/miniprogram/miniprogram_npm/@senche/constants/error-codes.js');
   const miniUpload = require('../apps/miniprogram/miniprogram_npm/@senche/constants/upload.js');
-  assert.equal(miniActions.warehouseAction.authExchange, warehouseAction.authExchange);
-  assert.equal(miniActions.warehouseAction.authExchangeRefresh, warehouseAction.authExchangeRefresh);
+  assert.equal(miniActions.warehouseAction.authMpSession, warehouseAction.authMpSession);
+  assert.equal(miniActions.warehouseAction.authLogout, warehouseAction.authLogout);
   assert.equal(miniActions.warehouseAction.authLogout, warehouseAction.authLogout);
   assert.equal(miniErrors.errorCode.phoneAuth, errorCode.phoneAuth);
   assert.deepEqual(miniUpload.uploadLimit, uploadLimit);

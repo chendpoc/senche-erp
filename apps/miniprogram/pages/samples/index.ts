@@ -1,13 +1,11 @@
 const { withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const api = require('../../services/warehouse-api');
-const { phoneAuthorizationMessage, cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, resumableScan, withScanIntent, takeRedirectedScan, detailQuery } = require('../../services/page-utils');
+const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, resumableScan, withScanIntent, takeRedirectedScan, detailQuery } = require('../../services/page-utils');
 
 type PickerEvent = { detail: { value: string | number } };
 type CategoryTap = { currentTarget: { dataset: { index: number } } };
 type CategoryOption = { id: string; parentId: string; name: string; label: string; path: string[] };
-
-type PhoneCallback = { code?: string; errno?: number | string; errMsg?: string; encryptedData?: string; iv?: string };
 
 function categoryDraft(options: CategoryOption[], selected: number) {
   const index = options[selected] ? selected : 0;
@@ -29,7 +27,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 Page(guardPage({
   data: {
     access: { categories: false, shelves: false, members: false, export: false, create: false },
-    accessDenied: false, canAuthorizePhone: false, authorizingPhone: false, error: '',
+    accessDenied: false, error: '',
     presentationMode: false, savingPresentationMode: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
     keyword: '', status: '', relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], includeArchived: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
@@ -58,9 +56,9 @@ Page(guardPage({
     this.previousStyle = null;
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     const camera = this.pendingCamera;
-    if (failure.code === 'PHONE_REQUIRED' && camera && this.activeLookup === camera.lookup) {
+    if (failure.code === 'INVITE_REQUIRED' && camera && this.activeLookup === camera.lookup) {
       this.returnScan = resumableScan(camera.result, camera.attempt.memberId, camera.attempt);
-    } else if (isAdmissionDenied(failure.code) && failure.code !== 'PHONE_REQUIRED') this.returnScan = null;
+    } else if (isAdmissionDenied(failure.code) && failure.code !== 'INVITE_REQUIRED') this.returnScan = null;
     this.closeQuickSample();
     this.activeLookup = null;
     this.pendingCamera = null;
@@ -69,28 +67,11 @@ Page(guardPage({
       scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false, tab: 'library',
       keyword: '', relationIndex: 0, includeArchived: false, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
       categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }],
-      loading: false, accessDenied: isAdmissionDenied(failure.code), canAuthorizePhone: failure.code === 'PHONE_REQUIRED',
-      error: failure.code === 'PHONE_REQUIRED' ? '请授权微信手机号，以核对仓库访问白名单。' : (failure.message || '无法连接云仓库') });
+      loading: false, accessDenied: isAdmissionDenied(failure.code),
+      error: failure.message || '无法连接云仓库' });
   },
-  async authorizePhone(event) {
-    if (this.data.authorizingPhone || !this.data.canAuthorizePhone) return;
-    const result: PhoneCallback = event.detail || {};
-    const code = result.code;
-    if (typeof code !== 'string' || !code.trim()) {
-      this.setData({ error: phoneAuthorizationMessage(result) });
-      return;
-    }
-    this.setData({ authorizingPhone: true, error: '' });
-    try {
-      await api.loginPhone(code);
-      if (!this.unloaded) await this.refresh();
-    } catch (error) {
-      if (this.unloaded || this.libraryHidden) return;
-      if (error.code === 'MEMBERSHIP' || error.code === 'IDENTITY') this.clearWarehouse(error);
-      else this.setData({ error: error.message || '手机号登录失败，请重试。' });
-    } finally {
-      if (!this.unloaded) this.setData({ authorizingPhone: false });
-    }
+  openAdmission() {
+    wx.reLaunch({ url: '/pages/auth-gate/index' });
   },
   async refresh() {
     if (this.libraryHidden) return;
@@ -127,7 +108,7 @@ Page(guardPage({
         return;
       }
     }
-    this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, canAuthorizePhone: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
       myTransit: pendingReceive.filter(sample => sample.ownerId === state.user.id) });
     if (this.data.shelfId) {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createPool } from '@senche/warehouse/postgres/database';
-import { migrate } from '@senche/warehouse/postgres/migrate';
+import { createPool } from '@senche/database/database';
+import { migrate } from '@senche/database/migrate';
 
 test(
   'sample edits, sealing, manual verification, QR, ledger and audit share one projection',

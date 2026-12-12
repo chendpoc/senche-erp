@@ -10,7 +10,7 @@ import { workspaceIdFrom } from '../packages/constants/src/workspace.ts';
 
 const require = createRequire(import.meta.url);
 const { phoneNumberFields } = require('../cloudfunctions/sencheWarehouse/membership.js');
-const { categoryCatalog } = require('../cloudfunctions/sencheWarehouse/warehouse.js');
+const { categoryCatalog } = require('../packages/database/src/warehouse.cjs');
 const envId = productionTarget.envId;
 const id = 'system-bootstrap';
 const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";

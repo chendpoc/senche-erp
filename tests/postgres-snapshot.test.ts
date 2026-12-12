@@ -1,15 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { executableMigrationSql, migrate } from '../packages/database/src/migrate.ts';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { readCore, writeCore } from '../cloudfunctions/sencheWarehouse/postgres/snapshot-codec.ts';
+import { createPool, transaction } from '../packages/database/src/database.ts';
+import { readCore, writeCore } from '../packages/database/src/snapshot-codec.ts';
 import { createRequire } from 'node:module';
-import { importSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/snapshot.ts';
+import { importSnapshot } from '../packages/database/src/snapshot.ts';
 
 function fixture() {
   const identity = createHash('sha256').update('wx-fixture').digest('hex');
@@ -91,9 +91,9 @@ test(
           const schema = 'fixture_' + randomUUID().replaceAll('-', '');
           await tx.query('CREATE SCHEMA ' + schema);
           await tx.query('SET LOCAL search_path TO ' + schema + ', pg_catalog');
-          const directory = new URL('../cloudfunctions/sencheWarehouse/postgres/sql/', import.meta.url);
+          const directory = new URL('../packages/database/src/sql/', import.meta.url);
           for (const file of (await readdir(directory)).filter((name) => name.endsWith('.sql')).sort())
-            await tx.query(await readFile(new URL(file, directory), 'utf8'));
+            await tx.query(executableMigrationSql(await readFile(new URL(file, directory), 'utf8')));
           const source = fixture();
           const preview = await importSnapshot(tx, source, true);
           assert.equal(preview.verified, true);

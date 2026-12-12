@@ -17,11 +17,12 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiHeader, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { transaction } from '@senche/warehouse/postgres/database';
-import { dispatchRbac, denied, invalid } from '@senche/warehouse/postgres/rbac';
-import { assertDatabaseWorkspace } from '@senche/warehouse/postgres/workspace';
-import { AuthError } from '@senche/warehouse/postgres/auth';
-import { sharedAllowlist } from './shared-admin.js';
+import { transaction } from '@senche/database/database';
+import { dispatchRbac, denied, invalid } from '@senche/database/rbac';
+import { assertDatabaseWorkspace } from '@senche/database/workspace';
+import { AuthError } from '@senche/database/auth';
+import { invitationAdmin } from '@senche/database/native-auth';
+import { sharedInvitationAdmin } from '@senche/database/shared-native-auth';
 import { sharedRbac } from './shared-rbac.module.js';
 import { validatePrincipal, type AuthRequest } from './auth.guard.js';
 import type { Runtime } from './runtime.js';
@@ -79,19 +80,14 @@ export class GovernanceService {
   constructor(@Inject('SENCHE_RUNTIME') private readonly runtime: Runtime) {}
   async dispatch(
     req: AuthRequest,
-    entity: Resource | 'allowlist',
+    entity: Resource | 'invitations',
     op: string,
     input: unknown,
     key?: string,
   ) {
-    const action = entity === 'allowlist' ? 'allowlist.' + op : 'rbac.' + entity + '.' + op;
+    const action = entity === 'invitations' ? 'invitations.' + op : 'rbac.' + entity + '.' + op;
     const read = op === 'list' || op === 'options';
-    const permission =
-      entity === 'allowlist'
-        ? op === 'list'
-          ? permissionCode.mpAllowlistView
-          : permissionCode.mpAllowlistManage
-        : resources[entity];
+    const permission = entity === 'invitations' ? permissionCode.sysUserManage : resources[entity];
     if (this.runtime.shared) {
       if (
         req.auth?.client !== 'web' ||
@@ -101,15 +97,13 @@ export class GovernanceService {
         denied();
       const { apiKey, request } = this.runtime.shared;
       const result =
-        entity === 'allowlist'
-          ? await sharedAllowlist(
-              action,
-              input,
+        entity === 'invitations'
+          ? await sharedInvitationAdmin(
+              op as 'create' | 'list' | 'revoke' | 'unbind',
+              record(input),
               req.auth.accessToken,
               this.runtime.workspace,
-              this.runtime.phoneSecret,
               apiKey,
-              key,
               request,
             )
           : await sharedRbac(
@@ -140,21 +134,31 @@ export class GovernanceService {
       );
       const actor = await validatePrincipal(tx, req);
       if (actor.clientScope !== 'web' || !actor.permissions.includes(permission)) denied();
-      const run = () => dispatchRbac(tx, actor, action, input, this.runtime.phoneSecret);
-      const data = read
-        ? await run()
-        : await idempotentWrite(
-            tx,
-            {
-              workspace: this.runtime.workspace,
-              actor: actor.userId,
-              operation: action,
-              key,
-              input,
-              fingerprintSecret: this.runtime.phoneSecret,
-            },
-            run,
-          );
+      const run = () =>
+        entity === 'invitations'
+          ? invitationAdmin(
+              tx,
+              actor,
+              op as 'create' | 'list' | 'revoke' | 'unbind',
+              record(input),
+              this.runtime.workspace,
+            )
+          : dispatchRbac(tx, actor, action, input, this.runtime.phoneSecret);
+      const data =
+        read || (entity === 'invitations' && op === 'create')
+          ? await run()
+          : await idempotentWrite(
+              tx,
+              {
+                workspace: this.runtime.workspace,
+                actor: actor.userId,
+                operation: action,
+                key,
+                input,
+                fingerprintSecret: this.runtime.phoneSecret,
+              },
+              run,
+            );
       return { ok: true, data: entity === 'menus' && op === 'list' ? menuList(data) : data };
     });
   }
@@ -229,6 +233,55 @@ export class RbacController {
   ) {
     return this.governance.dispatch(req, resource(value), 'delete', identified(id, body), key);
   }
+  @Get('users/:id/invitations')
+  invitations(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.governance.dispatch(req, 'invitations', 'list', { user_id: id });
+  }
+  @Post('users/:id/invitations')
+  @HttpCode(200)
+  @WriteKey()
+  createInvitation(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
+  ) {
+    return this.governance.dispatch(
+      req,
+      'invitations',
+      'create',
+      { ...record(body), user_id: id },
+      key,
+    );
+  }
+  @Post('invitations/:id/revoke')
+  @HttpCode(200)
+  @WriteKey()
+  revokeInvitation(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
+  ) {
+    return this.governance.dispatch(req, 'invitations', 'revoke', { ...record(body), id }, key);
+  }
+  @Post('users/:id/unbind-wechat')
+  @HttpCode(200)
+  @WriteKey()
+  unbindUserWechat(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
+  ) {
+    return this.governance.dispatch(
+      req,
+      'invitations',
+      'unbind',
+      { ...record(body), user_id: id },
+      key,
+    );
+  }
   @Post('users/:id/reset-password')
   @HttpCode(200)
   @WriteKey()
@@ -243,97 +296,9 @@ export class RbacController {
   }
 }
 
-@ApiTags('WeChat allowlist')
-@Controller('allowlist')
-export class AllowlistController {
-  constructor(@Inject(GovernanceService) private readonly governance: GovernanceService) {}
-
-  @Get()
-  @ListQuery()
-  @ApiQuery({ name: 'active', required: false, type: Boolean })
-  @ApiQuery({ name: 'search', required: false, type: String })
-  list(@Req() req: AuthRequest, @Query() query: unknown) {
-    return this.governance.dispatch(req, 'allowlist', 'list', listing(query));
-  }
-  @Get('options')
-  options(@Req() req: AuthRequest) {
-    return this.governance.dispatch(req, 'allowlist', 'options', {});
-  }
-  @Post()
-  @WriteKey()
-  @GovernanceBody('create')
-  create(
-    @Req() req: AuthRequest,
-    @Body() body: unknown,
-    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
-  ) {
-    return this.governance.dispatch(req, 'allowlist', 'create', record(body), key);
-  }
-  @Patch(':id')
-  @WriteKey()
-  @GovernanceBody('update')
-  update(
-    @Req() req: AuthRequest,
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
-  ) {
-    return this.governance.dispatch(req, 'allowlist', 'update', identified(id, body), key);
-  }
-  @Post('batch-import')
-  @HttpCode(200)
-  @WriteKey()
-  @GovernanceBody('import')
-  import(
-    @Req() req: AuthRequest,
-    @Body() body: unknown,
-    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
-  ) {
-    return this.governance.dispatch(req, 'allowlist', 'batchImport', record(body), key);
-  }
-  @Post(':id/revoke')
-  @HttpCode(200)
-  @WriteKey()
-  @GovernanceBody('version')
-  revoke(
-    @Req() req: AuthRequest,
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
-  ) {
-    return this.governance.dispatch(req, 'allowlist', 'revoke', identified(id, body), key);
-  }
-  @Post(':id/unbind-wechat')
-  @HttpCode(200)
-  @WriteKey()
-  @GovernanceBody('version')
-  unbind(
-    @Req() req: AuthRequest,
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
-  ) {
-    return this.governance.dispatch(req, 'allowlist', 'unbindWechat', identified(id, body), key);
-  }
-  @Post(':id/rebind-phone')
-  @HttpCode(200)
-  @WriteKey()
-  @GovernanceBody('rebind')
-  rebind(
-    @Req() req: AuthRequest,
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Headers(httpHeader.idempotencyKeyLowercase) key?: string,
-  ) {
-    return this.governance.dispatch(req, 'allowlist', 'rebindPhone', identified(id, body), key);
-  }
-}
-
 @Module({
   providers: [GovernanceService, DataScopeProvider],
   controllers: [RbacController],
   exports: [GovernanceService, DataScopeProvider],
 })
 export class RbacModule {}
-@Module({ imports: [RbacModule], controllers: [AllowlistController] })
-export class AllowlistModule {}

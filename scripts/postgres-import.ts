@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { importSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/snapshot.ts';
+import { createPool, transaction } from '../packages/database/src/database.ts';
+import { importSnapshot } from '../packages/database/src/snapshot.ts';
 
 const { values } = parseArgs({
   options: { input: { type: 'string' }, 'dry-run': { type: 'boolean', default: true } },

@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { createGateway, provisionGatewayAdmin } from '../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
-import { handleBusinessRequest } from '../cloudfunctions/sencheWarehouse/postgres/bff.ts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { createPool, transaction } from '../packages/database/src/database.ts';
+import { createGateway, provisionGatewayAdmin } from '../packages/database/src/gateway.ts';
+import { handleBusinessRequest } from '../packages/database/src/bff.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+import { inviteNativeUser } from './helpers/native-fixture.ts';
 
 const require = createRequire(import.meta.url);
 const { createHandler, WORKSPACE_ID, APP_ID } = require('../cloudfunctions/sencheWarehouse/handler.js');
@@ -28,24 +29,22 @@ test(
       const admin = 'trusted-wx-fixture-admin',
         buyer = 'trusted-wx-fixture-buyer';
       const adminPhone = phoneNumberFields('13800000001', secret);
-      const buyerPhone = phoneNumberFields('13800000002', secret);
       await provisionGatewayAdmin(
         pool,
-        { identityDigest: hash(admin), phoneHmac: adminPhone.phoneHmac, maskedPhone: adminPhone.phoneMasked },
+        { identityDigest: hash('unused-bootstrap-openid'), phoneHmac: adminPhone.phoneHmac, maskedPhone: adminPhone.phoneMasked },
         WORKSPACE_ID,
       );
-      await transaction(pool, async (tx) => {
-        await tx.query(
-          "INSERT INTO sys_mp_allowlist (id,phone_hmac,phone_masked,dept_id,preset_name) VALUES ('buyer',$1,$2,'root','买手')",
-          [buyerPhone.phoneHmac, buyerPhone.phoneMasked],
-        );
-        await tx.query(
-          "INSERT INTO sys_mp_allowlist_role (id,allowlist_id,role_id) VALUES ('buyer:role','buyer','internal_buyer')",
-        );
-        await tx.query(
-          "INSERT INTO sys_role_menu (id,role_id,menu_id) VALUES ('buyer:export','internal_buyer','sample:export:xlsx') ON CONFLICT DO NOTHING",
-        );
+      await inviteNativeUser(pool, {
+        id: 'native-admin', name: '原生管理员', openId: admin, appId: APP_ID, workspace: WORKSPACE_ID,
+        roleIds: ['super_admin'],
       });
+      const b = await inviteNativeUser(pool, {
+        id: 'native-buyer', name: '原生买手', openId: buyer, appId: APP_ID, workspace: WORKSPACE_ID,
+        roleIds: ['internal_buyer'],
+      });
+      await transaction(pool, (tx) => tx.query(
+        "INSERT INTO sys_role_menu (id,role_id,menu_id) VALUES ('buyer:export','internal_buyer','sample:export:xlsx') ON CONFLICT DO NOTHING",
+      ));
       const handler = createHandler({
         read: gateway.readWarehouse,
         commit: gateway.commitWarehouse,
@@ -56,54 +55,44 @@ test(
           }),
         },
       });
-      const call = async (openId: string, token: string, action: string, args: unknown[] = []) =>
+      const call = async (openId: string, action: string, args: unknown[] = []) =>
         handleBusinessRequest(
           gateway,
           { action, args },
-          {
-            client: 'miniprogram',
-            openId,
-            accessToken: token,
-            phoneSecret: secret,
-            getPhoneNumber: async () => ({
-              countryCode: '86',
-              purePhoneNumber: openId === admin ? '13800000001' : '13800000002',
-            }),
-          },
+          { client: 'miniprogram', appId: APP_ID, workspace: WORKSPACE_ID, openId },
           () => handler({ action, args }, { APPID: APP_ID, OPENID: openId, ENV: 'fixture' }),
         );
       const { adminHttp, adminUrl } = require('../cloudfunctions/sencheWarehouse/admin/http.ts');
-      const unauthed = await call(buyer, '', 'getSnapshot');
+      const unauthed = await call('unbound-openid-fixture', 'getSnapshot');
       assert.equal(unauthed.status, 401);
-      const a = await call(admin, '', 'auth.mpBindPhone', [{ code: 'admin-code' }]);
-      const b = await call(buyer, '', 'auth.mpBindPhone', [{ code: 'buyer-code' }]);
-      assert.equal(a.ok, true, JSON.stringify(a));
-      assert.equal(b.ok, true, JSON.stringify(b));
-      const token = b.data.access_token,
-        uid = b.data.user.id;
-      const adminToken = a.data.access_token;
-      const stageList = await call(admin, adminToken, 'samples.list', [{ pageSize: 200 }]);
+      const uid = b.user.id;
+      const stageList = await call(admin, 'samples.list', [{ pageSize: 200 }]);
       assert.equal(stageList.ok, true, JSON.stringify(stageList));
       const category = { name: '云函数桥接品类' };
-      const created = await call(admin, adminToken, 'master.categories.create', [category, 'bridge-category-1']);
+      const created = await call(admin, 'master.categories.create', [category, 'bridge-category-1']);
       assert.equal(created.ok, true, JSON.stringify(created));
-      const categoryReplay = await call(admin, adminToken, 'master.categories.create', [category, 'bridge-category-1']);
+      const categoryReplay = await call(admin, 'master.categories.create', [category, 'bridge-category-1']);
       assert.deepEqual(categoryReplay, created);
-      const categoryConflict = await call(admin, adminToken, 'master.categories.create', [{ name: '另一品类' }, 'bridge-category-1']);
+      const categoryConflict = await call(admin, 'master.categories.create', [{ name: '另一品类' }, 'bridge-category-1']);
       assert.equal(categoryConflict.status, 409);
-      const users = await call(admin, adminToken, 'rbac.users.list', [{ pageSize: 200 }]);
+      const users = await call(admin, 'rbac.users.list', [{ pageSize: 200 }]);
       assert.equal(users.status, 403);
       await transaction(pool, tx => tx.query("UPDATE sys_menu SET client_scope='both' WHERE id='sys:user:manage'"));
-      const miniUsers = await call(admin, adminToken, 'rbac.users.list', [{ pageSize: 200 }]);
+      const miniUsers = await call(admin, 'rbac.users.list', [{ pageSize: 200 }]);
       assert.equal(miniUsers.ok, true, JSON.stringify(miniUsers));
       const userInput = { name: '桥接买手', dept_id: 'root', status: 'active', role_ids: ['external_buyer'] };
-      const userCreated = await call(admin, adminToken, 'rbac.users.create', [userInput, 'bridge-user-1']);
+      const userCreated = await call(admin, 'rbac.users.create', [userInput, 'bridge-user-1']);
       assert.equal(userCreated.ok, true, JSON.stringify(userCreated));
-      const userReplay = await call(admin, adminToken, 'rbac.users.create', [userInput, 'bridge-user-1']);
+      const userReplay = await call(admin, 'rbac.users.create', [userInput, 'bridge-user-1']);
       assert.deepEqual(userReplay, userCreated);
-      assert.equal((await call(buyer, token, 'rbac.users.list', [{ pageSize: 200 }])).status, 403);
-      assert.equal((await call(buyer, token, 'samples.list', [])).status, 400);
-      const credentialMix = await call(admin, token, 'getSnapshot');
+      assert.equal((await call(buyer, 'rbac.users.list', [{ pageSize: 200 }])).status, 403);
+      assert.equal((await call(buyer, 'samples.list', [])).status, 400);
+      const credentialMix = await handleBusinessRequest(
+        gateway,
+        { action: 'getSnapshot', args: [] },
+        { client: 'miniprogram', appId: 'wx000000000000000000', workspace: WORKSPACE_ID, openId: admin },
+        () => { throw new Error('must not render'); },
+      );
       assert.equal(credentialMix.status, 401);
       await gateway.run(async () => {
         const doc = (await gateway.readWarehouse())!;
@@ -133,7 +122,7 @@ test(
         }));
         assert.equal(await gateway.commitWarehouse(doc.revision, JSON.stringify(data)), true);
       });
-      const list = await call(buyer, token, 'getSnapshot');
+      const list = await call(buyer, 'getSnapshot');
       assert.equal(list.ok, true, JSON.stringify(list));
       assert.deepEqual(
         list.data.samples.map((s: { id: string }) => s.id),
@@ -148,29 +137,29 @@ test(
         ['previewSampleExport', [{ scope: 'single', sampleId: 'other' }]],
         ['maintainShelf', [{}]],
       ] as [string, unknown[]][]) {
-        const reply = await call(buyer, token, name, args);
+        const reply = await call(buyer, name, args);
         assert.equal(reply.status, 403, JSON.stringify(reply));
       }
-      const edit = await call(buyer, token, 'saveSample', [{ name: 'changed' }, 'own']);
+      const edit = await call(buyer, 'saveSample', [{ name: 'changed' }, 'own']);
       assert.equal(edit.ok, true, JSON.stringify(edit));
-      const exp = await call(buyer, token, 'previewSampleExport', [{ scope: 'all' }]);
+      const exp = await call(buyer, 'previewSampleExport', [{ scope: 'all' }]);
       assert.deepEqual(exp.data.ids, ['own']);
       await transaction(pool, tx => tx.query(
         "INSERT INTO sys_user_role(id,user_id,role_id) VALUES('list-add-on',$1,'warehouse_sample_reader')",[uid]));
-      const wider = await call(buyer,token,'getSnapshot');
+      const wider = await call(buyer,'getSnapshot');
       assert.ok(wider.ok, JSON.stringify(wider));
       assert.deepEqual(wider.data.samples.map((s:{id:string})=>s.id).sort(), ['other','own']);
       const foreign = wider.data.samples.find((s:{id:string})=>s.id==='other');
       assert.equal(foreign.canEdit,false);
       assert.equal(foreign.trackingNo,undefined);
-      assert.equal((await call(buyer, token, 'getSample', ['other'])).ok,true);
-      assert.equal((await call(buyer, token, 'saveSample', [{ name: 'forbidden' }, 'other'])).status,403);
-      assert.equal((await call(buyer, token, 'previewSampleExport', [{scope:'single', sampleId:'other'}])).status,403);
-      const ownExport = await call(buyer, token, 'previewSampleExport', [{scope:'all'}]);
+      assert.equal((await call(buyer, 'getSample', ['other'])).ok,true);
+      assert.equal((await call(buyer, 'saveSample', [{ name: 'forbidden' }, 'other'])).status,403);
+      assert.equal((await call(buyer, 'previewSampleExport', [{scope:'single', sampleId:'other'}])).status,403);
+      const ownExport = await call(buyer, 'previewSampleExport', [{scope:'all'}]);
       assert.deepEqual(ownExport.data.ids,['own']);
       await transaction(pool, tx => tx.query("DELETE FROM sys_user_role WHERE id='list-add-on'"));
-      assert.equal((await call(buyer,token,'getSample',['other'])).status,403);
-      const code = await call(buyer, token, 'issueWebLogin');
+      assert.equal((await call(buyer,'getSample',['other'])).status,403);
+      const code = await call(buyer, 'issueWebLogin');
       assert.equal(code.ok, true, JSON.stringify(code));
       const httpHandler = createHandler({
         read: gateway.readWarehouse,
@@ -220,9 +209,9 @@ test(
         ['own'],
       );
       assert.equal((await post('getSample', ['other'], cookie)).statusCode, 403);
-      const out = await call(buyer, token, 'allowlist.revoke', [{ id: 'buyer', version: 1 }]);
+      const out = await call(buyer, 'rbac.users.delete', [{ id: uid, version: 1 }]);
       assert.equal(out.status, 403);
-      const faked = await call(buyer, token, 'getSample', [
+      const faked = await call(buyer, 'getSample', [
         'other',
         { role: 'super_admin', userId: 'system-bootstrap' },
       ]);
@@ -237,14 +226,11 @@ test(
       assert.equal((await post('stats.hrMonthlyInbound',[{month:'2026-12'}],cookie)).statusCode,200);
       assert.equal((await post('getSample',['own'],cookie)).statusCode,403);
       await transaction(pool, (tx) =>
-        tx.query("UPDATE sys_mp_allowlist SET active=false,version=version+1 WHERE id='buyer'"),
+        tx.query("UPDATE sys_user SET status='disabled',version=version+1 WHERE id=$1", [uid]),
       );
-      assert.equal((await call(buyer, token, 'getSnapshot')).status, 401);
+      assert.equal((await call(buyer, 'getSnapshot')).status, 401);
       assert.equal((await post('getSnapshot', [], cookie)).statusCode, 401);
-      assert.equal(
-        (await call(buyer, '', 'auth.refresh', [{ refresh_token: b.data.refresh_token }])).status,
-        401,
-      );
+      assert.equal((await call(buyer, 'auth.mpSession')).code, 'ACCOUNT_DISABLED');
     } finally {
       await pool.end();
       try {

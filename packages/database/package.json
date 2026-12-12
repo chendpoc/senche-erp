@@ -1,0 +1,51 @@
+{
+  "name": "@senche/database",
+  "version": "1.0.10",
+  "private": true,
+  "type": "module",
+  "typesVersions": {
+    "*": {
+      "warehouse": [
+        "./src/warehouse.cjs"
+      ],
+      "*": [
+        "./src/*.ts"
+      ]
+    }
+  },
+  "exports": {
+    "./auth": "./src/auth.ts",
+    "./auth-captcha": "./src/auth-captcha.ts",
+    "./database": "./src/database.ts",
+    "./excel-workbook": "./src/excel-workbook.ts",
+    "./gateway": "./src/gateway.ts",
+    "./image-format": "./src/image-format.ts",
+    "./migrate": "./src/migrate.ts",
+    "./native-auth": "./src/native-auth.ts",
+    "./rbac": "./src/rbac.ts",
+    "./rbac-access": "./src/rbac-access.ts",
+    "./rbac-admin": "./src/rbac-admin.ts",
+    "./rbac-store": "./src/rbac-store.ts",
+    "./shared-rpc": "./src/shared-rpc.ts",
+    "./shared-web-session": "./src/shared-web-session.ts",
+    "./stage-write": "./src/stage-write.ts",
+    "./warehouse": "./src/warehouse.cjs",
+    "./workspace": "./src/workspace.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@senche/constants": "workspace:*",
+    "@senche/utils": "workspace:*",
+    "exceljs": "4.4.0",
+    "fflate": "^0.8.4",
+    "papaparse": "^5.7.1",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/papaparse": "^5.5.2",
+    "@types/pg": "8.20.0",
+    "typescript": "5.9.3"
+  }
+}

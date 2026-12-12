@@ -1007,7 +1007,7 @@ test('a camera result has an independent idempotent audit command; resolving the
 test('export endpoints honor server identity and warehouse revision and never grant or audit in the main record', async () => {
   const { createRequire } = require('node:module');
   const tool = createRequire(require('node:path').resolve('tools/package.json'));
-  const service = require('../cloudfunctions/sencheWarehouse/export/index.ts');
+  const service = require('../packages/database/src/export/index.ts');
   const records = new Map();
   const h = harness({
     exportService: { filterOptions: service.filterOptions, run: (input) => service.run({ ...input, excel: tool('exceljs/dist/exceljs.min.js'), engine: tool('re2js').RE2JS }) },

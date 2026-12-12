@@ -1,4 +1,4 @@
-import { batchTypeReadable } from '../warehouse.js';
+import { batchTypeReadable } from '@senche/database/warehouse';
 import { phoneAdmission } from '../membership.js';
 import type { Context } from '../workflow/service.ts';
 import { sampleOpen, type Member, type WarehouseAccess } from './sample-access.ts';

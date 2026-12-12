@@ -9,7 +9,7 @@ const {
   SEAL_LIMITS, sameScope, mintSampleQr, getOrCreateSampleQr, sampleQrSampleId, SAMPLE_QR_PAYLOAD,
   SAMPLE_QR_NAMESPACE, updateWebSession, updateAllowlist, runExport, checkImages, createUploadActions,
 } = require('./actions/index.ts');
-const { bindReadPrincipal, sheetName, createWarehouseApi, validateState, onsiteOperationId, onsitePhase } = require('./warehouse');
+const { bindReadPrincipal, sheetName, createWarehouseApi, validateState, onsiteOperationId, onsitePhase } = require('@senche/database/warehouse');
 const { membershipAction, readActions, writeActions, verifiedPhoneKey, phoneAdmission, admitPhone } = require('./membership');
 const { handleOnsite, bindOnsite, boundCreateResult } = require('./onsite-runtime.ts');
 

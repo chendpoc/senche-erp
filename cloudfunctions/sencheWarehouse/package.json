@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@senche/constants": "workspace:*",
+    "@senche/database": "workspace:*",
     "@senche/utils": "workspace:*",
     "cos-nodejs-sdk-v5": "2.15.4",
     "fflate": "^0.8.4",
@@ -29,22 +30,6 @@
   },
   "exports": {
     ".": "./index.js",
-    "./postgres/auth": "./postgres/auth.ts",
-    "./postgres/auth-captcha": "./postgres/auth-captcha.ts",
-    "./postgres/bridge": "./postgres/bridge.ts",
-    "./postgres/database": "./postgres/database.ts",
-    "./postgres/excel-workbook": "./postgres/excel-workbook.ts",
-    "./postgres/gateway": "./postgres/gateway.ts",
-    "./postgres/migrate": "./postgres/migrate.ts",
-    "./postgres/rbac": "./postgres/rbac.ts",
-    "./postgres/rbac-access": "./postgres/rbac-access.ts",
-    "./postgres/rbac-admin": "./postgres/rbac-admin.ts",
-    "./postgres/rbac-store": "./postgres/rbac-store.ts",
-    "./postgres/shared-rpc": "./postgres/shared-rpc.ts",
-    "./postgres/shared-web-allowlist": "./postgres/shared-web-allowlist.ts",
-    "./postgres/shared-web-session": "./postgres/shared-web-session.ts",
-    "./postgres/stage-write": "./postgres/stage-write.ts",
-    "./postgres/workspace": "./postgres/workspace.ts",
     "./workflow/definition": "./workflow/definition.ts",
     "./workflow/onsite-definition": "./workflow/onsite-definition.ts"
   }

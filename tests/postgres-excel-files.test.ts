@@ -5,14 +5,14 @@ import { randomUUID } from "node:crypto";
 import {
   createPool,
   transaction,
-} from "../cloudfunctions/sencheWarehouse/postgres/database.ts";
-import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.ts";
+} from "../packages/database/src/database.ts";
+import { migrate } from "../packages/database/src/migrate.ts";
 import {
   stageExcelFile,
   listStagedExcelFiles,
   claimExcelFiles,
-} from "../cloudfunctions/sencheWarehouse/postgres/excel-files.ts";
-import type { FormSchema } from "../cloudfunctions/sencheWarehouse/postgres/flow-fields.ts";
+} from "../packages/database/src/excel-files.ts";
+import type { FormSchema } from "../packages/database/src/flow-fields.ts";
 
 test(
   "new sample import attachments are scoped to actor, field and transaction and can be claimed once",

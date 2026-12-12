@@ -30,7 +30,7 @@ test('unprepared client contains no cloud target at all', () => {
       throw new Error('Missing release');
     },
   });
-  assert.equal(JSON.stringify(module.exports), JSON.stringify({ mode: 'unprepared', transport: 'http' }));
+  assert.equal(JSON.stringify(module.exports), JSON.stringify({ mode: 'unprepared' }));
   assert.equal('appId' in module.exports, false);
   assert.equal('envId' in module.exports, false);
   assert.equal('functionName' in module.exports, false);

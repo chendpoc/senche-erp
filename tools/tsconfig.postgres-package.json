@@ -7,5 +7,5 @@
     "rootDir": "..",
     "outDir": "../build/postgres-package"
   },
-  "include": ["../cloudfunctions/sencheWarehouse/postgres/**/*.ts"]
+  "include": ["../packages/database/src/**/*.ts"]
 }

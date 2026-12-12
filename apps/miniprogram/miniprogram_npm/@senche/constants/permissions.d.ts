@@ -6,8 +6,6 @@ export declare const permissionCode: {
     readonly sampleVerify: "sample:verify";
     readonly auditLogView: "audit:log:view";
     readonly auditLogExport: "audit:log:export";
-    readonly mpAllowlistManage: "mp:allowlist:manage";
-    readonly mpAllowlistView: "mp:allowlist:view";
     readonly sampleExportXlsx: "sample:export:xlsx";
     readonly sampleImportXlsx: "sample:import:xlsx";
     readonly sampleListView: "sample:list:view";

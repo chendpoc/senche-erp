@@ -1,6 +1,6 @@
 import { errorCode, permissionCode } from '@senche/constants';
 import { phoneAdmission } from '../membership.js';
-import { createWarehouseApi } from '../warehouse.js';
+import { createWarehouseApi } from '@senche/database/warehouse';
 import type { readScope } from './request-scope.ts';
 import type { Member } from './sample-access.ts';
 

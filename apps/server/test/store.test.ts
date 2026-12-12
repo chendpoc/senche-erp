@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createPool, transaction } from '@senche/warehouse/postgres/database';
-import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
-import { idempotentWrite, consumeBridgeJti } from '../src/store.js';
+import { migrate } from '@senche/database/migrate';
+import { createPool, transaction } from '@senche/database/database';
+import { idempotentWrite } from '../src/store.js';
 import { createAuthCache } from '../src/store-cache.js';
 
 test(
-  'PostgreSQL grants one idempotent write to concurrent requests, rolls back failures and spends bridge proofs',
+  'PostgreSQL grants one idempotent write to concurrent requests and rolls back failures',
   {
     skip: !process.env.PG_TEST_URL,
   },
@@ -62,26 +61,10 @@ test(
         "UPDATE senche.sys_idempotency_key SET expires_at=now()-interval '1 second'",
       );
       assert.deepEqual(await increment(scope.key, 8), { version: 4 });
-      const now = Math.floor(Date.now() / 1000);
-      const jti = randomUUID();
-      const spend = (id: string, iat: number) =>
-        transaction(pool, (tx) => consumeBridgeJti(tx, id, iat, iat + 60));
-      await assert.rejects(spend(jti, now - 61), { code: 'UNAUTHORIZED' });
-      const spends = await Promise.allSettled([spend(jti, now), spend(jti, now)]);
-      assert.equal(spends.filter((s) => s.status === 'fulfilled').length, 1);
-      await pool.query(
-        'CREATE TABLE senche.wx_bridge_receipt(jti uuid PRIMARY KEY,expires_at timestamptz NOT NULL)',
-      );
-      await pool.query(
-        await readFile(new URL('111_bridge_receipts.sql', migrationDirectory(true)), 'utf8'),
-      );
-      await assert.rejects(spend(jti, now), { code: 'UNAUTHORIZED' });
-      const newJti = randomUUID();
-      await spend(newJti, now);
       assert.equal(
-        (await pool.query('SELECT jti FROM senche.wx_bridge_receipt WHERE jti=$1', [newJti]))
-          .rowCount,
-        1,
+        (await pool.query('SELECT count(*)::int AS count FROM senche.sys_idempotency_key')).rows[0]
+          .count > 0,
+        true,
       );
     } finally {
       await pool.end();

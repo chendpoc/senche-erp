@@ -2,22 +2,18 @@ import { errorCode } from '@senche/constants';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import COS from 'cos-nodejs-sdk-v5';
 import { z } from 'zod';
-import { AuthError } from '@senche/warehouse/postgres/auth';
+import { AuthError } from '@senche/database/auth';
 import {
   buildWorkbook,
   createReceipt,
   inspectWorkbook,
   parseImport,
-} from '@senche/warehouse/postgres/excel-workbook';
-import type {
-  ParsedRow,
-  WorkbookColumn,
-  WorkbookSpec,
-} from '@senche/warehouse/postgres/excel-workbook';
+} from '@senche/database/excel-workbook';
+import type { ParsedRow, WorkbookColumn, WorkbookSpec } from '@senche/database/excel-workbook';
 import type * as ExcelJS from 'exceljs' with { 'resolution-mode': 'require' };
-import { uploadEnvironment } from '../config/env.ts';
+import { buildLedgerWorkbook } from '@senche/database/excel-ledger';
+import type { NativeStorage } from './native-storage.js';
 import type { AuthRequest } from './auth.guard.js';
 import type { Runtime } from './runtime.js';
 import { StageTwoService } from './stage-two.service.js';
@@ -176,6 +172,7 @@ export class ExcelService {
   constructor(
     @Inject('SENCHE_RUNTIME') private readonly rt: Runtime,
     @Inject(StageTwoService) private readonly stage: StageTwoService,
+    @Inject('SENCHE_STORAGE') private readonly storage: NativeStorage,
   ) {}
   private spec(req: AuthRequest, context: Context): WorkbookSpec {
     return {
@@ -198,72 +195,13 @@ export class ExcelService {
     const reply = await this.stage.run(req, 'excel.templateContext', { sampleIds });
     return contextSchema.parse(reply.data);
   }
-  private cos() {
-    const config = uploadEnvironment();
-    if (!config.success) throw new AuthError(errorCode.unavailable, 'Excel 存储尚未配置', 503);
-    const c = config.data;
-    return {
-      config: c,
-      client: new COS({
-        SecretId: c.TENCENTCLOUD_SECRETID,
-        SecretKey: c.TENCENTCLOUD_SECRETKEY,
-        SecurityToken: c.TENCENTCLOUD_SESSIONTOKEN,
-      }),
-    };
-  }
   private async store(purpose: string, bytes: Buffer, id = randomUUID()) {
-    const { config, client } = this.cos();
     const key =
       'excel/' + hash(this.rt.workspace).slice(0, 16) + '/' + purpose + '/' + id + '.xlsx';
-    await new Promise<void>((resolve, reject) =>
-      client.getBucketVersioning(
-        { Bucket: config.SENCHE_ATTACHMENT_BUCKET, Region: config.SENCHE_ATTACHMENT_REGION },
-        (error, result) => {
-          if (error) reject(new AuthError(errorCode.unavailable, 'Excel 存储配置核查失败', 503));
-          else if (result.VersioningConfiguration?.Status === 'Enabled')
-            reject(new AuthError(errorCode.unavailable, 'Excel 存储桶不得启用版本控制', 503));
-          else resolve();
-        },
-      ),
-    );
-    await new Promise<void>((resolve, reject) =>
-      client.putObject(
-        {
-          Bucket: config.SENCHE_ATTACHMENT_BUCKET,
-          Region: config.SENCHE_ATTACHMENT_REGION,
-          Key: key,
-          Body: bytes,
-          ContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          ContentLength: bytes.length,
-          Headers: { 'x-cos-forbid-overwrite': 'true' },
-        },
-        (error) => {
-          if (!error || (error.statusCode === 409 && error.code === 'FileAlreadyExists')) resolve();
-          else reject(new AuthError(errorCode.unavailable, 'Excel 文件保存失败', 503));
-        },
-      ),
-    );
-    return key;
+    return this.storage.upload(key, bytes);
   }
-  private url(key: string) {
-    const { config, client } = this.cos();
-    return new Promise<string>((resolve, reject) =>
-      client.getObjectUrl(
-        {
-          Method: 'GET',
-          Protocol: 'https:',
-          Bucket: config.SENCHE_ATTACHMENT_BUCKET,
-          Region: config.SENCHE_ATTACHMENT_REGION,
-          Key: key,
-          Sign: true,
-          Expires: 300,
-        },
-        (error, result) =>
-          error
-            ? reject(new AuthError(errorCode.unavailable, 'Excel 下载地址签发失败', 503))
-            : resolve(result.Url),
-      ),
-    );
+  private url(fileId: string) {
+    return this.storage.temporaryUrl(fileId, 300);
   }
   async template(req: AuthRequest, input: unknown) {
     const sampleIds = ids.parse(input);
@@ -330,43 +268,7 @@ export class ExcelService {
     const data = z
       .object({ rows: z.array(z.record(z.string(), z.unknown())), hasMore: z.boolean() })
       .parse(reply.data);
-    const book = new (excel().Workbook)();
-    const sheet = book.addWorksheet('样品台账', { views: [{ state: 'frozen', ySplit: 1 }] });
-    const fields: [string, string][] = [
-      ['productCode', '产品编码'],
-      ['name', '产品名称'],
-      ['supplier', '工厂名称'],
-      ['category', '品类'],
-      ['parameters', '产品参数'],
-      ['quantity', '样品数量'],
-      ['referencePrice', '参考价格'],
-      ['factoryEndorsement', '工厂背书'],
-      ['capacity', '产能'],
-      ['shelf', '货位'],
-      ['tags', '标签'],
-      ['verificationTag', '核实状态'],
-      ['verifiedBy', '核实人'],
-      ['verifiedAt', '核实时间'],
-      ['originalSubmitter', '原提报人'],
-      ['currentOwner', '现负责人'],
-      ['inboundOperator', '收样入库经办人'],
-      ['status', '所处进度'],
-      ['notes', '补充说明'],
-    ];
-    sheet.addRow(fields.map(([, label]) => label)).font = { bold: true };
-    for (const row of data.rows)
-      sheet.addRow(
-        fields.map(([key]) => {
-          const value = row[key];
-          return value !== null && typeof value === 'object'
-            ? JSON.stringify(value)
-            : (value as string | number | boolean | null | undefined);
-        }),
-      );
-    fields.forEach((_, index) => {
-      sheet.getColumn(index + 1).width = index < 3 ? 24 : 18;
-    });
-    return Buffer.from(await book.xlsx.writeBuffer());
+    return buildLedgerWorkbook(data.rows);
   }
   async audit(req: AuthRequest, input: Record<string, unknown>) {
     const reply = await this.stage.run(req, 'audit.export', input);

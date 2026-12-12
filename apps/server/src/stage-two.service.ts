@@ -1,10 +1,10 @@
 import { httpHeader } from '@senche/constants';
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { AuthError } from '@senche/warehouse/postgres/auth';
-import { transaction } from '@senche/warehouse/postgres/database';
-import { assertDatabaseWorkspace } from '@senche/warehouse/postgres/workspace';
-import { databaseFailure, sharedRpc } from '@senche/warehouse/postgres/shared-rpc';
+import { AuthError } from '@senche/database/auth';
+import { transaction } from '@senche/database/database';
+import { assertDatabaseWorkspace } from '@senche/database/workspace';
+import { databaseFailure, sharedRpc } from '@senche/database/shared-rpc';
 import { validatePrincipal, type AuthRequest } from './auth.guard.js';
 import type { Runtime } from './runtime.js';
 import { writeFingerprint } from './store.js';

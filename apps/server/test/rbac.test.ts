@@ -1,18 +1,14 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { dispatchAuth } from '@senche/warehouse/postgres/auth';
-import { createPool, transaction } from '@senche/warehouse/postgres/database';
-import { migrate } from '@senche/warehouse/postgres/migrate';
+import { createPool } from '@senche/database/database';
+import { migrate } from '@senche/database/migrate';
 import { createApp } from '../src/main.js';
 
 test(
-  'HTTP governance revalidates the actor on retries and atomically audits existing-version writes',
-  {
-    skip: !process.env.PG_TEST_URL,
-  },
+  'HTTP governance revalidates actors, versions, invitations and revoked grants',
+  { skip: !process.env.PG_TEST_URL },
   async () => {
     const url = new URL(process.env.PG_TEST_URL!);
     const control = createPool({ DATABASE_URL: url.href });
@@ -28,8 +24,6 @@ test(
       SENCHE_WORKSPACE_ID: workspace,
       SENCHE_PUBLIC_ORIGIN: origin,
       SENCHE_PHONE_BINDING_SECRET: 'fixture-admission-secret'.repeat(3),
-      WX_BRIDGE_SIGNING_KEY: 'fixture-signing-secret'.repeat(3),
-      WX_APP_ID: 'wx0d1335302a36aa18',
     };
     const old = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
     let app: Awaited<ReturnType<typeof createApp>> | undefined;
@@ -61,127 +55,73 @@ test(
         });
         return { status: response.status, body: await response.json() };
       };
+      const userId = 'buyer-http';
       const buyer = {
+        id: userId,
         name: '验收买手',
-        phone: '13800000002',
+        username: 'buyer-http',
+        password: 'fixture-password',
         dept_id: 'root',
-        preset_role_ids: ['external_buyer'],
+        status: 'active',
+        role_ids: ['external_buyer'],
       };
-      assert.equal((await api('allowlist', 'POST', buyer)).status, 400);
-      const key = 'allowlist-create-regression';
+      assert.equal((await api('rbac/users', 'POST', buyer)).status, 400);
+      const key = 'user-create-regression';
       const [first, again] = await Promise.all([
-        api('allowlist', 'POST', buyer, key),
-        api('allowlist', 'POST', buyer, key),
+        api('rbac/users', 'POST', buyer, key),
+        api('rbac/users', 'POST', buyer, key),
       ]);
       assert.equal(first.status, 201, JSON.stringify(first.body));
       assert.deepEqual(first, again);
       assert.equal(
-        (await api('allowlist', 'POST', { ...buyer, name: '另一买手' }, key)).status,
+        (await api('rbac/users', 'POST', { ...buyer, name: '另一买手' }, key)).status,
         409,
       );
-      const id = first.body.data.id as string;
+      assert.equal(first.body.data.id, userId);
       assert.equal(
         (
           await pool.query(
-            "SELECT count(*)::int n FROM senche.sys_audit_log WHERE action='allowlist.create' AND object_id=$1",
-            [id],
+            "SELECT count(*)::int n FROM senche.sys_audit_log WHERE action='rbac.users.create' AND object_id=$1",
+            [userId],
           )
         ).rows[0].n,
         1,
       );
-      const list = await api('allowlist?page=1&pageSize=2&active=true', 'GET');
-      assert.equal(list.status, 200);
-      assert.equal(list.body.data.rows[0].id, id);
-      assert.ok(!JSON.stringify(list.body).includes(buyer.phone));
       assert.equal(
         (
           await api(
-            'allowlist/' + id,
+            'rbac/users/' + userId,
             'PATCH',
             { version: 88, name: '过期版本' },
-            'test-update-stale',
+            'stale-user',
           )
         ).status,
         409,
       );
-      const excel = createRequire(new URL('../../../tools/package.json', import.meta.url))(
-        'exceljs',
-      );
-      const book = new excel.Workbook();
-      const tab = book.addWorksheet('准入');
-      tab.addRows([
-        ['手机号', '姓名'],
-        ['13800000002', '原买手'],
-        ['+86 13800000003', '新买手'],
-      ]);
-      const batch = await api(
-        'allowlist/batch-import',
+
+      const invitation = await api(`rbac/users/${userId}/invitations`, 'POST', {}, 'invite-create');
+      assert.equal(invitation.status, 200, JSON.stringify(invitation.body));
+      assert.ok(invitation.body.data.code);
+      const inviteId = invitation.body.data.id;
+      const listed = await api(`rbac/users/${userId}/invitations`, 'GET');
+      assert.equal(listed.status, 200);
+      assert.equal(JSON.stringify(listed.body).includes(invitation.body.data.code), false);
+      assert.equal(JSON.stringify(listed.body).includes('code_digest'), false);
+      const revoked = await api(
+        `rbac/invitations/${inviteId}/revoke`,
         'POST',
-        {
-          dept_id: 'root',
-          preset_role_ids: ['external_buyer'],
-          format: 'xlsx',
-          content: Buffer.from(await book.xlsx.writeBuffer()).toString('base64'),
-        },
-        'test-xlsx-import',
+        { version: 1 },
+        'invite-revoke',
       );
-      assert.equal(batch.status, 200, JSON.stringify(batch.body));
-      assert.deepEqual(batch.body.data, { added: 1, duplicates: 1, errors: [] });
-      const native = await transaction(pool, (tx) =>
-        dispatchAuth(tx, 'auth.mpBindPhone', [{ code: 'fixture-only' }], {
-          client: 'miniprogram',
-          openId: 'trusted-fixture-rbac-buyer-01',
-          phoneSecret: env.SENCHE_PHONE_BINDING_SECRET,
-          getPhoneNumber: async () => ({ countryCode: '86', purePhoneNumber: buyer.phone }),
-        }),
-      );
-      assert.ok(native?.ok);
-      const bound = (await api('allowlist?search=' + buyer.phone, 'GET')).body.data.rows[0];
-      assert.equal(bound.bind_status, 'bound');
-      const edit = await api(
-        'allowlist/' + id,
-        'PATCH',
-        {
-          version: bound.version,
-          name: '已分配',
-          valid_from: '2020-01-01T00:00:00Z',
-          expires_at: '2040-01-01T00:00:00Z',
-          preset_role_ids: ['external_buyer'],
-          sync_user: true,
-        },
-        'test-edit-presets-window',
-      );
-      assert.equal(edit.status, 200, JSON.stringify(edit.body));
-      const unbind = await api(
-        'allowlist/' + id + '/unbind-wechat',
+      assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+      const unbound = await api(
+        `rbac/users/${userId}/unbind-wechat`,
         'POST',
-        { version: edit.body.data.version },
-        'test-unbind',
+        { version: 1 },
+        'user-unbind',
       );
-      assert.equal(unbind.status, 200, JSON.stringify(unbind.body));
-      const rebind = await api(
-        'allowlist/' + id + '/rebind-phone',
-        'POST',
-        { phone: '13800000004', version: unbind.body.data.version },
-        'test-rebind',
-      );
-      assert.equal(rebind.status, 200, JSON.stringify(rebind.body));
-      const refreshed = (await api('allowlist?search=13800000004', 'GET')).body.data.rows[0];
-      assert.equal(refreshed.bind_status, 'unbound');
-      assert.equal(refreshed.id, bound.id);
-      assert.equal(refreshed.phone_masked, '138****0004');
-      const revoke = await api(
-        'allowlist/' + id + '/revoke',
-        'POST',
-        { version: refreshed.version },
-        'test-revoke-admission',
-      );
-      assert.equal(revoke.status, 200, JSON.stringify(revoke.body));
-      assert.equal(
-        (await pool.query('SELECT active FROM senche.sys_mp_allowlist WHERE id=$1', [id])).rows[0]
-          .active,
-        false,
-      );
+      assert.equal(unbound.status, 200, JSON.stringify(unbound.body));
+
       const created = await api(
         'rbac/menus',
         'POST',
@@ -203,20 +143,22 @@ test(
             'rbac/users/system-bootstrap',
             'PATCH',
             { version: admin.version, status: 'disabled' },
-            'protect-own-root-account',
+            'protect-root',
           )
         ).status,
         403,
       );
-      // A still-valid login must lose its management grant even on an idempotency cache hit.
       await pool.query(
-        "UPDATE senche.sys_role_menu SET deleted_at=now() WHERE role_id='super_admin' AND menu_id='mp:allowlist:manage'",
+        "UPDATE senche.sys_role_menu SET deleted_at=now() WHERE role_id='super_admin' AND menu_id='sys:user:manage'",
       );
-      assert.equal((await api('allowlist', 'POST', buyer, key)).status, 403);
+      assert.equal(
+        (await api(`rbac/users/${userId}/invitations`, 'POST', {}, 'denied-invite')).status,
+        403,
+      );
       await pool.query(
         "UPDATE senche.sys_user_access_token SET revoked_at=now() WHERE id='admin-ticket'",
       );
-      assert.equal((await api('allowlist', 'GET')).status, 401);
+      assert.equal((await api('rbac/users', 'GET')).status, 401);
     } finally {
       await app?.close();
       for (const [key, value] of Object.entries(old)) {

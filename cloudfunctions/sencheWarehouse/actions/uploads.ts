@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { createWarehouseApi, sheetName } from '../warehouse.js';
-import { imageFormat } from '../storage/image-format.ts';
+import { createWarehouseApi, sheetName } from '@senche/database/warehouse';
+import { imageFormat } from '@senche/database/image-format';
 import { createPhotoUpload } from '../storage/photo.ts';
 import { isSampleId, SAMPLE_ID } from './create-receipts.ts';
 import { readScope } from './request-scope.ts';

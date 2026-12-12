@@ -19,7 +19,7 @@ function loadServer(transport: 'cloud' | 'http', wx: unknown) {
       workspaceId: '65bfcd63b4754c74',
       mode: 'production',
       sourceSha: 'a'.repeat(40),
-      transport,
+      adminUrl: 'https://senche.space/mini',
     },
   } as NodeModule;
   delete require.cache[serverPath];
@@ -29,8 +29,6 @@ function loadServer(transport: 'cloud' | 'http', wx: unknown) {
 
 function sessionData() {
   return {
-    access_token: 'a'.repeat(64),
-    refresh_token: 'b'.repeat(64),
     expires_in: 900,
     user: { id: 'admin', name: '管理员' },
     permissions: ['sample:list:view', 'sample:record:create'],
@@ -92,26 +90,25 @@ test('cloud call maps every mini program REST route to its stage action', async 
     assert.deepEqual(events, [{ action, args }], path);
   }
   events.length = 0;
-  await assert.rejects(server.call('excel/ledger', { auth: false }), { code: 'ACTION_UNKNOWN', status: 400 });
+  await assert.rejects(server.call('excel/unknown', { auth: false }), { code: 'ACTION_UNKNOWN', status: 400 });
   await assert.rejects(server.call('samples?page=1&page=2', { auth: false }), { code: 'INVALID_ARGUMENT', status: 400 });
   assert.equal(events.length, 0);
 });
 
-test('cloud call refreshes a revoked session and retries a write with the same idempotency key', async t => {
+test('cloud call opens the gate on revocation without refreshing or replaying a write', async t => {
   const events: { action: string; args: unknown[]; access_token?: string; sourceSha?: string }[] = [];
   let updates = 0;
   const server = loadServer('cloud', {
     cloud: {
       callFunction: async ({ data }: { data: { action: string; args: unknown[]; access_token?: string; sourceSha?: string } }) => {
         events.push(data);
-        if (data.action === 'auth.exchange' || data.action === 'auth.exchangeRefresh')
-          return { result: { ok: true, data: sessionData() } };
+        if (data.action === 'auth.mpSession') return { result: { ok: true, data: sessionData() } };
         if (data.action === 'samples.update' && updates++ === 0)
           return { result: { ok: false, status: 401, code: 'SESSION_REVOKED', message: 'revoked' } };
         return { result: { ok: true, data: { id: 'sample', version: 3 } } };
       },
     },
-    reLaunch: () => { throw new Error('unexpected auth gate redirect'); },
+    reLaunch: () => {},
   });
   Object.assign(globalThis, { getCurrentPages: () => [{ route: 'pages/samples/index' }] });
   t.after(() => {
@@ -120,29 +117,28 @@ test('cloud call refreshes a revoked session and retries a write with the same i
     for (const path of [configPath, serverPath]) delete require.cache[path];
   });
   await server.startSession();
-  const result = await server.call('samples/sample', { method: 'PATCH', key: 'update-1', body: { version: 2, name: '更新' } });
-  assert.equal(result.version, 3);
-  assert.deepEqual(events.map(event => event.action), ['auth.exchange', 'samples.update', 'auth.exchangeRefresh', 'samples.update']);
+  await assert.rejects(server.call('samples/sample', { method: 'PATCH', key: 'update-1', body: { version: 2, name: '更新' } }), { code: 'SESSION_REVOKED' });
+  assert.deepEqual(events.map(event => event.action), ['auth.mpSession', 'samples.update']);
   assert.equal(events[1].args[1], 'update-1');
-  assert.equal(events[3].args[1], 'update-1');
-  assert.equal(events[1].access_token, 'a'.repeat(64));
+  assert.equal('access_token' in events[1], false);
   assert.ok(events.every(event => event.sourceSha === 'a'.repeat(40)));
 });
 
-test('HTTP transport keeps the original request path', async t => {
-  const requests: { url: string; data: unknown }[] = [];
-  const server = loadServer('http', {
-    request: async ({ url, data }: { url: string; data: unknown }) => {
-      requests.push({ url, data });
-      return { statusCode: 200, data: JSON.stringify({ ok: true, data: { rows: [] } }) };
-    },
+test('business reads use cloud actions without an HTTP fallback', async t => {
+  const events: { action: string }[] = [];
+  const server = loadServer('cloud', {
+    cloud: { callFunction: async ({ data }: { data: { action: string } }) => {
+      events.push({ action: data.action });
+      return { result: { ok: true, data: { rows: [] } } };
+    } },
+    request: async () => { throw new Error('HTTP fallback is forbidden'); },
   });
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
     for (const path of [configPath, serverPath]) delete require.cache[path];
   });
   await server.call('samples?pageSize=200', { auth: false });
-  assert.deepEqual(requests, [{ url: 'http://127.0.0.1:9000/api/samples?pageSize=200', data: undefined }]);
+  assert.deepEqual(events, [{ action: 'samples.list' }]);
 });
 
 test('logout revokes the current token and returns to the authorization gate', async t => {
@@ -152,8 +148,7 @@ test('logout revokes the current token and returns to the authorization gate', a
     cloud: {
       callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
         events.push({ action: data.action, args: data.args });
-        if (data.action === 'auth.exchange' || data.action === 'auth.exchangeRefresh')
-          return { result: { ok: true, data: sessionData() } };
+        if (data.action === 'auth.mpSession') return { result: { ok: true, data: sessionData() } };
         return { result: { ok: true, data: {} } };
       },
     },

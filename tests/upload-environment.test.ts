@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { uploadEnvironment } from '../apps/server/config/env.ts';
+import { createNativeStorage } from '../apps/server/src/native-storage.ts';
+import type { Runtime } from '../apps/server/src/runtime.ts';
 
-const environment = {
-  SENCHE_ATTACHMENT_BUCKET: 'fixture-1250000000',
-  SENCHE_ATTACHMENT_REGION: 'ap-shanghai',
-  TENCENTCLOUD_SECRETID: 'fixture',
-  TENCENTCLOUD_SECRETKEY: 'fixture',
-};
-
-test('COS configuration accepts permanent credentials without a session token', () => {
-  assert.equal(uploadEnvironment(environment).success, true);
-  assert.equal(uploadEnvironment({ ...environment, TENCENTCLOUD_SESSIONTOKEN: 'temporary' }).success, true);
+test('native storage is lazy and allows an explicit runtime adapter', async () => {
+  const runtime = {} as Runtime;
+  const storage = createNativeStorage(runtime);
+  await assert.rejects(storage.upload('material/test.txt', Buffer.from('x')), /原生附件存储尚未配置/);
+  runtime.nativeStorage = {
+    upload: async path => 'cloud://fixture/' + path,
+    temporaryUrl: async () => 'https://fixture.invalid/file',
+    remove: async () => undefined,
+  };
+  assert.equal(await storage.upload('material/test.txt', Buffer.from('x')), 'cloud://fixture/material/test.txt');
 });

@@ -1,7 +1,7 @@
-const { maskPhoneDigits } = require('@senche/utils/phone');
+const { phoneNumberFields } = require('@senche/utils/phone');
 const { errorCode } = require('@senche/constants');
-const { createHash, createHmac, randomBytes } = require('node:crypto');
-const { assert, log, canTakeDuty } = require('./warehouse');
+const { createHash, randomBytes } = require('node:crypto');
+const { assert, log, canTakeDuty } = require('@senche/database/warehouse');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const readActions = new Set(['joinStatus', 'getMembershipAdmin']);
@@ -10,17 +10,6 @@ const writeActions = new Set([
   'setMemberActive', 'assignMemberDuty', 'loginPhone',
 ]);
 const deniedPhone = () => ({ ok: false, code: errorCode.phoneNotAllowed, message: '此手机号暂不能进入仓库，请联系管理员核对手机号白名单' });
-
-function phoneNumberFields(number, secret) {
-  assert(typeof secret === 'string' && secret.length >= 32, '手机号验证尚未配置');
-  const digits = typeof number === 'string' && number.length <= 32
-    ? number.replace(/[\s-]/g, '').replace(/^(?:\+86|0086)/, '') : '';
-  assert(/^1[3-9]\d{9}$/.test(digits), '目前仅支持中国大陆手机号');
-  return {
-    phoneHmac: createHmac('sha256', secret).update('+86' + digits).digest('hex'),
-    phoneMasked: maskPhoneDigits(digits),
-  };
-}
 
 function phoneLookupKey(number, secret) { return phoneNumberFields(number, secret).phoneHmac; }
 

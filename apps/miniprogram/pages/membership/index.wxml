@@ -12,14 +12,7 @@
     >
       <view class="title">网页后台</view>
       <view class="muted">{{people.webAdminUrl}}</view>
-      <button
-        wx:if="{{people.webPhoneRequired}}"
-        open-type="getPhoneNumber"
-        bind:getphonenumber="authorizeWebPhone"
-        disabled="{{busy}}"
-      >验证网页管理员手机号</button>
       <t-button
-        wx:else
         variant="outline"
         bind:tap="issueWebLogin"
         disabled="{{busy}}"

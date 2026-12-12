@@ -90,20 +90,12 @@ export function isSessionRevoked(error: unknown) {
   );
 }
 
-export async function uploadAttachment(file: File) {
-  const grant = await request<{ object_key: string; url: string; headers: Record<string, string> }>(
-    'attachments/sign',
-    { method: 'POST', body: { mime: file.type, bytes: file.size } },
-  );
-  const response = await fetch(grant.url, {
-    method: 'PUT',
-    body: file,
-    headers: {
-      'Content-Disposition': 'attachment',
-      'Content-Type': file.type,
-      'x-cos-forbid-overwrite': 'true',
-    },
+export async function uploadAttachment(file: File, sampleId?: string) {
+  const contentBase64 = await fileBase64(file);
+  const result = await request<{ object_key: string }>('attachments', {
+    method: 'POST',
+    body: { mime: file.type, bytes: file.size, contentBase64, ...(sampleId ? { sampleId } : {}) },
+    retry: false,
   });
-  if (!response.ok) throw new ApiError('附件上传失败', response.status);
-  return grant.object_key;
+  return result.object_key;
 }

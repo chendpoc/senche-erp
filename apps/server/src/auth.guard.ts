@@ -4,9 +4,9 @@ import { Inject, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { createHash } from 'node:crypto';
-import { AuthError, authenticate } from '@senche/warehouse/postgres/auth';
-import { transaction, type TransactionContext } from '@senche/warehouse/postgres/database';
-import { assertDatabaseWorkspace } from '@senche/warehouse/postgres/workspace';
+import { AuthError, authenticate } from '@senche/database/auth';
+import { transaction, type TransactionContext } from '@senche/database/database';
+import { assertDatabaseWorkspace } from '@senche/database/workspace';
 import { sharedAuth } from './shared-auth.js';
 import type { Runtime } from './runtime.js';
 
@@ -81,7 +81,7 @@ export class AuthGuard implements CanActivate {
     const bearer = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
     const web = cookie(req, sessionCookie.access);
     if (!!bearer === !!web || (req.headers.authorization && !bearer)) throw revoked();
-    req.auth = { client: bearer ? 'miniprogram' : 'web', accessToken: (bearer ?? web)! };
+    req.auth = { client: 'web', accessToken: (bearer ?? web)! };
     if (web && !['HEAD', 'GET'].includes(req.method)) requireOrigin(req, this.rt);
     req.principal = this.rt.shared
       ? await sharedAuth(this.rt, 'profile', {

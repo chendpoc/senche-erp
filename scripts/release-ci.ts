@@ -6,8 +6,7 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const releaseBranch = /^refs\/heads\/(release\/\d+\.\d+\.\d+)$/;
 const releaseTag = /^refs\/tags\/(v\d+\.\d+\.\d+)$/;
 const workflows = [
-  { file: 'business.yml', job: 'business-regression' },
-  { file: 'quality.yml', job: 'quality' },
+  { file: 'release.yml', job: 'release-gate' },
 ] as const;
 
 type RecordValue = Record<string, unknown>;
@@ -104,7 +103,7 @@ export async function verifyReleaseCi(sha: string, evidence: Evidence): Promise<
     return ref.name;
   }
 
-  throw new Error('同一远端发布引用与提交的 business-regression 和 quality 最新推送检查须成功，正式上传已停止。');
+  throw new Error('同一远端发布引用与提交的 release-gate 最新推送检查须成功，正式上传已停止。');
 }
 
 function remoteRefs(root: string): string {

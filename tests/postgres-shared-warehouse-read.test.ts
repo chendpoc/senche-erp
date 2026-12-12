@@ -1,16 +1,18 @@
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { sharedWebSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-snapshot.ts';
-import { sharedWarehouseRead, supportsSharedRead } from '../cloudfunctions/sencheWarehouse/postgres/shared-warehouse-read.ts';
+import { sharedWebSnapshot } from '../packages/database/src/shared-web-snapshot.ts';
+import { sharedWarehouseRead, supportsSharedRead } from '../packages/database/src/shared-warehouse-read.ts';
 import { testWorkspaceId as workspace } from '../scripts/fixtures/workspace.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { createGateway, provisionGatewayAdmin } from '../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
-import { handleBusinessRequest } from '../cloudfunctions/sencheWarehouse/postgres/bff.ts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { createPool, transaction } from '../packages/database/src/database.ts';
+import { createGateway, provisionGatewayAdmin } from '../packages/database/src/gateway.ts';
+import { handleBusinessRequest } from '../packages/database/src/bff.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
 import { sharedMigration } from './helpers/shared-migration.ts';
+import { inviteNativeUser } from './helpers/native-fixture.ts';
+import { nativeIdentityDigest } from '../packages/database/src/native-auth.ts';
 
 const require = createRequire(import.meta.url);
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler.js');
@@ -42,63 +44,53 @@ test(
       assert.equal(await readiness(), false, 'business readiness requires the identity bridge');
       for (const file of ['101_mp_auth_rpc.sql','110_mp_bridge.sql'])
         await pool.query(await sharedMigration(file));
-      await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/sql/029_session_policy.sql', import.meta.url), 'utf8'));
+      await pool.query(await readFile(new URL('../packages/database/src/sql/029_session_policy.sql', import.meta.url), 'utf8'));
       await pool.query(await sharedMigration('115_workspace_authority.sql'));
+      await pool.query(await sharedMigration('116_native_invitations.sql'));
       assert.equal(await readiness(), true);
       const gateway = createGateway(pool, workspace);
       const secret = 'bff-test-secret'.repeat(4);
       const admin = 'trusted-wx-fixture-admin',
         buyer = 'trusted-wx-fixture-buyer';
       const adminPhone = phoneNumberFields('13800000001', secret);
-      const buyerPhone = phoneNumberFields('13800000002', secret);
       await provisionGatewayAdmin(
         pool,
-        { identityDigest: hash(admin), phoneHmac: adminPhone.phoneHmac, maskedPhone: adminPhone.phoneMasked },
+        { identityDigest: hash('unused-bootstrap-openid'), phoneHmac: adminPhone.phoneHmac, maskedPhone: adminPhone.phoneMasked },
         workspace,
       );
-      await transaction(pool, async (tx) => {
-        await tx.query(
-          "INSERT INTO sys_mp_allowlist (id,phone_hmac,phone_masked,dept_id,preset_name) VALUES ('buyer',$1,$2,'root','买手')",
-          [buyerPhone.phoneHmac, buyerPhone.phoneMasked],
-        );
-        await tx.query(
-          "INSERT INTO sys_mp_allowlist_role (id,allowlist_id,role_id) VALUES ('buyer:role','buyer','internal_buyer')",
-        );
-        await tx.query(
-          "INSERT INTO sys_role_menu (id,role_id,menu_id) VALUES ('buyer:export','internal_buyer','sample:export:xlsx') ON CONFLICT DO NOTHING",
-        );
+      const a = await inviteNativeUser(pool, {
+        id: 'native-admin', name: '原生管理员', openId: admin, appId: APP_ID, workspace,
+        roleIds: ['super_admin'],
       });
+      const b = await inviteNativeUser(pool, {
+        id: 'native-buyer', name: '原生买手', openId: buyer, appId: APP_ID, workspace,
+        roleIds: ['internal_buyer'],
+      });
+      await transaction(pool, (tx) => tx.query(
+        "INSERT INTO sys_role_menu (id,role_id,menu_id) VALUES ('buyer:export','internal_buyer','sample:export:xlsx') ON CONFLICT DO NOTHING",
+      ));
       const handler = createHandler({
         env: { SENCHE_WAREHOUSE_SIGNING_KEY: secret },
         read: gateway.readWarehouse,
         commit: gateway.commitWarehouse,
         warehousePayloadLimit: Infinity,
       });
-      const call = async (openId: string, token: string, action: string, args: unknown[] = []) =>
+      const call = async (openId: string, action: string, args: unknown[] = []) =>
         handleBusinessRequest(
           gateway,
           { action, args },
-          {
-            client: 'miniprogram',
-            openId,
-            accessToken: token,
-            phoneSecret: secret,
-            getPhoneNumber: async () => ({
-              countryCode: '86',
-              purePhoneNumber: openId === admin ? '13800000001' : '13800000002',
-            }),
-          },
+          { client: 'miniprogram', appId: APP_ID, workspace, openId },
           () => handler({ action, args }, { APPID: APP_ID, OPENID: openId, ENV: 'fixture' }),
         );
-      const unauthed = await call(buyer, '', 'getSnapshot');
+      const unauthed = await call('unbound-openid-fixture', 'getSnapshot');
       assert.equal(unauthed.status, 401);
-      const a = await call(admin, '', 'auth.mpBindPhone', [{ code: 'admin-code' }]);
-      const b = await call(buyer, '', 'auth.mpBindPhone', [{ code: 'buyer-code' }]);
-      assert.equal(a.ok, true, JSON.stringify(a));
-      assert.equal(b.ok, true, JSON.stringify(b));
-      const token = b.data.access_token,
-        uid = b.data.user.id;
-      const credentialMix = await call(admin, token, 'getSnapshot');
+      const uid = b.user.id;
+      const credentialMix = await handleBusinessRequest(
+        gateway,
+        { action: 'getSnapshot', args: [] },
+        { client: 'miniprogram', appId: 'wx000000000000000000', workspace, openId: admin },
+        () => { throw new Error('must not render'); },
+      );
       assert.equal(credentialMix.status, 401);
       await gateway.run(async () => {
         const doc = (await gateway.readWarehouse())!;
@@ -108,7 +100,7 @@ test(
         data.state.parcels = [{ id: 'parcel-a', carrier: '测试', trackingNo: 'T1' }];
         data.state.samples = [
           [uid, 'own'],
-          ['system-bootstrap', 'other'],
+          [a.user.id, 'other'],
         ].map(([owner, id]) => ({
           id,
           name: id,
@@ -131,15 +123,11 @@ test(
       });
 
       const bridge: typeof fetch = async (url, options) => {
-        const isPreflight = String(url).endsWith('/rpc/senche_mp_preflight_v1');
-        assert.ok(isPreflight || String(url).endsWith('/rpc/senche_mp_read_v1'));
-        const { workspace, identity_hash, access_hash, sample_id_filter, request_id } = JSON.parse(String(options?.body));
+        assert.ok(String(url).endsWith('/rpc/senche_native_read_v1'));
+        const { workspace, app_id, identity_hash, sample_id_filter, request_id, scope_permission } = JSON.parse(String(options?.body));
         try {
-          const result = await pool.query(isPreflight ? 'SELECT public.senche_mp_preflight_v1($1,$2,$3,$4) AS doc' : 'SELECT public.senche_mp_read_v1($1,$2,$3,$4) AS doc', [
-            workspace,
-            identity_hash,
-            access_hash,
-            isPreflight ? request_id : sample_id_filter,
+          const result = await pool.query('SELECT public.senche_native_read_v1($1,$2,$3,$4,$5,$6) AS doc', [
+            workspace, app_id, identity_hash, sample_id_filter, request_id, scope_permission,
           ]);
           return Response.json(result.rows[0].doc);
         } catch (err) {
@@ -148,17 +136,17 @@ test(
           return Response.json({ code: 'DATABASE_' + e.code, message: e.message }, { status: 400 });
         }
       };
-      const preflight = (action: string, args: unknown[], openId = buyer, accessToken = token) =>
-        sharedWarehouseRead({ action, args }, { client: 'miniprogram', openId, accessToken }, workspace,
+      const preflight = (action: string, args: unknown[], openId = buyer) =>
+        sharedWarehouseRead({ action, args }, { client: 'miniprogram', appId: APP_ID, openId }, workspace,
           'service-key', doc => handler({action, args}, {OPENID:openId,APPID:APP_ID,ENV:'fixture'}, undefined, doc), bridge);
       const requestId = 'request-fixture-original';
-      const scope = { id: WORKSPACE_ID, memberId: uid, accountId: hash(buyer) };
+      const scope = { id: WORKSPACE_ID, memberId: uid, accountId: nativeIdentityDigest(APP_ID, buyer) };
       const readResult = () => preflight('getCreateRequestResult', [requestId, scope]);
       const receipt = async (userId: string, body: unknown) => {
         await pool.query(`INSERT INTO senche.gateway_warehouse_fragment(path,entry,body) VALUES ('["root","createRequests"]',$1,$2)
           ON CONFLICT(path,entry) DO UPDATE SET body=excluded.body`, ['/'+userId+':'+requestId,JSON.stringify(body)]);
       };
-      await receipt('system-bootstrap', {status:'rejectedFinal',reason:'closedBeforeCommit'});
+      await receipt(a.user.id, {status:'rejectedFinal',reason:'closedBeforeCommit'});
       const pending = await readResult();
       assert.ok(pending.ok, JSON.stringify(pending));
       assert.equal(pending.data.status,'pending');
@@ -172,11 +160,15 @@ test(
       assert.equal(hidden.data.canOpen,false);
       await receipt(uid, null);
       assert.equal((await readResult()).data.reason,'unverifiable');
-      const wrongIdentity = await preflight('getCreateRequestResult',[requestId,scope],admin,token);
-      assert.equal(wrongIdentity.code,'UNAUTHORIZED');
+      const wrongIdentity = await sharedWarehouseRead(
+        { action: 'getCreateRequestResult', args: [requestId, scope] },
+        { client: 'miniprogram', appId: 'wx000000000000000000', openId: buyer },
+        workspace, 'service-key', () => { throw new Error('must not render'); }, bridge,
+      );
+      assert.equal(wrongIdentity.code,'INVITE_REQUIRED');
       const wrongScope = await preflight('getCreateRequestResult',[requestId,{...scope,memberId:'other'}]);
       assert.equal(wrongScope.code,'SCOPE');
-      const webCode = await call(admin, a.data.access_token, 'issueWebLogin');
+      const webCode = await call(admin, 'issueWebLogin');
       assert.equal(webCode.ok, true);
       const webCall = (accessToken: string, action: string, args: unknown[] = []) =>
         handleBusinessRequest(gateway, {action,args}, {client:'web', accessToken},
@@ -197,7 +189,7 @@ test(
             return Response.json({code:e.code,message:e.message},{status:400});
           }
         });
-      assert.equal((await webRead(token)).code,'UNAUTHORIZED');
+      assert.equal((await webRead('0'.repeat(64))).code,'UNAUTHORIZED');
       assert.equal((await webRead(webToken,'other')).code,'TARGET');
       for (const managed of [false, true]) {
         if (managed)
@@ -210,17 +202,16 @@ test(
         for (const key of ['user','users','samples','types','shelves','categoryNodes','tasks','logs','permissions'])
           assert.deepEqual(actualWeb.data[key], directWeb.data[key], 'web '+key);
         for (const identity of [buyer, admin]) {
-          const credential = identity === buyer ? token : a.data.access_token;
           for (const [action, args] of [
             ['getSnapshot', [{ thumbnails: true }]],
             ['getSample', ['own', { view: 'detailPage' }]],
             ['getSample', ['other']],
           ] as const) {
             const command = { action, args: [...args] };
-            const expected = await call(identity, credential, action, [...args]);
+            const expected = await call(identity, action, [...args]);
             const actual = await sharedWarehouseRead(
               command,
-              { client: 'miniprogram', openId: identity, accessToken: credential },
+              { client: 'miniprogram', appId: APP_ID, openId: identity },
               workspace,
               'service-key',
               (doc) => handler(command, { OPENID: identity, APPID: APP_ID, ENV: 'fixture' }, undefined, doc),
@@ -236,7 +227,7 @@ test(
       const blind = blindWeb.data.samples.find((row:{id:string})=>row.id==='own');
       for (const key of ['ownerId','ownerName','submitterId','buyer_phone'])
         assert.equal(blind[key],undefined,'hidden buyer field '+key);
-      assert.ok(blindWeb.data.users.every((u:{id:string})=>u.id==='system-bootstrap'));
+      assert.ok(blindWeb.data.users.every((u:{id:string})=>u.id===a.user.id));
       await pool.query("UPDATE senche.sys_role SET data_scope='SELF' WHERE id='super_admin'");
       const scoped = await webRead(webToken);
       assert.equal(scoped.ok,true);
@@ -246,18 +237,18 @@ test(
       // Native snapshot reads require only the list grant.
       await pool.query("INSERT INTO senche.sys_role(id,name,data_scope) VALUES ('list_only','只读','ALL')");
       await pool.query("INSERT INTO senche.sys_role_menu(id,role_id,menu_id) VALUES ('lo:list','list_only','sample:list:view'), ('lo:web','list_only','mp:allowlist:manage')");
-      await pool.query("UPDATE senche.sys_user_role SET role_id='list_only' WHERE user_id='system-bootstrap' AND role_id='super_admin'");
+      await pool.query("UPDATE senche.sys_user_role SET role_id='list_only' WHERE user_id=$1 AND role_id='super_admin'", [a.user.id]);
       await pool.query("UPDATE senche.wf_instance SET deleted_at=now() WHERE id='i'");
       const cmd = {action:'getSnapshot',args:[]};
-      const customMobile = await sharedWarehouseRead(cmd,{client:'miniprogram',openId:admin,accessToken:a.data.access_token},
+      const customMobile = await sharedWarehouseRead(cmd,{client:'miniprogram',appId:APP_ID,openId:admin},
         workspace,'service-key',doc=>handler(cmd,{OPENID:admin,APPID:APP_ID,ENV:'fixture'},undefined,doc),bridge);
-      const noCreate = await preflight('getCreateRequestResult',[requestId,scope],admin,a.data.access_token);
+      const noCreate = await preflight('getCreateRequestResult',[requestId,scope],admin);
       assert.equal(noCreate.code,'FORBIDDEN');
       for (const reply of [await webRead(webToken),customMobile]) {
         assert.ok(reply.ok, JSON.stringify(reply));
         assert.deepEqual(reply.data.samples.map((r:{id:string})=>r.id).sort(),['other','own']);
         assert.equal(reply.data.user.role,'buyer');
-        assert.deepEqual(reply.data.users.map((u:{id:string})=>u.id),['system-bootstrap']);
+        assert.deepEqual(reply.data.users.map((u:{id:string})=>u.id),[a.user.id]);
         const foreign = reply.data.samples.find((r:{id:string})=>r.id==='own');
         assert.equal(foreign.trackingNo,undefined);
         assert.ok(reply.data.samples.every((r:{canEdit:boolean})=>!r.canEdit));
@@ -267,21 +258,21 @@ test(
       }
       await pool.query("INSERT INTO senche.sys_role(id,name,data_scope) VALUES ('self_create','个人建档','SELF')");
       await pool.query("INSERT INTO senche.sys_role_menu(id,role_id,menu_id) VALUES ('self:create','self_create','sample:record:create')");
-      await pool.query("INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('admin:self:create','system-bootstrap','self_create')");
+      await pool.query("INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('admin:self:create',$1,'self_create')", [a.user.id]);
       for (const hasList of [true, false]) {
         if (!hasList) await pool.query("UPDATE senche.sys_role_menu SET deleted_at=now() WHERE id='lo:list'");
-        const projection = (await pool.query('SELECT public.senche_mp_preflight_v1($1,$2,$3,$4) AS snapshot',
-          [workspace,hash(admin),hash(a.data.access_token),requestId])).rows[0].snapshot;
+        const projection = (await pool.query('SELECT public.senche_native_read_v1($1,$2,$3,$4,$5,$6) AS snapshot',
+          [workspace,APP_ID,nativeIdentityDigest(APP_ID,admin),null,requestId,'sample:record:create'])).rows[0].snapshot;
         assert.equal(projection.bounded,true);
         assert.deepEqual(projection.core.biz_sample.map((sample:{id:string})=>sample.id),['other']);
-        assert.deepEqual(Object.keys(projection.requestReceipts),['system-bootstrap:'+requestId]);
+        assert.deepEqual(Object.keys(projection.requestReceipts),[a.user.id+':'+requestId]);
       }
       await pool.query("UPDATE senche.sys_user_access_token SET revoked_at=now() WHERE token_digest=$1",[hash(webToken)]);
       assert.equal((await webRead(webToken)).code,'UNAUTHORIZED');
-      await pool.query("UPDATE senche.sys_mp_allowlist SET active=false WHERE id='buyer'");
+      await pool.query("UPDATE senche.sys_user SET status='disabled' WHERE id='native-buyer'");
       const revoked = await sharedWarehouseRead(
         { action: 'getSnapshot' },
-        { client: 'miniprogram', openId: buyer, accessToken: token },
+        { client: 'miniprogram', appId: APP_ID, openId: buyer },
         workspace,
         'service-key',
         () => {

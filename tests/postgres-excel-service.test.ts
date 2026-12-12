@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { dispatchExcel } from '../cloudfunctions/sencheWarehouse/postgres/excel-service.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+import { createPool, transaction } from '../packages/database/src/database.ts';
+import { dispatchExcel } from '../packages/database/src/excel-service.ts';
 type TestResult = {
   jobId: string;
   receiptUrl:string;

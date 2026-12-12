@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sharedWebSession } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-session.ts';
-import { sharedMpAuth } from '../cloudfunctions/sencheWarehouse/postgres/shared-mp-auth.ts';
+import { sharedWebSession } from '../packages/database/src/shared-web-session.ts';
+import { sharedNativeAuth } from '../packages/database/src/shared-native-auth.ts';
 import { sharedAuth } from '../apps/server/src/shared-auth.ts';
 import type { Runtime } from '../apps/server/src/runtime.ts';
 
@@ -37,16 +37,17 @@ test('server shared refresh returns both policy values', async () => {
   assert.equal(result.refresh_expires_in, 5678);
 });
 
-test('mini program session returns the expiry from the unified session policy', async () => {
-  const result = await sharedMpAuth(
+test('mini program session uses native identity without access or refresh tokens', async () => {
+  const result = await sharedNativeAuth(
     'auth.mpSession',
     [],
-    { client: 'miniprogram', openId: 'trusted-wechat-identity-001', accessToken: 'a'.repeat(64) },
+    { client: 'miniprogram', appId: 'wx0d1335302a36aa18', openId: 'trusted-wechat-identity-001' },
     workspace,
     'key',
-    async () => Response.json(actor),
+    async () => Response.json({ ...actor, identity: 'b'.repeat(64) }),
   );
   assert.equal(result.ok, true);
-  assert.equal(result.data.expires_in, 1234);
-  assert.equal(result.data.refresh_expires_in, 5678);
+  assert.equal(result.data.user.id, 'admin');
+  assert.equal('access_token' in result.data, false);
+  assert.equal('refresh_token' in result.data, false);
 });

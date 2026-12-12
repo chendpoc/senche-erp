@@ -4,11 +4,12 @@ import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';
 import { migrationStatement } from '@senche/scripts/migrate-shared.ts';
 import { createApp } from '../src/main.js';
-import { createPool } from '@senche/warehouse/postgres/database';
-import { provisionGatewayAdmin } from '@senche/warehouse/postgres/gateway';
-import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
-import { signBridgeAssertion } from '@senche/warehouse/postgres/bridge';
-import { challengeDigest, hashPassword, phoneNumberFields } from '@senche/warehouse/postgres/auth';
+import { createPool, transaction } from '@senche/database/database';
+import { invitationAdmin, nativeAuth } from '@senche/database/native-auth';
+import type { NativeStorage } from '../src/native-storage.js';
+import { provisionGatewayAdmin } from '@senche/database/gateway';
+import { migrate, migrationDirectory } from '@senche/database/migrate';
+import { challengeDigest, hashPassword, phoneNumberFields } from '@senche/database/auth';
 import { testWorkspaceId } from '@senche/scripts/fixtures/workspace.ts';
 
 for (const gateway of [false, true])
@@ -25,12 +26,13 @@ for (const gateway of [false, true])
       target.pathname = '/' + db;
       const pool = createPool({ DATABASE_URL: target.href });
       t.after(async () => {
+        console.error('stage-one database teardown start', gateway);
         await pool.end();
         await control.query('DROP DATABASE ' + db);
         await control.end();
+        console.error('stage-one database teardown end', gateway);
       });
       const phoneSecret = randomBytes(32).toString('hex');
-      const signingKey = randomBytes(32).toString('hex');
       const origin = 'https://preview.example.test';
       const appid = 'wx0d1335302a36aa18';
       delete process.env.REDIS_URL;
@@ -40,7 +42,7 @@ for (const gateway of [false, true])
         SENCHE_PUBLIC_ORIGIN: origin,
         WX_APP_ID: appid,
         SENCHE_PHONE_BINDING_SECRET: phoneSecret,
-        WX_BRIDGE_SIGNING_KEY: signingKey,
+        SENCHE_WAREHOUSE_SIGNING_KEY: randomBytes(32).toString('hex'),
       });
       // Use the production transport and real gateway role without touching the live warehouse.
       const http = globalThis.fetch;
@@ -60,18 +62,13 @@ for (const gateway of [false, true])
             'fingerprint',
           ],
           senche_stage_one_ready_v1: ['workspace', 'required'],
-          senche_mp_bridge_v1: [
+          senche_native_auth_v1: [
             'workspace',
             'operation',
+            'app_id',
             'identity_hash',
             'union_hash',
-            'phone_hash',
-            'masked_phone',
-            'access_hash',
-            'refresh_hash',
-            'jti',
-            'issued_at',
-            'expires_at',
+            'code_digest',
           ],
           senche_stage_auth_v1: ['workspace', 'operation', 'input'],
           senche_web_session_v1: [
@@ -82,14 +79,8 @@ for (const gateway of [false, true])
             'new_access_hash',
             'new_refresh_hash',
           ],
-          senche_allowlist_command_v1: [
-            'workspace',
-            'access_hash',
-            'operation',
-            'input',
-            'request_key',
-            'fingerprint',
-          ],
+          senche_invitation_admin_v1: ['workspace', 'access_hash', 'operation', 'input'],
+          senche_web_logout_v1: ['workspace', 'presented_hash'],
         };
         globalThis.fetch = async (url, init) => {
           const endpoint = new URL(String(url));
@@ -130,6 +121,12 @@ for (const gateway of [false, true])
         };
       }
       const app = await createApp();
+      const storage: NativeStorage = {
+        upload: async (path) => 'cloud://fixtures/' + path,
+        temporaryUrl: async (fileId) => 'https://fixtures.invalid/' + encodeURIComponent(fileId),
+        remove: async () => undefined,
+      };
+      app.get('SENCHE_RUNTIME').nativeStorage = storage;
       try {
         await app.listen(0, '127.0.0.1');
         const base = await app.getUrl();
@@ -173,14 +170,60 @@ for (const gateway of [false, true])
         assert.match(await adminPage.text(), /id="app"/);
         assert.equal((await fetch(base + '/mini/?asset=admin')).status, 200);
         assert.equal((await fetch(base + '/mini/?asset=admin-style')).status, 200);
-        const login = (openid: string, phone: string) =>
-          post('auth/wechat', {
-            assertion: signBridgeAssertion(
-              { operation: 'bind', openid, appid, phone_e164: '+86' + phone },
-              signingKey,
-            ),
+        async function login(openid: string) {
+          const userId = openid === admin ? 'system-bootstrap' : 'buyer-user';
+          const code = await transaction(pool, async (tx) => {
+            if (userId === 'system-bootstrap')
+              await tx.query(
+                'UPDATE sys_user_identity SET deleted_at=clock_timestamp() WHERE user_id=$1 AND appid IS NULL',
+                [userId],
+              );
+            if (userId === 'buyer-user') {
+              await tx.query(
+                "INSERT INTO sys_user(id,name,dept_id,status) VALUES('buyer-user','Buyer','root','active') ON CONFLICT(id) DO NOTHING",
+              );
+              await tx.query(
+                "INSERT INTO sys_user_role(id,user_id,role_id) VALUES('buyer-role','buyer-user','external_buyer') ON CONFLICT(user_id,role_id) DO NOTHING",
+              );
+            }
+            const invitation = await invitationAdmin(
+              tx,
+              { userId: 'system-bootstrap', clientScope: 'web' },
+              'create',
+              { user_id: userId },
+              testWorkspaceId,
+            );
+            const redeemed = await nativeAuth(
+              tx,
+              'auth.inviteRedeem',
+              [invitation.code],
+              { client: 'miniprogram', appId: appid, openId: openid },
+              testWorkspaceId,
+            );
+            assert.equal(redeemed.ok, true, JSON.stringify(redeemed));
+            const issued = await nativeAuth(
+              tx,
+              'issueWebLogin',
+              [],
+              { client: 'miniprogram', appId: appid, openId: openid },
+              testWorkspaceId,
+            );
+            assert.equal(issued.ok, true, JSON.stringify(issued));
+            return issued.data.token;
           });
-        const adminLogin = await login(admin, '13800000001');
+          const response = await post('auth/exchange', { code });
+          const cookies = response.res.headers.getSetCookie();
+          const access = cookies
+            .find((value) => value.startsWith('senche_access='))
+            ?.split(';')[0]
+            .split('=')[1];
+          assert.ok(access);
+          return {
+            ...response,
+            body: { ...response.body, data: { ...response.body.data, access_token: access } },
+          };
+        }
+        const adminLogin = await login(admin);
         assert.equal(adminLogin.body.ok, true, JSON.stringify(adminLogin.body.code));
         const password = 'fixture-' + randomUUID();
         await pool.query(
@@ -199,14 +242,7 @@ for (const gateway of [false, true])
         assert.ok(logged.body.ok, logged.body.code);
         assert.equal(logged.body.data.access_token, undefined);
         assert.equal((await post('auth/password', credentials)).body.code, 'INVALID_CAPTCHA');
-        const code = await post(
-          'auth/web-code',
-          {},
-          { authorization: 'Bearer ' + adminLogin.body.data.access_token },
-        );
-        assert.ok(code.body.data.token);
-        const web = await post('auth/exchange', { code: code.body.data.token });
-        const cookies = web.res.headers.getSetCookie();
+        const cookies = logged.res.headers.getSetCookie();
         assert.ok(
           cookies.length &&
             cookies.every(
@@ -214,42 +250,26 @@ for (const gateway of [false, true])
             ),
         );
         const cookie = cookies.map((s) => s.split(';')[0]).join('; ');
-        const admit = await post(
-          'allowlist',
-          {
-            phone: '13800000002',
-            dept_id: 'root',
-            name: '外部买手',
-            preset_role_ids: ['external_buyer'],
-          },
-          { cookie, 'x-idempotency-key': randomUUID() },
-        );
-        assert.equal(admit.body.ok, true, admit.body.code);
-        const buyerLogin = await login(buyer, '13800000002');
+        const buyerLogin = await login(buyer);
         assert.equal(buyerLogin.body.ok, true, buyerLogin.body.code);
         const bearer = { authorization: 'Bearer ' + buyerLogin.body.data.access_token };
-        assert.equal((await fetch(base + '/api/auth/me', { headers: bearer })).status, 200);
-        Object.assign(process.env, {
-          SENCHE_ATTACHMENT_BUCKET: 'fixtures-1234567890',
-          SENCHE_ATTACHMENT_REGION: 'ap-shanghai',
-          TENCENTCLOUD_SECRETID: 'fixture',
-          TENCENTCLOUD_SECRETKEY: 'fixture',
-          TENCENTCLOUD_SESSIONTOKEN: 'temporary',
-        });
+        const buyerPrincipal = await fetch(base + '/api/auth/me', { headers: bearer });
+        assert.equal(buyerPrincipal.status, 200, JSON.stringify(await buyerPrincipal.json()));
         const uploadHeaders = { ...bearer, 'x-idempotency-key': randomUUID() };
-        const blob = { mime: 'image/jpeg', bytes: 1024 };
-        const upload = await post('attachments/sign', blob, uploadHeaders);
+        const blob = {
+          mime: 'image/jpeg',
+          bytes: 3,
+          contentBase64: Buffer.from([0xff, 0xd8, 0xff]).toString('base64'),
+        };
+        const upload = await post('attachments', blob, uploadHeaders);
         assert.ok(upload.body.ok, upload.body.code);
-        const signed = new URL(upload.body.data.url);
-        assert.equal(signed.hostname, 'fixtures-1234567890.cos.ap-shanghai.myqcloud.com');
-        assert.equal(signed.pathname, '/' + upload.body.data.object_key);
-        assert.match(signed.searchParams.get('q-header-list') ?? '', /content-length/);
+        assert.match(upload.body.data.object_key, /^cloud:\/\/fixtures\/material\//);
         assert.equal(
-          (await post('attachments/sign', blob, uploadHeaders)).body.data.object_key,
+          (await post('attachments', blob, uploadHeaders)).body.data.object_key,
           upload.body.data.object_key,
         );
         assert.equal(
-          (await post('attachments/sign', { ...blob, bytes: 32 }, uploadHeaders)).res.status,
+          (await post('attachments', { ...blob, bytes: 32 }, uploadHeaders)).res.status,
           409,
         );
         for (const [resource, fields] of [
@@ -347,16 +367,12 @@ for (const gateway of [false, true])
         assert.equal(audited.status, 200);
         const auditRows = (await audited.json()).data.rows;
         assert.deepEqual(auditRows[0].detail.fields, ['status', 'tags', 'verified']);
-        const list = await fetch(base + '/api/allowlist?search=13800000002', {
-          headers: { cookie },
-        });
-        const {
-          data: { rows },
-        } = await list.json();
-        assert.equal(rows.length, 1);
+        const currentUser = await pool.query(
+          "SELECT version FROM senche.sys_user WHERE id='buyer-user'",
+        );
         const revoke = await post(
-          'allowlist/' + rows[0].id + '/revoke',
-          { version: rows[0].version },
+          'rbac/users/buyer-user/unbind-wechat',
+          { version: currentUser.rows[0].version },
           { cookie, 'x-idempotency-key': randomUUID() },
         );
         assert.equal(revoke.body.ok, true, revoke.body.code);
@@ -364,7 +380,9 @@ for (const gateway of [false, true])
         assert.equal(denied.status, 401);
         assert.equal((await denied.json()).code, 'SESSION_REVOKED');
       } finally {
+        console.error('stage-one app close start', gateway);
         await app.close();
+        console.error('stage-one app close end', gateway);
         globalThis.fetch = http;
         delete process.env.CLOUDBASE_ENV_ID;
         delete process.env.CLOUDBASE_API_KEY;

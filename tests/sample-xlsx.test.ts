@@ -7,7 +7,7 @@ const { randomBytes } = require('node:crypto');
 const tool = createRequire(resolve('tools/package.json'));
 const excel = tool('exceljs/dist/exceljs.min.js');
 const engine = tool('re2js').RE2JS;
-const service = require('../cloudfunctions/sencheWarehouse/export/index.ts');
+const service = require('../packages/database/src/export/index.ts');
 
 const quantities = {
   declaredQty: 5,

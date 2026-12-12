@@ -105,7 +105,7 @@ try {
   execFileSync(process.execPath, [
     tsc, '-p', join(root, 'tools', 'tsconfig.export-package.json'), '--outDir', exportBuild,
   ], { stdio: 'inherit' });
-  cpSync(join(exportBuild, 'cloudfunctions/sencheWarehouse/export'), exportDir, { recursive: true });
+  cpSync(join(exportBuild, 'packages', 'database', 'src', 'export'), exportDir, { recursive: true });
 } finally {
   rmSync(exportBuild, { recursive: true, force: true });
 }
@@ -114,21 +114,26 @@ execFileSync(process.execPath, [
 ], { stdio: 'inherit' });
 cpSync(join(packageDir, 'cloudfunctions/sencheWarehouse/config'), join(packageDir, 'config'), { recursive: true });
 renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/storage'), join(packageDir, 'storage'));
-renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/warehouse'), join(packageDir, 'warehouse'));
-// TypeScript reads the legacy JS boundaries when checking actions; their runtime copies already live at package root.
-for (const name of ['warehouse.js', 'membership.js']) rmSync(join(packageDir, 'cloudfunctions/sencheWarehouse', name));
+// The compiled membership adapter remains at package root; warehouse projections resolve from @senche/database.
+rmSync(join(packageDir, 'cloudfunctions/sencheWarehouse', 'membership.js'));
 const postgresDir = join(packageDir, 'postgres');
 const postgresBuild = mkdtempSync(join(packageDir, '.postgres-'));
 try {
   execFileSync(process.execPath, [
     tsc, '-p', join(root, 'tools', 'tsconfig.postgres-package.json'), '--outDir', postgresBuild,
   ], { stdio: 'inherit' });
-  cpSync(join(postgresBuild, 'cloudfunctions', 'sencheWarehouse', 'postgres'), postgresDir, { recursive: true });
+  cpSync(join(postgresBuild, 'packages', 'database', 'src'), postgresDir, { recursive: true });
 } finally {
   rmSync(postgresBuild, { recursive: true, force: true });
 }
-copyFileSync(join(functionSourceDir, 'postgres', 'package.json'), join(postgresDir, 'package.json'));
-cpSync(join(functionSourceDir, 'postgres', 'sql'), join(postgresDir, 'sql'), { recursive: true });
+writeFileSync(join(postgresDir, 'package.json'), JSON.stringify({ type: 'module' }));
+writeFileSync(join(postgresDir, 'warehouse.cjs'),
+  readFileSync(join(root, 'packages', 'database', 'src', 'warehouse.cjs'), 'utf8').replace(relativeRequire, '$1$2.js$3'));
+for (const directory of ['warehouse', 'export']) {
+  copyFileSync(join(root, 'packages', 'database', 'src', directory, 'package.json'), join(postgresDir, directory, 'package.json'));
+}
+cpSync(join(root, 'packages', 'database', 'src', 'sql'), join(postgresDir, 'sql'), { recursive: true });
+cpSync(join(root, 'packages', 'database', 'src', 'shared-sql'), join(postgresDir, 'shared-sql'), { recursive: true });
 renameSync(join(packageDir, 'cloudfunctions/sencheWarehouse/actions'), join(packageDir, 'actions'));
 for (const file of ['onsite-platform.js', 'onsite-release.js', 'onsite-runtime.js']) {
   cpSync(join(packageDir, 'cloudfunctions/sencheWarehouse', file), join(packageDir, file));
@@ -140,6 +145,9 @@ cpSync(toolsRequire.resolve('exceljs/dist/exceljs.min.js'), join(exportDir, 'exc
 cpSync(toolsRequire.resolve('re2js'), join(exportDir, 're2.cjs'));
 for (const library of ['exceljs', 're2js']) {
   cpSync(join(root, 'tools', 'node_modules', library, 'LICENSE'), join(exportDir, library + '-LICENSE'));
+}
+for (const library of ['exceljs.cjs', 're2.cjs']) {
+  cpSync(join(exportDir, library), join(postgresDir, 'export', library));
 }
 // Install only the production dependency graph from the workspace lock. A hoisted
 // install keeps the deployed function independent of workspace symlinks.
@@ -226,7 +234,7 @@ const sourceManifest = JSON.parse(readFileSync(join(functionSourceDir, 'package.
 for (const subpath of Object.keys(sourceManifest.exports)) {
   resolveFromIndex.resolve(sourceManifest.name + subpath.slice(1));
 }
-if (typeof resolveFromIndex('senche-warehouse/postgres/auth').authenticate !== 'function' ||
+if (typeof resolveFromIndex('@senche/database/auth').authenticate !== 'function' ||
     typeof resolveFromIndex('senche-warehouse/workflow/definition').parseDefinition !== 'function') {
   fail('部署包的鉴权或流程公共模块无法加载。');
 }

@@ -1,22 +1,24 @@
 import { createTestActor } from './helpers/postgres.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { createRequire } from 'node:module';
+import { invitationAdmin, nativeAuth } from '../packages/database/src/native-auth.ts';
 import test from 'node:test';
-import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { createPool, transaction } from '../packages/database/src/database.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
 import {
   accessibleSampleIds,
   assertSampleAccess,
   dispatchRbac,
   requirePermissions,
-} from '../cloudfunctions/sencheWarehouse/postgres/rbac.ts';
-import type { Actor } from '../cloudfunctions/sencheWarehouse/postgres/rbac.ts';
-import { phoneNumberFields } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
-import { grantable } from '../cloudfunctions/sencheWarehouse/postgres/rbac-store.ts';
-const require = createRequire(import.meta.url);
+} from '../packages/database/src/rbac.ts';
+import type { Actor } from '../packages/database/src/rbac.ts';
+import { bindDatabaseWorkspace } from '../packages/database/src/workspace.ts';
+import { grantable } from '../packages/database/src/rbac-store.ts';
+const appId = 'wx0d1335302a36aa18';
+const openId = 'rbac-native-openid-fixture';
+const workspace = '0123456789abcdef';
 test(
-  'allowlist, governance, and operation-specific PostgreSQL scope checks',
+  'invitation governance and operation-specific PostgreSQL scope checks',
   { skip: !process.env.PG_TEST_URL },
   async () => {
     const uri = new URL(process.env.PG_TEST_URL!);
@@ -33,9 +35,10 @@ test(
     const rev = (row: Record<string, unknown>) => ({ id: row.id, version: row.version });
     try {
       await migrate(pool);
-      await transaction(pool, (tx) =>
-        tx.query("UPDATE sys_user SET status='active' WHERE id='system-bootstrap'"),
-      );
+      await transaction(pool, async (tx) => {
+        await bindDatabaseWorkspace(tx, workspace);
+        await tx.query("UPDATE sys_user SET status='active' WHERE id='system-bootstrap'");
+      });
       const role = await act('rbac.roles.create', {
         id: 'review',
         name: '只读导出',
@@ -175,7 +178,6 @@ test(
       await assert.rejects(act('rbac.roles.create', {
         id:'denied-role', name:'越权角色', data_scope:'SELF', menu_ids:['sys:user:manage'],
       }, roleManager), {status:403});
-      const manager: Actor = { userId: 'manager', clientScope: 'web' };
       await act('rbac.users.create', {
         id: 'manager',
         name: '主管',
@@ -183,18 +185,10 @@ test(
         status: 'active',
         role_ids: ['warehouse_manager'],
       });
-      const options = await act('allowlist.options', {}, manager);
-      assert.ok(options.roles.some((r: { id: string }) => r.id === 'internal_buyer'));
-      assert.ok(!options.roles.some((r: { id: string }) => r.id === 'super_admin'));
       await assert.rejects(
-        act(
-          'allowlist.create',
-          { dept_id: 'root', preset_role_ids: ['super_admin'], phone: '13800009999' },
-          manager,
-        ),
+        transaction(pool, (tx) => invitationAdmin(tx, buyer, 'create', { user_id: 'bob' }, workspace)),
         { status: 403 },
       );
-      await assert.rejects(act('allowlist.list', {}, buyer), { status: 403 });
       const superRow = await transaction(
         pool,
         async (tx) => (await tx.query("SELECT id,version FROM sys_user WHERE id='system-bootstrap'")).rows[0],
@@ -203,91 +197,58 @@ test(
         status: 403,
       });
       await assert.rejects(act('rbac.users.delete', rev(superRow)), { status: 403 });
-      const presets = { dept_id: 'dept1', preset_role_ids: ['internal_buyer'] };
-      const entry = await act('allowlist.create', { ...presets, phone: '+86 138-0000-1001', name: '甲' });
-      const list = await act('allowlist.list', { search: '13800001001' });
-      assert.equal(list.rows[0].phone_masked, '138****1001');
-      assert.equal(list.rows[0].phone_hmac, undefined);
-      await assert.rejects(act('allowlist.create', { ...presets, phone: '13800001001' }), {
-        code: 'ALREADY_EXISTS',
-      });
-      const csv = await act('allowlist.batchImport', {
-        ...presets,
-        format: 'csv',
-        content: '手机号,姓名\r\n13800001001,甲\r\n13800001002,乙\r\ninvalid,丙',
-      });
-      assert.deepEqual(csv, {
-        added: 1,
-        duplicates: 1,
-        errors: [{ row: 4, message: '手机号或姓名格式无效' }],
-      });
-      const excel = require('../tools/node_modules/exceljs');
-      const workbook = new excel.Workbook();
-      workbook.addWorksheet('名单').addRows([
-        ['phone', 'name'],
-        ['13800001002', '乙'],
-        [13800001003, '丁'],
-      ]);
-      const xlsx = await act('allowlist.batchImport', {
-        ...presets,
-        format: 'xlsx',
-        content: Buffer.from(await workbook.xlsx.writeBuffer()).toString('base64'),
-      });
-      assert.deepEqual(xlsx, { added: 1, duplicates: 1, errors: [] });
-      await assert.rejects(
-        act('allowlist.batchImport', { ...presets, format: 'xlsx', content: 'not-a-workbook' }),
-        { status: 400 },
-      );
-      const { phoneHmac, phoneMasked } = phoneNumberFields('13800001001', secret);
-      await transaction(pool, async (tx) => {
-        await tx.query('UPDATE sys_user SET phone_hmac=$1,phone_masked=$2 WHERE id=$3', [
-          phoneHmac,
-          phoneMasked,
-          alice.id,
-        ]);
-        await tx.query('UPDATE sys_mp_allowlist SET bound_user_id=$1 WHERE id=$2', [alice.id, entry.id]);
-        await tx.query(
-          "INSERT INTO sys_user_identity(id,user_id,provider,openid) VALUES ('identity','alice','wechat_openid_sha256','old')",
-        );
-        await tx.query(
-          "INSERT INTO sys_user_access_token(id,user_id,token_digest,expires_at,client_scope) VALUES ('token','alice','digest',now()+interval '15 minutes','miniprogram')",
-        );
-      });
-      const updated = await act('allowlist.update', {
-        ...rev(entry),
-        preset_role_ids: ['internal_buyer'],
-        sync_user: true,
-        expires_at: '2030-01-01T00:00:00Z',
-      });
-      await assert.rejects(act('allowlist.revoke', rev(entry)), { code: 'CONFLICT_VERSION_MISMATCH' });
+      const invite = (operation: 'create' | 'list' | 'revoke' | 'unbind', input: Record<string, unknown>) =>
+        transaction(pool, (tx) => invitationAdmin(tx, admin, operation, input, workspace));
+      const entry = await invite('create', { user_id: 'alice' });
+      const list = await invite('list', { user_id: 'alice' });
+      assert.equal(list.rows[0].id, entry.id);
+      assert.equal(list.rows[0].code, undefined);
+      assert.equal(list.rows[0].code_digest, undefined);
+      const context = { client: 'miniprogram' as const, appId, openId };
+      const native = (action: string, args: unknown[] = []) =>
+        transaction(pool, (tx) => nativeAuth(tx, action, args, context, workspace));
+      const redeemed = await native('auth.inviteRedeem', [entry.code]);
+      assert.equal(redeemed.ok, true, JSON.stringify(redeemed));
+      assert.equal(redeemed.data?.user.id, 'alice');
+      await act('rbac.users.update', { ...rev(alice), role_ids: ['internal_buyer'] });
       await transaction(pool, async (tx) => {
         assert.deepEqual(await accessibleSampleIds(tx, buyer, 'sample:record:update'), ['a']);
         await assert.rejects(requirePermissions(tx, buyer, ['sample:export:xlsx']), { status: 403 });
-        assert.ok(
-          (await tx.query("SELECT revoked_at FROM sys_user_access_token WHERE id='token'")).rows[0]
-            .revoked_at,
-        );
       });
-      const unbound = await act('allowlist.unbindWechat', rev(updated));
-      const rebound = await act('allowlist.rebindPhone', { ...rev(unbound), phone: '13800001011' });
-      const disabled = await act('allowlist.revoke', rev(rebound));
-      assert.equal(disabled.id, entry.id);
-      await transaction(pool, async (tx) => {
-        const row = (
-          await tx.query('SELECT active,bind_status,reserved_user_id FROM sys_mp_allowlist WHERE id=$1', [
-            entry.id,
-          ])
-        ).rows[0];
-        assert.deepEqual(row, { active: false, bind_status: 'unbound', reserved_user_id: 'alice' });
-        assert.equal(
-          (await tx.query("SELECT id FROM sys_user_identity WHERE id='identity' AND deleted_at IS NULL"))
-            .rowCount,
-          0,
-        );
-        const logs = await tx.query('SELECT detail FROM sys_audit_log WHERE object_id=$1', [entry.id]);
-        assert.equal(logs.rowCount, 5);
-        assert.ok(!JSON.stringify(logs.rows).includes('13800001001'));
+      await assert.rejects(invite('unbind', { user_id: 'alice', version: alice.version }), {
+        code: 'CONFLICT_VERSION_MISMATCH',
       });
+      const current = await transaction(
+        pool,
+        async (tx) => (await tx.query("SELECT version FROM sys_user WHERE id='alice'")).rows[0].version,
+      );
+      await invite('unbind', { user_id: 'alice', version: current });
+      assert.equal((await native('auth.mpSession')).code, 'INVITE_REQUIRED');
+      assert.equal(
+        (await transaction(pool, async (tx) =>
+          (await tx.query("SELECT id FROM sys_user_identity WHERE user_id='alice' AND deleted_at IS NULL")).rowCount,
+        )),
+        0,
+      );
+
+      const replacement = await invite('create', { user_id: 'alice' });
+      assert.equal((await native('auth.inviteRedeem', [replacement.code])).ok, true);
+      const revoked = await invite('create', { user_id: 'alice' });
+      await invite('revoke', { id: revoked.id, version: revoked.version });
+      assert.equal((await native('auth.inviteRedeem', [revoked.code])).code, 'INVITE_REVOKED');
+      const active = await transaction(
+        pool,
+        async (tx) => (await tx.query("SELECT version FROM sys_user WHERE id='alice'")).rows[0].version,
+      );
+      await act('rbac.users.update', { id: 'alice', version: active, status: 'disabled' });
+      assert.equal((await native('auth.mpSession')).code, 'ACCOUNT_DISABLED');
+      const logs = await transaction(pool, async (tx) =>
+        (await tx.query('SELECT detail FROM sys_audit_log WHERE object_id=ANY($1)', [[entry.id, replacement.id, revoked.id, 'alice']])).rows,
+      );
+      assert.ok(logs.length >= 4);
+      assert.ok(!JSON.stringify(logs).includes(entry.code));
+      assert.ok(!JSON.stringify(logs).includes(replacement.code));
+      assert.ok(!JSON.stringify(logs).includes(revoked.code));
     } finally {
       await pool.end();
       try {

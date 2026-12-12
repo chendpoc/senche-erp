@@ -4,5 +4,5 @@
     "noEmit": true,
     "rootDir": "../.."
   },
-  "include": ["postgres/**/*.ts"]
+  "include": ["../../packages/database/src/**/*.ts"]
 }
