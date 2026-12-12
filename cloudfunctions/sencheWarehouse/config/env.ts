@@ -2,8 +2,7 @@ import { environmentKey } from '@senche/constants';
 
 export const runtimeEnvironment = (): NodeJS.ProcessEnv => process.env;
 export const cloudInitOptions = (env: unknown) => ({ env, region: 'ap-shanghai' });
-export const runtimeFunctionName = (env: NodeJS.ProcessEnv, demoRelease?: { functionName: string }) =>
-  env.SCF_FUNCTIONNAME || env.FUNCTION_NAME || demoRelease?.functionName;
+export const runtimeFunctionName = (env: NodeJS.ProcessEnv) => env.SCF_FUNCTIONNAME || env.FUNCTION_NAME;
 
 // Deployment identity is captured at startup. Credentials and operation gates are read at their point of use.
 export const cloudSettings = {

@@ -1,7 +1,6 @@
 import { errorCode, type DataScope, type ClientScope } from '@senche/constants';
 import { AppError } from './actions/app-error.ts';
 import { applyDataScope, effective } from './db/sample-scope.ts';
-export { approvedDemoWorkspaceId } from './db/sample-scope.ts';
 import { pageWindow, paginate } from './db/query.ts';
 import type { TransactionContext } from './database.ts';
 

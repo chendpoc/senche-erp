@@ -26,7 +26,7 @@ function currentRelease(text: string) {
   if (!match) return null;
   try {
     const release = JSON.parse(match[1]);
-    if (['demo', 'production'].includes(release?.mode) && /^[a-f0-9]{40}$/.test(release.sourceSha)) {
+    if (release?.mode === 'production' && /^[a-f0-9]{40}$/.test(release.sourceSha)) {
       return release.sourceSha as string;
     }
   } catch {

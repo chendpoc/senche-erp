@@ -1,6 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const demo = require('../../config/demo-target.json');
 const {
   SHARED_TARGET,
   WRITE_ACK,
@@ -92,15 +91,7 @@ test('runtime AppID, environment and function must match before using the server
   assert.throws(() => verifyRuntimeTarget(declared, { ...runtime, functionName: 'otherFunction' }, 'wx-e2e-test'), /functionName/);
 });
 
-test('demo E2E preflight verifies the requested build and image directory', () => {
-  const sourceSha = 'b'.repeat(40);
-  assert.throws(() => resolveTarget(config({ target: demo })), /SENCHE_E2E_SOURCE_SHA/);
-  const declared = resolveTarget(config({ target: demo, env: { SENCHE_E2E_SOURCE_SHA: sourceSha } }));
-  const runtime = { state: 'initialized', ...demo, sourceSha };
-  assert.equal(verifyRuntimeTarget(declared, runtime, demo.appId).sourceSha, sourceSha);
-  assert.throws(() => verifyRuntimeTarget(declared, { ...runtime, sourceSha: '' }, demo.appId), /演示构建/);
-  for (const key of ['appId', 'sourceSha', 'imageDirectory']) {
-    assert.throws(() => verifyServerTarget(declared, { ...runtime, [key]: '' }), /不一致/);
-  }
-  assert.equal(verifyServerTarget(declared, runtime).sourceSha, sourceSha);
+test('production business target remains forbidden for E2E writes', () => {
+  const production = { ...SHARED_TARGET };
+  assert.throws(() => resolveTarget(config({ target: production })), /共享业务主目标/);
 });

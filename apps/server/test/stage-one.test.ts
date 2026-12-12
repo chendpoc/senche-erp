@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';
-import { migrationStatement } from '@senche/scripts/migrate-shared-demo.ts';
+import { migrationStatement } from '@senche/scripts/migrate-shared.ts';
 import { createApp } from '../src/main.js';
 import { createPool } from '@senche/warehouse/postgres/database';
 import { provisionGatewayAdmin } from '@senche/warehouse/postgres/gateway';
 import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
 import { signBridgeAssertion } from '@senche/warehouse/postgres/bridge';
 import { challengeDigest, hashPassword, phoneNumberFields } from '@senche/warehouse/postgres/auth';
-import { approvedDemoWorkspaceId } from '@senche/warehouse/postgres/rbac-access';
+const { testWorkspaceId } = require('@senche/scripts/fixtures/workspace.ts');
 
 for (const gateway of [false, true])
   test(
@@ -36,7 +36,7 @@ for (const gateway of [false, true])
       delete process.env.REDIS_URL;
       Object.assign(process.env, {
         DATABASE_URL: target.href,
-        SENCHE_WORKSPACE_ID: approvedDemoWorkspaceId,
+        SENCHE_WORKSPACE_ID: testWorkspaceId,
         SENCHE_PUBLIC_ORIGIN: origin,
         WX_APP_ID: appid,
         SENCHE_PHONE_BINDING_SECRET: phoneSecret,
@@ -164,7 +164,7 @@ for (const gateway of [false, true])
             phoneHmac: fields.phoneHmac,
             maskedPhone: fields.phoneMasked,
           },
-          approvedDemoWorkspaceId,
+          testWorkspaceId,
         );
         assert.equal((await fetch(base + '/api/health/ready')).status, 200);
         assert.equal((await fetch(base + '/api-docs/')).status, 200);

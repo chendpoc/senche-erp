@@ -31,7 +31,7 @@ test('runtime consumers reference the contract instead of copying target literal
     'services/warehouse-server/start.ts',
     'services/warehouse-server/server.ts',
     'scripts/root-release.ts',
-    'scripts/migrate-shared-demo.ts',
+    'scripts/migrate-shared.ts',
     'scripts/deploy/warehouse-route.ts',
     'scripts/cloudrun-probe/verify.ts',
   ];

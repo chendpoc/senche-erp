@@ -34,6 +34,6 @@
 ## 本次形成的正确实现
 
 - 手机号使用 `stable_token + HTTPS getuserphonenumber`，`force_refresh: false`，实例内缓存、提前刷新和 single-flight。
-- production 的 workspace 必须显式提供；Demo 派生和自定义凭据回退不得进入生产执行路径。
+- production 的 workspace 必须显式提供；任何派生值或自定义凭据回退都不得进入生产执行路径。
 - `SENCHE_WX_APP_SECRET` 仅用于微信官方 HTTPS；`CLOUDBASE_APIKEY` 用于 CloudBase V2 数据库和存储；业务 `CLOUDBASE_API_KEY` 用于共享 RPC。
 - 文档：`docs/miniprogram-phone-auth.md`、`docs/handoffs/2026-12-11-phone-auth.md`。

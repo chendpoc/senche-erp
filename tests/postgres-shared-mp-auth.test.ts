@@ -7,7 +7,7 @@ import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import { sharedMigration } from './helpers/shared-migration.ts';
 import { phoneNumberFields } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
 import { sharedMpAuth, supportsSharedMpAuth } from '../cloudfunctions/sencheWarehouse/postgres/shared-mp-auth.ts';
-import { approvedDemoWorkspaceId } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { testWorkspaceId } from '../scripts/fixtures/workspace.ts';
 
 test('shared WeChat RPC verifies admission, serializes refresh and never sends raw phone or tokens', {skip: !process.env.PG_TEST_URL}, async () => {
   const url = new URL(process.env.PG_TEST_URL!);
@@ -16,7 +16,7 @@ test('shared WeChat RPC verifies admission, serializes refresh and never sends r
   await control.query('CREATE DATABASE ' + db);
   url.pathname = '/'+db;
   const pool = createPool({DATABASE_URL:url.href});
-  const workspace = approvedDemoWorkspaceId;
+  const workspace = testWorkspaceId;
   const key = 'injected-service-key';
   const phone = '13800001234';
   const secret = 'test-secret-'.repeat(4);

@@ -56,7 +56,7 @@ export function createUploadActions({ imageDirectory, filePrefix, phoneSecret, e
   const sheetTicket = (owner: string, ownerScope: string, fileId: string, name: string) => createHmac('sha256', sheetKey)
     .update(JSON.stringify(['sheet-v1', workspaceId, owner, ownerScope, fileId, name])).digest('hex');
   const directPhotoUpload = Boolean(photoUpload && typeof download === 'function' && typeof upload === 'function' &&
-    env.SENCHE_DEMO_DIRECT_UPLOAD === '1');
+    env.SENCHE_DIRECT_UPLOAD === '1');
   const inImageScope = (file: string) => {
     if (!demoRelease) return true;
     const root = filePrefix + imageDirectory;

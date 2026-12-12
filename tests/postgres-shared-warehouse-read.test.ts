@@ -2,7 +2,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { sharedWebSnapshot } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-snapshot.ts';
 import { sharedWarehouseRead, supportsSharedRead } from '../cloudfunctions/sencheWarehouse/postgres/shared-warehouse-read.ts';
-import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { testWorkspaceId as workspace } from '../scripts/fixtures/workspace.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';

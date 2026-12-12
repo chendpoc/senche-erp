@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import { sharedWebAllowlist } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.ts';
-import { approvedDemoWorkspaceId } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { testWorkspaceId } from '../scripts/fixtures/workspace.ts';
 
 test('shared web allowlist grants bounded roles, lists masked phones, revokes sessions atomically and prevents stale updates',
   { skip: !process.env.PG_TEST_URL }, async () => {
@@ -20,7 +20,7 @@ test('shared web allowlist grants bounded roles, lists masked phones, revokes se
     const identity = 'b'.repeat(64);
     const phone = '13800001234';
     const phoneSecret = 'disposable-allowlist-'.repeat(2);
-    let workspace = approvedDemoWorkspaceId;
+    let workspace = testWorkspaceId;
     const request: typeof fetch = async (endpoint, options) => {
       assert.ok(String(endpoint).endsWith('/rpc/senche_web_allowlist_v1'));
       const body = String(options?.body);

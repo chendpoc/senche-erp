@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { admittedFixtureDocument } from '../scripts/demo/phone-fixture.cts';
 import { createHandler, APP_ID } from '../cloudfunctions/sencheWarehouse/handler.js';
-import demoTarget from '../config/demo-target.json' with { type: 'json' };
+import productionTarget from '../apps/miniprogram/config/target-contract.json' with { type: 'json' };
 
 const admin = 'openid-admin-0000000000000000';
 const storage = 'cloud://combined-pony-d8g6eu28363d20b29.bucket/';
@@ -43,7 +43,7 @@ function handlerWith({
 }
 
 function context(OPENID: string) {
-  return { APPID: APP_ID, OPENID, ENV: demoTarget.envId };
+  return { APPID: APP_ID, OPENID, ENV: productionTarget.envId };
 }
 
 const scope = { accountId: 'acct', memberId: 'member', id: 'ws' };
@@ -61,7 +61,7 @@ test('direct photo upload stays off without the opt-in flag', async () => {
 test('direct photo upload turns on for a non-demo deployment with a signing key', async () => {
   const objects = new Map<string, Buffer>();
   const handler = handlerWith({
-    env: { SENCHE_WAREHOUSE_SIGNING_KEY: signingKey, SENCHE_DEMO_DIRECT_UPLOAD: '1' },
+    env: { SENCHE_WAREHOUSE_SIGNING_KEY: signingKey, SENCHE_DIRECT_UPLOAD: '1' },
     objects,
   });
   const result = await handler(
@@ -75,7 +75,7 @@ test('direct photo upload turns on for a non-demo deployment with a signing key'
 
 test('direct photo upload derives a key from the phone secret when none is dedicated', async () => {
   const objects = new Map<string, Buffer>();
-  const handler = handlerWith({ env: { SENCHE_DEMO_DIRECT_UPLOAD: '1' }, objects });
+  const handler = handlerWith({ env: { SENCHE_DIRECT_UPLOAD: '1' }, objects });
   const result = await handler(
     { action: 'reserveSamplePhoto', args: ['create-direct-0003', '', scope] },
     context(admin),
@@ -85,7 +85,7 @@ test('direct photo upload derives a key from the phone secret when none is dedic
 
 test('direct photo upload stays disabled when no signing material is available', async () => {
   const objects = new Map<string, Buffer>();
-  const handler = handlerWith({ env: { SENCHE_DEMO_DIRECT_UPLOAD: '1' }, phoneSecret: '', objects });
+  const handler = handlerWith({ env: { SENCHE_DIRECT_UPLOAD: '1' }, phoneSecret: '', objects });
   const result = await handler(
     { action: 'reserveSamplePhoto', args: ['create-direct-0002', '', scope] },
     context(admin),

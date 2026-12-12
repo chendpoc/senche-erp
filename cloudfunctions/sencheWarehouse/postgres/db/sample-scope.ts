@@ -1,5 +1,4 @@
 // Workspace isolation never changes a member's explicit export approval.
-export const approvedDemoWorkspaceId = '65bfcd63b4754c74';
 export const effective = `FROM sys_user u JOIN sys_user_role ur ON ur.user_id=u.id AND ur.deleted_at IS NULL
  JOIN sys_role r ON r.id=ur.role_id AND r.deleted_at IS NULL
  JOIN sys_role_menu rm ON rm.role_id=r.id AND rm.deleted_at IS NULL

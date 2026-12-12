@@ -10,7 +10,7 @@ import {
 import { createPool } from "../cloudfunctions/sencheWarehouse/postgres/database.ts";
 import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.ts";
 import { phoneNumberFields } from "../cloudfunctions/sencheWarehouse/postgres/auth.ts";
-import { approvedDemoWorkspaceId } from "../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts";
+import { testWorkspaceId } from "../scripts/fixtures/workspace.ts";
 
 const appid = "wx0000000000000001";
 const signingKey = randomBytes(32).toString("hex");
@@ -19,7 +19,7 @@ const config = {
   appid,
   signingKey,
   phoneSecret: randomBytes(32).toString("hex"),
-  workspace: approvedDemoWorkspaceId,
+  workspace: testWorkspaceId,
   apiKey: "fixture",
 };
 const session = () =>

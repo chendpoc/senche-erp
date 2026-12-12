@@ -6,7 +6,7 @@ import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import { sharedMigration } from './helpers/shared-migration.ts';
 import { sharedWebSession, supportsSharedWebSession } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-session.ts';
-import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { testWorkspaceId as workspace } from '../scripts/fixtures/workspace.ts';
 import type { AuthContext } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
 
 const env = 'combined-pony-d8g6eu28363d20b29';

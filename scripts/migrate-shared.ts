@@ -1,4 +1,4 @@
-// Run from the project checkout: node scripts/migrate-shared-demo.ts --apply <full HEAD SHA>
+// Run from the project checkout: node scripts/migrate-shared.ts --apply <full HEAD SHA>
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,8 +17,10 @@ export function loadReleaseMigrations(sha: string) {
     throw new Error('Supply the full commit SHA of the checked-out release.');
   }
   workspaceIdFrom(process.env);
-  const target = JSON.parse(git('show', sha + ':config/demo-target.json'));
-  if (target.envId !== envId) throw new Error('Release does not match the configured shared environment.');
+  const target = JSON.parse(git('show', sha + ':apps/miniprogram/config/target-contract.json'));
+  if (target.envId !== envId || target.appId !== productionTarget.appId || target.functionName !== productionTarget.functionName) {
+    throw new Error('Release does not match the configured production target.');
+  }
   const files = git('ls-tree', '-rz', '--name-only', sha, '--', directory + 'sql', directory + 'shared-sql').split('\0');
   const migrations = ['sql', 'shared-sql'].flatMap(folder => {
     const prefix = directory + folder + '/';

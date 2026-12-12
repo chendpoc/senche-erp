@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import { provisionGatewayAdmin, createGateway } from '../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
-import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { testWorkspaceId as workspace } from '../scripts/fixtures/workspace.ts';
 import { handleBusinessRequest } from '../cloudfunctions/sencheWarehouse/postgres/bff.ts';
 import { sharedCreate } from '../cloudfunctions/sencheWarehouse/postgres/shared-create.ts';
 

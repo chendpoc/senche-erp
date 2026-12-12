@@ -11,7 +11,7 @@ import {
 import { createPool } from "../cloudfunctions/sencheWarehouse/postgres/database.ts";
 import { provisionGatewayAdmin } from "../cloudfunctions/sencheWarehouse/postgres/gateway.ts";
 import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.ts";
-import { approvedDemoWorkspaceId as workspace } from "../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts";
+import { testWorkspaceId as workspace } from "../scripts/fixtures/workspace.ts";
 import { sharedCreate } from "../cloudfunctions/sencheWarehouse/postgres/shared-create.ts";
 import { sharedWebAllowlist } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.ts";
 import { sharedWebSession } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-session.ts";

@@ -139,7 +139,7 @@ SENCHE_WX_APP_SECRET=<当前小程序的 AppSecret>
 | `SENCHE_TENCENTCLOUD_SESSIONTOKEN` | 临时腾讯云会话令牌 | 不配置 |
 | `TENCENTCLOUD_REGION` | 平台保留地域变量 | 不手动配置；代码指定 `ap-shanghai` |
 | `DATABASE_URL` / `PG_*` | 数据库直连功能 | 不是手机号验证必需项；共享网关核心链路不依赖 |
-| `SENCHE_DEMO_DIRECT_UPLOAD` | 图片文件直传开关 | 与手机号验证无关；base64 图片通道不需要 |
+| `SENCHE_DIRECT_UPLOAD` | 图片文件直传开关 | 与手机号验证无关；base64 图片通道不需要 |
 
 ## 6. CloudRun 环境变量
 
