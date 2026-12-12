@@ -1,4 +1,4 @@
-import { environmentKey } from '@senche/constants';
+import { environmentKey, productionTarget } from '@senche/constants';
 
 export const runtimeEnvironment = (): NodeJS.ProcessEnv => process.env;
 export const cloudInitOptions = (env: unknown) => ({ env, region: 'ap-shanghai' });
@@ -6,7 +6,6 @@ export const runtimeFunctionName = (env: NodeJS.ProcessEnv) => env.SCF_FUNCTIONN
 
 // Deployment identity is captured at startup. Credentials and operation gates are read at their point of use.
 export const cloudSettings = {
-  get functionName() { return process.env.SCF_FUNCTIONNAME || process.env.FUNCTION_NAME; },
   get cloudEnvironment() { return process.env.TCB_ENV || process.env.SCF_NAMESPACE; },
   get phoneSecret() { return process.env[environmentKey.phoneBindingSecret]; },
   get storagePrefix() { return process.env.SENCHE_STORAGE_PREFIX; },
@@ -16,3 +15,20 @@ export const cloudSettings = {
   get cloudRunWebLogin() { return process.env.SENCHE_CLOUDRUN_WEB_LOGIN === '1'; },
   get cloudBaseApiKey() { return process.env[environmentKey.cloudbaseApiKey]; },
 };
+
+export function checkProductionRelease(value: unknown, workspaceId: string, requestedSha: unknown) {
+  const manifest = value as Record<string, unknown> | undefined;
+  if (manifest?.mode !== 'production' || manifest.appId !== productionTarget.appId ||
+      manifest.envId !== productionTarget.envId || manifest.functionName !== productionTarget.functionName ||
+      manifest.workspaceId !== workspaceId || typeof manifest.sourceSha !== 'string' ||
+      !/^[a-f0-9]{40}$/.test(manifest.sourceSha)) {
+    return { ok: false, status: 503, code: 'SETUP', message: '仓库云函数缺少有效的发布清单' };
+  }
+  if (requestedSha !== undefined && requestedSha !== manifest.sourceSha) {
+    return { ok: false, status: 403, code: 'TARGET', message: '小程序与仓库云函数的发布版本不一致' };
+  }
+  return { ok: true, data: {
+    mode: 'production', appId: productionTarget.appId, envId: productionTarget.envId,
+    functionName: productionTarget.functionName, workspaceId, sourceSha: manifest.sourceSha,
+  } };
+}

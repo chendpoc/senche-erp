@@ -4,26 +4,36 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const configPath = require.resolve('../apps/miniprogram/config/cloudbase.js');
+const cloudbasePath = require.resolve('../apps/miniprogram/services/cloudbase.js');
 const serverPath = require.resolve('../apps/miniprogram/services/server-api.ts');
+const manifest = {
+  appId: 'wx0d1335302a36aa18',
+  envId: 'combined-pony-d8g6eu28363d20b29',
+  functionName: 'sencheWarehouse',
+  workspaceId: '65bfcd63b4754c74',
+  mode: 'production',
+  sourceSha: 'a'.repeat(40),
+};
 
-function loadServer(transport: 'cloud' | 'http', wx: unknown) {
+function loadServer(transport: 'cloud' | 'http', wx: unknown, probe?: (request: unknown) => Promise<unknown>) {
   require.cache[configPath] = {
-    id: configPath,
-    filename: configPath,
-    loaded: true,
-    exports: {
-      appId: 'wx0d1335302a36aa18',
-      envId: 'combined-pony-d8g6eu28363d20b29',
-      functionName: 'sencheWarehouse',
-      apiOrigin: 'http://127.0.0.1:9000',
-      workspaceId: '65bfcd63b4754c74',
-      mode: 'production',
-      sourceSha: 'a'.repeat(40),
-      adminUrl: 'https://senche.space/mini',
-    },
+    id: configPath, filename: configPath, loaded: true,
+    exports: { ...manifest, apiOrigin: 'http://127.0.0.1:9000', adminUrl: 'https://senche.space/mini' },
   } as NodeModule;
+  delete require.cache[cloudbasePath];
   delete require.cache[serverPath];
-  Object.assign(globalThis, { wx });
+  const input = wx as { cloud?: { callFunction?: (request: unknown) => unknown } };
+  Object.assign(globalThis, { wx: {
+    ...input,
+    getAccountInfoSync: () => ({ miniProgram: { appId: manifest.appId } }),
+    cloud: {
+      ...input.cloud,
+      init() {},
+      callFunction: (request: { data: { action: string } }) => request.data.action === 'checkRelease'
+        ? probe?.(request) ?? Promise.resolve({ result: { ok: true, data: manifest } })
+        : input.cloud?.callFunction?.(request),
+    },
+  } });
   return require(serverPath);
 }
 
@@ -49,7 +59,7 @@ test('cloud call maps every mini program REST route to its stage action', async 
   });
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
-    for (const path of [configPath, serverPath]) delete require.cache[path];
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
   const create = { name: '样品', supplierId: 'supplier', categoryId: 'category', deliveryMode: 'courier', material: { quantity: 1 } };
   const update = { version: 2, name: '更新' };
@@ -99,11 +109,11 @@ test('cloud call maps every mini program REST route to its stage action', async 
 });
 
 test('cloud call opens the gate on revocation without refreshing or replaying a write', async t => {
-  const events: { action: string; args: unknown[]; access_token?: string; sourceSha?: string }[] = [];
+  const events: { action: string; args: unknown[]; access_token?: string; releaseSha?: string }[] = [];
   let updates = 0;
   const server = loadServer('cloud', {
     cloud: {
-      callFunction: async ({ data }: { data: { action: string; args: unknown[]; access_token?: string; sourceSha?: string } }) => {
+      callFunction: async ({ data }: { data: { action: string; args: unknown[]; access_token?: string; releaseSha?: string } }) => {
         events.push(data);
         if (data.action === 'auth.mpSession') return { result: { ok: true, data: sessionData() } };
         if (data.action === 'samples.update' && updates++ === 0)
@@ -117,14 +127,14 @@ test('cloud call opens the gate on revocation without refreshing or replaying a 
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
     Reflect.deleteProperty(globalThis, 'getCurrentPages');
-    for (const path of [configPath, serverPath]) delete require.cache[path];
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
   await server.startSession();
   await assert.rejects(server.call('samples/sample', { method: 'PATCH', key: 'update-1', body: { version: 2, name: '更新' } }), { code: 'SESSION_REVOKED' });
   assert.deepEqual(events.map(event => event.action), ['auth.mpSession', 'samples.update']);
   assert.equal(events[1].args[1], 'update-1');
   assert.equal('access_token' in events[1], false);
-  assert.ok(events.every(event => event.sourceSha === 'a'.repeat(40)));
+  assert.ok(events.every(event => event.releaseSha === 'a'.repeat(40)));
 });
 
 test('business reads use cloud actions without an HTTP fallback', async t => {
@@ -138,7 +148,7 @@ test('business reads use cloud actions without an HTTP fallback', async t => {
   });
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
-    for (const path of [configPath, serverPath]) delete require.cache[path];
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
   await server.call('samples?pageSize=200', { auth: false });
   assert.deepEqual(events, [{ action: 'samples.list' }]);
@@ -161,7 +171,7 @@ test('logout revokes the current token and returns to the authorization gate', a
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
     Reflect.deleteProperty(globalThis, 'getCurrentPages');
-    for (const path of [configPath, serverPath]) delete require.cache[path];
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
   await server.startSession();
   await server.logout();
@@ -221,7 +231,7 @@ test('photo upload sends the original file directly without preprocessing or bas
   });
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
-    for (const path of [configPath, serverPath]) delete require.cache[path];
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
   const scope = { id: 'workspace', accountId: 'account', memberId: 'member' };
   const fileId = await server.uploadPhoto({ filePath: '/tmp/original.jpg', requestId: 'request-1', sampleId: '', scope });
@@ -281,7 +291,7 @@ for (const action of ['auth.inviteRedeem', 'auth.mpSession']) {
     });
     t.after(() => {
       Reflect.deleteProperty(globalThis, 'wx');
-      for (const path of [configPath, serverPath]) delete require.cache[path];
+      for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
     });
     await server.startSession();
     const upload = server.uploadPhoto({
@@ -327,7 +337,7 @@ test('Excel sends the original file to native storage and rejects an upload retu
   });
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
-    for (const path of [configPath, serverPath]) delete require.cache[path];
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
   await server.startSession();
   assert.deepEqual(await server.uploadImportWorkbook('/tmp/workbook.xlsx', memberId), {
@@ -365,7 +375,7 @@ test('sample photo links are only for display and an edit uploads only newly sel
   const api = require(apiPath);
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
-    for (const path of [apiPath, configPath, serverPath]) delete require.cache[path];
+    for (const path of [apiPath, configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
 
   const result = await api.getSample('sample-1');
@@ -436,7 +446,7 @@ test('real sample export page sends the same ledger filters to preview and workb
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'Page');
     Reflect.deleteProperty(globalThis, 'wx');
-    for (const path of [apiPath, pagePath, configPath, serverPath]) delete require.cache[path];
+    for (const path of [apiPath, pagePath, configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
   require(pagePath);
   page.onLoad({ id: 'sample-1' });
@@ -470,4 +480,99 @@ test('real sample export page sends the same ledger filters to preview and workb
     scope: 'filtered', sampleId: '', categoryId: 'drinkware', statuses: ['stored'], ownerIds: [], shelfIds: [],
     from: '2026-12-01', until: '', mode: 'text', field: 'name', search: '杯',
   } }]]);
+});
+
+test('Mini release check coalesces startup calls, retries connection failure and binds the pinned target', async t => {
+  const probes: unknown[] = [];
+  const business: string[] = [];
+  let releaseProbe!: (reply: unknown) => void;
+  const server = loadServer('cloud', {
+    cloud: { callFunction: async ({ data }: { data: { action: string } }) => {
+      business.push(data.action);
+      return { result: { ok: true, data: {} } };
+    } },
+  }, request => {
+    probes.push(request);
+    if (probes.length === 1) return Promise.reject(new Error('network interrupted'));
+    return new Promise(resolve => { releaseProbe = resolve; });
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await assert.rejects(server.callAction('samples.list', [{}]), { code: 'UNAVAILABLE' });
+  const reads = [server.callAction('samples.list', [{}]), server.callAction('samples.detail', [{ id: 'sample' }])];
+  assert.equal(probes.length, 2);
+  assert.deepEqual(business, []);
+  assert.deepEqual(probes[1], {
+    name: manifest.functionName,
+    config: { env: manifest.envId },
+    data: { action: 'checkRelease', args: [], releaseSha: manifest.sourceSha },
+  });
+  releaseProbe({ result: { ok: true, data: manifest } });
+  await Promise.all(reads);
+  await server.callAction('samples.list', [{}]);
+  assert.deepEqual(business, ['samples.list', 'samples.detail', 'samples.list']);
+  assert.equal(probes.length, 2);
+});
+
+test('Mini blocks login and business calls on any mismatched or missing release field', async t => {
+  const business: string[] = [];
+  let supplied: Record<string, unknown> = {};
+  const server = loadServer('cloud', {
+    reLaunch() {},
+    cloud: { callFunction: async ({ data }: { data: { action: string } }) => {
+      business.push(data.action);
+      return { result: { ok: true, data: {} } };
+    } },
+  }, async () => ({ result: { ok: true, data: supplied } }));
+  Object.assign(globalThis, { getCurrentPages: () => [] });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+
+  for (const field of Object.keys(manifest)) {
+    supplied = { ...manifest, [field]: 'different' };
+    await assert.rejects(server.startSession(), { code: 'TARGET', message: /版本不一致/ }, field);
+    supplied = { ...manifest };
+    delete supplied[field];
+    await assert.rejects(server.callAction('samples.list', [{}]), { code: 'TARGET' }, field);
+  }
+  assert.equal(server.authReason(), 'TARGET');
+  assert.deepEqual(business, []);
+});
+
+test('Mini rechecks release after a business request reports a changed deployed version', async t => {
+  let deployed = manifest.sourceSha;
+  const actions: string[] = [];
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string; releaseSha: string } }) => {
+        actions.push(data.action);
+        assert.equal(data.releaseSha, manifest.sourceSha);
+        assert.equal('sourceSha' in data, false);
+        if (data.releaseSha !== deployed) {
+          return { result: { ok: false, status: 403, code: 'TARGET', message: '发布版本不一致' } };
+        }
+        return { result: { ok: true, data: { rows: [] } } };
+      },
+    },
+  }, async () => {
+    actions.push('checkRelease');
+    return { result: { ok: true, data: { ...manifest, sourceSha: deployed } } };
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await server.callAction('samples.list', [{}]);
+  deployed = 'b'.repeat(40);
+  await assert.rejects(server.callAction('samples.list', [{}]), { code: 'TARGET' });
+  await assert.rejects(server.callAction('samples.list', [{}]), { code: 'TARGET' });
+  assert.deepEqual(actions, ['checkRelease', 'samples.list', 'samples.list', 'checkRelease']);
+  deployed = manifest.sourceSha;
+  await server.callAction('samples.list', [{}]);
+  assert.deepEqual(actions.slice(-2), ['checkRelease', 'samples.list']);
 });

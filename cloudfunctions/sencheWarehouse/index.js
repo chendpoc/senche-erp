@@ -1,7 +1,8 @@
-const { cloudSettings, runtimeFunctionName, cloudInitOptions } = require('./config/env.ts');
+const { cloudSettings, runtimeFunctionName, cloudInitOptions, checkProductionRelease } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
-const { createHandler, configuredTarget, WORKSPACE_ID, APP_ID } = require('./handler');
+const { productionTarget } = require('@senche/constants');
+const { createHandler, configuredTarget, WORKSPACE_ID } = require('./handler');
 const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
 const { MAX_PHOTO_BYTES } = require('./storage/photo.ts');
@@ -9,6 +10,9 @@ const deployment = configuredTarget();
 const runningFunction = runtimeFunctionName(process.env);
 let cloudInitialized = false;
 const workspaceId = WORKSPACE_ID;
+let productionRelease;
+try { productionRelease = require('./production-release.json'); }
+catch { /* Source checkouts have no packaged release manifest. */ }
 
 const { createPool } = require('@senche/database/database');
 const { createGateway } = require('@senche/database/gateway');
@@ -17,7 +21,6 @@ const { sharedCreate, supportsSharedCreate } = require('@senche/database/shared-
 const { sharedWarehouseRead, supportsSharedRead } = require('@senche/database/shared-warehouse-read');
 const { sharedMiniStage, supportsSharedMiniStage } = require('@senche/database/shared-mini-stage');
 const { sharedNativePhoto } = require('@senche/database/shared-native-photo');
-const { targetEnvironment } = require('@senche/database/shared-rpc');
 const { handleBusinessRequest } = require('@senche/database/bff');
 const pgGateway = createGateway(createPool, workspaceId);
 const { readWarehouse, commitWarehouse, exportJournal, quotaStore, catalog } = pgGateway;
@@ -168,8 +171,15 @@ const main = (event) => {
   const wxContext = cloud.getWXContext();
   const context = { ...wxContext, ENV: cloudEnv(wxContext) };
   if (event?.httpMethod) return { statusCode: 404, body: '' };
-  if (context.APPID !== APP_ID) return {ok:false,status:401,code:'IDENTITY',message:'微信身份校验失败'};
-  if (event?.action === 'checkRelease') return handler(event,context);
+  if (context.APPID !== productionTarget.appId) return {ok:false,status:401,code:'IDENTITY',message:'微信身份校验失败'};
+  if (context.ENV !== productionTarget.envId || runningFunction !== productionTarget.functionName) {
+    return { ok: false, status: 403, code: 'TARGET', message: '仓库云函数的部署目标不一致' };
+  }
+  if (event?.action === 'checkRelease' || event?.releaseSha !== undefined) {
+    const release = checkProductionRelease(productionRelease, workspaceId,
+      event.releaseSha === undefined ? event.sourceSha : event.releaseSha);
+    if (event.action === 'checkRelease' || !release.ok) return release;
+  }
   const credentials = {
     client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,
     appId:context.APPID,workspace:workspaceId,phoneSecret:cloudSettings.phoneSecret,
@@ -177,7 +187,7 @@ const main = (event) => {
   if (['auth.mpSession','auth.inviteRedeem','joinStatus','issueWebLogin'].includes(event?.action))
     return sharedNativeAuth(event.action === 'joinStatus' ? 'auth.mpSession' : event.action,event.args ?? [],credentials,workspaceId,cloudSettings.cloudBaseApiKey);
   if (event?.action === 'auth.logout') return { ok: true, data: {} };
-  if (context.ENV === targetEnvironment && ['reserveSamplePhoto', 'finalizeSamplePhoto'].includes(event?.action))
+  if (['reserveSamplePhoto', 'finalizeSamplePhoto'].includes(event?.action))
     return sharedNativePhoto(event, credentials, workspaceId, cloudSettings.cloudBaseApiKey, cloudSettings.phoneSecret, sharedStorage);
   if (supportsSharedCreate(context.ENV || '', event))
     return sharedCreate(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,
@@ -192,9 +202,10 @@ const main = (event) => {
 function invoke(operation, event) {
   if (!cloudInitialized) {
     try {
-      cloud.init(cloudInitOptions(cloud.DYNAMIC_CURRENT_ENV));
+      const environment = runningFunction === productionTarget.functionName ? productionTarget.envId : cloud.DYNAMIC_CURRENT_ENV;
+      cloud.init(cloudInitOptions(environment));
       cloudInitialized = true;
-      console.log('cloud.init.ready', JSON.stringify({ region: 'ap-shanghai', cloudbaseApiKey: Boolean(process.env.CLOUDBASE_APIKEY) }));
+      console.log('cloud.init.ready', JSON.stringify({ region: 'ap-shanghai', cloudbaseApiKey: Boolean(cloudSettings.cloudBaseApiKey) }));
     } catch (error) {
       const e = error || {};
       console.error('cloud.init.error', e.code || e.errCode || e.name || 'unknown');

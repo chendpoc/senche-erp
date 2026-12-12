@@ -14,6 +14,7 @@
  * 离线约束：冒烟用注入的替身传输与合成夹具，不发起任何出站请求。
  */
 import { copyWorkspaceManifests, packageFunctionWorkspace } from './package-workspace.ts';
+import { cleanReleaseSha, productionManifestFile, productionRelease } from './production-release.ts';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -28,6 +29,15 @@ const packageDir = isolatedOutput ?? join(root, 'build', 'tracking-function');
 const trackingDir = join(packageDir, 'tracking');
 const tsc = join(root, 'tools', 'node_modules', 'typescript', 'bin', 'tsc');
 const fixtures = join(root, 'tests', 'fixtures', 'tracking');
+
+function releaseCandidate() {
+  if (isolatedOutput || !process.env.SENCHE_WORKSPACE_ID) return;
+  const sha = cleanReleaseSha(root);
+  if (!sha) return;
+  try { return productionRelease(sha, process.env); }
+  catch { return undefined; }
+}
+const release = releaseCandidate();
 
 function fail(message: string): never {
   throw new Error(message);
@@ -49,7 +59,7 @@ execFileSync(process.execPath, [
 
 // 函数目录的现有入口与配置原样复制，保持 `main: index.js` 的部署形状；源码 .ts 不入包。
 const copied: string[] = [];
-const functionFiles = isolatedOutput
+const functionFiles = isolatedOutput || release
   ? execFileSync('git', ['ls-files', '-z', '--', 'cloudfunctions/sencheWarehouse/'], { cwd: root, encoding: 'utf8' })
     .split('\0').filter(Boolean).map((file) => file.slice('cloudfunctions/sencheWarehouse/'.length))
     .filter((entry) => !entry.includes('/'))
@@ -286,6 +296,10 @@ if (refused.admitted || refused.reason !== 'UNAVAILABLE' ||
   fail('冒烟失败：损坏的额度记录必须拒绝且原样保留。');
 }
 
+if (release && cleanReleaseSha(root) === release.sourceSha) {
+  writeFileSync(join(packageDir, productionManifestFile), JSON.stringify(release, null, 2) + '\n');
+  console.log(`stamped production ${release.sourceSha}`);
+}
 console.log(`built ${relative(root, packageDir)}`);
 console.log(`compiled modules ${modules.length}`);
 console.log(`copied function files ${copied.length}: ${copied.join(', ')}`);
