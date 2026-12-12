@@ -4,14 +4,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { AuthError } from '@senche/database/auth';
-import { buildWorkbook } from '@senche/database/excel-workbook';
 import {
-  basicExcelCommit,
-  basicExcelContext,
-  basicExcelPreviewResult,
-  basicExcelSpec,
-  prepareBasicExcelPreview,
-} from '@senche/database/basic-excel-import';
+  buildWorkbook,
+  createReceipt,
+  inspectWorkbook,
+  parseImport,
+} from '@senche/database/excel-workbook';
+import type { ParsedRow, WorkbookColumn, WorkbookSpec } from '@senche/database/excel-workbook';
 import type * as ExcelJS from 'exceljs' with { 'resolution-mode': 'require' };
 import { buildLedgerWorkbook } from '@senche/database/excel-ledger';
 import type { NativeStorage } from './native-storage.js';
@@ -22,13 +21,151 @@ import { StageTwoService } from './stage-two.service.js';
 const require = createRequire(import.meta.url);
 const excel = () => require('exceljs') as typeof ExcelJS;
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const deterministicUuid = (value: string): `${string}-${string}-${string}-${string}-${string}` => {
+  const bytes = createHash('sha256').update(value).digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+const contextSchema = z.object({
+  rows: z.array(
+    z.object({
+      sampleId: z.string(),
+      sampleCode: z.string(),
+      expectedVersion: z.number().int().positive(),
+      values: z.record(z.string(), z.unknown()),
+      editableKeys: z.array(z.string()),
+      visibleKeys: z.array(z.string()),
+    }),
+  ),
+  choices: z.object({ supplier_id: z.array(z.string()), category_id: z.array(z.string()) }),
+});
+type Context = z.infer<typeof contextSchema>;
+type Row = ParsedRow & { field_diffs: unknown[]; status: string };
 const ids = z
   .array(z.string().trim().min(1).max(160))
   .min(1)
   .max(2000)
   .refine((values) => new Set(values).size === values.length);
+const previewShape = z.strictObject({
+  contentBase64: z
+    .string()
+    .min(4)
+    .max(Math.ceil((4 * 1024 * 1024) / 3) * 4)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+});
+const commitShape = z.strictObject({ jobId: z.uuid(), commitMode: z.enum(['atomic', 'partial']) });
 
-export { basicExcelColumns } from '@senche/database/basic-excel-import';
+export const basicExcelColumns: WorkbookColumn[] = [
+  {
+    column_key: 'sample_code',
+    field_key: 'sample_code',
+    header_label: '产品编码',
+    is_key_column: true,
+    is_editable: false,
+    is_required: true,
+  },
+  {
+    column_key: 'name',
+    field_key: 'name',
+    header_label: '产品名称',
+    is_editable: true,
+    is_required: true,
+    type: 'short_text',
+  },
+  {
+    column_key: 'supplier_id',
+    field_key: 'supplier_id',
+    header_label: '关联供应商',
+    is_editable: true,
+    is_required: true,
+    type: 'reference',
+  },
+  {
+    column_key: 'category_id',
+    field_key: 'category_id',
+    header_label: '品类',
+    is_editable: true,
+    is_required: true,
+    type: 'reference',
+  },
+  {
+    column_key: 'product_images',
+    field_key: 'product_images',
+    header_label: '产品图片',
+    is_editable: true,
+    type: 'image',
+  },
+  {
+    column_key: 'product_parameters',
+    field_key: 'product_parameters',
+    header_label: '产品参数',
+    is_editable: true,
+    type: 'long_text',
+  },
+  {
+    column_key: 'sample_quantity',
+    field_key: 'sample_quantity',
+    header_label: '样品数量',
+    is_editable: true,
+    is_required: true,
+    type: 'number',
+    min: 1,
+    max: 100000,
+  },
+  {
+    column_key: 'buyer_quoted_price',
+    field_key: 'buyer_quoted_price',
+    header_label: '参考价格',
+    is_editable: true,
+    type: 'decimal',
+    min: 0,
+    max: 1000000000,
+  },
+  {
+    column_key: 'factory_endorsement',
+    field_key: 'factory_endorsement',
+    header_label: '工厂背书',
+    is_editable: true,
+    type: 'long_text',
+  },
+  {
+    column_key: 'factory_credentials',
+    field_key: 'factory_credentials',
+    header_label: '资质附件',
+    is_editable: true,
+    type: 'file',
+  },
+  {
+    column_key: 'factory_capacity',
+    field_key: 'factory_capacity',
+    header_label: '产能',
+    is_editable: true,
+    type: 'short_text',
+  },
+  { column_key: 'owner_name', field_key: 'owner_name', header_label: '负责人', is_editable: false },
+  {
+    column_key: 'remarks',
+    field_key: 'remarks',
+    header_label: '补充说明',
+    is_editable: true,
+    type: 'long_text',
+  },
+  {
+    column_key: 'stage_code',
+    field_key: 'stage_code',
+    header_label: '所处进度',
+    is_editable: false,
+  },
+  {
+    column_key: 'courier_info',
+    field_key: 'courier_info',
+    header_label: '快递信息',
+    is_editable: true,
+    type: 'short_text',
+  },
+];
 
 @Injectable()
 export class ExcelService {
@@ -37,9 +174,26 @@ export class ExcelService {
     @Inject(StageTwoService) private readonly stage: StageTwoService,
     @Inject('SENCHE_STORAGE') private readonly storage: NativeStorage,
   ) {}
+  private spec(req: AuthRequest, context: Context): WorkbookSpec {
+    return {
+      template_id: 'buyer_basics_v1',
+      template_version: 1,
+      workflow_version_id: 'v1',
+      target_node_key: 'BASIC',
+      mode: 'batch_update',
+      layout_type: 'list_table',
+      tamper_policy: 'reject_row',
+      audience: hash(JSON.stringify([this.rt.workspace, req.principal.userId])),
+      columns: basicExcelColumns.map((column) =>
+        column.field_key === 'supplier_id' || column.field_key === 'category_id'
+          ? { ...column, options: context.choices[column.field_key] }
+          : column,
+      ),
+    };
+  }
   private async context(req: AuthRequest, sampleIds: string[]) {
     const reply = await this.stage.run(req, 'excel.templateContext', { sampleIds });
-    return basicExcelContext.parse(reply.data);
+    return contextSchema.parse(reply.data);
   }
   private async store(purpose: string, bytes: Buffer, id = randomUUID()) {
     const key =
@@ -54,35 +208,58 @@ export class ExcelService {
     const context = await this.context(req, sampleIds);
     if (context.rows.length !== sampleIds.length)
       throw new AuthError(errorCode.forbidden, '部分样品不可导入', 403);
-    return buildWorkbook(
-      basicExcelSpec(this.rt.workspace, req.principal.userId, context),
-      context.rows,
-      this.rt.excelSecret,
-    );
+    return buildWorkbook(this.spec(req, context), context.rows, this.rt.excelSecret);
   }
   async preview(req: AuthRequest, input: unknown) {
-    const { jobId, fileHash, rows, receipt } = await prepareBasicExcelPreview(
-      input,
-      this.rt.workspace,
-      req.principal.userId,
-      this.rt.excelSecret,
-      async (sampleIds) => (await this.stage.run(req, 'excel.templateContext', { sampleIds })).data,
+    const parsed = previewShape.safeParse(input);
+    if (!parsed.success) throw new AuthError(errorCode.invalidArgument, 'Excel 文件内容无效', 400);
+    const bytes = Buffer.from(parsed.data.contentBase64, 'base64');
+    if (bytes.length > 4 * 1024 * 1024 || bytes.toString('base64') !== parsed.data.contentBase64)
+      throw new AuthError(errorCode.invalidArgument, 'Excel 文件内容无效', 400);
+    const inspected = await inspectWorkbook(bytes, this.rt.excelSecret);
+    const sampleIds = inspected.meta.rows
+      .map((row) => row.sampleId)
+      .filter((value): value is string => Boolean(value));
+    const context = await this.context(req, sampleIds);
+    const rows: Row[] = parseImport(inspected, this.spec(req, context), context.rows).map((row) => {
+      const current = context.rows.find((item) => item.sampleId === row.sampleId);
+      return {
+        ...row,
+        status: row.errors.length ? 'invalid' : 'valid',
+        field_diffs: Object.entries(row.payload).map(([field, after]) => ({
+          field,
+          before: current?.values[field] ?? null,
+          after,
+        })),
+      };
+    });
+    if (!rows.length) throw new AuthError(errorCode.invalidArgument, '导入需包含至少一行', 400);
+    const fileHash = hash(bytes);
+    const jobId = deterministicUuid(
+      JSON.stringify([this.rt.workspace, req.principal.userId, fileHash]),
     );
-    const receiptFileId = await this.store('receipts', receipt, jobId);
+    const receipt = await this.store('receipts', await createReceipt(rows), jobId);
     const reply = await this.stage.run(req, 'excel.previewImport', {
       jobId,
       fileHash,
-      receiptFileId,
+      receiptFileId: receipt,
       rows,
     });
     return {
       ...(reply.data as object),
-      ...basicExcelPreviewResult(rows, await this.url(receiptFileId)),
+      receiptUrl: await this.url(receipt),
+      rows: rows.slice(0, 50).map((row) => ({
+        rowNumber: row.rowNumber,
+        status: row.status,
+        errors: row.errors,
+        warnings: row.warnings,
+        field_diffs: row.field_diffs,
+      })),
+      hasMore: rows.length > 50,
     };
   }
-
   commit(req: AuthRequest, input: unknown) {
-    const parsed = basicExcelCommit.safeParse(input);
+    const parsed = commitShape.safeParse(input);
     if (!parsed.success) throw new AuthError(errorCode.invalidArgument, '导入提交参数无效', 400);
     return this.stage.run(req, 'excel.commitImport', parsed.data);
   }

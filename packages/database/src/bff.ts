@@ -1,4 +1,3 @@
-import { basicExcelPreviewResult, basicExcelReceiptPath, miniExcelPreviewBytes, prepareBasicExcelPreview } from './basic-excel-import.ts';
 import { permissionCode, warehouseAction, webAction } from '@senche/constants';
 import { AppError } from './actions/app-error.ts';
 import { defineAction } from './actions/define-action.ts';
@@ -148,6 +147,7 @@ export async function handleBusinessRequest<T>(
     const { action, args } = command;
     const native = credentials.client === 'miniprogram';
     if (native && (!/^[A-Za-z0-9_-]{20,128}$/.test(credentials.openId ?? '') || !credentials.appId)) denied('IDENTITY', 401);
+    if (native && (action === 'excel.previewImport' || action === 'excel.commitImport')) denied('ACTION', 400);
     const raw = credentials.accessToken ?? '';
     if (native && action === warehouseAction.authLogout) return { ok: true, data: {} };
     if (
@@ -189,25 +189,12 @@ export async function handleBusinessRequest<T>(
     }
     if (native && supportsMiniStage(action)) {
       const request = miniStageArgs(action, args);
-      return await defineAction(policy, async (tx, actor) => {
-        const run = (operation: string, input: unknown, key: string | undefined) =>
-          dispatchMiniStage(tx, actor, operation, input, key, credentials.phoneSecret ?? '');
-        if (action === 'excel.previewImport') {
-          const files = credentials.excelFiles;
-          if (!files || !credentials.workspace) throw new AppError('EXCEL_SETUP', 'Excel 服务尚未配置', 503);
-          const { jobId, fileHash, rows, receipt } = await prepareBasicExcelPreview(
-            request.input, credentials.workspace, actor.userId, files.secret,
-            sampleIds => run('excel.templateContext', { sampleIds }, undefined), ['miniprogram'],
-          );
-          const receiptFileId = await files.upload(basicExcelReceiptPath(credentials.workspace, jobId), receipt);
-          const data = await run(action, { jobId, fileHash, receiptFileId, rows }, request.key);
-          return { ok: true, data: { ...(data as object), ...basicExcelPreviewResult(rows, await files.url(receiptFileId), miniExcelPreviewBytes) } };
-        }
-        const data = action.startsWith('rbac.')
-          ? await dispatchMiniRbac(tx, actor, action, request.input, request.key, credentials.phoneSecret ?? '')
-          : await run(action, request.input, request.key);
-        return { ok: true, data };
-      })(request.input);
+      return await defineAction(policy, async (tx, actor) => ({
+        ok: true,
+        data: await (action.startsWith('rbac.') ? dispatchMiniRbac : dispatchMiniStage)(
+          tx, actor, action, request.input, request.key, credentials.phoneSecret ?? '',
+        ),
+      }))(request.input);
     }
     const input = args[0] ?? {};
     if (action.startsWith('excel.')) {

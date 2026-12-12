@@ -142,7 +142,7 @@ node scripts/test-release.ts
 | 03 #127 | 过期凭据退出及并发 refresh/logout 的隔离测试通过，旧 `authBridge` 仍有系统请求记录 | 查明旧入口调用来源及确认下线窗口，完成真机验证 |
 | 04 #128 | 本地 Nest 与隔离 PG 可独立启动，共享 RPC 在本地验证 | 隔离环境分开停止一个运行时，验证另一个运行时业务与审计 |
 | 05 #129 | 双端资产模型与 Web 文件处理回归 | 真实 SDK 直传越权、撤权窗口、临时 URL 和双端同资产 |
-| 06 #130 | 双端请求生命周期、小程序 Excel 同键恢复、跨端入库同键确认及结果查询回归 | 隔离 CloudBase 上的客户端端到端提交、失败恢复与结果查询 |
+| 06 #130 | 双端请求生命周期、跨端入库同键确认及结果查询回归 | 隔离 CloudBase 上的客户端端到端提交、失败恢复与结果查询 |
 | 07 #131 | 本地候选构建和门禁配置 | GitHub merge 阻断、真实部署/迁移 SHA、Web/微信真机 E2E 和回滚 |
 
 ### 继续真实验收所需条件
@@ -168,7 +168,7 @@ node scripts/test-release.ts
 | 分类、货位、供应商 | 分类及货位查询和维护，供应商查找 | `/api/master/{categories,shelves,suppliers}` | `stage_master_v1` 按客户端角色和数据范围校验；管理权限与供应商跨端读取待实测 |
 | 扫码与审计 | `qrcode.resolve` | `/api/qrcode/resolve`、`/api/audit` | 隔离 PostgreSQL 上同一样品二维码返回相同数据。Web 可见唯一入库确认审计，`audit:log:view` 按现有契约仅授予 Web，Mini 的审计请求返回 `FORBIDDEN`。退出 Web 或解绑微信后扫码被拒绝。真机扫码待验收 |
 | Excel 台账 | `excel.ledgerWorkbook` | `GET /api/excel/ledger` | 共用 `excel.ledger` 查询和 `buildLedgerWorkbook`，固定列序由本地回归验证 |
-| Excel 导入预览与提交 | 本地候选已接通 `excel.previewImport`、`excel.commitImport` | `POST /api/excel/preview`、`POST /api/excel/commit` | 共用签名模板、预览及 PG 提交逻辑。选文件、回执和同键重试已接入小程序本地候选，真实环境传输仍待验收 |
+| Excel 导入预览与提交 | 已从 #143 拆出，待微信原生文件链路验证 | `POST /api/excel/preview`、`POST /api/excel/commit` | Web 使用现有签名模板与 PG 提交逻辑，模板上下文通过只读调用获取 |
 
 真实隔离环境还需分别停止其中一个运行时，验证另一个可独立执行上述核心链路，并用同一测试身份对照权限、状态和审计。
 
@@ -189,15 +189,6 @@ node scripts/test-release.ts
 
 在隔离 PostgreSQL 16 上运行 `node scripts/test-release.ts` 成功退出。412 项业务测试、22 项 Nest 测试、48 项 PostgreSQL 测试和 22 项质量测试通过，Web、Nest 与云函数构建通过。该运行中跳过的 1 项可选 Redis 测试随后在隔离 Redis 7 上单独通过。工作树质量检查、Actionlint 和 `git diff --check` 通过。最终本地根镜像启动后，两个健康端点及管理页面与 JS 资源均返回 200。候选改动按要求保留在本地，GitHub 目标分支失败阻断与同 SHA 记录仍待候选 PR。
 
-### Stage 04/06 小程序 Excel 导入接线计划
-
-以当前 Nest 固定台账模板、`stage_excel_v1` 和 `senche_native_material_v1` 为契约。先抽出共享的签名工作簿解析、行校验和预览回执生成，再由小程序云函数接入已有的 preview/commit Action，分别使用可信微信身份调用共享 RPC。校验工作簿时通过只读 context 调用取得当前样品和权限；提交仍由 PG 校验拥有者、范围、版本和幂等。保留客户端已声明的请求结构。本轮范围为接通现有 Action 和验证服务契约，微信端文件选择和小工作簿导入仍需真机验收。候选留在本地评审。
-
-
-候选代码补上了已有的两条 Action。Web 与小程序共用模板签名、行差异和短有效期回执，Web 预览的模板上下文查询已改成只读调用。共享迁移 `120_excel_preview_actor.sql` 在两次预览 RPC 内分别核对用来验证工作簿签名的 ERP 账号。Mini 预览调用方需传入稳定操作键，Base64 工作簿体不进入客户端的请求重试缓存。取得预览号后通过同一身份提交，PG 继续校验权限、行版本和提交幂等。
-
-已通过本地 412 项业务回归、三项隔离 PG 迁移和就绪测试、工作树质量检查及云函数打包。跨端 PG 测试从 Web 读取签名模板，在 Mini 预览后经直连路径同键复放，拒绝其他账号提交，再验证 Mini 同键提交只生效一次且 Web 可见。测试也覆盖预览会话账号不符被拒绝。两端真实 CloudBase 权限、微信文件选择及传输上限仍待验收。
-
 ### Stage 06 真机入口候选
 
 - 样品库首页的 `realScan` 在相机回调之前没有入口锁。将 `wx.scanCode` 替换为测试夹具后，两次连续点击触发了两次原生调用。现使用当前扫码查找标识锁住入口，覆盖相机打开、等待回到前台及结果查询，取消或查找完成后恢复。29 项定向回归、417 项业务回归及工作树质量检查通过。首页搜索只筛选已加载列表，保留即时反馈。原生相机切换仍待真机验收。
@@ -205,15 +196,8 @@ node scripts/test-release.ts
 - 小程序归档照片的回包可能晚于成员切换。邀请码兑换或刷新发现成员变化时清除旧的请求状态，归档返回后复查会话版本，避免把旧成员的文件 ID 交给当前会话。`tests/mini-cloud-call.test.ts` 覆盖两种成员切换及归档响应丢失后的同键重试。
 - 本轮集成检查通过，涵盖 420 项业务测试、15 项配置及发布路由定向测试、隔离 PostgreSQL 跨端测试、类型检查、Web 构建和工作树质量检查。
 
-在已有 Excel 页面内，为具有 `sample:import:xlsx` 的当前成员提供文件选择、预览和提交，共用现有样式、权限及提交锁。每次选文件创建预览键，提交模式与提交键一起冻结，结果未知时可重试；页面隐藏时清空可见预览，同账号重新进入时从本页私有草稿恢复。候选使用现有文本云函数通道。参照 [CloudBase 文本请求限制](https://docs.cloudbase.net/error-code/EXCEED_MAX_PAYLOAD_SIZE)，将原始工作簿上限设为 72 KiB，给 Base64 和请求外层留出空间。当前业务规模采用这一条小工作簿导入路径。使用 Web 管理后台导出的签名导入模板。
+### 小程序 Excel 导入单独跟踪
 
-
-本地覆盖文件大小边界、原生文件选择期间的页面隐藏、权限撤销、短期回执打开、连续点击及未知结果同键重试。小程序预览行的 UTF-8 JSON 上限为 512 KiB，完整校验回执保留。腾讯云文档标注小程序链路响应包体上限为 1 MB，参见 [CloudBase 响应限制](https://docs.cloudbase.net/error-code/EXCEED_MAX_RESPONSE_SIZE)。三组定向测试共 15 项通过，WeChat DevTools 自带 `wcc` 编译了两个改动的 WXML 模板。跨端隔离 PG Excel 流程、工作树质量检查和类型检查通过。候选未部署或发布，现有验收适配器配置的是 Web 后台，真机行为仍待隔离环境验证。
-
-### 小程序 Excel 范围确认
-
-用户确认当前台账无需大文件支持。已撤回本地候选里的大工作簿暂存、票据、专用 Bucket 配置及相应测试。小程序通过原云函数通道导入不超过 72 KiB 的签名工作簿。原有预览、短期回执和同键提交保留。常规照片及附件的 Stage 05 原生存储与真机验收范围不变。
-
-缩减范围后，416 项业务回归、隔离 PostgreSQL 上的跨端 Excel 回归、云函数打包及冒烟、工作树质量检查和微信开发者工具 WXML 编译均通过。
+用户确认将小程序 Excel 导入拆出 #143。原候选保留在本地分支 `codex/senche-mini-excel-import`，待用微信原生文件上传验证目标 Bucket 权限、身份绑定、服务端原文件读取及真机行为。#143 保留 Web Excel 和小程序台账导出，未包含小程序导入入口、Base64 预览链路或仅用于该链路的 `120_excel_preview_actor.sql`。只读核对目标 CloudBase，该迁移尚未应用。
 
 Nest 原生附件独立修复保留。在 Node SDK 4.2.0 上，解构 `init` 后会抛出 `dealNodeAdapterConfig` TypeError。修复通过 `cloudbase.init(...)` 保留接收者，已有本地回归。候选保留本地。

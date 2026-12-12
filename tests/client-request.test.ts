@@ -14,7 +14,6 @@ test('mini writes share pending work and keep one operation id across unknown-re
   } } as NodeModule;
   delete require.cache[serverPath];
   const writes: { args: unknown[] }[] = [];
-  const previews: unknown[][] = [];
   let failNext = false;
   let failDefinitively = false;
   let userId = 'u';
@@ -25,10 +24,6 @@ test('mini writes share pending work and keep one operation id across unknown-re
       cloud: { callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
         if (data.action === 'auth.mpSession')
           return { result: { ok: true, data: { user: { id: userId, name: 'User' }, permissions: [], menus: [], roleIds: [] } } };
-        if (data.action === 'excel.previewImport') {
-          previews.push(data.args);
-          return { result: { ok: true, data: { jobId: 'preview-1' } } };
-        }
         if (data.action !== 'samples.create') throw new Error('unexpected ' + data.action);
         writes.push({ args: data.args });
         await new Promise(resolve => setTimeout(resolve, 5));
@@ -76,14 +71,6 @@ test('mini writes share pending work and keep one operation id across unknown-re
   failNext = false;
   await server.call('samples', intent);
   assert.notEqual(writes[5].args[1], writes[6].args[1]);
-
-  const workbook = { contentBase64: 'Zml4dHVyZQ==' };
-  const upload = { method: 'POST', body: workbook };
-  await assert.rejects(server.call('excel/preview', upload), { code: 'INVALID_IDEMPOTENCY_KEY' });
-  await assert.rejects(server.call('excel/preview?source=fixture', upload), { code: 'INVALID_IDEMPOTENCY_KEY' });
-  assert.equal(previews.length, 0);
-  await server.call('excel/preview', { ...upload, key: 'excel-intent' });
-  assert.deepEqual(previews, [[workbook, 'excel-intent']]);
 
 });
 

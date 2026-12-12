@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { basicExcelPreviewResult, miniExcelPreviewBytes } from '../packages/database/src/basic-excel-import.ts';
 import { sharedMiniStage, supportsSharedMiniStage } from '../packages/database/src/shared-mini-stage.ts';
 import { writeFingerprint } from '../packages/database/src/stage-write.ts';
 
@@ -104,23 +103,4 @@ test('shared mini stage preserves gateway business errors and rejects bad argume
   assert.equal((await sharedMiniStage(
     { action: 'samples.list', args: [{}] }, ctx, workspace, undefined, secret, noRequest,
   )).code, 'AUTH_SETUP');
-});
-
-
-test('mini workbook preview keeps whole rows within the UTF-8 response budget', () => {
-  type Row = Parameters<typeof basicExcelPreviewResult>[0][number];
-  const rows = Array.from({ length: 50 }, (_, i) => ({
-    rowNumber: i + 2,
-    status: 'valid',
-    errors: [],
-    warnings: [],
-    field_diffs: [{ field: 'remarks', before: '', after: '备注'.repeat(10_000) }],
-  }) as Row);
-  const full = basicExcelPreviewResult(rows, 'https://storage.invalid/receipt');
-  const bounded = basicExcelPreviewResult(rows, full.receiptUrl, miniExcelPreviewBytes);
-  assert.equal(full.rows.length, 50);
-  assert.ok(bounded.rows.length > 0 && bounded.rows.length < 50);
-  assert.ok(Buffer.byteLength(JSON.stringify(bounded.rows)) <= miniExcelPreviewBytes);
-  assert.equal(bounded.hasMore, true);
-  assert.equal(bounded.receiptUrl, full.receiptUrl);
 });

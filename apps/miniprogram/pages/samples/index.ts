@@ -26,7 +26,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 
 Page(guardPage({
   data: {
-    access: { categories: false, shelves: false, members: false, export: false, importExcel: false, create: false },
+    access: { categories: false, shelves: false, members: false, export: false, create: false },
     accessDenied: false, error: '',
     presentationMode: false, savingPresentationMode: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
@@ -96,7 +96,6 @@ Page(guardPage({
     const admin = state.user.role === 'admin';
     const access = { tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false),
-      importExcel: allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true) };
     const candidates = state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status));
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);

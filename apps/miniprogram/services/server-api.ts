@@ -108,8 +108,6 @@ function actionRequest(path, options) {
   if (parts[0] === 'operations' && parts.length === 2 && method === 'GET')
     return result('operations.result', { key: decodeURIComponent(parts[1]) });
   if (pathname === 'excel/ledger' && method === 'GET') return result('excel.ledgerWorkbook');
-  if (pathname === 'excel/preview' && method === 'POST') return result('excel.previewImport', body);
-  if (pathname === 'excel/commit' && method === 'POST') return result('excel.commitImport', body);
   if (pathname === 'rbac/users' && method === 'GET') return result('rbac.users.list');
   if (pathname === 'rbac/users' && method === 'POST') return result('rbac.users.create');
   if (parts[0] === 'rbac' && parts[1] === 'users' && parts.length === 3 && method === 'PATCH')
@@ -178,12 +176,6 @@ async function executeCall(path, options) {
 function call(path, options = {}) {
   const method = options.method || 'GET';
   if (method === 'GET' || path.startsWith('auth/')) return executeCall(path, options);
-  // The workbook can contain private cell values. Its caller owns the preview operation key.
-  if (method === 'POST' && path.split('?')[0] === 'excel/preview') {
-    if (typeof options.key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(options.key))
-      return Promise.reject(failure('请提供有效的导入请求编号', 'INVALID_IDEMPOTENCY_KEY', 400));
-    return executeCall(path, { ...options, _operationId: options.key });
-  }
   const generation = sessionGeneration;
   const fingerprint = JSON.stringify(canonical([path, method, options.body ?? {}]));
   // User creation can carry a password. Keep that body out of retry state.

@@ -3,8 +3,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createPool, transaction } from '../packages/database/src/database.ts';
-import { basicExcelContext, basicExcelSpec } from '../packages/database/src/basic-excel-import.ts';
-import { buildWorkbook } from '../packages/database/src/excel-workbook.ts';
 import { sharedMiniStage } from '../packages/database/src/shared-mini-stage.ts';
 import { sharedRpc } from '../packages/database/src/shared-rpc.ts';
 import { handleBusinessRequest } from '../packages/database/src/bff.ts';
@@ -75,7 +73,6 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     await pool.query(await sharedMigration('115_material_gateway.sql'));
     await pool.query(await sharedMigration('115_workspace_authority.sql'));
     await pool.query(await sharedMigration('116_native_invitations.sql'));
-    await pool.query(await sharedMigration('120_excel_preview_actor.sql'));
 
     const admin = 'trusted-cross-client-admin';
     const buyer = 'trusted-cross-client-buyer';
@@ -120,69 +117,13 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const snapshot = await sharedWebSnapshot([], web, workspace, config.apiKey, request);
     assert.ok(snapshot.ok, snapshot.code);
     assert.ok(snapshot.data.samples.some((sample: { id: string; name: string }) => sample.id === created.data.id && sample.name === fields.name));
-    // Generate the Web workbook, then preview and commit it as the same ERP user in WeChat.
-    const context = await sharedRpc('senche_material_v1', {
-      workspace, access_hash: hash(web.accessToken), client: 'web',
-      operation: 'excel.templateContext', input: { sampleIds: [created.data.id] },
-      request_key: null, fingerprint: null,
-    }, config.apiKey, request);
-    assert.ok(context.ok, context.ok ? undefined : context.code);
-    const workbookContext = basicExcelContext.parse(context.body);
-    assert.equal(workbookContext.rows.length, 1);
-    const excel = createRequire(new URL('../packages/database/package.json', import.meta.url))('exceljs');
-    const workbook = new excel.Workbook();
-    await workbook.xlsx.load(await buildWorkbook(
-      basicExcelSpec(workspace, 'web-admin', workbookContext), workbookContext.rows, config.phoneSecret,
-    ));
-    const worksheet = workbook.worksheets[0];
-    assert.match(String(worksheet.getCell('B1').value), /^产品名称/);
-    worksheet.getCell('B2').value = '小程序台账更新';
-    const input = { contentBase64: Buffer.from(await workbook.xlsx.writeBuffer()).toString('base64') };
-    const uploaded: string[] = [];
-    const files = {
-      workspaceId: workspace, secret: config.phoneSecret,
-      async upload(path: string, bytes: Buffer) {
-        assert.ok(bytes.length > 0);
-        uploaded.push(path);
-        return 'cloud://isolated/' + path;
-      },
-      async url(fileId: string) {
-        assert.match(fileId, /^cloud:\/\/isolated\/excel\//);
-        return 'https://storage.invalid/short-lived-receipt';
-      },
-    };
     const mini = { client: 'miniprogram' as const, appId: APP_ID, openId: admin };
-    const wrongActor = await sharedRpc('senche_native_material_v1', {
-      workspace, app_id: APP_ID, identity_hash: nativeIdentityDigest(APP_ID, admin),
-      operation: 'excel.templateContext', input: { sampleIds: [created.data.id], expectedActor: 'buyer-user' },
-      request_key: null, fingerprint: null,
-    }, config.apiKey, request);
-    assert.equal(wrongActor.ok, false);
-    assert.equal(wrongActor.code, 'SESSION_REVOKED');
     const otherUser = { ...mini, openId: buyer };
-    const previewCommand = { action: 'excel.previewImport', args: [input, 'mini-xlsx-preview'] };
-    const preview = await sharedMiniStage(previewCommand, mini, workspace, config.apiKey, config.phoneSecret, request, files);
-    assert.ok(preview.ok, preview.ok ? undefined : JSON.stringify(preview));
-    const previewData = preview.data as { jobId: string; passed: number; receiptUrl: string };
-    assert.equal(previewData.passed, 1);
-    assert.equal(previewData.receiptUrl, 'https://storage.invalid/short-lived-receipt');
-    assert.equal(uploaded.length, 1);
-    const direct = await handleBusinessRequest(createGateway(() => pool, workspace), previewCommand, {
-      ...mini, workspace, excelFiles: files, phoneSecret: config.phoneSecret,
-    }, assert.fail);
-    assert.ok(direct.ok, JSON.stringify(direct));
-    assert.equal((direct.data as { jobId: string }).jobId, previewData.jobId);
-    const commitCommand = { action: 'excel.commitImport', args: [{ jobId: previewData.jobId, commitMode: 'atomic' }, 'mini-xlsx-commit'] };
-    const deniedCommit = await sharedMiniStage(commitCommand, otherUser, workspace, config.apiKey, config.phoneSecret, request);
-    assert.equal(deniedCommit.ok, false);
-    assert.ok(['FORBIDDEN', 'NOT_FOUND'].includes(deniedCommit.code));
-    const committed = await sharedMiniStage(commitCommand, mini, workspace, config.apiKey, config.phoneSecret, request);
-    assert.ok(committed.ok, committed.ok ? undefined : JSON.stringify(committed));
-    assert.deepEqual(await sharedMiniStage(commitCommand, mini, workspace, config.apiKey, config.phoneSecret, request), committed);
-    const updated = await sharedWebSnapshot([], web, workspace, config.apiKey, request);
-    assert.ok(updated.ok, updated.code);
-    assert.ok(updated.data.samples.some((sample: { id: string; name: string }) => sample.id === created.data.id && sample.name === '小程序台账更新'));
-
+    const gateway = createGateway(() => pool, workspace);
+    for (const action of ['excel.previewImport', 'excel.commitImport']) {
+      const unavailable = await handleBusinessRequest(gateway, { action, args: [{}] }, mini, assert.fail);
+      assert.equal(unavailable.code, 'ACTION');
+    }
     const sampleId = created.data.id;
     const shelfId = 'cross-client-shelf';
     await pool.query("INSERT INTO senche.biz_shelf(id,code,name,warehouse_id) VALUES($1,'CROSS-1','跨端验收货位',$2)", [shelfId, workspace]);
