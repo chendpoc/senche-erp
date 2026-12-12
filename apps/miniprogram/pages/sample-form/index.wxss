@@ -114,7 +114,7 @@ page { background: #f3f3f3; color: #191919; }
 .sample-form .footer-actions { padding: 16rpx 31rpx calc(16rpx + env(safe-area-inset-bottom)); }
 .form-error { background: #fff0ed; color: #a62b20; padding: 24rpx; border-radius: 10rpx; }
 .pending-actions { display: flex; gap: 16rpx; margin-top: 20rpx; }
-.photo-canvas { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; }
+/* Photo uploads use the original file directly. */
 
 .sheet-file, .sheet-public, .sheet-actions { display: flex; align-items: center; gap: 12rpx; }
 .sheet-file { margin: 0 0 12rpx; padding: 12rpx 0; text-align: left; background: #fff; color: #0052d9; font-size: 26rpx; overflow-wrap: anywhere; }

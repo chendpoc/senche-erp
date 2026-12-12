@@ -116,6 +116,9 @@ export declare const warehouseAction: {
     readonly reviewCreate: "reviewCreate";
     readonly authMpBindPhone: "auth.mpBindPhone";
     readonly authRefresh: "auth.refresh";
+    readonly authExchange: "auth.exchange";
+    readonly authExchangeRefresh: "auth.exchangeRefresh";
+    readonly authLogout: "auth.logout";
     readonly authMpSession: "auth.mpSession";
     readonly checkRelease: "checkRelease";
     readonly workflowGetRuntime: "workflow.getRuntime";

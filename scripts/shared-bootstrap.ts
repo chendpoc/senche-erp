@@ -1,21 +1,22 @@
-// Operator-only: node scripts/demo-shared-bootstrap.ts [--apply] < /private/admin-phone
+// Operator-only: node scripts/shared-bootstrap.ts [--apply] < /private/admin-phone
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkTarget, demoWorkspaceId } from './demo/postgres.ts';
+import { productionTarget } from '../packages/constants/src/target.ts';
+import { workspaceIdFrom } from '../packages/constants/src/workspace.ts';
 
 const require = createRequire(import.meta.url);
 const { phoneNumberFields } = require('../cloudfunctions/sencheWarehouse/membership.js');
 const { categoryCatalog } = require('../cloudfunctions/sencheWarehouse/warehouse.js');
-const envId = 'combined-pony-d8g6eu28363d20b29';
+const envId = productionTarget.envId;
 const id = 'system-bootstrap';
-const workspace = '65bfcd63b4754c74';
 const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 
 export function bootstrapStatement(openid: string, phone: string, secret: string, apply: boolean) {
+  const workspace = workspaceIdFrom(process.env);
   if (!/^[a-zA-Z0-9_-]{20,128}$/.test(openid) || !/^1[3-9]\d{9}$/.test(phone) || secret.length < 32) {
     throw Error('Invalid private bootstrap input');
   }
@@ -91,7 +92,7 @@ function executePrivate(sql: string) {
     require(cli);`;
   const env = { ...process.env };
   delete env.SENCHE_INITIAL_ADMIN_OPENID;
-  delete env.SENCHE_DEMO_PHONE_BINDING_SECRET;
+  delete env.SENCHE_PHONE_BINDING_SECRET;
   const response = execFileSync(process.execPath,['-e',program,realpathSync(tcb)],{
     input:sql, encoding:'utf8', env, timeout:60_000, stdio:['pipe','pipe','pipe'],
   });
@@ -103,11 +104,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   try {
     const args=process.argv.slice(2);
     if (args.length > 1 || (args.length && args[0] !== '--apply') || process.stdin.isTTY) throw Error('Invalid command');
-    const target=JSON.parse(readFileSync(new URL('../config/demo-target.json',import.meta.url),'utf8'));
-    checkTarget(target);
-    if (target.envId !== envId || demoWorkspaceId !== workspace) throw Error('Unexpected environment');
     const sql=bootstrapStatement(process.env.SENCHE_INITIAL_ADMIN_OPENID || '',readFileSync(0,'utf8').trim(),
-      process.env.SENCHE_DEMO_PHONE_BINDING_SECRET || '',Boolean(args.length));
+      process.env.SENCHE_PHONE_BINDING_SECRET || '',Boolean(args.length));
     executePrivate(sql);
     console.log(args.length ? 'Verified administrator reservation' : 'Verified bootstrap preview');
   } catch {

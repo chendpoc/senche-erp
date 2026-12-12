@@ -10,6 +10,9 @@
     "./http": "./src/http.ts",
     "./permissions": "./src/permissions.ts",
     "./sample-status": "./src/sample-status.ts",
-    "./workflow": "./src/workflow.ts"
+    "./workflow": "./src/workflow.ts",
+    "./workspace": "./src/workspace.ts",
+    "./target": "./src/target.ts",
+    "./upload": "./src/upload.ts"
   }
 }

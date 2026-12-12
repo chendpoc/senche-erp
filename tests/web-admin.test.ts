@@ -29,7 +29,7 @@ async function setup() {
     const exchange = await call('webLogin', [grant.data.token]);
     assert.equal(exchange.result.ok, true);
     assert.equal(exchange.result.data, undefined);
-    assert.match(exchange.headers['Set-Cookie'], /HttpOnly.*SameSite=Strict.*Secure/);
+    assert.match(exchange.headers['Set-Cookie'], /HttpOnly; SameSite=Strict; Max-Age=3600; Secure/);
     assert.equal((await call('webLogin', [grant.data.token])).statusCode, 401);
     return exchange.headers['Set-Cookie'].split(';')[0];
   };
@@ -174,6 +174,18 @@ test('web storage maintenance shares native state and rejects stale or demo writ
   }
 });
 
+test('web login code cookie follows the code lifetime', async () => {
+  const http = adminHttp(adminUrl, async () => ({
+    ok: true, data: { token: 'a'.repeat(64), expires_in: 45 },
+  }));
+  const response = await http({
+    path: '/mini', httpMethod: 'POST',
+    headers: { origin: 'https://senche.space', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'webLogin', args: ['a'.repeat(64)] }),
+  });
+  assert.match(response.headers['Set-Cookie'], /Max-Age=45;/);
+});
+
 test('auth transport stores and rotates the web token pair in a cookie, excludes it from JSON and preserves 401/403', async () => {
   const access='ab'.repeat(32), refresh='cd'.repeat(32);
   const credentials: {credential:string;refreshCredential?:string;rateKey?:string}[]=[];
@@ -181,7 +193,7 @@ test('auth transport stores and rotates the web token pair in a cookie, excludes
     credentials.push(web);
     if (cmd.action==='denied') return {ok:false,status:403,code:'FORBIDDEN'};
     if (cmd.action==='expired') return {ok:false,status:401,code:'UNAUTHORIZED'};
-    return {ok:true,data:{access_token:access,refresh_token:refresh,user:{id:'test'},permissions:[],menus:[]}};
+    return {ok:true,data:{access_token:access,refresh_token:refresh,expires_in:1234,refresh_expires_in:5678,user:{id:'test'},permissions:[],menus:[]}};
   }, __dirname);
   const call=(action:string,cookie='',args:unknown[]=[])=>http({
     path:'/mini',httpMethod:'POST',headers:{origin:'https://senche.space','content-type':'application/json',cookie,'x-forwarded-for':'spoofed'},
@@ -190,7 +202,7 @@ test('auth transport stores and rotates the web token pair in a cookie, excludes
   const login=await call('auth.passwordLogin');
   assert.equal(login.statusCode,200);
   assert.doesNotMatch(login.body,/access_token|refresh_token|abababab|cdcdcdcd/);
-  assert.match(login.headers['Set-Cookie'],/HttpOnly; SameSite=Strict; Max-Age=604800; Secure/);
+  assert.match(login.headers['Set-Cookie'],/HttpOnly; SameSite=Strict; Max-Age=5678; Secure/);
   const cookie=login.headers['Set-Cookie'].split(';')[0];
   await call('auth.refresh',cookie);
   assert.equal(credentials.at(-1)?.refreshCredential,refresh);

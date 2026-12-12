@@ -4,9 +4,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { sharedMigration } from './helpers/shared-migration.ts';
 import { phoneNumberFields } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
 import { sharedMpAuth, supportsSharedMpAuth } from '../cloudfunctions/sencheWarehouse/postgres/shared-mp-auth.ts';
-import { approvedDemoWorkspaceId } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { testWorkspaceId } from '../scripts/fixtures/workspace.ts';
 
 test('shared WeChat RPC verifies admission, serializes refresh and never sends raw phone or tokens', {skip: !process.env.PG_TEST_URL}, async () => {
   const url = new URL(process.env.PG_TEST_URL!);
@@ -15,7 +16,7 @@ test('shared WeChat RPC verifies admission, serializes refresh and never sends r
   await control.query('CREATE DATABASE ' + db);
   url.pathname = '/'+db;
   const pool = createPool({DATABASE_URL:url.href});
-  const workspace = approvedDemoWorkspaceId;
+  const workspace = testWorkspaceId;
   const key = 'injected-service-key';
   const phone = '13800001234';
   const secret = 'test-secret-'.repeat(4);
@@ -45,9 +46,10 @@ test('shared WeChat RPC verifies admission, serializes refresh and never sends r
   const run = (action:string,args:unknown[]=[],id=openId) => sharedMpAuth(action,args,{...ctx,openId:id},workspace,key,request);
   try {
     await migrate(pool);
-    const sql = await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/101_mp_auth_rpc.sql',import.meta.url),'utf8');
+    const sql = await sharedMigration('101_mp_auth_rpc.sql');
     await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/sql/029_session_policy.sql', import.meta.url), 'utf8'));
     await pool.query(sql);
+    await pool.query(await sharedMigration('115_workspace_authority.sql'));
     assert.ok(supportsSharedMpAuth('combined-pony-d8g6eu28363d20b29','auth.mpSession'));
     assert.ok(!supportsSharedMpAuth('other-env','auth.mpSession'));
     assert.equal((await run('auth.mpSession')).code,'TARGET');

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { readFile } from 'node:fs/promises';
+import { sharedMigration } from './helpers/shared-migration.ts';
 import test from 'node:test';
 import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
 import { sharedWebAllowlist } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.ts';
-import { approvedDemoWorkspaceId } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
+import { testWorkspaceId } from '../scripts/fixtures/workspace.ts';
 
 test('shared web allowlist grants bounded roles, lists masked phones, revokes sessions atomically and prevents stale updates',
   { skip: !process.env.PG_TEST_URL }, async () => {
@@ -20,7 +20,7 @@ test('shared web allowlist grants bounded roles, lists masked phones, revokes se
     const identity = 'b'.repeat(64);
     const phone = '13800001234';
     const phoneSecret = 'disposable-allowlist-'.repeat(2);
-    let workspace = approvedDemoWorkspaceId;
+    let workspace = testWorkspaceId;
     const request: typeof fetch = async (endpoint, options) => {
       assert.ok(String(endpoint).endsWith('/rpc/senche_web_allowlist_v1'));
       const body = String(options?.body);
@@ -40,8 +40,9 @@ test('shared web allowlist grants bounded roles, lists masked phones, revokes se
     try {
       await migrate(pool);
       for (const name of ['103_web_session.sql','104_web_allowlist.sql']) {
-        await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/'+name,import.meta.url),'utf8'));
+        await pool.query(await sharedMigration(name));
       }
+      await pool.query(await sharedMigration('115_workspace_authority.sql'));
       await pool.query('INSERT INTO senche.gateway_workspace(workspace_id) VALUES ($1)',[workspace]);
       await pool.query("INSERT INTO senche.sys_user(id,name,status,phone_hmac,service_fields) VALUES ('actor','仓储主管','active',repeat('f',64),$1)",
         [{proof:{verified:true,identity}}]);

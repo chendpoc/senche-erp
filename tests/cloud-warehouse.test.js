@@ -2,7 +2,15 @@ const { admitFixtureMembers, admittedFixtureDocument } = require('../scripts/dem
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHandler, configuredTarget, errorResult, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler');
-const demoTarget = require('../config/demo-target.json');
+// Offline legacy-handler fixture; never used as a deployment target.
+const demoTarget = {
+  appId: 'wx0d1335302a36aa18',
+  envId: 'combined-pony-d8g6eu28363d20b29',
+  functionName: 'sencheWarehouseDemo',
+  collection: 'senche_demo_warehouse',
+  document: 'demo-20261123',
+  imageDirectory: 'senche-demo/20261123/',
+};
 const admin = 'openid-admin-0000000000000000';
 const admin2 = 'openid-admin-0000000000000002';
 const buyer = 'openid-buyer-0000000000000000';
@@ -288,7 +296,7 @@ test('demo direct photos require a live grant and a sealed ID bound to the same 
   let downloads = 0;
   const h = harness({
     demoRelease: release, imageDirectory: release.imageDirectory, filePrefix: storage,
-    target: () => release, env: { SENCHE_DEMO_DIRECT_UPLOAD: '1' },
+    target: () => release, env: { SENCHE_DIRECT_UPLOAD: '1' },
     async download(id) { downloads++; return objects.get(id); },
     async upload(path, bytes) { objects.set(storage + path, bytes); return storage + path; },
     async temporaryUrls(ids) { return ids.map((id) => objects.has(id) ? 'https://example.test/photo' : ''); },

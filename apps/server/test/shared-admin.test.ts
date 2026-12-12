@@ -4,8 +4,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { createPool } from '@senche/warehouse/postgres/database';
 import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
-import { approvedDemoWorkspaceId as workspace } from '@senche/warehouse/postgres/rbac-access';
-import { migrationStatement } from '@senche/scripts/migrate-shared-demo.ts';
+import { testWorkspaceId as workspace } from '@senche/scripts/fixtures/workspace.ts';
+import { migrationStatement } from '@senche/scripts/migrate-shared.ts';
 import { sharedAllowlist, sharedReadiness } from '../src/shared-admin.js';
 
 test(

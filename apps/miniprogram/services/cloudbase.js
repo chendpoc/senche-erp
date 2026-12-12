@@ -8,11 +8,11 @@ function initialize() {
     return getStatus();
   }
   if (!wx.cloud) { status = { ...status, state: 'unavailable', message: '当前微信基础库不支持云开发' }; return getStatus(); }
-  const { appId, envVersion } = wx.getAccountInfoSync().miniProgram;
+  const { appId } = wx.getAccountInfoSync().miniProgram;
   status = { ...status, appId };
   if (appId !== config.appId) { status = { ...status, state: 'mismatch', message: 'AppID 与云开发配置不一致' }; return getStatus(); }
-  if (config.mode === 'demo' && envVersion === 'release') {
-    status = { ...status, state: 'mismatch', message: '演示配置不可用于正式发布版本' };
+  if (config.mode !== 'production') {
+    status = { ...status, state: 'unprepared', message: '发布目标无效，请重新准备正式版本' };
     return getStatus();
   }
   wx.cloud.init({ env: config.envId, traceUser: true });

@@ -1,10 +1,14 @@
+import { productionTarget } from '../../packages/constants/src/target.ts';
+
 // Deploy on the existing senche.space zone at /mini*. Other paths fall through to the original site.
-const warehouseOrigin = 'https://cloud1-d1gwqdgc1e2160a77-1501872177.ap-shanghai.app.tcloudbase.com';
+const warehouseOrigin = productionTarget.legacyWarehouseOrigin;
+const warehouseHost = new URL(productionTarget.adminUrl).hostname;
+const previewHost = new URL(productionTarget.previewAdminUrl).hostname;
 export default {
   async fetch(request: Request, env?: { WAREHOUSE_PREVIEW_ORIGIN?: string }): Promise<Response> {
     const url = new URL(request.url);
-    const preview = url.hostname === 'admin-next.senche.space';
-    if (!preview && url.hostname !== 'senche.space') return new Response(null, { status: 404 });
+    const preview = url.hostname === previewHost;
+    if (!preview && url.hostname !== warehouseHost) return new Response(null, { status: 404 });
     if (url.pathname !== '/mini' && url.pathname !== '/mini/') return preview ? new Response(null, { status: 404 }) : fetch(request);
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return new Response(null, { status: 405 });
     // Keep gateway credentials and unrelated site cookies out of the warehouse request.

@@ -57,13 +57,16 @@ function repository() {
   write('.gitignore', '/bin/\n/refresh-log\n/apps/miniprogram/config/generated/\n/build/\n');
   const client = 'apps/miniprogram/config/generated/cloud-release.js';
   write('apps/miniprogram/config/cloudbase.js', readFileSync(new URL('../apps/miniprogram/config/cloudbase.js', import.meta.url), 'utf8'));
-  const demo = JSON.parse(readFileSync(new URL('../config/demo-target.json', import.meta.url), 'utf8'));
-  write('config/demo-target.json', JSON.stringify(demo));
+  write('apps/miniprogram/config/target-contract.json', readFileSync(new URL('../apps/miniprogram/config/target-contract.json', import.meta.url), 'utf8'));
+  const { appId, envId, functionName } = JSON.parse(readFileSync(new URL('../apps/miniprogram/config/target-contract.json', import.meta.url), 'utf8'));
+  const demo = { appId, envId, functionName };
   write('project.config.json', JSON.stringify({ appid: demo.appId, miniprogramRoot: 'apps/miniprogram/' }));
   const pre = write('.githooks/pre-commit', '#!/bin/sh\nexit 0\n');
   chmodSync(pre, 0o755);
   // Hook fixtures test local manifest invalidation. The real CI verifier is tested separately.
   write('scripts/release-ci.ts', "export async function verifyProductionReleaseCi() { return 'release/1.2.3'; }\n");
+  write('packages/constants/src/workspace.ts', readFileSync(new URL('../packages/constants/src/workspace.ts', import.meta.url), 'utf8'));
+  write('packages/constants/src/target.ts', readFileSync(new URL('../packages/constants/src/target.ts', import.meta.url), 'utf8'));
   git('add', '.');
   git('commit', '-qm', 'before tracked release hooks');
   return {
@@ -81,9 +84,9 @@ function repository() {
       return r.stdout.trim();
     },
     count: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0),
-    prepare: (sha: string, mode = 'demo') =>
+    prepare: (sha: string, mode = 'production') =>
       run(process.execPath, ['scripts/root-release.ts', 'prepare', mode, sha]),
-    verify: (mode = 'demo') => run(process.execPath, ['scripts/root-release.ts', 'verify', mode]),
+    verify: (mode = 'production') => run(process.execPath, ['scripts/root-release.ts', 'verify', mode]),
   };
 }
 
@@ -100,9 +103,9 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   const feature = f.git('rev-parse', 'HEAD');
   f.git('switch', '-q', 'main');
   const manifest = (sha: string) =>
-    'module.exports = ' + JSON.stringify({ ...f.demo, apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'demo', sourceSha: sha }, null, 2) + ';\n';
+    'module.exports = ' + JSON.stringify({ ...f.demo, apiOrigin: 'http://127.0.0.1:9000', workspaceId: '65bfcd63b4754c74', mode: 'production', sourceSha: sha }, null, 2) + ';\n';
   f.write(f.client, manifest(before));
-  assert.equal(f.mode(), 'demo');
+  assert.equal(f.mode(), 'production');
   assert.equal(f.install().status, 0);
   assert.equal(f.count(), 0);
   assert.equal(f.install().status, 0);
@@ -122,13 +125,10 @@ test('installed Git hooks invalidate a prepared root on fast-forward, checkout b
   const prepared = f.prepare(feature);
   assert.equal(prepared.status, 0, prepared.stderr);
   assert.equal(f.verify().status, 0);
-  const fn = join(f.root, 'build', 'demo-functions', 'sencheWarehouseDemo', 'demo-release.json');
-  const functionBefore = readFileSync(fn, 'utf8');
   f.git('switch', '--detach', before);
   assert.equal(existsSync(join(f.root, 'scripts', 'root-release-hooks.ts')), false);
   assert.equal(f.mode(), 'unprepared');
   assert.equal(f.count(), 2);
-  assert.equal(readFileSync(fn, 'utf8'), functionBefore);
   f.git('switch', '-q', 'feature');
   assert.equal(f.count(), 2);
   assert.equal(f.prepare(feature, 'production').status, 0);
@@ -171,7 +171,7 @@ test('no manifest stays absent; custom hooks paths and files survive installatio
   assert.equal(f.count(), 0);
   f.write(
     f.client,
-    'module.exports = ' + JSON.stringify({ ...f.demo, mode: 'demo', sourceSha: head }) + ';\n'
+    'module.exports = ' + JSON.stringify({ ...f.demo, mode: 'production', sourceSha: head }) + ';\n'
   );
   assert.equal(f.install().status, 0);
   assert.equal(f.mode(), 'unprepared');

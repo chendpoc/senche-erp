@@ -22,6 +22,7 @@ import { sharedAuth } from './shared-auth.js';
 import type { Runtime } from './runtime.js';
 
 const token = z.string().regex(/^[a-f0-9]{64}$/);
+const sessionSeconds = z.number().int().positive();
 const invalid = () => new AuthError('INVALID_INPUT', '请求字段无效', 400);
 function body<T>(schema: z.ZodType<T>, input: unknown): T {
   const value = schema.safeParse(input);
@@ -29,15 +30,15 @@ function body<T>(schema: z.ZodType<T>, input: unknown): T {
   return value.data;
 }
 const cookieOptions = { httpOnly: true, secure: true, sameSite: 'strict' as const, path: '/api' };
-function webSession(res: Response, data: Record<string, unknown>) {
+export function webSession(res: Response, data: Record<string, unknown>) {
   const { access_token, refresh_token, ...visible } = data;
   res.cookie(sessionCookie.access, body(token, access_token), {
     ...cookieOptions,
-    maxAge: 900_000,
+    maxAge: body(sessionSeconds, visible.expires_in) * 1000,
   });
   res.cookie(sessionCookie.refresh, body(token, refresh_token), {
     ...cookieOptions,
-    maxAge: 7 * 24 * 3600_000,
+    maxAge: body(sessionSeconds, visible.refresh_expires_in) * 1000,
   });
   return { ok: true, data: visible };
 }

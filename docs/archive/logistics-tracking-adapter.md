@@ -52,7 +52,7 @@ node --test "tests/**/*.test.{js,ts}"   # 与 CI 的 business-regression 同款�
 
 1. 删除并重建 `build/tracking-function/`（`.gitignore` 已覆盖 `build/`）；
 2. 用 `tools/node_modules` 里锁定的 tsc 按 `tools/tsconfig.tracking-package.json` 编译；
-3. 把函数目录现有入口与配置（`index.js`、`handler.js`、`warehouse.js`、`membership.js`、`photo-upload.js`、`config.json`、`package.json`、`demo-release.json`）复制进包，`tracking/` 只放编译产物；
+3. 把函数目录现有入口与配置（`index.js`、`handler.js`、`warehouse.js`、`membership.js`、`photo-upload.js`、`config.json`、`package.json`）复制进包，`tracking/` 只放编译产物；
 4. 加载**编译产物**（不是源码），用合成夹具和注入的替身传输跑冒烟：命中已签收轨迹、回包不含完整运单号、缺核验字段前置拒绝且零出站；再核对部署包里的 `index.js` 能解析到 `./tracking`，并验证额度首建、冷却、上限和坏记录拒绝。
 
 2026-11-24 在本机（macOS，Node 24.18.0）实际输出：
@@ -60,7 +60,7 @@ node --test "tests/**/*.test.{js,ts}"   # 与 CI 的 business-regression 同款�
 ```text
 built build/tracking-function
 compiled modules 13
-copied function files 8: config.json, demo-release.json, handler.js, index.js, membership.js, package.json, photo-upload.js, warehouse.js
+copied function files: config.json, handler.js, index.js, membership.js, package.json, photo-upload.js, warehouse.js
 rewritten require .ts -> .js 6
 smoke FOUND delivered 4 events · 无效轨迹 UPSTREAM_ERROR/NO_VALID_TRACE · 前置拒绝零出站 · 部署包可解析 tracking · 独立额度文档已接线（同票/供应商额度/容量/坏记录均拒绝）
 ```

@@ -26,4 +26,4 @@
 - 服务端决定权限、工作区隔离与盲审投影。保留跨端错误码、状态、XLSX 列序和逐批入库事务语义。
 - 保留 project.config.json 对本地上传签名密钥的打包排除。
 - 在现有主目录切换普通分支。开发、评审、子任务和 PR 都使用此目录。
-- 合入后同步本地 main。Demo function sync 在同一提交更新专用函数并核对云端清单。CI 成功后用同一提交 prepare/verify 客户端，再交付微信预览码。
+- 合入后同步本地 main。正式环境只部署 sencheWarehouse，不再同步专用演示函数。CI 成功后用同一提交 prepare/verify 客户端，再交付微信预览码。

@@ -140,6 +140,8 @@ test(
         ['own'],
       );
       assert.ok(list.data.permissions.includes('sample:list:view'));
+      await transaction(pool, tx => tx.query(
+        "UPDATE sys_user SET service_fields=jsonb_set(coalesce(service_fields,'{}'::jsonb),'{attributes}',coalesce(service_fields->'attributes','{}'::jsonb)||jsonb_build_object('sampleExport',true)) WHERE id=$1", [uid]));
       for (const [name, args] of [
         ['getSample', ['other']],
         ['saveSample', [{ name: 'x' }, 'other']],

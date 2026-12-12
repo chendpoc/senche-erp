@@ -5,15 +5,23 @@ import Unocss from 'unocss/vite';
 import { AntDesignVueResolver } from 'unplugin-vue-components/resolvers';
 import Components from 'unplugin-vue-components/vite';
 import { defineConfig, loadEnv } from 'vite';
+import { productionTarget } from '../../packages/constants/src/target.ts';
 
 const webRoot = fileURLToPath(new URL('.', import.meta.url));
 const sourceRoot = fileURLToPath(new URL('./src/', import.meta.url));
-const defaultApiTarget =
-  'https://senche-warehouse-preview-362204-5-1258390258.sh.run.tcloudbase.com';
 
-export default defineConfig(({ mode }) => {
+export function resolveApiTarget(
+  env: Record<string, string | undefined>,
+  command: 'build' | 'serve',
+) {
+  if (env.VITE_API_PROXY_TARGET) return env.VITE_API_PROXY_TARGET;
+  if (command === 'build') return productionTarget.apiOrigin;
+  throw new Error('开发代理必须显式配置 VITE_API_PROXY_TARGET，禁止默认连接生产服务。');
+}
+
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, webRoot, '');
-  const apiTarget = env.VITE_API_PROXY_TARGET || defaultApiTarget;
+  const apiTarget = resolveApiTarget(env, command);
   const proxy = {
     target: apiTarget,
     changeOrigin: true,

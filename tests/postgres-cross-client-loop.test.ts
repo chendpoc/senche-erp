@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { sharedMigration } from "./helpers/shared-migration.ts";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { phoneNumberFields } from "../cloudfunctions/sencheWarehouse/postgres/auth.ts";
@@ -11,7 +11,7 @@ import {
 import { createPool } from "../cloudfunctions/sencheWarehouse/postgres/database.ts";
 import { provisionGatewayAdmin } from "../cloudfunctions/sencheWarehouse/postgres/gateway.ts";
 import { migrate } from "../cloudfunctions/sencheWarehouse/postgres/migrate.ts";
-import { approvedDemoWorkspaceId as workspace } from "../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts";
+import { testWorkspaceId as workspace } from "../scripts/fixtures/workspace.ts";
 import { sharedCreate } from "../cloudfunctions/sencheWarehouse/postgres/shared-create.ts";
 import { sharedWebAllowlist } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-allowlist.ts";
 import { sharedWebSession } from "../cloudfunctions/sencheWarehouse/postgres/shared-web-session.ts";
@@ -124,17 +124,8 @@ test(
         "106_web_snapshot",
         "110_mp_bridge",
       ])
-        await pool.query(
-          await readFile(
-            new URL(
-              "../cloudfunctions/sencheWarehouse/postgres/shared-sql/" +
-                name +
-                ".sql",
-              import.meta.url,
-            ),
-            "utf8",
-          ),
-        );
+        await pool.query(await sharedMigration(name));
+      await pool.query(await sharedMigration("115_workspace_authority.sql"));
       const admin = "trusted-cross-client-admin";
       const buyer = "trusted-cross-client-buyer";
       const adminPhone = "13800000001";

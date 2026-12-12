@@ -175,7 +175,7 @@ export async function handleBusinessRequest<T>(
       tx: gateway.system,
       auth: async (tx: TransactionContext) => (await actorFor(tx)).actor,
     };
-    if (action === 'auth.logout') {
+    if (action === warehouseAction.authLogout) {
       return await gateway.system(async (tx) => {
         const { actor } = await actorFor(tx);
         await tx.query(

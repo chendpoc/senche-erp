@@ -59,6 +59,13 @@ test(
       transaction(pool, (tx) => authenticate(tx, token, client, wx));
     try {
       await migrate(pool);
+      const boundWorkspace = '0123456789abcdef';
+      await pool.query('INSERT INTO senche.gateway_workspace(workspace_id) VALUES($1)', [boundWorkspace]);
+      await pool.query('SELECT senche.require_workspace_v1($1)', [boundWorkspace]);
+      await assert.rejects(
+        pool.query('SELECT senche.require_workspace_v1($1)', ['0000000000000000']),
+        /TARGET/,
+      );
       rejected(await call('auth.mpSession', []), 'PHONE_REQUIRED');
       rejected(await bind(), 'ALLOWLIST_NOT_FOUND');
       await transaction(pool, async (tx) => {

@@ -2,11 +2,24 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
-import { loadReleaseMigrations, migrationStatement } from '../scripts/migrate-shared-demo.ts';
+import { loadReleaseMigrations, migrationStatement } from '../scripts/migrate-shared.ts';
 
 test('shared migrations require a pinned release and numeric SQL filenames', () => {
   assert.throws(() => loadReleaseMigrations('main'), /full commit SHA/);
   assert.throws(() => migrationStatement({ name: '../oops.sql', sql: '' }), /Invalid migration filename/);
+});
+
+test('shared migration wrapper binds the explicitly configured workspace', () => {
+  const previous = process.env.SENCHE_WORKSPACE_ID;
+  process.env.SENCHE_WORKSPACE_ID = '0123456789abcdef';
+  try {
+    const statement = migrationStatement({ name: '001_probe.sql', sql: 'SELECT 1' });
+    assert.ok(statement.includes('0123456789abcdef'));
+    assert.equal(statement.includes('65bfcd63b4754c74'), false);
+  } finally {
+    if (previous === undefined) delete process.env.SENCHE_WORKSPACE_ID;
+    else process.env.SENCHE_WORKSPACE_ID = previous;
+  }
 });
 
 test('shared migration SQL supports retry, drift detection, workspace checks, private tables and rollback', {

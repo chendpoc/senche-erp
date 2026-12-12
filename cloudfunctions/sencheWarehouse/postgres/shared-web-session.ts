@@ -61,5 +61,8 @@ export async function sharedWebSession(
     user: { id: user.id, name: user.name, active: true, role: roleIds[0] }, permissions,
     workspace: { id: workspace, memberId: user.id, accountId: user.id },
   } };
-  return { ok: true as const, data: { access_token: access, refresh_token: refresh, expires_in: parsed.data.expires_in, user, permissions, menus } };
+  return { ok: true as const, data: {
+    access_token: access, refresh_token: refresh, expires_in: parsed.data.expires_in,
+    refresh_expires_in: parsed.data.refresh_expires_in, user, permissions, menus,
+  } };
 }

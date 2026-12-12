@@ -1,7 +1,8 @@
+import { productionTarget } from '@senche/constants';
 import { APP_ID } from './warehouse-target.ts';
 import { readActions, writeActions } from '../membership.js';
 
-export const ADMIN_URL = 'https://senche.space/mini';
+export const ADMIN_URL = productionTarget.adminUrl;
 export const PHONE_ADMIN_ACTIONS = new Set(['listPhoneAllowlist', 'grantPhoneAccess', 'revokePhoneAccess']);
 export const WORKFLOW_ACTIONS = new Set(['workflow.getDraft', 'workflow.saveDraft', 'workflow.publish',
   'workflow.start', 'workflow.getInstance', 'workflow.getDatasetRows', 'workflow.getProgress', 'workflow.getRuntime', 'workflow.complete']);

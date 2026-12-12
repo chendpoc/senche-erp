@@ -1,10 +1,9 @@
 {
   "description": "样品仓储交互原型",
   "miniprogramRoot": "apps/miniprogram/",
-  "cloudfunctionRoot": "build/demo-functions/",
   "scripts": {
-    "beforeCompile": "node --experimental-strip-types scripts/root-release.ts verify-simulator demo",
-    "beforePreview": "node --experimental-strip-types scripts/root-release.ts verify demo",
+    "beforeCompile": "node --experimental-strip-types scripts/root-release.ts verify-simulator production",
+    "beforePreview": "node --experimental-strip-types scripts/root-release.ts verify production",
     "beforeUpload": "node --experimental-strip-types scripts/root-release.ts verify production"
   },
   "packOptions": {

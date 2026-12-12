@@ -47,7 +47,7 @@
 | 缺省或 `"http"` | 全部请求走 `wx.request`（链路一），行为与引入双链路之前完全一致 |
 | `"cloud"` | 会话建立与业务请求走 `wx.cloud.callFunction`（链路二） |
 
-未识别的值一律按 `"http"` 处理，发布配置校验（`validDemo` / `validProduction`）会在 `transport` 非法时拒绝该配置，退回 `mode: 'unprepared'`。这样拼写错误不会把流量静默切到云函数通道。
+未识别的值一律按 `"http"` 处理，发布配置校验（`validProduction`）会在 `transport` 非法时拒绝该配置，退回 `mode: 'unprepared'`。这样拼写错误不会把流量静默切到云函数通道。
 
 ### 链路二已接通的 action
 
@@ -67,7 +67,7 @@
 
 `auth.exchange` 与 `auth.exchangeRefresh` 只做传输，不做授权判定：云函数用桥接签名密钥签发 assertion（`auth.exchange`）或透传 refresh token（`auth.exchangeRefresh`），把结果取回后原样交给客户端。客户端无法通过该 action 指定 openid、工作区或权限——这些都由云函数从微信上下文重建。
 
-该 action 的桥接路由**不依赖** `demoRelease`，基本要求是 `SENCHE_CLOUDRUN_ORIGIN` 与桥接签名密钥已配置；缺少任一项时返回 `AUTH_SETUP`。请求携带手机号 code 时，还必须具备下文所述的一种有效手机号服务端凭据链路。
+该 action 的桥接路由要求 `SENCHE_CLOUDRUN_ORIGIN` 与桥接签名密钥已配置；缺少任一项时返回 `AUTH_SETUP`。请求携带手机号 code 时，还必须具备下文所述的一种有效手机号服务端凭据链路。
 
 手机号验证的两条官方实现方案与环境变量边界，独立记录在[小程序手机号验证：实现方案与环境变量](miniprogram-phone-auth.md)。当前线上使用 CloudBase 云调用，AppSecret HTTPS 方案尚未接线。
 
@@ -81,7 +81,7 @@
 | 域名要求 | 无 | COS 域名需在白名单 |
 | 大小上限 | `MAX_PHOTO_BYTES`（5,000,000） | 512 KiB |
 | 安全模型 | HMAC 签名 + 内容寻址 + 魔数校验 | 仅 token |
-| 开关 | 云函数环境变量 `SENCHE_DEMO_DIRECT_UPLOAD=1` | 默认 |
+| 开关 | 云函数环境变量 `SENCHE_DIRECT_UPLOAD=1` | 默认 |
 
 文件直传分三段：
 

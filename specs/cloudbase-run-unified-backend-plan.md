@@ -11,7 +11,7 @@
 * **远端仓库与分支**：[chendpoc/senche-erp](https://github.com/chendpoc/senche-erp)，默认分支 `main`。  
 * **最新核实提交**：`a70277e`（`Resolve warehouse identity from CloudBase runtime metadata (#106)`），以及近期关联提交 `#97`–`#105`（覆盖上海 `combined-pony` 演示环境配置、私有/共享 PostgreSQL 迁移与会话鉴权、一致性共享快照读取、首次管理员手机号预留匹配、PG 环境 `wx-server-sdk` 打包等）。  
 * **已核实的核心代码与测试资产**：  
-  * 根配置与脚本：`package.json`、`pnpm-workspace.yaml`、`cloudbaserc.json`、`scripts/postgres-{bootstrap,import}.ts`、`scripts/migrate-shared-demo.ts`；
+  * 根配置与脚本：`package.json`、`pnpm-workspace.yaml`、`cloudbaserc.json`、`scripts/postgres-{bootstrap,import}.ts`、`scripts/migrate-shared.ts`；
   * 小程序端（`apps/miniprogram`，原生 \+ TDesign，13 个页面）：`samples`、`auth-gate`、`my-tasks`、`product-card`、`sample-query`、`sample-export`、`sample-detail`、`sample-gallery`、`sample-form`、`sample-receive`、`membership`、`categories`、`shelves`；  
   * Web 后台端（`apps/web`，原生 TS 5.9 \+ HTML/CSS）：`src/{access,client,excel,flow}.ts`，目前由云函数 `adminHttp` 托管并通过 Cloudflare 暴露于 `https://senche.space/mini`；  
   * 服务端与 PostgreSQL 模块（`cloudfunctions/sencheWarehouse`）：`index.js`、`handler.js`、`warehouse.js`、`membership.js`、`admin/http.ts`、`export/index.ts`、`postgres/001_schema.sql`–`015_excel_job_snapshot.sql`、`postgres/{database,migrate,repositories,snapshot,workspace,bff,auth,auth-captcha,rbac*,shared-mp-auth,shared-warehouse-read,flow-*,excel-*}.ts`；

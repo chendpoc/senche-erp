@@ -1,12 +1,14 @@
-// Run from the project checkout: node scripts/migrate-shared-demo.ts --apply <full HEAD SHA>
+// Run from the project checkout: node scripts/migrate-shared.ts --apply <full HEAD SHA>
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { workspaceIdFrom } from '../packages/constants/src/workspace.ts';
+import { executableMigrationSql } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { productionTarget } from '../packages/constants/src/target.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = 'cloudfunctions/sencheWarehouse/postgres/';
-const envId = 'combined-pony-d8g6eu28363d20b29';
-const workspaceId = '65bfcd63b4754c74';
+const envId = productionTarget.envId;
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
 
@@ -14,10 +16,10 @@ export function loadReleaseMigrations(sha: string) {
   if (!/^[a-f0-9]{40}$/.test(sha) || git('rev-parse', 'HEAD').trim() !== sha) {
     throw new Error('Supply the full commit SHA of the checked-out release.');
   }
-  const target = JSON.parse(git('show', sha + ':config/demo-target.json'));
-  const identity = [target.appId, target.envId, target.functionName, target.collection, target.document];
-  if (target.envId !== envId || sha256(JSON.stringify(identity)).slice(0, 16) !== workspaceId) {
-    throw new Error('Release does not match the approved shared demo workspace.');
+  workspaceIdFrom(process.env);
+  const target = JSON.parse(git('show', sha + ':apps/miniprogram/config/target-contract.json'));
+  if (target.envId !== envId || target.appId !== productionTarget.appId || target.functionName !== productionTarget.functionName) {
+    throw new Error('Release does not match the configured production target.');
   }
   const files = git('ls-tree', '-rz', '--name-only', sha, '--', directory + 'sql', directory + 'shared-sql').split('\0');
   const migrations = ['sql', 'shared-sql'].flatMap(folder => {
@@ -35,11 +37,13 @@ export function loadReleaseMigrations(sha: string) {
 type Migration = { name: string; sql: string };
 
 export function migrationStatement({ name, sql }: Migration) {
+  const workspaceId = workspaceIdFrom(process.env);
   if (!/^(?:shared\/)?\d+_[a-z_]+\.sql$/.test(name)) throw new Error('Invalid migration filename.');
   const checksum = sha256(sql);
   const block = '$migration_' + checksum + '$';
   const literal = '$sql_' + checksum + '$';
   if (sql.includes(block) || sql.includes(literal)) throw new Error('SQL delimiter collision.');
+  const executable = executableMigrationSql(sql);
   return `DO ${block}
 DECLARE recorded text;
 BEGIN
@@ -62,7 +66,7 @@ BEGIN
   IF FOUND THEN
     IF recorded <> '${checksum}' THEN RAISE EXCEPTION 'Applied migration changed: ${name}'; END IF;
   ELSE
-    EXECUTE ${literal}${sql}${literal};
+    EXECUTE ${literal}${executable}${literal};
     INSERT INTO senche.schema_migration (name, checksum) VALUES ('${name}', '${checksum}');
   END IF;
 END ${block};`;
