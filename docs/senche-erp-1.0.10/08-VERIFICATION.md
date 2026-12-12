@@ -71,6 +71,8 @@ node scripts/test-release.ts
 ## 安全与回滚
 
 - 代码回滚后数据库仍处于新版本。共享迁移 `119_upload_attempts.sql`（直连 PG 对应 `035_upload_attempts.sql`）要求附件分配请求携带内容摘要。当前分支基线的 Nest 发送的旧格式在升级后会返回 `INVALID_ARGUMENT`，单独回退旧镜像会使新附件上传失败。隔离直连 PostgreSQL 回归已复现拒绝，并确认未创建资产记录。需要保留上传能力时，使用保留新附件契约的修复镜像。发布前仍须在隔离环境演练运行时回退并验证已绑定身份、撤销邀请及现有附件。数据库修订由维护者评审。
+- Web 单独回退候选是 CloudRun `030`（`6bfc7a4`）。它在 57 条迁移应用后通过公网 PG readiness。与 `032`（`37bb47b`）相比，Web、Nest、共享包、Dockerfile、锁文件和迁移均无差异。演练前先在云托管确认 `030` 仍可选择并记录当前流量；在获准的演练窗口，只切 Web 流量至 `030`，验证 readiness、登录、样品和已有附件读取，再恢复 `032` 并重验。当前仅核对了源码和历史记录，尚未执行切流。[发布 Issue](https://github.com/chendpoc/senche-erp/issues/131#issuecomment-7655726990)
+- 小程序侧当前可用的已验证云函数版本为 `4`。版本 `3` 曾对真实微信调用返回 `403 TARGET`，不得作为已验证的回退目标。如只是把流量从故障候选恢复到 `4`，先确认 `4` 仍存在，再恢复其流量并核对原生请求和对应启动日志。如果 `4` 本身有故障，从 `37bb47b` 修复后走同提交发布检查、上传和发布新的不可变版本。这两条运行时恢复路径都沿用已迁移的 PostgreSQL。
 - `sys_user_invite` 只保存邀请摘要。若创建邀请的请求结果未知，管理员应先检查记录并撤销未使用邀请，再创建新邀请；通用幂等结果不保存邀请明文。
 - `biz_material_upload` 的 pending/failed 记录不可被业务引用。Nest 收到 pending → failed 回执后才清理孤立云对象；待清理对象按 `staging_key` 对账。已有样品上传必须具有该样品的更新权限，完成、重放和读取均复查对象范围；关联后的资产不能重挂到其他样品。
 - 邀请核销生成的身份行在 legacy snapshot 写入时保留原主键，避免同一 APPID+OPENID 被重复投影；该路径由 direct-PG 原生建档回归覆盖。
@@ -163,7 +165,7 @@ node scripts/test-release.ts
 
 - `tcb env list` 在当前账号的上海地域返回两个环境。`combined-pony-d8g6eu28363d20b29` 是唯一发布目标。历史桥接环境 `senche-erp-env-d2gpc6fa34f0b10e2` 的环境明细未列出 PostgreSQL，函数列表只有 Nodejs18.15 的旧 `authBridge`。已运行销毁预览，用户选择暂时保留旧环境。此次未销毁任何资源。见 [历史架构记录](../../specs/cloudbase-run-unified-backend-plan.md)。
 - 用户确认新 Web 入口直接使用 `combined-pony` 的 CloudRun 地址。候选修改共享管理链接及其小程序副本，保留历史 Worker 的配置供现有线上入口使用。页面、静态资源和 Nest API 在 CloudRun 同源。发布时验证 `SENCHE_PUBLIC_ORIGIN` 与 CloudRun origin 一致，并在真机从新的管理链接验证登录码流程。此前只读检查确认 `senche.space/mini*` 的已部署 Worker 仍引用历史 `cloud1-d1gwqdgc1e2160a77`，CloudRun 的 `/mini` 已返回当前 Web 管理页。此次未修改 Cloudflare。
-- 当前工作区未检测到已配对的物理 iPhone/iPad，且无可用 ADB 工具确认 Android 真机连接。真实验收需要维护者确认 `combined-pony` 内的测试身份、数据范围、候选部署操作窗口及可用真机，再验证邀请、撤权、样品、入库、扫码、Excel、审计、文件和回退。
+- 维护者已确认使用 `combined-pony` 的现有工作区 `65bfcd63b4754c74` 和自己的 iPhone。2026-12-13 已检测到配对的 iPhone 15 Plus。仍需维护者在 iPhone 微信扫描同提交预览码，并用已有 Web 管理员会话为测试成员签发一次性邀请。扫码、邀请核销、撤权、样品、入库、Excel、审计、文件和回退的实际结果仍待记录。
 - 代码整改通过目标为 `main` 的 PR 交付。`release/1.0.10` 的有效规则已阻止失败 PR，正式门禁通过后的完整提交 SHA 已用于生成小程序和云端候选。
 
 ### Stage 00/05 目标环境只读复核
