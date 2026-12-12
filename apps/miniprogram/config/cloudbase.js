@@ -1,5 +1,5 @@
 // Public identifiers only. Never put API keys or other credentials here.
-const target = require('./target-contract.json');
+const target = require('./target-contract');
 let release;
 try {
   release = require('./generated/cloud-release.js');

@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const PRODUCTION_TARGET = require('../../apps/miniprogram/config/target-contract.json');
+const PRODUCTION_TARGET = require('../../apps/miniprogram/config/target-contract.ts');
 
 const SHARED_TARGET = Object.freeze({
   functionName: 'sencheWarehouse',

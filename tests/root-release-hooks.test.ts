@@ -14,6 +14,8 @@ import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import target from '../apps/miniprogram/config/target-contract.ts';
+import { miniProgramTargetPath } from '../scripts/production-release.ts';
 
 const installer = fileURLToPath(new URL('../scripts/root-release-hooks.ts', import.meta.url));
 function repository() {
@@ -57,8 +59,8 @@ function repository() {
   write('.gitignore', '/bin/\n/refresh-log\n/apps/miniprogram/config/generated/\n/build/\n');
   const client = 'apps/miniprogram/config/generated/cloud-release.js';
   write('apps/miniprogram/config/cloudbase.js', readFileSync(new URL('../apps/miniprogram/config/cloudbase.js', import.meta.url), 'utf8'));
-  write('apps/miniprogram/config/target-contract.json', readFileSync(new URL('../apps/miniprogram/config/target-contract.json', import.meta.url), 'utf8'));
-  const { appId, envId, functionName } = JSON.parse(readFileSync(new URL('../apps/miniprogram/config/target-contract.json', import.meta.url), 'utf8'));
+  write(miniProgramTargetPath, readFileSync(new URL('../' + miniProgramTargetPath, import.meta.url), 'utf8'));
+  const { appId, envId, functionName } = target;
   const demo = { appId, envId, functionName };
   write('project.config.json', JSON.stringify({ appid: demo.appId, miniprogramRoot: 'apps/miniprogram/' }));
   const pre = write('.githooks/pre-commit', '#!/bin/sh\nexit 0\n');
@@ -80,7 +82,8 @@ function repository() {
     demo,
     install: () => run(process.execPath, [installer, 'install']),
     mode: () => {
-      const r = run(process.execPath, ['-p', "require('./apps/miniprogram/config/cloudbase').mode"]);
+      const resolver = fileURLToPath(new URL('./helpers/mini-module-resolver.ts', import.meta.url));
+      const r = run(process.execPath, ['--import', resolver, '-p', "require('./apps/miniprogram/config/cloudbase').mode"]);
       assert.equal(r.status, 0, r.stderr);
       return r.stdout.trim();
     },
