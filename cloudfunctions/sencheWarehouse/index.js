@@ -7,12 +7,12 @@ const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
 const { MAX_PHOTO_BYTES } = require('./storage/photo.ts');
 const deployment = configuredTarget();
-const runningFunction = runtimeFunctionName(process.env);
 let cloudInitialized = false;
 const workspaceId = WORKSPACE_ID;
 let productionRelease;
 try { productionRelease = require('./production-release.json'); }
 catch { /* Source checkouts have no packaged release manifest. */ }
+const runningFunction = runtimeFunctionName(process.env, productionRelease, workspaceId);
 
 const { createPool } = require('@senche/database/database');
 const { createGateway } = require('@senche/database/gateway');
@@ -173,6 +173,10 @@ const main = (event) => {
   if (event?.httpMethod) return { statusCode: 404, body: '' };
   if (context.APPID !== productionTarget.appId) return {ok:false,status:401,code:'IDENTITY',message:'微信身份校验失败'};
   if (context.ENV !== productionTarget.envId || runningFunction !== productionTarget.functionName) {
+    console.warn('senche.target.mismatch', {
+      environmentMatches: context.ENV === productionTarget.envId,
+      functionNameMatches: runningFunction === productionTarget.functionName,
+    });
     return { ok: false, status: 403, code: 'TARGET', message: '仓库云函数的部署目标不一致' };
   }
   if (event?.action === 'checkRelease' || event?.releaseSha !== undefined) {
