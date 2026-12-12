@@ -6,9 +6,9 @@ for (const name of ['PG_TEST_URL', 'PG_SHARED_TEST_URL']) {
 for (const command of [
   'typecheck',
   'test:business',
+  'build:release',
   'test:server',
   'test:postgres',
-  'build:release',
   'build:function',
   'test:quality',
 ]) {
