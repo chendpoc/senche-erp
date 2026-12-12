@@ -13,7 +13,8 @@
 
 - 正式 AppID、环境 ID 和函数名来自 `productionTarget`。从一个干净提交、使用同一个显式工作区依次运行 `pnpm build:function` 和 `node scripts/root-release.ts prepare production <完整 SHA>`。正式 `verify` 比较本地小程序与函数包清单，并沿用既有同提交 CI 检查。仅本地编译仍可独立验证。
 - 正式部署继续由发布脚本核验目标。云函数构建时写入 Git 提交 SHA，启动日志记录 `sourceSha` 便于排障。小程序直接发起业务请求。服务端继续核对微信身份、已知的环境、工作区和业务权限。
-- 真实验收先记录 CloudRun、函数部署与小程序候选提交，再用 Web 和 iPhone 对读同一个样品的标识、版本和可见字段。目标环境仍未部署本候选，云端同一 SHA 与真机对读待验证。见 [#124 配置核查](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7647733288)。
+- 正式候选 `37bb47b25f3df4377384ee6bc97b629c21aebd2c` 已通过精确提交的发布检查并部署。CloudRun 构建 `2618400771` 的修订 `032` 与 `sencheWarehouse` 发布版本 `4` 各承接 100% 流量。公网 liveness、PG readiness、`/mini/` 和 JS/CSS 资源均返回 200。57 条线上迁移校验和与该候选逐条匹配。 [发布检查](https://github.com/chendpoc/senche-erp/actions/runs/48961003595) · [线上证据](https://github.com/chendpoc/senche-erp/issues/131#issuecomment-7649732247)
+- 同提交的微信开发者工具实际调用 `joinStatus`，参数只有 `action` 和 `args`，返回无会话时预期的 `401 INVITE_REQUIRED`。CloudBase 启动日志在该请求 `1797070269000-0.5423798662671367` 记下了正确的 `sourceSha`。SDK 4.2.0 在真实目标调用只读 PG readiness RPC 返回 200。iPhone 已有同提交预览码，仍待真机邀请码核销、文件和同一样品的 Web 回读。 [原生微信请求](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7649732329) · [PG SDK 证据](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7649677279)
 - 维护者已在微信公众平台配置 `combined-pony` 相关合法域名。真机验收开启合法域名校验，核对照片预览与 Excel 回执实际使用的临时链接域名，并测试 `wx.cloud.uploadFile`。参考 [CloudBase 微信小程序合法域名说明](https://docs.cloudbase.net/api-reference/webv3/quick-start/wechat-miniprogram#合法域名)。
 - `6bfc7a4` 已在 `combined-pony` 应用 16 条迁移，回读确认全部 57 条校验和与发布提交一致。停写通过 CloudBase OPA 对微信函数调用和数据库网关实施，真实请求分别被拒绝。迁移后恢复原策略，CloudRun `030` 的 `/mini/`、静态资源和数据库 readiness 均返回 200。云函数同 SHA 已回读并发布 `3`，真机前的微信 SDK 握手因部署目标校验返回 `403`。维护者确认部署版本仅用于排障，改用冷启动日志，并以真实微信业务调用验证新版。 [CloudBase V2 环境变量](https://docs.cloudbase.net/cloud-function/v2/env-vars)
 - 微信开发者工具复现首屏空白。`config/cloudbase.js` 加载 JSON 时，微信运行时尝试解析 `config/target-contract.json.js`，中断 `app.js`。目标契约改为由 `productionTarget` 生成的 CommonJS 模块，发布和迁移继续校验同一份生成结果。运行 `npm run build:mini-packages` 后重新编译，模拟器已渲染仓库准入页面，控制台未再出现该模块错误。真实云端业务调用和真机验收待新版发布。
@@ -149,14 +150,14 @@ node scripts/test-release.ts
 
 | 阶段 | 当前证据 | 剩余验收 |
 | --- | --- | --- |
-| 00 #124 | 目标 CloudBase 只读复核覆盖 SDK 网关拒绝、PG 角色权限和存储 RLS | 官方 PG SDK 授权查询、过滤和分页，可信微信上下文及 Bucket 撤权，需要隔离测试身份 |
-| 01 #125 | 目标 CloudBase 的 41 条迁移记录已核对，独立 Nest 镜像、共享 SQL 升级和 readiness 已在隔离库验证 | 在隔离 CloudBase 上验证升级 |
+| 00 #124 | 目标 CloudBase 已通过真实微信开发者工具原生调用及授权 SDK 只读 RPC，并核对 PG 角色与存储 RLS | 普通查询、过滤和分页，iPhone 准入、用户级数据范围及 Bucket 撤权 |
+| 01 #125 | 目标 CloudBase 已完成升级，回读核对全部 57 条迁移，正式 CloudRun 的 PG readiness 返回 200 | 真机与 Web 同记录回读 |
 | 02 #126 | 邀请并发和撤权回归通过 | 小程序真机邀请准入、双端角色一致性及撤权 |
 | 03 #127 | 过期凭据退出及并发 refresh/logout 的隔离测试通过，旧 `authBridge` 仍有系统请求记录 | 查明旧入口调用来源及确认下线窗口，完成真机验证 |
 | 04 #128 | 本地 Nest 与隔离 PG 可独立启动，共享 RPC 在本地验证 | 隔离环境分开停止一个运行时，验证另一个运行时业务与审计 |
 | 05 #129 | 双端资产模型与 Web 文件处理回归；目标函数的照片直传开关未启用 | 在候选发布配置中核验照片直传，再用真机验证上传、越权、撤权窗口、临时 URL 和双端同资产 |
 | 06 #130 | 双端请求生命周期、跨端入库同键确认及结果查询回归 | 隔离 CloudBase 上的客户端端到端提交、失败恢复与结果查询 |
-| 07 #131 | 已验证受保护发布分支的失败拦截和同 SHA 全量门禁，CloudRun 候选零流量就绪 | 真实部署/迁移 SHA、Web/微信真机 E2E 和回滚 |
+| 07 #131 | 已验证受保护发布分支的失败拦截和同 SHA 全量门禁，同提交的 CloudRun `032` 和云函数 `4` 已生效 | Web/微信真机业务闭环和回滚演练 |
 
 ### 继续真实验收所需条件
 
