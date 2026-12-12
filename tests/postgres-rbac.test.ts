@@ -73,6 +73,8 @@ test(
         await tx.query(
           `INSERT INTO biz_sample (id,code,owner_id,status,name) VALUES ('a','A','alice','open','甲'),('b','B','bob','open','乙'),('z','Z','system-bootstrap','open','管理员')`,
         );
+        // Export scope tests require the same explicit approval as production.
+        await tx.query("UPDATE sys_user SET service_fields=jsonb_set(coalesce(service_fields,'{}'::jsonb),'{attributes}',coalesce(service_fields->'attributes','{}'::jsonb)||jsonb_build_object('sampleExport',true)) WHERE id='alice'");
         assert.deepEqual(await accessibleSampleIds(tx, buyer, 'sample:record:update'), ['a']);
         assert.deepEqual(await accessibleSampleIds(tx, buyer, 'sample:export:xlsx'), ['a', 'b', 'z']);
         assert.deepEqual(
