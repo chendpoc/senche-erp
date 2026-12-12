@@ -10,10 +10,7 @@ function createCloudRequest({ config, initialize, describeFailure, retainFirstCl
         let response;
         beforeSend?.();
         try {
-            const data = { action, args };
-            if (config.sourceSha)
-                data.sourceSha = config.sourceSha;
-            response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data });
+            response = await wx.cloud.callFunction({ name: config.functionName, config: { env: config.envId }, data: { action, args } });
         }
         catch (error) {
             const diagnostic = describeFailure(action, error, 'sdk');

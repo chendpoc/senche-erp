@@ -21,7 +21,7 @@ test('auth gate preserves the specific unavailable reason', t => {
   definition.showReason.call(page, 'UNAVAILABLE', '无法连接云仓库，请检查网络后重试');
   assert.equal(page.data.message, '无法连接云仓库，请检查网络后重试');
   definition.showReason.call(page, 'TARGET');
-  assert.match(page.data.message, /版本不一致/);
+  assert.match(page.data.message, /配置不一致/);
   definition.showReason.call(page, 'SETUP');
   assert.match(page.data.message, /发布配置未就绪/);
 });
@@ -51,7 +51,6 @@ test('mini launch uses tokenless cloud admission and opens the gate on revocatio
       getAccountInfoSync: () => ({ miniProgram: { appId: manifest.appId } }),
       cloud: { init() {}, callFunction: async ({ data }) => {
         calls.push(data);
-        if (data.action === 'checkRelease') return { result: { ok: true, data: manifest } };
         if (data.action === 'auth.mpSession') return { result: { ok: true, data: session } };
         if (revoked) return { result: { ok: false, status: 401, code: 'ACCOUNT_DISABLED', message: 'disabled' } };
         if (['samples.list', 'master.categories.lookup', 'master.suppliers.lookup', 'master.shelves.lookup'].includes(data.action))

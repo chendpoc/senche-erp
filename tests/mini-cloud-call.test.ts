@@ -15,7 +15,7 @@ const manifest = {
   sourceSha: 'a'.repeat(40),
 };
 
-function loadServer(transport: 'cloud' | 'http', wx: unknown, probe?: (request: unknown) => Promise<unknown>) {
+function loadServer(transport: 'cloud' | 'http', wx: unknown) {
   require.cache[configPath] = {
     id: configPath, filename: configPath, loaded: true,
     exports: { ...manifest, apiOrigin: 'http://127.0.0.1:9000', adminUrl: 'https://senche.space/mini' },
@@ -29,9 +29,6 @@ function loadServer(transport: 'cloud' | 'http', wx: unknown, probe?: (request: 
     cloud: {
       ...input.cloud,
       init() {},
-      callFunction: (request: { data: { action: string } }) => request.data.action === 'checkRelease'
-        ? probe?.(request) ?? Promise.resolve({ result: { ok: true, data: manifest } })
-        : input.cloud?.callFunction?.(request),
     },
   } });
   return require(serverPath);
@@ -134,7 +131,7 @@ test('cloud call opens the gate on revocation without refreshing or replaying a 
   assert.deepEqual(events.map(event => event.action), ['auth.mpSession', 'samples.update']);
   assert.equal(events[1].args[1], 'update-1');
   assert.equal('access_token' in events[1], false);
-  assert.ok(events.every(event => event.releaseSha === 'a'.repeat(40)));
+  assert.ok(events.every(event => !('releaseSha' in event) && !('sourceSha' in event)));
 });
 
 test('business reads use cloud actions without an HTTP fallback', async t => {
@@ -482,97 +479,29 @@ test('real sample export page sends the same ledger filters to preview and workb
   } }]]);
 });
 
-test('Mini release check coalesces startup calls, retries connection failure and binds the pinned target', async t => {
-  const probes: unknown[] = [];
-  const business: string[] = [];
-  let releaseProbe!: (reply: unknown) => void;
+test('Mini sends one cloud request per call without a release probe or SHA', async t => {
+  const requests: unknown[] = [];
   const server = loadServer('cloud', {
-    cloud: { callFunction: async ({ data }: { data: { action: string } }) => {
-      business.push(data.action);
-      return { result: { ok: true, data: {} } };
+    cloud: { callFunction: async (request: unknown) => {
+      requests.push(request);
+      if (requests.length === 1) throw new Error('network interrupted');
+      if (requests.length === 2) return { result: { ok: false, status: 403, code: 'FORBIDDEN', message: '权限不足' } };
+      return { result: { ok: true, data: { rows: [] } } };
     } },
-  }, request => {
-    probes.push(request);
-    if (probes.length === 1) return Promise.reject(new Error('network interrupted'));
-    return new Promise(resolve => { releaseProbe = resolve; });
   });
   t.after(() => {
     Reflect.deleteProperty(globalThis, 'wx');
     for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
   });
+
   await assert.rejects(server.callAction('samples.list', [{}]), { code: 'UNAVAILABLE' });
-  const reads = [server.callAction('samples.list', [{}]), server.callAction('samples.detail', [{ id: 'sample' }])];
-  assert.equal(probes.length, 2);
-  assert.deepEqual(business, []);
-  assert.deepEqual(probes[1], {
+  assert.equal(requests.length, 1);
+  await assert.rejects(server.callAction('samples.list', [{}]), { code: 'FORBIDDEN', status: 403, message: '权限不足' });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(await server.callAction('samples.list', [{}]), { rows: [] });
+  assert.deepEqual(requests, Array.from({ length: 3 }, () => ({
     name: manifest.functionName,
     config: { env: manifest.envId },
-    data: { action: 'checkRelease', args: [], releaseSha: manifest.sourceSha },
-  });
-  releaseProbe({ result: { ok: true, data: manifest } });
-  await Promise.all(reads);
-  await server.callAction('samples.list', [{}]);
-  assert.deepEqual(business, ['samples.list', 'samples.detail', 'samples.list']);
-  assert.equal(probes.length, 2);
-});
-
-test('Mini blocks login and business calls on any mismatched or missing release field', async t => {
-  const business: string[] = [];
-  let supplied: Record<string, unknown> = {};
-  const server = loadServer('cloud', {
-    reLaunch() {},
-    cloud: { callFunction: async ({ data }: { data: { action: string } }) => {
-      business.push(data.action);
-      return { result: { ok: true, data: {} } };
-    } },
-  }, async () => ({ result: { ok: true, data: supplied } }));
-  Object.assign(globalThis, { getCurrentPages: () => [] });
-  t.after(() => {
-    Reflect.deleteProperty(globalThis, 'wx');
-    Reflect.deleteProperty(globalThis, 'getCurrentPages');
-    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
-  });
-
-  for (const field of Object.keys(manifest)) {
-    supplied = { ...manifest, [field]: 'different' };
-    await assert.rejects(server.startSession(), { code: 'TARGET', message: /版本不一致/ }, field);
-    supplied = { ...manifest };
-    delete supplied[field];
-    await assert.rejects(server.callAction('samples.list', [{}]), { code: 'TARGET' }, field);
-  }
-  assert.equal(server.authReason(), 'TARGET');
-  assert.deepEqual(business, []);
-});
-
-test('Mini rechecks release after a business request reports a changed deployed version', async t => {
-  let deployed = manifest.sourceSha;
-  const actions: string[] = [];
-  const server = loadServer('cloud', {
-    cloud: {
-      callFunction: async ({ data }: { data: { action: string; releaseSha: string } }) => {
-        actions.push(data.action);
-        assert.equal(data.releaseSha, manifest.sourceSha);
-        assert.equal('sourceSha' in data, false);
-        if (data.releaseSha !== deployed) {
-          return { result: { ok: false, status: 403, code: 'TARGET', message: '发布版本不一致' } };
-        }
-        return { result: { ok: true, data: { rows: [] } } };
-      },
-    },
-  }, async () => {
-    actions.push('checkRelease');
-    return { result: { ok: true, data: { ...manifest, sourceSha: deployed } } };
-  });
-  t.after(() => {
-    Reflect.deleteProperty(globalThis, 'wx');
-    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
-  });
-  await server.callAction('samples.list', [{}]);
-  deployed = 'b'.repeat(40);
-  await assert.rejects(server.callAction('samples.list', [{}]), { code: 'TARGET' });
-  await assert.rejects(server.callAction('samples.list', [{}]), { code: 'TARGET' });
-  assert.deepEqual(actions, ['checkRelease', 'samples.list', 'samples.list', 'checkRelease']);
-  deployed = manifest.sourceSha;
-  await server.callAction('samples.list', [{}]);
-  assert.deepEqual(actions.slice(-2), ['checkRelease', 'samples.list']);
+    data: { action: 'samples.list', args: [{}] },
+  })));
 });
