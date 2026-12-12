@@ -127,8 +127,6 @@ try {
   rmSync(postgresBuild, { recursive: true, force: true });
 }
 writeFileSync(join(postgresDir, 'package.json'), JSON.stringify({ type: 'module' }));
-writeFileSync(join(postgresDir, 'warehouse.cjs'),
-  readFileSync(join(root, 'packages', 'database', 'src', 'warehouse.cjs'), 'utf8').replace(relativeRequire, '$1$2.js$3'));
 for (const directory of ['warehouse', 'export']) {
   copyFileSync(join(root, 'packages', 'database', 'src', directory, 'package.json'), join(postgresDir, directory, 'package.json'));
 }

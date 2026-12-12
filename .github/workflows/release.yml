@@ -1,8 +1,10 @@
 name: Release gate
 
 on:
+  pull_request:
+    branches: ['release/**']
   push:
-    branches: ['release/[0-9]+.[0-9]+.[0-9]+']
+    branches: ['release/**']
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
@@ -44,9 +46,31 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.11
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check release candidate tree
+        env:
+          CANDIDATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          if [[ "$CANDIDATE_BASE" =~ ^[0-9a-f]{40}$ ]] &&
+            git cat-file -e "$CANDIDATE_BASE^{commit}" 2>/dev/null &&
+            git merge-base --is-ancestor "$CANDIDATE_BASE" HEAD; then
+            base=$CANDIDATE_BASE
+          else
+            base=$(git rev-parse --verify --quiet HEAD^ || git hash-object -w -t tree /dev/null)
+          fi
+          pnpm --dir tools run check --tree HEAD --base "$base"
+      - name: Prepare disposable PostgreSQL
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
+          docker exec "${{ job.services.postgres.id }}" createdb -U postgres senche_shared_test
+      - name: Verify deployment build context
+        run: |
+          cmp Dockerfile apps/server/Dockerfile
+          docker build -t senche-release-check .
       - name: Run the complete release gate
         env:
           SENCHE_WORKSPACE_ID: 65bfcd63b4754c74
-          PG_TEST_URL: postgresql://postgres:postgres@127.0.0.1:5432/senche_test
+          PG_TEST_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
           PG_SHARED_TEST_URL: postgresql://postgres:postgres@127.0.0.1:5432/senche_shared_test
         run: node scripts/test-release.ts

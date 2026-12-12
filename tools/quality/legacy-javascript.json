@@ -5,7 +5,6 @@
     "scripts/demo/apply.cjs": "c77f85f9fd6e60d2d092cfb43ec4883d156610c6c3759ff37a7aac5e626e3691",
     "scripts/demo/clock.cjs": "5d0142892308d1149bec395396536f199aa8918e54a2646c8f3d64fc74456832",
     "scripts/demo/manifest.cjs": "e77e3a0bc620a483934d5d838803fece721027314329ab68e4c58e649e6953ce",
-    "scripts/demo/rehearse.cjs": "89dbdaf0583d36edff8e2537babab7fd950faec2ac9336bc32dcb049868740ba",
-    "scripts/demo/verify.cjs": "20ed3b3162dfeecbcc27e65926c27176627516b63fb9940e89352393a25e7bd2"
+    "scripts/demo/rehearse.cjs": "89dbdaf0583d36edff8e2537babab7fd950faec2ac9336bc32dcb049868740ba"
   }
 }

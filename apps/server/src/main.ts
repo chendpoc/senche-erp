@@ -13,7 +13,7 @@ import { AuthModule } from './auth.module.js';
 import { RbacModule } from './rbac.module.js';
 
 import { StageTwoModule } from './stage-two.service.js';
-import { UploadModule } from './upload.module.js';
+import { UploadModule, attachmentLimit } from './upload.module.js';
 import { MasterDataModule } from './master-data.module.js';
 import { SampleModule } from './sample.module.js';
 import { InboundModule } from './inbound.module.js';
@@ -61,6 +61,11 @@ export async function createApp() {
     next();
   });
   app.useBodyParser('json', { limit: '16mb' });
+  app.useBodyParser('raw', {
+    type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    limit: attachmentLimit,
+    inflate: false,
+  });
   const staticRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   const assets = new Map([
     ['admin', 'admin.js'],

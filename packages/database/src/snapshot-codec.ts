@@ -15,7 +15,7 @@ const object = (value: unknown): Fields => dict.parse(value);
 const optionalText = (value: unknown) =>
   value === undefined || value === null || value === '' ? null : string.parse(value);
 const require = createRequire(import.meta.url);
-const { categoryCatalog } = require('./warehouse.cjs') as { categoryCatalog(state: Fields): RecordWithId[] };
+const { categoryCatalog } = require('./warehouse/index.ts') as { categoryCatalog(state: Fields): RecordWithId[] };
 
 const columns = {
   sys_user: ['name', 'status', 'phone_hmac', 'phone_masked'],

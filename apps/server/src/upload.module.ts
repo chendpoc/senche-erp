@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { permissionCode, errorCode } from '@senche/constants';
 import { Body, Controller, Get, Inject, Module, Post, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
@@ -8,36 +9,25 @@ import { StageTwoService } from './stage-two.service.js';
 import { createNativeStorage, type NativeStorage } from './native-storage.js';
 import type { Runtime } from './runtime.js';
 
-const file = z.strictObject({
+const fileMetadata = z.object({
   mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
-  bytes: z
-    .number()
-    .int()
-    .positive()
-    .max(10 * 1024 * 1024),
-  contentBase64: z
-    .string()
-    .min(4)
-    .max(14_000_000)
-    .regex(/^[A-Za-z0-9+/]+={0,2}$/),
   sampleId: z.string().min(1).max(128).optional(),
 });
+export const attachmentLimit = 10 * 1024 * 1024;
 const downloadKey = z
   .string()
   .min(1)
   .max(2048)
   .regex(/^cloud:\/\//);
 
-function validBytes(spec: z.infer<typeof file>) {
-  const bytes = Buffer.from(spec.contentBase64, 'base64');
+function validateBytes(bytes: Buffer, mime: string) {
   const format = imageFormat(bytes);
   const imageMime = format === 'jpg' ? 'image/jpeg' : format ? `image/${format}` : '';
-  const validMime =
-    spec.mime === imageMime ||
-    (spec.mime === 'application/pdf' && bytes.toString('ascii', 0, 5) === '%PDF-');
-  if (!validMime || bytes.length !== spec.bytes || bytes.toString('base64') !== spec.contentBase64)
-    throw new AuthError(errorCode.invalidArgument, '文件内容、类型或大小不匹配', 400);
-  return bytes;
+  if (
+    mime !== imageMime &&
+    !(mime === 'application/pdf' && bytes.toString('ascii', 0, 5) === '%PDF-')
+  )
+    throw new AuthError(errorCode.invalidArgument, '文件内容与类型不匹配', 400);
 }
 
 @Controller('attachments')
@@ -47,7 +37,11 @@ class UploadController {
     @Inject('SENCHE_STORAGE') private readonly storage: NativeStorage,
   ) {}
   @Post()
-  async upload(@Req() req: AuthRequest, @Body() body: unknown) {
+  async upload(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+    @Query('sampleId') sampleId: unknown,
+  ) {
     if (
       !req.principal.permissions.some(
         (perm) =>
@@ -58,41 +52,44 @@ class UploadController {
       )
     )
       throw new AuthError(errorCode.forbidden, '需要提报或收样权限', 403);
-    const parsed = file.safeParse(body);
-    if (!parsed.success)
-      throw new AuthError(errorCode.invalidArgument, '不支持该文件类型、大小或编码', 400);
+    const parsed = fileMetadata.safeParse({ mime: req.get('content-type'), sampleId });
+    if (!parsed.success || !Buffer.isBuffer(body) || !body.length || body.length > attachmentLimit)
+      throw new AuthError(errorCode.invalidArgument, '不支持该文件类型或大小', 400);
     const spec = parsed.data;
+    const bytes = body;
+    validateBytes(bytes, spec.mime);
     const allocated = await this.service.run(req, 'uploads.allocate', {
       mime: spec.mime,
-      bytes: spec.bytes,
+      bytes: bytes.length,
       sample_id: spec.sampleId ?? null,
+      content_digest: createHash('sha256').update(bytes).digest('hex'),
     });
     const data = z
-      .object({ object_key: z.string(), status: z.string().optional() })
+      .object({
+        id: z.string(),
+        object_key: z.string().optional(),
+        status: z.enum(['pending', 'ready']),
+      })
       .parse(allocated.data);
-    if (data.status === 'ready') return { ok: true, data: { object_key: data.object_key } };
-    let bytes: Buffer;
+    if (data.status === 'ready') return allocated;
+    if (!data.object_key)
+      throw new AuthError(errorCode.unavailable, '附件上传正在处理，请使用原请求重试', 503);
+
+    const objectKey = data.object_key;
+    const fileId = await this.storage.upload(objectKey, bytes);
+    const completion = { object_key: objectKey, file_id: fileId };
     try {
-      bytes = validBytes(spec);
+      return await this.service.run(req, 'uploads.complete', completion, data.id);
     } catch (error) {
-      await this.service
-        .run(req, 'uploads.abort', { object_key: data.object_key })
+      if (!(error instanceof AuthError) || error.status >= 500) {
+        // The write may have committed. Replay the same completion without changing storage.
+        return await this.service.run(req, 'uploads.complete', completion, data.id);
+      }
+      // Only a confirmed pending-to-failed transition fences a concurrent completion.
+      const aborted = await this.service
+        .run(req, 'uploads.abort', { object_key: objectKey }, data.id)
         .catch(() => undefined);
-      throw error;
-    }
-    let fileId = '';
-    try {
-      fileId = await this.storage.upload(data.object_key, bytes);
-      const completed = await this.service.run(req, 'uploads.complete', {
-        object_key: data.object_key,
-        file_id: fileId,
-      });
-      return { ok: true, data: completed.data };
-    } catch (error) {
-      if (fileId) await this.storage.remove(fileId).catch(() => undefined);
-      await this.service
-        .run(req, 'uploads.abort', { object_key: data.object_key })
-        .catch(() => undefined);
+      if (aborted) await this.storage.remove(fileId).catch(() => undefined);
       throw error;
     }
   }

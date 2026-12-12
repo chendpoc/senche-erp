@@ -51,6 +51,9 @@ type PageDefinition = {
   changeTab(event: { currentTarget: { dataset: { tab: string } } }): void;
   receive(): void;
   showLogs(): void;
+  openScan(): void;
+  realScan(): void;
+  finishCamera(): Promise<void>;
 };
 let definition: PageDefinition;
 runtime.Page = (page: PageDefinition) => { definition = page; };
@@ -107,6 +110,42 @@ test('administrator library actions open the receiving page, logs, workbench, an
     page.changeTab({ currentTarget: { dataset: { tab: value(control.attrs['data-tab'], control.scope) } } });
     assert.equal(page.data.tab, tab);
   }
+});
+
+test('library camera ignores repeated taps until cancellation or lookup completion', async () => {
+  type Camera = { fail(error: { errMsg: string }): void; success(result: { result: string }): void };
+  const cameras: Camera[] = [];
+  runtime.wx = { scanCode(options: Camera) { cameras.push(options); } };
+  let complete!: () => void;
+  let resolvedCode = '';
+  const page = {
+    ...definition, data: { ...definition.data, loading: false, user: { id: 'member' } },
+    libraryHidden: false,
+    setData(patch: Scope) { Object.assign(this.data, patch); },
+    resolveInput(code: string) {
+      resolvedCode = code;
+      return new Promise<void>(resolve => { complete = resolve; });
+    },
+  };
+  page.openScan();
+  page.realScan();
+  page.realScan();
+  assert.equal(cameras.length, 1);
+  cameras[0].fail({ errMsg: 'scanCode:fail cancel' });
+  page.realScan();
+  assert.equal(cameras.length, 2);
+  page.libraryHidden = true;
+  cameras[1].success({ result: 'SP-15' });
+  assert.equal(resolvedCode, '');
+  page.libraryHidden = false;
+  const lookup = page.finishCamera();
+  assert.equal(resolvedCode, 'SP-15');
+  page.realScan();
+  assert.equal(cameras.length, 2);
+  complete();
+  await lookup;
+  page.realScan();
+  assert.equal(cameras.length, 3);
 });
 
 test('compact cards distinguish original submitter, quantity and archived physical stock by role', () => {

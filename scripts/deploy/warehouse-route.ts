@@ -1,9 +1,7 @@
-import { productionTarget } from '../../packages/constants/src/target.ts';
-
-// Deploy on the existing senche.space zone at /mini*. Other paths fall through to the original site.
-const warehouseOrigin = productionTarget.legacyWarehouseOrigin;
-const warehouseHost = new URL(productionTarget.adminUrl).hostname;
-const previewHost = new URL(productionTarget.previewAdminUrl).hostname;
+// Existing legacy Worker configuration retained for the senche.space route.
+const warehouseOrigin = 'https://cloud1-d1gwqdgc1e2160a77-1501872177.ap-shanghai.app.tcloudbase.com';
+const warehouseHost = 'senche.space';
+const previewHost = 'admin-next.senche.space';
 export default {
   async fetch(request: Request, env?: { WAREHOUSE_PREVIEW_ORIGIN?: string }): Promise<Response> {
     const url = new URL(request.url);

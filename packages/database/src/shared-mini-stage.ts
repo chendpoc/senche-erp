@@ -1,3 +1,9 @@
+import { permissionCode } from '@senche/constants';
+import { AppError } from './actions/app-error.ts';
+import { basicExcelPreviewResult, basicExcelReceiptPath, miniExcelPreviewBytes, prepareBasicExcelPreview } from './basic-excel-import.ts';
+import type { ExcelFiles } from './excel-shared.ts';
+import { FlowError } from './flow-fields.ts';
+import { sharedNativeAuth } from './shared-native-auth.ts';
 import { z } from 'zod';
 import type { NativeContext } from './native-auth.ts';
 import { nativeIdentityDigest } from './native-auth.ts';
@@ -6,8 +12,6 @@ import { writeFingerprint } from './stage-write.ts';
 import { failure, sharedRpc, targetEnvironment } from './shared-rpc.ts';
 
 const hash = nativeIdentityDigest;
-const object = (value: unknown) =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 export function supportsSharedMiniStage(env: string, action: unknown): action is string {
   return env === targetEnvironment && typeof action === 'string' &&
@@ -21,6 +25,7 @@ export async function sharedMiniStage(
   apiKey: string | undefined,
   phoneSecret: string,
   request: typeof fetch = fetch,
+  excelFiles?: ExcelFiles,
 ) {
   if (
     ctx.client !== 'miniprogram' ||
@@ -37,28 +42,55 @@ export async function sharedMiniStage(
   let staged: ReturnType<typeof miniStageArgs>;
   try {
     staged = miniStageArgs(event.action, event.args);
-  } catch {
-    return failure('INVALID_ARGUMENT');
+  } catch (error) {
+    return failure(error instanceof AppError && error.code === 'INVALID_IDEMPOTENCY_KEY'
+      ? 'INVALID_IDEMPOTENCY_KEY' : 'INVALID_ARGUMENT');
   }
-  const { input, key } = staged;
-  if (key !== undefined && (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
-    return failure('INVALID_IDEMPOTENCY_KEY');
 
-  let fingerprint: string | null = null;
-  try {
-    if (key !== undefined) fingerprint = writeFingerprint(input, phoneSecret);
-  } catch {
-    return failure('INVALID_ARGUMENT');
-  }
-  const reply = await sharedRpc('senche_native_material_v1', {
+  const send = (operation: string, input: unknown, key?: string, expectedActor?: string) => sharedRpc('senche_native_material_v1', {
     workspace,
     app_id: ctx.appId,
-    identity_hash: hash(ctx.appId, ctx.openId),
-    operation: event.action === 'excel.ledgerWorkbook' ? 'excel.ledger' : event.action,
-    input,
+    identity_hash: hash(ctx.appId!, ctx.openId!),
+    operation,
+    input: expectedActor === undefined ? input : { ...(input as Record<string, unknown>), expectedActor },
     request_key: key ?? null,
-    fingerprint,
+    fingerprint: key === undefined ? null : writeFingerprint(input, phoneSecret),
   }, apiKey, request);
+  if (event.action === 'excel.previewImport') {
+    if (!excelFiles) return failure('EXCEL_SETUP');
+    const session = await sharedNativeAuth('auth.mpSession', [], ctx, workspace, apiKey, request);
+    if (!session.ok) return session;
+    if (!session.data.permissions.includes(permissionCode.sampleImportXlsx)) return failure('FORBIDDEN');
+    const expectedActor = session.data.user.id;
+    try {
+      const { jobId, fileHash, rows, receipt } = await prepareBasicExcelPreview(
+        staged.input, workspace, expectedActor, excelFiles.secret,
+        async sampleIds => {
+          const context = await send('excel.templateContext', { sampleIds }, undefined, expectedActor);
+          if (!context.ok) throw new AppError(context.code, context.message, context.status);
+          return context.body;
+        }, ['miniprogram'],
+      );
+      const receiptFileId = await excelFiles.upload(basicExcelReceiptPath(workspace, jobId), receipt);
+      const preview = await send(event.action, { jobId, fileHash, receiptFileId, rows }, staged.key, expectedActor);
+      if (!preview.ok) return preview;
+      if (!preview.body || typeof preview.body !== 'object' || Array.isArray(preview.body)) return failure('UNAVAILABLE');
+      return { ok: true as const, data: {
+        ...preview.body,
+        ...basicExcelPreviewResult(rows, await excelFiles.url(receiptFileId), miniExcelPreviewBytes),
+      } };
+    } catch (error) {
+      if (error instanceof AppError || error instanceof FlowError)
+        return { ok: false as const, status: error.status, code: error.code, message: error.message };
+      return failure('UNAVAILABLE');
+    }
+  }
+  let reply: Awaited<ReturnType<typeof send>>;
+  try {
+    reply = await send(event.action === 'excel.ledgerWorkbook' ? 'excel.ledger' : event.action, staged.input, staged.key);
+  } catch {
+    return failure('INVALID_ARGUMENT');
+  }
   if (!reply.ok) return reply;
   if (!reply.body || typeof reply.body !== 'object' || Array.isArray(reply.body)) return failure('UNAVAILABLE');
   if (event.action === 'excel.ledgerWorkbook') {

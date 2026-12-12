@@ -159,7 +159,7 @@ BEGIN
             WHERE up.id IS NULL AND f.key NOT IN (SELECT jsonb_array_elements_text(coalesce(s.extra_data->'product_images','[]')||coalesce(s.extra_data->'factory_credentials','[]'))))
             THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
           IF field.key='product_images' AND EXISTS(SELECT FROM jsonb_array_elements_text(field.value) f(key)
-            JOIN biz_material_upload up ON up.object_key=key AND up.status='ready' WHERE up.mime NOT LIKE 'image/%') THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+            JOIN biz_material_upload up ON up.object_key=key WHERE up.mime NOT LIKE 'image/%') THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
         END IF;
       END LOOP;
       IF payload ? 'category_id' AND NOT EXISTS(SELECT FROM biz_category WHERE id=payload->>'category_id' AND deleted_at IS NULL)

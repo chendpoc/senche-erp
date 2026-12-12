@@ -12,6 +12,7 @@ test('web writes share pending work and retain operation ids across unknown-resu
     const request = input instanceof Request ? input : new Request(input, init);
     const key = request.headers.get('x-idempotency-key') ?? undefined;
     calls.push({ url, key });
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
     if (failNext) return Response.json({ ok: false, code: 'UNAVAILABLE', message: 'unknown' }, { status: 503 });
     return Response.json({ ok: true, data: { id: 'sample-1' } });
   };

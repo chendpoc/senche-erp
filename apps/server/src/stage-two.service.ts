@@ -12,9 +12,14 @@ import { writeFingerprint } from './store.js';
 @Injectable()
 export class StageTwoService {
   constructor(@Inject('SENCHE_RUNTIME') private readonly rt: Runtime) {}
-  async run(req: AuthRequest, operation: string, input: Record<string, unknown>) {
-    const read = req.method === 'GET';
-    const key = read ? null : req.get(httpHeader.idempotencyKey);
+  async run(
+    req: AuthRequest,
+    operation: string,
+    input: Record<string, unknown>,
+    attemptKey?: string,
+  ) {
+    const read = req.method === 'GET' || operation === 'excel.templateContext';
+    const key = read ? null : (attemptKey ?? req.get(httpHeader.idempotencyKey));
     if (!read && (!key || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
       throw new AuthError('INVALID_IDEMPOTENCY_KEY', '请提供有效的幂等键', 400);
     const payload = {

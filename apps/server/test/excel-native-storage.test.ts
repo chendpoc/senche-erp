@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import cloudbase from '@cloudbase/node-sdk';
 import { ExcelService } from '../src/excel.service.js';
-import type { NativeStorage } from '../src/native-storage.js';
+import { createNativeStorage, type NativeStorage } from '../src/native-storage.js';
 import type { Runtime } from '../src/runtime.js';
-import type { StageTwoService } from '../src/stage-two.service.js';
+import type { AuthRequest } from '../src/auth.guard.js';
+import { StageTwoService } from '../src/stage-two.service.js';
+
+test('native storage initializes the SDK as a method before uploading', async (t) => {
+  const init = t.mock.method(cloudbase, 'init', function (this: typeof cloudbase) {
+    assert.equal(this, cloudbase);
+    return {
+      async uploadFile({ cloudPath, fileContent }: { cloudPath: string; fileContent: Buffer }) {
+        assert.equal(fileContent.toString(), 'workbook');
+        return { fileID: 'cloud://isolated/' + cloudPath };
+      },
+    } as ReturnType<typeof cloudbase.init>;
+  });
+  const storage = createNativeStorage({ shared: { apiKey: 'fixture-key' } });
+  assert.equal(
+    await storage.upload('incoming.xlsx', Buffer.from('workbook')),
+    'cloud://isolated/incoming.xlsx',
+  );
+  assert.equal(init.mock.callCount(), 1);
+});
 
 test('Excel receipts use native cloud file ids and short-lived download urls', async () => {
   const uploads: { path: string; bytes: Buffer }[] = [];
@@ -38,4 +58,30 @@ test('Excel receipts use native cloud file ids and short-lived download urls', a
   fail = true;
   await assert.rejects(store('receipts', Buffer.from('receipt'), 'job'), /upload failed/);
   assert.equal(uploads.length, 1);
+});
+
+test('Excel preview context is sent as a read even from the Web POST route', async () => {
+  const captured: Record<string, unknown>[] = [];
+  const service = new StageTwoService({
+    workspace: 'local',
+    phoneSecret: 'fixture-secret',
+    shared: {
+      apiKey: 'fixture-key',
+      request: async (_url: RequestInfo | URL, options?: RequestInit) => {
+        captured.push(JSON.parse(String(options?.body)));
+        return Response.json({});
+      },
+    },
+  } as Runtime);
+  const req = {
+    method: 'POST',
+    auth: { accessToken: 'fixture-token', client: 'web' },
+    get: () => 'excel-intent',
+  } as unknown as AuthRequest;
+  await service.run(req, 'excel.templateContext', { sampleIds: ['sample-1'] });
+  await service.run(req, 'excel.previewImport', { jobId: 'fixture-job' });
+  assert.equal(captured[0].request_key, null);
+  assert.equal(captured[0].fingerprint, null);
+  assert.equal(captured[1].request_key, 'excel-intent');
+  assert.match(String(captured[1].fingerprint), /^[a-f0-9]{64}$/);
 });

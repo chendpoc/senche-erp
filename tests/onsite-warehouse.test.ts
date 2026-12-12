@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const test = require('node:test');
 const { emptyWarehouse } = require('../cloudfunctions/sencheWarehouse/handler');
-const { createWarehouseApi, onsiteOperationId, onsitePhase, validateState } = require('../packages/database/src/warehouse.cjs');
+const { createWarehouseApi, onsiteOperationId, onsitePhase, validateState } = require('../packages/database/src/warehouse/index.ts');
 
 const releaseId = 'a'.repeat(64);
 const fields = { name: '测试杯', category: ['家居生活', '杯壶器皿'], spec: '350mL', supplier: '测试供应商',

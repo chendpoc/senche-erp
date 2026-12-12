@@ -12,6 +12,7 @@ test('mini program target is generated from the public target contract', () => {
   assert.equal(json('project.config.json').appid, productionTarget.appId);
   assert.equal(json('apps/miniprogram/config.json').appID, productionTarget.appId);
   assert.equal(json('cloudbaserc.json').envId, productionTarget.envId);
+  assert.equal(productionTarget.adminUrl, productionTarget.apiOrigin + '/mini');
 });
 
 test('development proxy requires an explicit target and build uses the contract', () => {

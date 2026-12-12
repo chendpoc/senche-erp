@@ -191,6 +191,7 @@ test('photo upload sends the original file directly without preprocessing or bas
   const calls: { action: string; args: unknown[] }[] = [];
   const uploads: { cloudPath: string; filePath: string }[] = [];
   let directEnabled = true;
+  let loseFinalizeResponse = false;
   const server = loadServer('cloud', {
     cloud: {
       callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
@@ -200,7 +201,13 @@ test('photo upload sends the original file directly without preprocessing or bas
             ? { result: { ok: true, data: { cloudPath: 'incoming/signed.upload' } } }
             : { result: { ok: false, code: 'SETUP', status: 503, message: '直传未启用' } };
         }
-        if (data.action === 'finalizeSamplePhoto') return { result: { ok: true, data: { fileId: 'cloud://sealed/photo.jpg' } } };
+        if (data.action === 'finalizeSamplePhoto') {
+          if (loseFinalizeResponse) {
+            loseFinalizeResponse = false;
+            throw new Error('response lost');
+          }
+          return { result: { ok: true, data: { fileId: 'cloud://sealed/photo.jpg' } } };
+        }
         throw new Error('unexpected action: ' + data.action);
       },
       uploadFile: async (options: { cloudPath: string; filePath: string }) => {
@@ -219,6 +226,20 @@ test('photo upload sends the original file directly without preprocessing or bas
   assert.deepEqual(uploads, [{ cloudPath: 'incoming/signed.upload', filePath: '/tmp/original.jpg' }]);
   assert.deepEqual(calls.map(call => call.action), ['reserveSamplePhoto', 'finalizeSamplePhoto']);
 
+  calls.length = 0;
+  uploads.length = 0;
+  loseFinalizeResponse = true;
+  const retry = { filePath: '/tmp/original.jpg', requestId: 'request-retry', sampleId: '', scope };
+  await assert.rejects(server.uploadPhoto(retry), { code: 'UNAVAILABLE' });
+  assert.equal(await server.uploadPhoto(retry), fileId);
+  assert.deepEqual(calls.map(call => [call.action, call.args[0]]), [
+    ['reserveSamplePhoto', retry.requestId],
+    ['finalizeSamplePhoto', retry.requestId],
+    ['reserveSamplePhoto', retry.requestId],
+    ['finalizeSamplePhoto', retry.requestId],
+  ]);
+  assert.equal(uploads.length, 2);
+
   directEnabled = false;
   calls.length = 0;
   uploads.length = 0;
@@ -229,3 +250,48 @@ test('photo upload sends the original file directly without preprocessing or bas
   assert.deepEqual(uploads, []);
   assert.equal(calls.some(call => call.action === 'uploadImage'), false);
 });
+
+for (const action of ['auth.inviteRedeem', 'auth.mpSession']) {
+  test(`a delayed photo result is discarded when ${action} changes the member`, async t => {
+    let resolveFinalize!: (reply: unknown) => void;
+    let signalFinalize!: () => void;
+    let memberId = 'admin';
+    const finalizing = new Promise<void>(resolve => { signalFinalize = resolve; });
+    const server = loadServer('cloud', {
+      cloud: {
+        callFunction: async ({ data }: { data: { action: string } }) => {
+          switch (data.action) {
+            case 'auth.mpSession':
+            case 'auth.inviteRedeem':
+              return { result: { ok: true, data: { ...sessionData(), user: { id: memberId, name: '成员' } } } };
+            case 'reserveSamplePhoto':
+              return { result: { ok: true, data: { cloudPath: 'incoming/signed.upload' } } };
+            case 'finalizeSamplePhoto':
+              signalFinalize();
+              return new Promise(resolve => { resolveFinalize = resolve; });
+            default:
+              throw new Error('unexpected action: ' + data.action);
+          }
+        },
+        uploadFile: async () => ({ fileID: 'cloud://staged/photo.jpg' }),
+      },
+    });
+    t.after(() => {
+      Reflect.deleteProperty(globalThis, 'wx');
+      for (const path of [configPath, serverPath]) delete require.cache[path];
+    });
+    await server.startSession();
+    const upload = server.uploadPhoto({
+      filePath: '/tmp/original.jpg',
+      requestId: 'request-1',
+      scope: { id: 'workspace', accountId: 'account', memberId: 'admin' },
+    });
+    await finalizing;
+    memberId = 'new-member';
+    if (action === 'auth.mpSession') await server.startSession();
+    else await server.redeemInvite('invite');
+    resolveFinalize({ result: { ok: true, data: { fileId: 'cloud://sealed/photo.jpg' } } });
+    await assert.rejects(upload, { code: 'SESSION_REVOKED', status: 401 });
+    assert.equal(server.currentUser().id, 'new-member');
+  });
+}

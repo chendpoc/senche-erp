@@ -191,7 +191,7 @@ test(
           httpMethod: 'POST',
           path: '/mini',
           headers: {
-            origin: 'https://senche.space',
+            origin: new URL(adminUrl).origin,
             'content-type': 'application/json',
             cookie,
           },

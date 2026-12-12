@@ -116,10 +116,10 @@ BEGIN
       THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
     IF EXISTS(SELECT FROM jsonb_array_elements_text(coalesce(input#>'{material,productImages}','[]') ||
         coalesce(input#>'{material,qualifications}','[]')) f(key) WHERE NOT EXISTS(
-          SELECT FROM biz_material_upload up WHERE up.actor_id=uid AND up.object_key=f.key AND up.status='ready'))
+          SELECT FROM biz_material_upload up WHERE up.actor_id=uid AND up.object_key=f.key))
       THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
     IF EXISTS(SELECT FROM jsonb_array_elements_text(input#>'{material,productImages}') f(key)
-      JOIN biz_material_upload up ON up.object_key=f.key AND up.status='ready' WHERE up.mime NOT LIKE 'image/%')
+      JOIN biz_material_upload up ON up.object_key=f.key WHERE up.mime NOT LIKE 'image/%')
       THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
     PERFORM FROM biz_category WHERE id=input->>'categoryId' AND deleted_at IS NULL FOR SHARE;
     IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;

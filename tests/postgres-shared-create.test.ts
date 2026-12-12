@@ -6,7 +6,7 @@ import { sharedMigration } from './helpers/shared-migration.ts';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { migrate } from '../packages/database/src/migrate.ts';
-import { provisionGatewayAdmin, createGateway } from '../packages/database/src/gateway.ts';
+import { provisionGatewayAdmin } from '../packages/database/src/gateway.ts';
 import { testWorkspaceId as workspace } from '../scripts/fixtures/workspace.ts';
 import { nativeIdentityDigest } from '../packages/database/src/native-auth.ts';
 import { sharedCreate } from '../packages/database/src/shared-create.ts';
@@ -55,7 +55,6 @@ test(
         workspace,
         openId,
       };
-      const gateway = createGateway(pool, workspace);
       const auth = await inviteNativeUser(pool, {
         id: 'native-member',
         name: '原生成员',

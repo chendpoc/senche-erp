@@ -104,11 +104,11 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
   END IF;
   IF EXISTS(SELECT FROM jsonb_array_elements_text(coalesce(input->'productImages','[]')||coalesce(input->'qualifications','[]')) f(key)
-    WHERE NOT EXISTS(SELECT FROM biz_material_upload up WHERE up.actor_id=uid AND up.object_key=f.key AND up.status='ready')
+    WHERE NOT EXISTS(SELECT FROM biz_material_upload up WHERE up.actor_id=uid AND up.object_key=f.key)
       AND f.key NOT IN (SELECT jsonb_array_elements_text(coalesce(s.extra_data->'product_images','[]')||coalesce(s.extra_data->'factory_credentials','[]'))))
     THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF EXISTS(SELECT FROM jsonb_array_elements_text(input->'productImages') f(key)
-    JOIN biz_material_upload up ON up.object_key=f.key AND up.status='ready' WHERE up.mime NOT LIKE 'image/%') THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+    JOIN biz_material_upload up ON up.object_key=f.key WHERE up.mime NOT LIKE 'image/%') THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
   next_tags:=coalesce(input->'tags',s.tags);
   IF s.verified_at IS NOT NULL AND NOT (next_tags ? '已核实') THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
   IF input ? 'verified' AND NOT (next_tags ? '已核实') THEN next_tags:=next_tags||'"已核实"'::jsonb; END IF;

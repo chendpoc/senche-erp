@@ -7,7 +7,7 @@ import { readCore, summarizeCore, writeCore } from './snapshot-codec.ts';
 import { readWarehouseFragments, writeWarehouseFragments } from './gateway-fragments.ts';
 
 const require = createRequire(import.meta.url);
-const { validateState } = require('./warehouse.cjs') as { validateState(state: unknown): unknown };
+const { validateState } = require('./warehouse/index.ts') as { validateState(state: unknown): unknown };
 const fields = z.record(z.string(), z.unknown());
 const main = z.object({ revision: z.number().int().nonnegative(), payload: z.union([z.string(), fields]) });
 const bundle = z

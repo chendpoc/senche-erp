@@ -1,3 +1,4 @@
+import { productionTarget } from '../packages/constants/src/target.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -61,7 +62,7 @@ function fixture() {
     },
   });
   const handle = createHandler({
-    env: { SENCHE_ADMIN_URL: 'https://senche.space/mini' }, allowLegacyEnrollment: true,
+    env: { SENCHE_ADMIN_URL: productionTarget.adminUrl }, allowLegacyEnrollment: true,
     read: async () => structuredClone(doc), commit,
     onsite: { loadRelease: release.loadRelease, formForShelves: onsiteFormForShelves, parseActionValues: parseOnsiteActionValues },
     publishOnsite: ({ action, input, credential }: { action: string; input: unknown; credential: string }) =>

@@ -1,3 +1,4 @@
+import { productionTarget } from '../packages/constants/src/target.ts';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { sharedWebSnapshot } from '../packages/database/src/shared-web-snapshot.ts';
@@ -173,7 +174,7 @@ test(
       const webCall = (accessToken: string, action: string, args: unknown[] = []) =>
         handleBusinessRequest(gateway, {action,args}, {client:'web', accessToken},
           () => createHandler({read:gateway.readWarehouse,commit:gateway.commitWarehouse,
-            env:{SENCHE_ADMIN_URL:'https://senche.space/mini'}})({action,args},{APPID:APP_ID,ENV:'fixture'},{credential:accessToken}));
+            env:{SENCHE_ADMIN_URL:productionTarget.adminUrl}})({action,args},{APPID:APP_ID,ENV:'fixture'},{credential:accessToken}));
       const login = await webCall(webCode.data.token,'webLogin');
       assert.equal(login.ok,true,JSON.stringify(login));
       const webToken = login.data.access_token;

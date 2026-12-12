@@ -3,6 +3,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';
 import { migrationStatement } from '@senche/scripts/migrate-shared.ts';
+import { AuthError } from '@senche/database/auth';
+import { StageTwoService } from '../src/stage-two.service.js';
 import { createApp } from '../src/main.js';
 import { createPool, transaction } from '@senche/database/database';
 import { invitationAdmin, nativeAuth } from '@senche/database/native-auth';
@@ -121,10 +123,32 @@ for (const gateway of [false, true])
         };
       }
       const app = await createApp();
+      const files = new Set<string>();
+      let uploads = 0;
+      let removals = 0;
+      const service = app.get(StageTwoService);
+      const run = service.run.bind(service);
+      let completeFault: 'once' | 'unknown' | 'rejected' | undefined;
+      service.run = async (...args) => {
+        if (args[1] !== 'uploads.complete' || !completeFault) return run(...args);
+        if (completeFault === 'rejected')
+          throw new AuthError('INVALID_ARGUMENT', 'test rejected completion', 400);
+        await run(...args);
+        if (completeFault === 'once') completeFault = undefined;
+        throw new AuthError('UNAVAILABLE', 'test lost response after commit', 503);
+      };
       const storage: NativeStorage = {
-        upload: async (path) => 'cloud://fixtures/' + path,
+        upload: async (path) => {
+          const fileId = 'cloud://fixtures/' + path;
+          uploads += 1;
+          files.add(fileId);
+          return fileId;
+        },
         temporaryUrl: async (fileId) => 'https://fixtures.invalid/' + encodeURIComponent(fileId),
-        remove: async () => undefined,
+        remove: async (fileId) => {
+          removals += 1;
+          files.delete(fileId);
+        },
       };
       app.get('SENCHE_RUNTIME').nativeStorage = storage;
       try {
@@ -255,23 +279,72 @@ for (const gateway of [false, true])
         const bearer = { authorization: 'Bearer ' + buyerLogin.body.data.access_token };
         const buyerPrincipal = await fetch(base + '/api/auth/me', { headers: bearer });
         assert.equal(buyerPrincipal.status, 200, JSON.stringify(await buyerPrincipal.json()));
-        const uploadHeaders = { ...bearer, 'x-idempotency-key': randomUUID() };
-        const blob = {
-          mime: 'image/jpeg',
-          bytes: 3,
-          contentBase64: Buffer.from([0xff, 0xd8, 0xff]).toString('base64'),
+        const image = Uint8Array.of(0xff, 0xd8, 0xff, 1);
+        const uploadFile = async (
+          body = image,
+          key = randomUUID(),
+          mime = 'image/jpeg',
+          auth = bearer,
+        ) => {
+          const res = await fetch(base + '/api/attachments', {
+            method: 'POST',
+            headers: { origin, 'content-type': mime, 'x-idempotency-key': key, ...auth },
+            body,
+          });
+          return { res, body: await res.json() };
         };
-        const upload = await post('attachments', blob, uploadHeaders);
+        const uploadKey = randomUUID();
+        completeFault = 'once';
+        const upload = await uploadFile(image, uploadKey);
         assert.ok(upload.body.ok, upload.body.code);
-        assert.match(upload.body.data.object_key, /^cloud:\/\/fixtures\/material\//);
+        const fileId = upload.body.data.object_key;
+        assert.match(fileId, /^cloud:\/\/fixtures\/material\//);
+        assert.ok(files.has(fileId));
+        assert.equal((await uploadFile(image, uploadKey)).body.data.object_key, fileId);
+        assert.equal(uploads, 1);
         assert.equal(
-          (await post('attachments', blob, uploadHeaders)).body.data.object_key,
-          upload.body.data.object_key,
-        );
-        assert.equal(
-          (await post('attachments', { ...blob, bytes: 32 }, uploadHeaders)).res.status,
+          (await uploadFile(Uint8Array.of(0xff, 0xd8, 0xff, 2), uploadKey)).res.status,
           409,
         );
+        assert.equal((await uploadFile(Uint8Array.of(1, 2, 3), uploadKey)).res.status, 400);
+        assert.equal((await uploadFile(image, randomUUID(), 'text/plain')).res.status, 400);
+        assert.equal(
+          (await uploadFile(image, randomUUID(), 'image/jpeg', { authorization: '' })).res.status,
+          401,
+        );
+
+        const lostKey = randomUUID();
+        completeFault = 'unknown';
+        assert.equal((await uploadFile(image, lostKey)).res.status, 503);
+        assert.equal(removals, 0);
+        completeFault = undefined;
+        const recovered = await uploadFile(image, lostKey);
+        assert.ok(files.has(recovered.body.data.object_key));
+        assert.equal(uploads, 2);
+
+        const failedKey = randomUUID();
+        completeFault = 'rejected';
+        assert.equal((await uploadFile(image, failedKey)).res.status, 400);
+        assert.equal(removals, 1);
+        completeFault = undefined;
+        assert.ok((await uploadFile(image, failedKey)).body.ok);
+
+        const competingKey = randomUUID();
+        const beforeCompeting = uploads;
+        const competing = await Promise.all([
+          uploadFile(image, competingKey),
+          uploadFile(image, competingKey),
+        ]);
+        assert.ok(competing.some((attempt) => attempt.body.ok));
+        const winningFile = competing.find((attempt) => attempt.body.ok)!.body.data.object_key;
+        assert.equal((await uploadFile(image, competingKey)).body.data.object_key, winningFile);
+        assert.equal(uploads, beforeCompeting + 1);
+
+        const limit = 10 * 1024 * 1024;
+        const allowed = new Uint8Array(limit);
+        allowed.set(image);
+        assert.ok((await uploadFile(allowed)).body.ok);
+        assert.equal((await uploadFile(new Uint8Array(limit + 1))).res.status, 413);
         for (const [resource, fields] of [
           ['suppliers', { id: 'http-factory', name: 'Factory' }],
           ['categories', { id: 'http-cat', name: 'HTTP', codePrefix: 'HTTP' }],

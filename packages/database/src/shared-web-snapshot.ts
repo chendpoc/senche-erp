@@ -6,7 +6,7 @@ import { materializeWebSnapshot } from './shared-warehouse-read.ts';
 import { sharedRpc, failure } from './shared-rpc.ts';
 
 const require = createRequire(import.meta.url);
-const { bindReadPrincipal, snapshot, validateState, mayViewSensitive, stripSensitiveResult } = require('./warehouse.cjs');
+const { bindReadPrincipal, snapshot, validateState, mayViewSensitive, stripSensitiveResult } = require('./warehouse/index.ts');
 const { filterOptions } = require('./export/index.ts');
 const options = z.tuple([z.object({ exportOptions: z.boolean().optional() }).strict()]).or(z.tuple([]));
 

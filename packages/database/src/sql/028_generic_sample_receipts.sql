@@ -54,7 +54,7 @@ BEGIN
       SELECT FROM jsonb_array_elements(input->'evidenceFiles') f WHERE jsonb_typeof(f)<>'string' OR
       length(f#>>'{}') NOT BETWEEN 1 AND 450)) THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
     IF EXISTS(SELECT FROM jsonb_array_elements_text(input->'evidenceFiles') f(k) WHERE NOT EXISTS (
-      SELECT FROM biz_material_upload u WHERE u.actor_id=uid AND u.object_key=f.k AND u.status='ready')) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+      SELECT FROM biz_material_upload u WHERE u.actor_id=uid AND u.object_key=f.k)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
     IF coalesce(input->>'quantity','') !~ '^[1-9][0-9]{0,4}$' OR (input->>'quantity')::int>10000
       OR coalesce(input->>'state','pending') NOT IN ('pending','quarantined','late') OR num_nonnulls(sid,scan)>1
       OR num_nonnulls(sid,scan,tracking)=0 THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;

@@ -276,7 +276,7 @@
     >
       <view class="page-title">{{user.role === 'admin' ? '样品间工作台' : '我的工作台'}}</view>
       <navigator
-        wx:if="{{access.export}}"
+        wx:if="{{access.export || access.importExcel}}"
         class="panel menu-row link"
         url="/pages/sample-export/index"
       >Excel 模板与台账</navigator>

@@ -5,6 +5,7 @@ import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 
 export interface RequestOptions extends AxiosRequestConfig {
   skipAuthRefresh?: boolean;
+  sessionGeneration?: number;
 }
 
 export class ApiError extends Error {
@@ -21,7 +22,17 @@ export class ApiError extends Error {
 let unauthorized: (() => void) | undefined;
 let refreshTask: Promise<unknown> | undefined;
 const pendingWrites = new Map<string, Promise<unknown>>();
-const operationIds = new Map<string, string>();
+const operationIds = new Map<string, { id: string; expiresAt: number }>();
+let sessionGeneration = 0;
+const maxRetryKeys = 100;
+const retryKeyTtl = 30 * 60_000;
+
+export function clearRequestSession() {
+  sessionGeneration += 1;
+  pendingWrites.clear();
+  operationIds.clear();
+  refreshTask = undefined;
+}
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -51,6 +62,8 @@ const service = axios.create({
 });
 
 service.interceptors.request.use((config) => {
+  const generation = (config as RequestOptions).sessionGeneration;
+  if (generation !== undefined && generation !== sessionGeneration) throw new CanceledError();
   config.headers.set('Origin', window.location.origin);
   if (config.method?.toLowerCase() !== 'get' && !config.headers.has(httpHeader.idempotencyKey)) {
     config.headers.set(httpHeader.idempotencyKey, crypto.randomUUID());
@@ -62,17 +75,26 @@ service.interceptors.response.use(undefined, async (error: unknown) => {
   if (error instanceof CanceledError) return Promise.reject(error);
   if (axios.isAxiosError(error)) {
     const config = error.config as RequestOptions | undefined;
+    if (config?.sessionGeneration !== undefined && config.sessionGeneration !== sessionGeneration)
+      return Promise.reject(new CanceledError());
     if (error.response?.status === 401 && config && !config.skipAuthRefresh) {
       try {
-        refreshTask ??= service
-          .post('/auth/refresh', {}, { skipAuthRefresh: true } as RequestOptions)
-          .finally(() => {
-            refreshTask = undefined;
-          });
+        if (!refreshTask) {
+          const generation = sessionGeneration;
+          refreshTask = service
+            .post('/auth/refresh', {}, {
+              skipAuthRefresh: true,
+              sessionGeneration: generation,
+            } as RequestOptions)
+            .finally(() => {
+              if (generation === sessionGeneration) refreshTask = undefined;
+            });
+        }
         await refreshTask;
+        if (config.sessionGeneration !== sessionGeneration) throw new CanceledError();
         return service.request({ ...config, skipAuthRefresh: true } as RequestOptions);
       } catch {
-        notifyUnauthorized();
+        if (config.sessionGeneration === sessionGeneration) notifyUnauthorized();
       }
     } else if (error.response?.status === 401) {
       notifyUnauthorized();
@@ -90,26 +112,62 @@ service.interceptors.response.use(undefined, async (error: unknown) => {
 });
 
 export async function request<T = unknown>(url: string, config: RequestOptions = {}): Promise<T> {
-  if ((config.method ?? 'get').toLowerCase() === 'get') return runRequest<T>(url, config);
-  const fingerprint = JSON.stringify(
-    canonical([url, config.method ?? 'post', config.data ?? {}, config.params ?? {}]),
+  const generation = config.sessionGeneration ?? sessionGeneration;
+  config = { ...config, sessionGeneration: generation };
+  const method = (config.method ?? 'get').toLowerCase();
+  if (method === 'get' || /^\/?auth(?:\/|$)/.test(url)) return runRequest<T>(url, config);
+
+  const digest = async (bytes: BufferSource) =>
+    Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+  const body =
+    config.data instanceof Blob
+      ? [config.data.type, await digest(await config.data.arrayBuffer())]
+      : (config.data ?? {});
+  const fingerprint = await digest(
+    new TextEncoder().encode(JSON.stringify(canonical([url, method, body, config.params ?? {}]))),
   );
-  const headers =
-    config.headers instanceof AxiosHeaders
-      ? config.headers
-      : new AxiosHeaders(config.headers as ConstructorParameters<typeof AxiosHeaders>[0]);
-  config.headers = headers;
+  if (generation !== sessionGeneration) throw new CanceledError();
+
+  const headers = new AxiosHeaders(config.headers as ConstructorParameters<typeof AxiosHeaders>[0]);
   const headerValue = headers.get(httpHeader.idempotencyKey);
-  const explicit = headerValue === undefined ? undefined : String(headerValue);
-  const operationId = explicit || operationIds.get(fingerprint) || crypto.randomUUID();
-  if (!explicit && !operationIds.has(fingerprint)) operationIds.set(fingerprint, operationId);
+  const explicit = typeof headerValue === 'string' && headerValue !== '';
+  if (config.signal?.aborted) {
+    if (!explicit) operationIds.delete(fingerprint);
+    throw new CanceledError();
+  }
+  const prior = operationIds.get(fingerprint);
+  const operationId = explicit
+    ? headerValue
+    : prior && prior.expiresAt > Date.now()
+      ? prior.id
+      : crypto.randomUUID();
   headers.set(httpHeader.idempotencyKey, operationId);
-  const lockKey = operationId + ':' + fingerprint;
-  if (pendingWrites.has(lockKey)) return pendingWrites.get(lockKey) as Promise<T>;
-  const task = runRequest<T>(url, config)
-    .then((result) => {
-      operationIds.delete(fingerprint);
-      return result;
+  const lockKey = generation + ':' + (explicit ? headerValue : '') + ':' + fingerprint;
+  const pending = pendingWrites.get(lockKey);
+  if (pending) return pending as Promise<T>;
+  if (!explicit) operationIds.delete(fingerprint);
+
+  const task = runRequest<T>(url, { ...config, headers })
+    .catch((error) => {
+      if (
+        !explicit &&
+        generation === sessionGeneration &&
+        !config.signal?.aborted &&
+        error instanceof ApiError &&
+        (error.status === 0 || error.status >= 500)
+      ) {
+        const now = Date.now();
+        for (const [key, value] of operationIds)
+          if (value.expiresAt <= now) operationIds.delete(key);
+        if (operationIds.size >= maxRetryKeys) {
+          const oldest = operationIds.keys().next();
+          if (!oldest.done) operationIds.delete(oldest.value);
+        }
+        operationIds.set(fingerprint, { id: operationId, expiresAt: now + retryKeyTtl });
+      }
+      throw error;
     })
     .finally(() => {
       pendingWrites.delete(lockKey);
@@ -125,6 +183,7 @@ async function runRequest<T>(url: string, config: RequestOptions): Promise<T> {
     message?: string;
     data: T;
   }>;
+  if (config.sessionGeneration !== sessionGeneration) throw new CanceledError();
   const result = response.data;
   if (!result?.ok) {
     if (response.status === 401) notifyUnauthorized();

@@ -122,3 +122,61 @@ test('shared native RPC and direct transactions expose the same tokenless sessio
     assert.notEqual(randomUUID(), created.id);
   });
 });
+
+for (const shared of [false, true]) {
+  test(`invitation binding invariants under competing requests (${shared ? 'shared RPC' : 'direct PG'})`,
+    { skip: !process.env.PG_TEST_URL }, async () => {
+      await withIsolatedPg(async (pool) => {
+        await migrate(pool);
+        if (shared) {
+          await pool.query(await sharedMigration('116_native_invitations.sql'));
+          await pool.query(await sharedMigration('118_invitation_binding.sql'));
+        }
+        await transaction(pool, seed);
+        const issue = (user_id: string) =>
+          transaction(pool, tx => invitationAdmin(tx, admin, 'create', { user_id }, testWorkspaceId));
+        const redeem = async (code: string, openId: string) => {
+          const context = { client: 'miniprogram' as const, appId, openId };
+          if (!shared) return transaction(pool, tx => nativeAuth(tx, 'auth.inviteRedeem', [code], context, testWorkspaceId));
+          return sharedNativeAuth('auth.inviteRedeem', [code], context, testWorkspaceId, 'isolated-service-key', async (_url, options) => {
+            const { workspace, operation, app_id, identity_hash, union_hash, code_digest } = JSON.parse(String(options?.body));
+            const reply = await pool.query('SELECT public.senche_native_auth_v1($1,$2,$3,$4,$5,$6) AS payload',
+              [workspace, operation, app_id, identity_hash, union_hash, code_digest]);
+            return Response.json(reply.rows[0].payload);
+          });
+        };
+        const [member, other] = await Promise.all([issue('member'), issue('other')]);
+        const sameIdentity = await Promise.all([redeem(member.code, openId), redeem(other.code, openId)]);
+        assert.equal(sameIdentity.filter(attempt => attempt.ok).length, 1);
+        assert.equal(sameIdentity.find(attempt => !attempt.ok)?.code, 'IDENTITY_CONFLICT');
+
+        const unboundUser = sameIdentity[0].ok ? 'other' : 'member';
+        const [first, second] = await Promise.all([issue(unboundUser), issue(unboundUser)]);
+        const sameUser = await Promise.all([redeem(first.code, openId + '-a'), redeem(second.code, openId + '-b')]);
+        assert.equal(sameUser.filter(attempt => attempt.ok).length, 1);
+        assert.equal(sameUser.find(attempt => !attempt.ok)?.code, 'IDENTITY_CONFLICT');
+
+        const pending = await issue(unboundUser);
+        const version = (await pool.query('SELECT version FROM senche.sys_user WHERE id=$1', [unboundUser])).rows[0].version;
+        const [, duringUnbind] = await Promise.all([
+          transaction(pool, tx => invitationAdmin(tx, admin, 'unbind', { user_id: unboundUser, version }, testWorkspaceId)),
+          redeem(pending.code, openId + '-new'),
+        ]);
+        assert.equal(duringUnbind.ok, false);
+        assert.ok(['IDENTITY_CONFLICT', 'INVITE_REVOKED'].includes(duringUnbind.code!));
+        assert.equal((await redeem(pending.code, openId + '-new')).code, 'INVITE_REVOKED');
+        const remaining = await pool.query('SELECT id FROM senche.sys_user_identity WHERE user_id=$1 AND deleted_at IS NULL', [unboundUser]);
+        assert.equal(remaining.rowCount, 0);
+
+        const beforeDisable = await issue(unboundUser);
+        await pool.query("UPDATE senche.sys_user SET status='disabled' WHERE id=$1", [unboundUser]);
+        await pool.query("UPDATE senche.sys_user SET status='active' WHERE id=$1", [unboundUser]);
+        assert.equal((await redeem(beforeDisable.code, openId + '-new')).code, 'INVITE_REVOKED');
+
+        const once = await issue(unboundUser);
+        const sameCode = await Promise.all([redeem(once.code, openId + '-new'), redeem(once.code, openId + '-new')]);
+        assert.equal(sameCode.filter(attempt => attempt.ok).length, 1);
+        assert.equal(sameCode.find(attempt => !attempt.ok)?.code, 'INVITE_USED');
+      });
+    });
+}

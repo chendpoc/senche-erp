@@ -241,7 +241,7 @@ BEGIN
     IF input?'qualifications' AND (jsonb_typeof(input->'qualifications') IS DISTINCT FROM 'array'
       OR jsonb_array_length(input->'qualifications')>20 OR EXISTS(SELECT FROM jsonb_array_elements(input->'qualifications') q
         WHERE jsonb_typeof(q) IS DISTINCT FROM 'string' OR NOT EXISTS(SELECT FROM biz_material_upload up
-          WHERE up.actor_id=uid AND up.object_key=(q#>>'{}') AND up.status='ready')))
+          WHERE up.actor_id=uid AND up.object_key=(q#>>'{}'))))
       THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
   END IF;
 

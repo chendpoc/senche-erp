@@ -5,7 +5,7 @@
 
 const { createHash } = require('node:crypto');
 const { createHandler, APP_ID } = require('../../cloudfunctions/sencheWarehouse/handler');
-const { validateState } = require('../../packages/database/src/warehouse.cjs');
+const { validateState } = require('../../packages/database/src/warehouse/index.ts');
 const { installClock } = require('./clock.cjs');
 const { IDENTITIES, RUN_ID, USERS, SHELVES, UNCLAIMED } = require('./manifest.cjs');
 

@@ -122,7 +122,7 @@ test('edit audit keeps immutable before/after and historical role; confidential 
   let state = h.store.get(KEY);
   state.userId = 'admin';
   state.users.find((row) => row.id === 'admin').sensitiveView = true;
-  const { createWarehouseApi } = require('../packages/database/src/warehouse.cjs');
+  const { createWarehouseApi } = require('../packages/database/src/warehouse/index.ts');
   const api = createWarehouseApi(() => state, (candidate) => { state = candidate; });
   await api.saveSample({name: '更新后的商品', cost: '100.25', contact:'专人联系方式'}, created.id);
   const edit = (await api.getSample(created.id)).logs[0];

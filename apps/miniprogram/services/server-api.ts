@@ -9,6 +9,17 @@ let gateRedirecting = false;
 const pending = new Map();
 const operationIds = new Map();
 const photoPending = new Map();
+let sessionGeneration = 0;
+const maxRetryKeys = 100;
+const retryKeyTtl = 30 * 60_000;
+
+function resetPending() {
+  sessionGeneration += 1;
+  signingIn = undefined;
+  pending.clear();
+  operationIds.clear();
+  photoPending.clear();
+}
 
 function failure(message, code, status) {
   const error = new Error(message || '操作未完成，请重试');
@@ -17,6 +28,7 @@ function failure(message, code, status) {
   return error;
 }
 function openGate(reason) {
+  resetPending();
   session = undefined;
   gateReason = reason || errorCode.sessionRevoked;
   const pages = getCurrentPages();
@@ -123,63 +135,94 @@ async function callAction(action, args = [], options = {}) {
 }
 function startSession() {
   if (signingIn) return signingIn;
+  const generation = sessionGeneration;
   signingIn = callAction(warehouseAction.authMpSession, []).then(data => {
+    if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
     if (!data?.user || !Array.isArray(data.permissions)) throw failure('登录凭据无效', errorCode.unauthorized, 401);
+    if (session && session.user.id !== data.user.id) resetPending();
     session = data;
     gateReason = '';
     gateRedirecting = false;
     return data.user;
   }).catch(error => {
-    openGate(error.code || errorCode.unavailable);
+    if (generation === sessionGeneration) openGate(error.code || errorCode.unavailable);
     throw error;
-  }).finally(() => { signingIn = undefined; });
+  }).finally(() => { if (generation === sessionGeneration) signingIn = undefined; });
   return signingIn;
 }
 async function redeemInvite(code) {
   if (typeof code !== 'string' || !code.trim()) throw failure('请输入邀请码', errorCode.invalidArgument, 400);
+  const generation = sessionGeneration;
   const data = await callAction('auth.inviteRedeem', [code.trim()]);
+  if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
   if (!data?.user || !Array.isArray(data.permissions)) throw failure('准入结果无效', errorCode.unavailable);
+  if (session?.user.id !== data.user.id) resetPending();
   session = data;
   gateReason = '';
   return data.user;
 }
 async function executeCall(path, options) {
+  const generation = sessionGeneration;
   if (!session && options.auth !== false) await startSession();
+  if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
   const request = actionRequest(path, options);
   try {
-    return await callAction(request.action, request.args, options);
+    const result = await callAction(request.action, request.args, options);
+    if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
+    return result;
   } catch (error) {
-    if (error.status === 401 && options.auth !== false) openGate(error.code || errorCode.sessionRevoked);
+    if (generation === sessionGeneration && error.status === 401 && options.auth !== false) openGate(error.code || errorCode.sessionRevoked);
     throw error;
   }
 }
 function call(path, options = {}) {
   const method = options.method || 'GET';
-  if (method === 'GET') return executeCall(path, options);
+  if (method === 'GET' || path.startsWith('auth/')) return executeCall(path, options);
+  // The workbook can contain private cell values. Its caller owns the preview operation key.
+  if (method === 'POST' && path.split('?')[0] === 'excel/preview') {
+    if (typeof options.key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(options.key))
+      return Promise.reject(failure('请提供有效的导入请求编号', 'INVALID_IDEMPOTENCY_KEY', 400));
+    return executeCall(path, { ...options, _operationId: options.key });
+  }
+  const generation = sessionGeneration;
   const fingerprint = JSON.stringify(canonical([path, method, options.body ?? {}]));
-  const operationId = options.key || operationIds.get(fingerprint) || idempotency();
-  if (!options.key && !operationIds.has(fingerprint)) operationIds.set(fingerprint, operationId);
-  const lockKey = operationId + ':' + fingerprint;
+  // User creation can carry a password. Keep that body out of retry state.
+  const cacheable = !(path === 'rbac/users' && method === 'POST');
+  const prior = cacheable && operationIds.get(fingerprint);
+  const operationId = options.key || (prior && prior.expiresAt > Date.now() && prior.id) || idempotency();
+  const lockKey = generation + ':' + (options.key || '') + ':' + fingerprint;
+  if (!cacheable) return executeCall(path, { ...options, _operationId: operationId });
   if (pending.has(lockKey)) return pending.get(lockKey);
+  if (!options.key) operationIds.delete(fingerprint);
   const task = executeCall(path, { ...options, _operationId: operationId })
-    .then(result => {
-      operationIds.delete(fingerprint);
-      return result;
+    .catch(error => {
+      if (generation === sessionGeneration && !options.key && (error.status >= 500 || error.code === errorCode.unavailable)) {
+        const now = Date.now();
+        for (const [key, value] of operationIds) if (value.expiresAt <= now) operationIds.delete(key);
+        if (operationIds.size >= maxRetryKeys) operationIds.delete(operationIds.keys().next().value);
+        operationIds.set(fingerprint, { id: operationId, expiresAt: now + retryKeyTtl });
+      }
+      throw error;
     })
     .finally(() => { pending.delete(lockKey); });
   pending.set(lockKey, task);
   return task;
 }
+
 async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend }) {
   if (!requestId || !scope) throw failure('图片提交信息不完整，请重新提交', errorCode.invalidArgument);
-  const key = [requestId, sampleId || '', filePath].join(':');
+  const generation = sessionGeneration;
+  const key = [generation, requestId, sampleId || '', filePath].join(':');
   if (photoPending.has(key)) return photoPending.get(key);
   const task = (async () => {
     const grant = await callAction('reserveSamplePhoto', [requestId, sampleId || '', scope], { beforeSend });
+    if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
     const uploaded = await wx.cloud.uploadFile({ cloudPath: grant.cloudPath, filePath });
     const staged = uploaded?.fileID;
     if (!staged) throw failure('图片暂存未完成，请重试', errorCode.unavailable);
+    if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
     const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged]);
+    if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
     if (sealed?.fileId) return sealed.fileId;
     throw failure('图片归档未完成，请重试', errorCode.unavailable);
   })().finally(() => { photoPending.delete(key); });

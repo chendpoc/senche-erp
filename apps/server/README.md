@@ -2,6 +2,8 @@
 
 Web 管理端通过 NestJS REST 访问共享 PostgreSQL 与 CloudBase 原生存储。小程序独立通过 `wx.cloud.callFunction` 调用 `sencheWarehouse`；两条链路不互调，也不共享入口 Package，只共享 `@senche/database`、常量、类型与纯函数。
 
+Web 管理入口使用 `packages/constants/src/target.ts` 中的 CloudRun `adminUrl`。发布配置的 `SENCHE_PUBLIC_ORIGIN` 使用同一目标的 `apiOrigin`。小程序分享该管理链接，网页从同一域名读取静态文件并访问 `/api`。
+
 ## 本地验证
 
 ```bash
@@ -45,14 +47,17 @@ SENCHE_WORKSPACE_ID=65bfcd63b4754c74 PG_TEST_URL=postgresql://postgres:postgres@
 
 - `samples`、`inbound`、`master`、`qrcode`、`audit`、`operations` 保留既有事务、盲审、数据范围、Version、幂等和审计语义。
 - `excel/ledger`、`excel/template`、`excel/preview`、`excel/commit` 保留固定 XLSX 列序、两阶段导入和只读列校验。
-- `POST /api/attachments` 接收经校验的文件内容，Nest 使用官方 CloudBase Node SDK 上传。资产经历 pending → ready/failed，失败记录不可见。
+- `POST /api/attachments` 接收原始二进制正文，使用 Content-Type 标记文件类型，样品关联使用可选的 sampleId 查询参数，Nest 使用官方 CloudBase Node SDK 上传。资产经历 pending → ready/failed，失败记录不可见。
 - `GET /api/attachments/url?key=...` 仅向文件所有者或具有对应样品可见范围的用户签发 300 秒临时 URL；临时 URL 不持久化。
 
 ## 构建与发布
 
 ```bash
-docker build -f apps/server/Dockerfile -t senche-erp:v1 .
+docker build -t senche-erp:v1 .
 ```
+
+CloudRun 镜像使用仓库根目录作为 build context。根 Dockerfile 是发布入口，
+`apps/server/Dockerfile` 提供相同的显式入口，Release 检查两者一致性。
 
 生产迁移从已评审提交读取。小程序发布清单只包含 AppID、EnvId、函数名、Workspace 和提交 SHA，不包含 API Origin、Access Token 或手机号配置。正式环境只部署 `sencheWarehouse`；`authBridge` 与旧预览服务已从源码和发布链路移除。
 

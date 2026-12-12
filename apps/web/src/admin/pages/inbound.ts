@@ -19,7 +19,9 @@ export default defineComponent({
     const samples = ref<Sample[]>([]),
       shelves = ref<Option[]>([]),
       unclaimed = ref<Receipt[]>([]),
-      loading = ref(false);
+      loading = ref(false),
+      receiving = ref(false),
+      confirming = ref(false);
     const receive = reactive({
       sampleId: undefined,
       trackingNumber: '',
@@ -66,6 +68,8 @@ export default defineComponent({
       await load();
     }
     async function submitReceive() {
+      if (receiving.value) return;
+      receiving.value = true;
       try {
         await request('inbound/receipts', {
           method: 'POST',
@@ -83,9 +87,13 @@ export default defineComponent({
         await load();
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '收样登记失败');
+      } finally {
+        receiving.value = false;
       }
     }
     async function submitConfirm() {
+      if (confirming.value) return;
+      confirming.value = true;
       try {
         await request('inbound/confirm', {
           method: 'POST',
@@ -103,6 +111,8 @@ export default defineComponent({
         await load();
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '确认入库失败');
+      } finally {
+        confirming.value = false;
       }
     }
     onMounted(load);
@@ -114,6 +124,8 @@ export default defineComponent({
       shelves,
       unclaimed,
       loading,
+      receiving,
+      confirming,
       receive,
       confirm,
       can: session.can,
@@ -137,7 +149,7 @@ export default defineComponent({
             <a-form-item label="实收件数" required><a-input-number v-model:value="receive.quantity" :min="1" :max="10000" /></a-form-item>
             <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[{ value: 'pending', label: '已收样待入库' }, { value: 'late', label: '补到待上架' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
             <a-form-item label="收样备注"><a-textarea v-model:value="receive.note" :rows="3" /></a-form-item>
-            <a-button type="primary" html-type="submit" :disabled="!session.can(permissionCode.inboundReceive)">登记收样</a-button>
+            <a-button type="primary" html-type="submit" :loading="receiving" :disabled="!session.can(permissionCode.inboundReceive)">登记收样</a-button>
           </a-form>
         </a-card>
         <a-card :bordered="false" class="work-card">
@@ -148,7 +160,7 @@ export default defineComponent({
             <a-form-item label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
             <div class="form-grid"><a-form-item label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
               <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item></div>
-            <a-button type="primary" html-type="submit" :disabled="!session.can(permissionCode.inboundConfirm)">确认入库</a-button>
+            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="!session.can(permissionCode.inboundConfirm)">确认入库</a-button>
           </a-form>
         </a-card>
       </div>

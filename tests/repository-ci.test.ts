@@ -13,16 +13,19 @@ test('pull requests and main pushes run affected read-only checks', () => {
     assert.match(workflow, /persist-credentials: false/);
     assert.match(workflow, /cancel-in-progress: true/);
     assert.match(workflow, /timeout-minutes:/);
-    assert.match(workflow, /test-affected\.ts/);
+    assert.ok(workflow.includes('node scripts/test-affected.ts ' + file.replace('.yml', '')));
+    assert.match(workflow, /fetch-depth: 0/);
   }
   assert.match(source('.github/workflows/quality.yml'), /PR_BASE:/);
-  const affected = source('scripts/test-affected.ts');
-  assert.match(affected, /cloudfunctions\|scripts\|tests\|\\\.github/);
+
 });
 
 test('release refs run the full isolated release gate', () => {
   const workflow = source('.github/workflows/release.yml');
   assert.match(workflow, /release-gate:/);
+  assert.ok(workflow.includes("pull_request:\n    branches: ['release/**']"));
+  assert.match(workflow, /docker build -t senche-release-check \./);
+  assert.match(workflow, /createdb -U postgres senche_shared_test/);
   assert.match(workflow, /postgres:16/);
   assert.match(workflow, /PG_TEST_URL/);
   assert.match(workflow, /PG_SHARED_TEST_URL/);

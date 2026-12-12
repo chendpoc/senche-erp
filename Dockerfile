@@ -6,7 +6,6 @@ COPY packages/ packages/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY cloudfunctions/sencheWarehouse/package.json cloudfunctions/sencheWarehouse/
-COPY cloudfunctions/authBridge/package.json cloudfunctions/authBridge/
 COPY tools/package.json tools/
 RUN pnpm install --frozen-lockfile --ignore-scripts
 

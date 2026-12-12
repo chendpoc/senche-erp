@@ -5,19 +5,24 @@ function mockWindow() {
   Object.assign(globalThis, { window: { location: { origin: 'https://admin.example.test' } } });
 }
 
-test('concurrent admin writes share one refresh and replay the same body and request ID', async (t) => {
+test('concurrent admin writes share one refresh and replay the same body and request ID', { timeout: 10_000 }, async (t) => {
   const calls: { action: string; request: Request }[] = [];
   let refreshed = false;
   let release!: () => void;
   const barrier = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let started!: () => void;
+  const firstRequestsAndRefresh = new Promise<void>((resolve) => { started = resolve; });
+  t.after(release);
   mockWindow();
   const { request } = await import('../apps/web/src/request/admin-api.ts');
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const outgoing = new Request(input, init);
     const action = new URL(outgoing.url).pathname.split('/').at(-1)!;
     calls.push({ action, request: outgoing });
+    if (['publish', 'draft', 'refresh'].every((expected) =>
+      calls.some((call) => call.action === expected))) started();
     assert.equal(
       outgoing.headers.get('x-idempotency-key'),
       action === 'refresh' ? outgoing.headers.get('x-idempotency-key') : 'write-123',
@@ -36,10 +41,14 @@ test('concurrent admin writes share one refresh and replay the same body and req
     request<string>('workflow/publish', options),
     request<string>('workflow/draft', options),
   ]);
+  // WebCrypto completion can fall on either side of an event-loop turn.
+  await firstRequestsAndRefresh;
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls.filter((call) => call.action === 'refresh').length, 1);
+  const initialRefreshCount = calls.filter((call) => call.action === 'refresh').length;
   release();
   assert.deepEqual(await writes, ['publish', 'draft']);
+  assert.equal(initialRefreshCount, 1);
+  assert.equal(calls.filter((call) => call.action === 'refresh').length, 1);
   for (const action of ['publish', 'draft']) {
     const attempts = calls.filter((call) => call.action === action);
     assert.equal(attempts.length, 2);

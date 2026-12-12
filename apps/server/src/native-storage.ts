@@ -1,9 +1,7 @@
 import cloudbase from '@cloudbase/node-sdk';
 
-const { init } = cloudbase;
 import { errorCode, productionTarget } from '@senche/constants';
 import { AuthError } from '@senche/database/auth';
-import type { Runtime } from './runtime.js';
 
 export interface NativeStorage {
   upload(cloudPath: string, bytes: Buffer): Promise<string>;
@@ -11,11 +9,14 @@ export interface NativeStorage {
   remove(fileId: string): Promise<void>;
 }
 
-export function createNativeStorage(runtime: Runtime): NativeStorage {
-  let app: ReturnType<typeof init> | undefined;
+export function createNativeStorage(runtime: {
+  shared?: { apiKey: string };
+  nativeStorage?: NativeStorage;
+}): NativeStorage {
+  let app: ReturnType<typeof cloudbase.init> | undefined;
   const client = () => {
     if (!runtime.shared) throw new AuthError(errorCode.unavailable, '原生附件存储尚未配置', 503);
-    app ??= init({
+    app ??= cloudbase.init({
       env: productionTarget.envId,
       region: 'ap-shanghai',
       accessKey: runtime.shared.apiKey,

@@ -6,7 +6,7 @@
   "typesVersions": {
     "*": {
       "warehouse": [
-        "./src/warehouse.cjs"
+        "./src/warehouse.ts"
       ],
       "*": [
         "./src/*.ts"
@@ -29,7 +29,10 @@
     "./shared-rpc": "./src/shared-rpc.ts",
     "./shared-web-session": "./src/shared-web-session.ts",
     "./stage-write": "./src/stage-write.ts",
-    "./warehouse": "./src/warehouse.cjs",
+    "./warehouse": {
+      "import": "./src/warehouse.ts",
+      "require": "./src/warehouse/index.ts"
+    },
     "./workspace": "./src/workspace.ts",
     "./*": "./src/*.ts"
   },

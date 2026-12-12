@@ -1,3 +1,4 @@
+import { clearRequestSession } from './request.ts';
 import { computed, reactive } from 'vue';
 import { request, onUnauthorized } from '../request/admin-api.ts';
 
@@ -27,9 +28,10 @@ export const session = {
   async restore() {
     try {
       const profile = await request<Profile>('auth/me', { retry: false });
+      if (state.profile?.userId !== profile.userId) clearRequestSession();
       state.profile = profile;
     } catch {
-      state.profile = null;
+      this.clear();
     } finally {
       state.ready = true;
     }
@@ -46,6 +48,7 @@ export const session = {
       body: { account, password, challengeId, answer },
       retry: false,
     });
+    clearRequestSession();
     state.profile = { ...data, userId: data.user.id, roleIds: [], clientScope: 'web' };
     state.ready = true;
   },
@@ -55,6 +58,7 @@ export const session = {
       body: { code },
       retry: false,
     });
+    clearRequestSession();
     state.profile = { ...data, userId: data.user.id, roleIds: [], clientScope: 'web' };
     state.ready = true;
   },
@@ -69,10 +73,11 @@ export const session = {
     try {
       await request('auth/logout', { method: 'POST', body: {}, retry: false });
     } finally {
-      state.profile = null;
+      this.clear();
     }
   },
   clear() {
+    clearRequestSession();
     state.profile = null;
   },
 };

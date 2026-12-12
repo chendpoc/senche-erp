@@ -144,7 +144,7 @@ const publishOnsite = async (event) => {
     {client:'web',accessToken:event.credential},()=>onsite.manage(workspaceId,event.action,event.input,event.credential));
 };
 const uploadAttachment=async(path,bytes)=>(await cloud.uploadFile({cloudPath:path,fileContent:bytes})).fileID;
-const excelFiles={workspaceId,secret:cloudSettings.warehouseSigningKey||'',upload:uploadAttachment,
+const excelFiles={workspaceId,secret:cloudSettings.warehouseSigningKey ?? cloudSettings.phoneSecret ?? '',upload:uploadAttachment,
   async url(fileId){const r=await cloud.getTempFileURL({fileList:[{fileID:fileId,maxAge:300}]});const f=r.fileList?.[0];if(f?.status!==0||!f.tempFileURL)throw new Error('Excel download unavailable');return f.tempFileURL;}};
 const main = (event) => {
   if (runningFunction === 'sencheOnsitePublisher') return publishOnsite(event);
@@ -164,7 +164,7 @@ const main = (event) => {
     return sharedCreate(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,
       (read,commit) => handler(event,context,undefined,undefined,{read,commit}));
   if (supportsSharedMiniStage(context.ENV || '', event?.action))
-    return sharedMiniStage(event, credentials, workspaceId, cloudSettings.cloudBaseApiKey, cloudSettings.phoneSecret);
+    return sharedMiniStage(event, credentials, workspaceId, cloudSettings.cloudBaseApiKey, cloudSettings.phoneSecret, fetch, excelFiles);
   if (supportsSharedRead(context.ENV || '',event?.action,event?.args))
     return sharedWarehouseRead(event,credentials,workspaceId,cloudSettings.cloudBaseApiKey,doc=>handler(event,context,undefined,doc));
   return handleBusinessRequest(pgGateway,{...event,args:event?.args??[]},credentials,()=>handler(event,context));

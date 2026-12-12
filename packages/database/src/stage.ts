@@ -1,3 +1,4 @@
+import { basicExcelCommit } from './basic-excel-import.ts';
 import { AppError } from './actions/app-error.ts';
 import type { TransactionContext } from './database.ts';
 import { databaseFailure } from './shared-rpc.ts';
@@ -36,6 +37,8 @@ const writes = new Set([
   'master.shelves.create',
   'master.shelves.update',
   'master.shelves.delete',
+  'excel.previewImport',
+  'excel.commitImport',
   'rbac.users.create',
   'rbac.users.update',
 ]);
@@ -48,7 +51,16 @@ export function supportsMiniStage(action: string) {
 
 export function miniStageArgs(action: string, args: unknown[]) {
   if (!supportsMiniStage(action) || args.length !== (reads.has(action) ? 1 : 2)) throw invalid();
-  return { input: args[0], key: reads.has(action) ? undefined : args[1] };
+  if (reads.has(action)) return { input: args[0], key: undefined };
+  const key = args[1];
+  if (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(key))
+    throw new AppError('INVALID_IDEMPOTENCY_KEY', '请提供有效的幂等键', 400);
+  if (action === 'excel.commitImport') {
+    const parsed = basicExcelCommit.safeParse(args[0]);
+    if (!parsed.success) throw invalid();
+    return { input: parsed.data, key };
+  }
+  return { input: args[0], key };
 }
 
 export async function dispatchMiniStage(
@@ -64,7 +76,8 @@ export async function dispatchMiniStage(
     const { buildLedgerWorkbook } = await import('./excel-ledger.ts');
     return { fileName: '样品台账.xlsx', base64: (await buildLedgerWorkbook(data.rows)).toString('base64') };
   }
-  if (!material.has(action)) throw invalid();
+  const read = reads.has(action) || action === 'excel.templateContext';
+  if (!material.has(action) && action !== 'excel.templateContext') throw invalid();
   if (writes.has(action) && (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
     throw new AppError('INVALID_IDEMPOTENCY_KEY', '请提供有效的幂等键', 400);
   const fingerprint = writes.has(action) ? writeFingerprint(input, phoneSecret) : null;
@@ -76,7 +89,7 @@ export async function dispatchMiniStage(
         actor.clientScope,
         action,
         input,
-        reads.has(action) ? null : key,
+        read ? null : key,
         fingerprint,
       ],
     );

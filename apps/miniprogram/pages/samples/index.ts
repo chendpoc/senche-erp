@@ -26,7 +26,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 
 Page(guardPage({
   data: {
-    access: { categories: false, shelves: false, members: false, export: false, create: false },
+    access: { categories: false, shelves: false, members: false, export: false, importExcel: false, create: false },
     accessDenied: false, error: '',
     presentationMode: false, savingPresentationMode: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
@@ -50,7 +50,7 @@ Page(guardPage({
       pendingReceive: [], myTransit: [], logs: [], logsVisible: false, archiveVisible: false });
   },
   async onShow() { this.libraryHidden = false; await this.refresh(); },
-  onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; },
+  onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; this.cameraLookup = null; },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   clearWarehouse(failure) {
     this.previousStyle = null;
@@ -62,6 +62,7 @@ Page(guardPage({
     this.closeQuickSample();
     this.activeLookup = null;
     this.pendingCamera = null;
+    this.cameraLookup = null;
     this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
       counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
       scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false, tab: 'library',
@@ -95,6 +96,7 @@ Page(guardPage({
     const admin = state.user.role === 'admin';
     const access = { tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false),
+      importExcel: allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true) };
     const candidates = state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status));
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
@@ -259,8 +261,17 @@ Page(guardPage({
     if (!shelf) return;
     this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false }); this.applyFilters(); this.setTab('library');
   },
-  openScan() { this.activeLookup = null; this.pendingCamera = null; this.setData({ scanVisible: true }); },
-  closeScan() { this.activeLookup = null; this.pendingCamera = null; this.setData({ scanVisible: false }); },
+  openScan() {
+    if (this.cameraLookup) return;
+    this.activeLookup = null;
+    this.setData({ scanVisible: true });
+  },
+  closeScan() {
+    if (this.pendingCamera) this.cameraLookup = null;
+    this.activeLookup = null;
+    this.pendingCamera = null;
+    this.setData({ scanVisible: false });
+  },
   beginLookup() {
     const lookup = {};
     this.activeLookup = lookup;
@@ -275,24 +286,37 @@ Page(guardPage({
     this.closeScan(); detail(id);
   },
   realScan() {
+    if (this.cameraLookup || this.data.loading) return;
     const attempt = cameraAttempt(this.data.user.id);
-    const lookup = this.beginLookup();
+    const lookup = this.cameraLookup = this.beginLookup();
     wx.scanCode({
       scanType: ['qrCode'],
       success: ({ result }) => {
-        if (this.activeLookup !== lookup) return;
+        if (this.cameraLookup !== lookup) return;
+        if (this.activeLookup !== lookup) {
+          this.cameraLookup = null;
+          return;
+        }
         this.pendingCamera = { lookup, attempt, result };
         return this.finishCamera();
       },
-      fail: (error) => { if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码'); },
+      fail: (error) => {
+        if (this.cameraLookup !== lookup) return;
+        this.cameraLookup = null;
+        if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码');
+      },
     });
   },
-  finishCamera() {
+  async finishCamera() {
     const camera = this.pendingCamera;
     if (!camera || this.libraryHidden || this.data.loading) return;
     this.pendingCamera = null;
-    if (this.activeLookup === camera.lookup && camera.attempt.memberId === this.data.user.id) {
-      return this.resolveInput(camera.result, camera.lookup, camera.attempt);
+    try {
+      if (this.activeLookup === camera.lookup && camera.attempt.memberId === this.data.user.id) {
+        await this.resolveInput(camera.result, camera.lookup, camera.attempt);
+      }
+    } finally {
+      if (this.cameraLookup === camera.lookup) this.cameraLookup = null;
     }
   },
   async switchRole() {

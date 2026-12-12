@@ -45,8 +45,17 @@ PR 与 `main` 使用 `test-affected.ts` 按变更范围运行 lint、类型、�
 
 微信正式上传的 `beforeUpload` 会用远端发布引用以及同一提交的 `release-gate` 检查核对发布资格。本地演示预览沿用演示清单校验。
 
-质量检查对比提交树。发布分支快进更新使用推送前的版本作为基线。首次推送发布分支或标签时优先使用可达的较早发布标签，回退到 `main` 的合并基点或候选提交的父提交。
+发布质量检查对比提交树。发布 PR 使用目标分支的提交，发布分支快进推送使用推送前的提交。基线不可达或并非候选提交的祖先时，使用候选的父提交。根提交使用空树。
 
 ## main 合入保护
 
 建议禁止直推，要求至少一名非作者审批，推送新提交后重新审批，并把 `quality` 和 `business-regression` 设为 `main` 的必需状态检查。按 PR 合入清单核对本地验证；发布分支和标签则必须要求 `release-gate` 通过。 [GitHub 分支保护说明](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+
+
+### Release 分支合入
+
+`release/**` 的 PR、分支 push 和版本 tag push 触发 `Release gate / release-gate`。
+仓库管理员为 `refs/heads/release/**` 安装 active Ruleset，要求通过 PR 合入、要求
+GitHub Actions 的 `release-gate` 检查、要求分支基于最新目标提交，并禁用直接推送和绕过。
+先用非正式的 release 候选 PR 验证失败时合入被阻止、通过时允许合入。合入后用
+release push 或 tag 检查记录核对发布提交 SHA。规则生效与失败拦截证据记入 VERIFICATION。

@@ -35,7 +35,7 @@ jobs:
       - name: Run affected quality and build checks
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/test-affected.ts
+        run: node scripts/test-affected.ts quality
       - name: Check committed tree
         env:
           RELEASE_BEFORE: ${{ github.event.before }}
@@ -44,7 +44,7 @@ jobs:
         run: |
           head=$(git rev-parse HEAD)
           base=''
-          if [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]]; then
+          if [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$PR_BASE^{commit}" 2>/dev/null; then
             base=$PR_BASE
           fi
           if [[ -z "$base" && "$GITHUB_REF_TYPE" == branch && "$RELEASE_BEFORE" =~ ^[0-9a-f]{40}$ && "$RELEASE_BEFORE" != "$head" ]] &&
@@ -67,10 +67,6 @@ jobs:
             base=$(git merge-base "$head" refs/remotes/origin/main || true)
           fi
           if [[ -z "$base" || "$base" == "$head" ]]; then
-            base=$(git rev-parse 'HEAD^')
+            base=$(git rev-parse --verify --quiet HEAD^ || git hash-object -w -t tree /dev/null)
           fi
           pnpm --dir tools run check --tree HEAD --base "$base"
-      - name: Run the affected quality suite when required
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node --input-type=module -e "import { execFileSync } from 'node:child_process'; const base=process.env.PR_BASE; const files=execFileSync('git',['diff','--name-only',base+'...HEAD'],{encoding:'utf8'}).split('\\n'); if(files.some(file=>/^(tools|scripts|packages)\\//.test(file)||file.startsWith('.github/')) execFileSync('pnpm',['test:quality'],{stdio:'inherit'}); else console.log('Shared quality suite not required');"
