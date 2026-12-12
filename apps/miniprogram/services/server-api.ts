@@ -107,7 +107,21 @@ function actionRequest(path, options) {
   if (pathname === 'audit' && method === 'GET') return result('audit.list');
   if (parts[0] === 'operations' && parts.length === 2 && method === 'GET')
     return result('operations.result', { key: decodeURIComponent(parts[1]) });
-  if (pathname === 'excel/ledger' && method === 'GET') return result('excel.ledgerWorkbook');
+  if (pathname === 'excel/ledger-options' && method === 'GET') return result('excel.ledgerOptions');
+  if (method === 'GET' && (pathname === 'excel/ledger-preview' || pathname === 'excel/ledger')) {
+    if (pathname === 'excel/ledger' && input.query === undefined) return result('excel.ledgerWorkbook');
+    let query;
+    try {
+      query = JSON.parse(input.query);
+    } catch {
+      throw failure('台账筛选条件无效', errorCode.invalidArgument, 400);
+    }
+    if (!query || typeof query !== 'object' || Array.isArray(query))
+      throw failure('台账筛选条件无效', errorCode.invalidArgument, 400);
+    return pathname === 'excel/ledger-preview'
+      ? result('excel.ledgerPreview', { query })
+      : result('excel.ledgerWorkbook', { query, previewToken: input.previewToken });
+  }
   if (pathname === 'excel/reserve' && method === 'POST') return { action: 'excel.reserveImport', args: [{}] };
   if (pathname === 'excel/preview' && method === 'POST') return result('excel.previewImport', body);
   if (pathname === 'excel/commit' && method === 'POST') return result('excel.commitImport', body);

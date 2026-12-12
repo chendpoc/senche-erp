@@ -20,6 +20,10 @@ function page(t, start = {}) {
     captured;
   const calls = [];
   t.mock.method(api, 'getSnapshot', async () => snapshot);
+  t.mock.method(api, 'sampleExportOptions', async () => ({
+    categories: snapshot.categoryNodes.map(node => ({ id: node.id, name: node.path.join(' / ') })),
+    owners: [], shelves: [], blind: false,
+  }));
   t.mock.method(api, 'previewSampleExport', async (query) => {
     calls.push(query);
     return result;

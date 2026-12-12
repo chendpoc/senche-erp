@@ -43,21 +43,6 @@ function scopeKey(scope) {
     throw new Error("无法确认当前仓库和账号");
   return parts.join(".");
 }
-function options(snapshot) {
-  if (!snapshot.exportFilterOptions || !Array.isArray(snapshot.categoryNodes)) {
-    throw new Error("云端导出目录尚未就绪，请核对仓库版本");
-  }
-  return {
-    categories: [
-      { id: "", name: "全部分类" },
-      ...snapshot.categoryNodes.map((c) => ({
-        id: c.id,
-        name: c.path.join(" / "),
-      })),
-    ],
-    ...snapshot.exportFilterOptions,
-  };
-}
 function privateDir(key: string) {
   const dir = wx.env.USER_DATA_PATH + "/senche-sample-exports/" + key;
   const fs = wx.getFileSystemManager();
@@ -117,6 +102,7 @@ Page({
     categories: [],
     owners: [],
     shelves: [],
+    blind: false,
     statuses,
     fields,
     categoryIndex: 0,
@@ -179,7 +165,7 @@ Page({
       categories: [],
     });
     try {
-      const state = await warehouse.getSnapshot({ exportOptions: true });
+      const state = await warehouse.getSnapshot();
       if (!current()) return;
       let ledgerAllowed = isAllowed(state);
       const templateAllowed=Array.isArray(state.permissions)&&warehouse.hasPerm(permissionCode.excelTemplateDownload,state);
@@ -194,7 +180,15 @@ Page({
       let exportError = "";
       if (ledgerAllowed) {
         try {
-          exportOptions = options(state);
+          const options = await warehouse.sampleExportOptions();
+          if (!current()) return;
+          exportOptions = {
+            categories: [{ id: "", name: "全部分类" }, ...options.categories],
+            owners: options.blind ? [] : options.owners,
+            shelves: options.shelves,
+            blind: options.blind,
+            fields: options.blind ? fields.filter(field => field.id !== "supplier") : fields,
+          };
           privateDir(this.account);
         } catch (error) {
           if (!canImport) throw error;
@@ -225,7 +219,7 @@ Page({
         loading: false,
         allowed: true,
       });
-      if (templateAllowed || (ledgerAllowed && Array.isArray(state.permissions))) {
+      if (templateAllowed) {
         const all = await withPagedList(
           page => warehouse.flowRequest(webAction.excel.listTemplates, { page, pageSize: 100 }),
           current,
@@ -480,7 +474,7 @@ Page({
     const fieldIndex = Number(event.detail.value);
     this.change({
       fieldIndex,
-      query: { ...this.data.query, field: fields[fieldIndex].id },
+      query: { ...this.data.query, field: this.data.fields[fieldIndex].id },
     });
   },
   category(event) {
