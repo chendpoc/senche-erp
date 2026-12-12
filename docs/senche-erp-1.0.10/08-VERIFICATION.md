@@ -32,7 +32,7 @@
 | 官方 PG 普通查询、过滤、分页 | 官方 SDK/网关与复杂 SQL 各就其位 | 目标环境 `public` 无表或视图。Node SDK 4.2.0 通过授权调用只读 readiness RPC 返回 200，无凭据调用返回 401 | 部分验证（普通查询、用户权限过滤和分页待测） |
 | 一次性邀请 | 高熵、摘要、限期、单次原子核销、限速、撤销、冲突拒绝 | `031_native_invitations.sql` 与 3 组 PG 用例 | 通过 |
 | 停用/解绑/撤权 | 下一次请求失效 | direct/shared RPC、Nest HTTP、mini 请求回归 | 通过 |
-| Web Auth | 管理员建号、禁止公开注册、撤权 | 按 PRD 保留 Cookie Session。公网未登录调用 `/api/auth/me` 和 `/api/samples` 均返回 `401 SESSION_REVOKED`，不含业务数据 | 部分验证（已登录后的业务权限与撤权待测） |
+| Web Auth | 管理员建号、禁止公开注册、撤权 | Chrome 在正式入口实际渲染账号密码登录和小程序授权码入口。公网未登录调用 `/api/auth/me` 和 `/api/samples` 均返回 `401 SESSION_REVOKED`，不含业务数据。[线上 Web 核验](https://github.com/chendpoc/senche-erp/issues/127#issuecomment-7650011316) | 部分验证（已登录后的业务权限与撤权待测） |
 | Web logout 边界 | 过期 access 可退出，refresh/logout 不可恢复 | direct/shared 均按用户会话代次撤销；refresh-only 与竞态 PG 用例验证替换 token 也不能存活 | 通过 |
 | 原生文件资产 | 双端同一 `cloud://` 资产、pending/ready/failed、归属与对象范围校验 | `032_native_storage.sql` 记录样品关联，attachment trigger 禁止跨样品重挂；Nest SDK 替身与 PG 越权/撤权用例 | 通过（实现与离线回归） |
 | 真机原生存储 | 原生上传下载、直接 SDK 不可绕过、临时 URL 撤权窗口 | 目标 `storage.objects` 开启 RLS，已部署照片和 Excel 的两条 `authenticated INSERT` 策略。以 `anon` 与 `authenticated` 分别执行只读 `EXPLAIN SELECT 1`，均返回 `One-Time Filter: false` | 部分验证（真机上传、跨端读取与撤权待测） |
@@ -155,7 +155,7 @@ node scripts/test-release.ts
 | 02 #126 | 邀请并发和撤权回归通过 | 小程序真机邀请准入、双端角色一致性及撤权 |
 | 03 #127 | 过期凭据退出及并发 refresh/logout 的隔离测试通过，旧 `authBridge` 仍有系统请求记录 | 查明旧入口调用来源及确认下线窗口，完成真机验证 |
 | 04 #128 | 本地 Nest 与隔离 PG 可独立启动，共享 RPC 在本地验证 | 隔离环境分开停止一个运行时，验证另一个运行时业务与审计 |
-| 05 #129 | 双端资产模型与 Web 文件处理回归；目标函数的照片直传开关未启用 | 在候选发布配置中核验照片直传，再用真机验证上传、越权、撤权窗口、临时 URL 和双端同资产 |
+| 05 #129 | 正式函数走共享 PG 照片归档；目标 PG 已核对两条暂存写入策略和客户端读权限 | 真机验证上传、越权、撤权窗口、临时 URL 和双端同资产 |
 | 06 #130 | 双端请求生命周期、跨端入库同键确认及结果查询回归 | 隔离 CloudBase 上的客户端端到端提交、失败恢复与结果查询 |
 | 07 #131 | 已验证受保护发布分支的失败拦截和同 SHA 全量门禁，同提交的 CloudRun `032` 和云函数 `4` 已生效 | Web/微信真机业务闭环和回滚演练 |
 
@@ -216,7 +216,7 @@ node scripts/test-release.ts
 
 Nest 原生附件独立修复已随 #143 合入。在 Node SDK 4.2.0 上，解构 `init` 后会抛出 `dealNodeAdapterConfig` TypeError。修复通过 `cloudbase.init(...)` 保留接收者，已有本地回归。
 
-### 2026-12-12 · 目标环境原生文件复查
+### 2026-12-12 · 目标环境原生文件复查（升级前）
 
 - 只读检查 `combined-pony` 的 `sencheWarehouse`。当前部署已配置 `SENCHE_STORAGE_PREFIX`，`SENCHE_DIRECT_UPLOAD` 未启用。#143 合入的小程序照片流程依次申请上传路径、调用 `wx.cloud.uploadFile` 并归档。候选函数在开关关闭时会对申请和归档返回 `SETUP`。发布前需核验候选函数配置，并以测试身份在真机验证这条路径。证据见 [`server-api.ts`](../../apps/miniprogram/services/server-api.ts) 与 [`uploads.ts`](../../cloudfunctions/sencheWarehouse/actions/uploads.ts)。本次没有向线上提交照片或修改环境配置。
 - 微信云开发 PG 模式提供原生文件上传。照片归档校验 JPG 或 PNG，Excel 导入需验证独立的业务路径。用同一测试身份在真机选择普通 `.xlsx`、原生上传并传 `fileID` 给服务端，验证服务端读取原文件、预览和提交，并验证另一成员无法预览该文件。目标环境查询到一个私有 Bucket。Bucket 列表和 PG 读取计划只能佐证配置，原生上传、身份映射与跨成员拒绝仍待真机验收。参考 [CloudBase 小程序 PG 模式](https://docs.cloudbase.net/quick-start/pg-in-miniprogram) 和 [OPA 鉴权](https://docs.cloudbase.net/envconfig/authz-opa/intro)。
@@ -225,6 +225,7 @@ Nest 原生附件独立修复已随 #143 合入。在 Node SDK 4.2.0 上，解�
 
 - 小程序用 `wx.cloud.uploadFile` 上传原始 `.xlsx`，云函数只接收平台文件 ID 和当前成员的上传凭据。函数以 `wx-server-sdk` 读取原始字节，与 Web 复用签名模板解析、字段差异和提交规则。模板由同一 ERP 账号从 Web 下载，小程序继续使用自身导入权限；已有 Web API 格式保持兼容。
 - `120_native_excel_import.sql` 将暂存上传限定到现有私有 Bucket 中当前上传者自己的 Excel 路径。预览持久化前再次核对微信绑定的 ERP 成员。隔离回归覆盖跨成员或换绑访问拒绝、随意文件路径拒绝、损坏工作簿、有效预览和同键提交。
+- 正式提交 `37bb47b` 包含 #146 的小程序 Excel 导入和 #147 的共享 PG 照片链路。正式云函数入口直接把 `reserveSamplePhoto` 和 `finalizeSamplePhoto` 分派给 `sharedNativePhoto`，升级前旧处理器使用的 `SENCHE_DIRECT_UPLOAD` 开关已不影响这两个动作。`120_native_excel_import.sql` 和 `121_native_sample_photos.sql` 均包含在已回读确认的 57 条正式迁移中。正式提交上的照片、Excel 和旧开关定向回归共 8 项通过。 [迁移核验](https://github.com/chendpoc/senche-erp/issues/125#issuecomment-7649638049) · [目标存储权限核验](https://github.com/chendpoc/senche-erp/issues/129#issuecomment-7649805820)
 - 真实验收使用现有工作区 `65bfcd63b4754c74`，在 iPhone 上核对上传文件 ID 格式、存储身份、回执打开和已提交数据的回读。已在目标环境回读 Excel 暂存对象的 `authenticated INSERT` 策略，真机传输待测。参考 [CloudBase 存储 SDK](https://docs.cloudbase.net/storage/sdk) 和 [PG 存储权限](https://docs.cloudbase.net/storage/pg/data-permission)。
 
 ### #129 小程序照片资产候选
