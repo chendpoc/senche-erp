@@ -212,3 +212,10 @@ Nest 原生附件独立修复已随 #143 合入。在 Node SDK 4.2.0 上，解�
 - 小程序用 `wx.cloud.uploadFile` 上传原始 `.xlsx`，云函数只接收平台文件 ID 和当前成员的上传凭据。函数以 `wx-server-sdk` 读取原始字节，与 Web 复用签名模板解析、字段差异和提交规则。模板由同一 ERP 账号从 Web 下载，小程序继续使用自身导入权限；已有 Web API 格式保持兼容。
 - `120_native_excel_import.sql` 将暂存上传限定到现有私有 Bucket 中当前上传者自己的 Excel 路径。预览持久化前再次核对微信绑定的 ERP 成员。隔离回归覆盖跨成员或换绑访问拒绝、随意文件路径拒绝、损坏工作簿、有效预览和同键提交。
 - 真实验收使用现有工作区 `65bfcd63b4754c74`，在 iPhone 上核对上传文件 ID 格式、存储身份、回执打开和已提交数据的回读。目标环境目前没有对象 RLS policy，候选迁移尚未应用。发布分支门禁按用户要求排在开发与合入之后，微信正式预览仍走现有同提交校验。参考 [CloudBase 存储 SDK](https://docs.cloudbase.net/storage/sdk) 和 [PG 存储权限](https://docs.cloudbase.net/storage/pg/data-permission)。
+
+### #129 小程序照片资产候选
+
+- 编辑照片曾绕回目标云函数没有配置的直连 PG。旧归档也没有登记新版样品写入所需的 `ready` 资产。小程序在编辑时曾把 `cloud://` 文件 ID 当成待上传的本机文件。候选为目标环境接通共享 PG 附件分配及完成事务，后台校验 JPG/PNG 原文件，新增和编辑沿用已有附件关联规则。列表签发首图预览链接，详情签发可见图片链接，样品继续保存文件 ID。
+- `121_native_sample_photos.sql` 将私有 Bucket 的照片暂存写入绑定到微信身份、有效 ERP 准入、工作区、提报或样品更新权限。Excel 暂存也复核 ERP 准入与导入权限。隔离 PostgreSQL 验证未绑定、换绑或解除绑定、越权样品和错误 Bucket 拒绝，验证新增 PNG、编辑加入 JPG、重复归档、已存在照片保留和授权详情临时链接。归档前仍须验证签发凭据，暂存对象不会自动成为业务资产。
+- 真机需要复核 `auth.uid()` 与原生上传身份对应、SDK 返回的文件 ID、跨端同资产、撤权后无法再次申请 URL，以及此前签发链接的有效时间。临时链接配置为五分钟，真实失效时间尚未实测。CloudBase 迁移未应用。
+- 暂存原件在重试窗口内可复用。验收结束后，管理员可用 `tcb storage objects list -b senche-demo --prefix photos/65bfcd63b4754c74/incoming/` 列出照片暂存对象，确认测试对象与重试窗口已过后，用 `tcb storage objects rm -b senche-demo <object-key>` 清理对应键。Excel 暂存对应 `excel/65bfcd63b4754c74/incoming/`，正式 `material/` 对象和回执目录不在清理范围。自动清理和目标环境的清理演练仍待完成。参考 [PG 云存储管理](https://docs.cloudbase.net/storage/pg/introduce) 和 [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)。

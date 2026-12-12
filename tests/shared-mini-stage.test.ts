@@ -73,6 +73,65 @@ test('shared mini stage maps reads without write idempotency fields', async () =
   });
 });
 
+test('sample pages sign only photo IDs from visible rows and preserve storage IDs', async () => {
+  const photo = (name: string) => `cloud://${env}.photo-bucket/material/${workspace}/${name}`;
+  const visible = photo('front');
+  const inaccessible = photo('missing');
+  const spoofed = photo('requested-by-client');
+  const unrelated = photo('not-a-product-photo');
+  const foreign = 'cloud://another-environment.photo-bucket/material/foreign';
+  const url = 'https://storage.example.invalid/front';
+  const items = [
+    { id: 'first', material: { productImages: [visible, inaccessible, foreign], qualifications: [unrelated], quantity: 2 } },
+    { id: 'second', material: { productImages: [visible] } },
+    { id: 'blind' },
+  ];
+  const body = { rows: items, page: 1, pageSize: 200, hasMore: false };
+  const request: typeof fetch = async (_, options) => {
+    const payload = JSON.parse(String(options?.body));
+    return Response.json(payload.operation === 'samples.detail' ? items[0] : body);
+  };
+  const batches: string[][] = [];
+  const sign = async (fileIds: string[]) => {
+    batches.push(fileIds);
+    return new Map([[visible, url], [spoofed, 'https://storage.example.invalid/spoofed']]);
+  };
+  const photos = { [visible]: url };
+  for (const action of ['samples.list', 'samples.pool']) {
+    const result = await sharedMiniStage(
+      { action, args: [{ fileId: spoofed }] }, ctx, workspace, 'service-key', secret, request, undefined, sign,
+    );
+    assert.deepEqual(result, { ok: true, data: {
+      ...body, rows: [{ ...items[0], photoUrls: photos }, { ...items[1], photoUrls: photos }, items[2]],
+    } });
+  }
+  const detail = await sharedMiniStage(
+    { action: 'samples.detail', args: [{ id: 'first', fileId: spoofed }] },
+    ctx, workspace, 'service-key', secret, request, undefined, sign,
+  );
+  assert.deepEqual(detail, { ok: true, data: { ...items[0], photoUrls: photos } });
+  assert.deepEqual(batches, [[visible], [visible], [visible, inaccessible]]);
+});
+
+test('sample photo signing uses SDK-sized batches and tolerates a failed batch', async () => {
+  const ids = Array.from({ length: 51 }, (_, index) => `cloud://${env}.photo-bucket/material/${workspace}/${index}`);
+  const rows = ids.map((fileId, index) => ({ id: `sample-${index}`, material: { productImages: [fileId] } }));
+  const request: typeof fetch = async () => Response.json({ rows });
+  const batches: string[][] = [];
+  const sign = async (fileIds: string[]) => {
+    batches.push(fileIds);
+    if (fileIds.length === 50) throw new Error('storage unavailable');
+    return new Map([[fileIds[0], 'https://storage.example.invalid/last']]);
+  };
+  const result = await sharedMiniStage(
+    { action: 'samples.list', args: [{}] }, ctx, workspace, 'service-key', secret, request, undefined, sign,
+  );
+  assert.deepEqual(result, { ok: true, data: { rows: rows.map((row, index) => ({
+    ...row, photoUrls: index === 50 ? { [ids[50]]: 'https://storage.example.invalid/last' } : {},
+  })) } });
+  assert.deepEqual(batches, [ids.slice(0, 50), ids.slice(50)]);
+});
+
 test('shared mini stage rejects an identity mismatch before the business call', async () => {
   let calls = 0;
   const request: typeof fetch = async () => {

@@ -15,6 +15,8 @@ function currentUser() {
 }
 function mapSample(row) {
   const material = row.material || {};
+  const images = material.productImages || [];
+  const imageUrls = images.map(fileId => row.photoUrls?.[fileId] || (fileId.startsWith('cloud://') ? '' : fileId));
   const category = snapshot?.categories?.find(item => item.id === row.categoryId);
   const shelf = snapshot?.shelves?.find(item => item.id === row.shelfId);
   return {
@@ -25,7 +27,7 @@ function mapSample(row) {
     supplierId: row.supplierId, supplier: row.supplier || snapshot?.suppliers?.find(item => item.id === row.supplierId)?.name || '',
     quantity: material.quantity ?? 0, cost: material.referencePrice, spec: material.parameters || '',
     description: material.notes || '', sellingPoints: '', factoryEndorsement: material.factoryEndorsement || '',
-    capacity: material.capacity || '', images: material.productImages || [], imageUrls: material.productImages || [],
+    capacity: material.capacity || '', images, imageUrls, thumbnailUrl: imageUrls[0] || '',
     qualifications: material.qualifications || [], shelfId: row.shelfId || '', shelfName: shelf?.name || '',
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
@@ -222,7 +224,7 @@ async function uploadImages(paths, uploaded, beforeSend, context) {
   const sampleId = context?.sampleId;
   const scope = context?.scope;
   for (const path of paths) {
-    if (/^material\//.test(path)) { files.push(path); continue; }
+    if (/^(?:cloud:\/\/|material\/)/.test(path)) { files.push(path); continue; }
     if (uploaded.has(path)) { files.push(uploaded.get(path)); continue; }
     const fileId = await server.uploadPhoto({ filePath: path, requestId, sampleId, scope, beforeSend });
     uploaded.set(path, fileId);

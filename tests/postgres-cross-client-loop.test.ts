@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createPool, transaction } from '../packages/database/src/database.ts';
 import { sharedMiniStage } from '../packages/database/src/shared-mini-stage.ts';
+import { sharedNativePhoto } from '../packages/database/src/shared-native-photo.ts';
+import { targetEnvironment } from '../packages/database/src/shared-rpc.ts';
 import { sharedRpc } from '../packages/database/src/shared-rpc.ts';
 import { handleBusinessRequest } from '../packages/database/src/bff.ts';
 import { createGateway, provisionGatewayAdmin } from '../packages/database/src/gateway.ts';
@@ -73,6 +75,8 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     await pool.query(await sharedMigration('115_material_gateway.sql'));
     await pool.query(await sharedMigration('115_workspace_authority.sql'));
     await pool.query(await sharedMigration('116_native_invitations.sql'));
+    for (const name of ['117_native_storage', '118_invitation_binding', '119_upload_attempts'])
+      await pool.query(await sharedMigration(name));
     await pool.query(`
       CREATE SCHEMA auth;
       CREATE FUNCTION auth.uid() RETURNS text LANGUAGE sql AS $$ SELECT current_setting('request.jwt.claim.sub', true) $$;
@@ -83,16 +87,17 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       GRANT SELECT, INSERT ON storage.objects TO authenticated;
     `);
     await pool.query(await sharedMigration('120_native_excel_import.sql'));
+    await pool.query(await sharedMigration('121_native_sample_photos.sql'));
 
     const admin = 'trusted-cross-client-admin';
     const buyer = 'trusted-cross-client-buyer';
     const incoming = (owner: string) => `excel/${workspace}/incoming/${owner}/1770000000000-${randomUUID()}.xlsx`;
-    const tryUpload = async (bucket: string, path: string, owner: string) => {
+    const tryUpload = async (bucket: string, path: string, owner: string, identity = admin) => {
       const connection = await pool.connect();
       try {
         await connection.query('BEGIN');
         await connection.query('SET LOCAL ROLE authenticated');
-        await connection.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [admin]);
+        await connection.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [identity]);
         await connection.query('INSERT INTO storage.objects VALUES ($1, $2, $3)', [bucket, path, owner]);
         const { rows } = await connection.query('SELECT * FROM storage.objects');
         assert.equal(rows.length, 0);
@@ -101,10 +106,9 @@ test('native admission, cross-client warehouse operations, and immediate revocat
         connection.release();
       }
     };
-    await tryUpload('senche-demo', incoming(admin), admin);
-    await assert.rejects(tryUpload('senche-demo', incoming(buyer), admin), { code: '42501' });
-    await assert.rejects(tryUpload('senche-demo', incoming(admin), buyer), { code: '42501' });
-    await assert.rejects(tryUpload('other-bucket', incoming(admin), admin), { code: '42501' });
+    const stagedPhoto = (owner: string, folder = 'new') => `photos/${workspace}/incoming/${owner}/${folder}/1770000000000-${randomUUID()}-${'a'.repeat(64)}.upload`;
+    await assert.rejects(tryUpload('senche-demo', incoming(admin), admin), { code: '42501' });
+    await assert.rejects(tryUpload('senche-demo', stagedPhoto(admin), admin), { code: '42501' });
     const { phoneHmac, phoneMasked } = phoneNumberFields('13800000001', config.phoneSecret);
     await provisionGatewayAdmin(pool, { identityDigest: hash(admin), phoneHmac, maskedPhone: phoneMasked }, workspace);
     const adminInvite = await transaction(pool, async tx => {
@@ -114,6 +118,11 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     });
     const adminNative = await sharedNativeAuth('auth.inviteRedeem', [adminInvite.code], { client: 'miniprogram', appId: APP_ID, openId: admin }, workspace, config.apiKey, request);
     assert.ok(adminNative.ok, adminNative.code);
+    await tryUpload('senche-demo', incoming(admin), admin);
+    await tryUpload('senche-demo', stagedPhoto(admin), admin);
+    await assert.rejects(tryUpload('senche-demo', incoming(buyer), admin), { code: '42501' });
+    await assert.rejects(tryUpload('senche-demo', incoming(admin), buyer), { code: '42501' });
+    await assert.rejects(tryUpload('other-bucket', incoming(admin), admin), { code: '42501' });
     const wrongExcelActor = await sharedRpc('senche_native_material_v1', {
       workspace, app_id: APP_ID, identity_hash: nativeIdentityDigest(APP_ID, admin),
       operation: 'excel.templateContext', input: { sampleIds: [], expectedActor: 'buyer-user' },
@@ -161,6 +170,60 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       assert.equal(unavailable.code, 'ACTION');
     }
     const sampleId = created.data.id;
+    const cloudFiles = new Map<string, Buffer>();
+    const filePrefix = `cloud://${targetEnvironment}.senche-demo/`;
+    const storage = {
+      bucket: 'senche-demo', secret: config.phoneSecret,
+      async download(fileId: string) { const file = cloudFiles.get(fileId); assert.ok(file); return file; },
+      async upload(path: string, bytes: Buffer) {
+        assert.match(path, /^senche-demo\/material\//);
+        const fileId = filePrefix + path.slice('senche-demo/'.length);
+        cloudFiles.set(fileId, bytes);
+        return fileId;
+      },
+    };
+    const buyerScope = { id: workspace, memberId: 'buyer-user', accountId: 'buyer-user' };
+    const adminScope = { id: workspace, memberId: 'web-admin', accountId: 'web-admin' };
+    const photo = (identity: typeof mini, action: string, args: unknown[]) =>
+      sharedNativePhoto({ action, args }, identity, workspace, config.apiKey, config.phoneSecret, storage, request);
+    const attach = async (identity: typeof mini, currentScope: typeof buyerScope, submission: string, sample: string, content: string) => {
+      const grant = await photo(identity, 'reserveSamplePhoto', [submission, sample, currentScope]);
+      assert.ok(grant.ok && 'cloudPath' in grant.data, JSON.stringify(grant));
+      cloudFiles.set(grant.data.fileId, Buffer.from(content, 'hex'));
+      const finalized = await photo(identity, 'finalizeSamplePhoto', [submission, sample, currentScope, grant.data.fileId]);
+      assert.ok(finalized.ok, JSON.stringify(finalized));
+      assert.deepEqual(await photo(identity, 'finalizeSamplePhoto', [submission, sample, currentScope, grant.data.fileId]), finalized);
+      return finalized.data.fileId;
+    };
+    const firstPhoto = await attach(otherUser, buyerScope, 'native-photo-create-1', '', '89504e470d0a1a0a123456');
+    const photoSupplier = 'native-photo-supplier';
+    await pool.query('INSERT INTO senche.biz_supplier(id,name) VALUES($1,$2)', [photoSupplier, '原生照片测试供应商']);
+    const { rows: [catalog] } = await pool.query('SELECT category_id FROM senche.biz_sample WHERE id=$1', [sampleId]);
+    const newSample = await sharedMiniStage({ action: 'samples.create', args: [{
+      name: '原生照片验收', categoryId: catalog.category_id, supplierId: photoSupplier, deliveryMode: 'onsite',
+      material: { quantity: 1, productImages: [firstPhoto] },
+    }, 'native-photo-create-1'] }, otherUser, workspace, config.apiKey, config.phoneSecret, request);
+    assert.ok(newSample.ok, JSON.stringify(newSample));
+    const { id: photoSampleId, version: photoSampleVersion } = newSample.data as { id: string; version: number };
+    await tryUpload('senche-demo', stagedPhoto(admin, 'sample-' + photoSampleId), admin);
+    await assert.rejects(tryUpload('senche-demo', stagedPhoto(buyer, 'sample-' + photoSampleId), buyer, buyer), { code: '42501' });
+    const buyerEdit = await photo(otherUser, 'reserveSamplePhoto', ['native-photo-update-1', photoSampleId, buyerScope]);
+    assert.equal(!buyerEdit.ok && buyerEdit.code, 'FORBIDDEN');
+    const secondPhoto = await attach(mini, adminScope, 'native-photo-update-1', photoSampleId, 'ffd8ff123456');
+    const edited = await sharedMiniStage({ action: 'samples.update', args: [{
+      id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto, secondPhoto],
+    }, 'native-photo-update-1'] }, mini, workspace, config.apiKey, config.phoneSecret, request);
+    assert.ok(edited.ok, JSON.stringify(edited));
+    const { rows: linkedPhotos } = await pool.query('SELECT file_id,mime,status FROM senche.biz_material_upload WHERE sample_id=$1 ORDER BY mime', [photoSampleId]);
+    assert.deepEqual(linkedPhotos, [
+      { file_id: secondPhoto, mime: 'image/jpeg', status: 'ready' },
+      { file_id: firstPhoto, mime: 'image/png', status: 'ready' },
+    ]);
+    const detailWithPhotos = await sharedMiniStage({ action: 'samples.detail', args: [{ id: photoSampleId }] },
+      mini, workspace, config.apiKey, config.phoneSecret, request, undefined,
+      async fileIds => new Map(fileIds.map(id => [id, 'https://fixtures.invalid/' + id.split('/').at(-1)])));
+    assert.ok(detailWithPhotos.ok, JSON.stringify(detailWithPhotos));
+    assert.deepEqual(Object.keys((detailWithPhotos.data as { photoUrls: object }).photoUrls), [firstPhoto, secondPhoto]);
     const shelfId = 'cross-client-shelf';
     await pool.query("INSERT INTO senche.biz_shelf(id,code,name,warehouse_id) VALUES($1,'CROSS-1','跨端验收货位',$2)", [shelfId, workspace]);
     await pool.query("UPDATE senche.biz_category SET code_prefix='CROSS' WHERE id=(SELECT category_id FROM senche.biz_sample WHERE id=$1)", [sampleId]);
@@ -258,8 +321,9 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       (SELECT jsonb_agg(to_jsonb(l) ORDER BY id) FROM senche.sys_audit_log l) audit`)).rows[0];
     await transaction(pool, tx => invitationAdmin(tx, { userId: 'system-bootstrap', clientScope: 'web' }, 'unbind', { user_id: 'buyer-user', version: current.rows[0].version }, workspace));
     assert.equal((await buyerScan()).code, 'INVITE_REQUIRED');
+    await assert.rejects(tryUpload('senche-demo', stagedPhoto(buyer), buyer, buyer), { code: '42501' });
     const before = await facts();
-    assert.equal(before.samples.length, 1);
+    assert.deepEqual(before.samples.map((sample: { id: string }) => sample.id).sort(), [sampleId, photoSampleId].sort());
     assert.equal(before.instances.length, 1);
     assert.equal(before.tasks.length, 1);
     for (const id of [requestId, 'cross-client-create-002']) {

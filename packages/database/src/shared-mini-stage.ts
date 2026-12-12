@@ -23,6 +23,46 @@ type ImportStorage = {
   upload: (path: string, bytes: Buffer) => Promise<string>;
   url: (fileId: string) => Promise<string>;
 };
+type SignPhotoUrls = (fileIds: string[]) => Promise<ReadonlyMap<string, string>>;
+const photoMaterial = z.object({ material: z.object({ productImages: z.array(z.string()).optional() }) });
+const samplePage = z.looseObject({ rows: z.array(z.unknown()) });
+const photoUrlBatchSize = 50;
+
+function photoIds(row: unknown, thumbnailOnly: boolean) {
+  const parsed = photoMaterial.safeParse(row);
+  const images = parsed.success ? parsed.data.material.productImages ?? [] : [];
+  return (thumbnailOnly ? images.slice(0, 1) : images).filter(fileId => fileId.startsWith(`cloud://${targetEnvironment}.`));
+}
+
+async function presentSamplePhotos(action: string, body: object, signPhotoUrls: SignPhotoUrls) {
+  const page = action === 'samples.detail' ? undefined : samplePage.safeParse(body);
+  if (page && !page.success) return body;
+  const rows = page?.data.rows ?? [body];
+  const refs = rows.map(row => photoIds(row, page !== undefined));
+  const uniqueIds = [...new Set(refs.flat())];
+  const batches: string[][] = [];
+  for (let start = 0; start < uniqueIds.length; start += photoUrlBatchSize) {
+    batches.push(uniqueIds.slice(start, start + photoUrlBatchSize));
+  }
+  const results = await Promise.allSettled(batches.map(async batch => signPhotoUrls(batch)));
+  const urls = new Map<string, string>();
+  for (const [index, result] of results.entries()) {
+    if (result.status !== 'fulfilled') continue;
+    for (const fileId of batches[index]) {
+      const url = result.value.get(fileId);
+      if (url) urls.set(fileId, url);
+    }
+  }
+  const projected = rows.map((row, index) => {
+    if (!row || typeof row !== 'object' || !refs[index].length) return row;
+    const photoUrls = Object.fromEntries(refs[index].flatMap(fileId => {
+      const url = urls.get(fileId);
+      return url ? [[fileId, url]] : [];
+    }));
+    return { ...row, photoUrls };
+  });
+  return page ? { ...body, rows: projected } : projected[0] as object;
+}
 
 export function supportsSharedMiniStage(env: string, action: unknown): action is string {
   return env === targetEnvironment && typeof action === 'string' &&
@@ -37,6 +77,7 @@ export async function sharedMiniStage(
   phoneSecret: string,
   request: typeof fetch = fetch,
   storage?: ImportStorage,
+  signPhotoUrls?: SignPhotoUrls,
 ) {
   if (
     ctx.client !== 'miniprogram' ||
@@ -130,6 +171,9 @@ export async function sharedMiniStage(
     if (!rows.success) return failure('UNAVAILABLE');
     const { buildLedgerWorkbook } = await import('./excel-ledger.ts');
     return { ok: true as const, data: { fileName: '样品台账.xlsx', base64: (await buildLedgerWorkbook(rows.data.rows)).toString('base64') } };
+  }
+  if (signPhotoUrls && ['samples.list', 'samples.pool', 'samples.detail'].includes(event.action)) {
+    return { ok: true as const, data: await presentSamplePhotos(event.action, reply.body, signPhotoUrls) };
   }
   return { ok: true as const, data: reply.body };
 }
