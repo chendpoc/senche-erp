@@ -206,3 +206,9 @@ Nest 原生附件独立修复已随 #143 合入。在 Node SDK 4.2.0 上，解�
 
 - 只读检查 `combined-pony` 的 `sencheWarehouse`。当前部署已配置 `SENCHE_STORAGE_PREFIX`，`SENCHE_DIRECT_UPLOAD` 未启用。#143 合入的小程序照片流程依次申请上传路径、调用 `wx.cloud.uploadFile` 并归档。候选函数在开关关闭时会对申请和归档返回 `SETUP`。发布前需核验候选函数配置，并以测试身份在真机验证这条路径。证据见 [`server-api.ts`](../../apps/miniprogram/services/server-api.ts) 与 [`uploads.ts`](../../cloudfunctions/sencheWarehouse/actions/uploads.ts)。本次没有向线上提交照片或修改环境配置。
 - 微信云开发 PG 模式提供原生文件上传。照片归档校验 JPG 或 PNG，Excel 导入需验证独立的业务路径。用同一测试身份在真机选择普通 `.xlsx`、原生上传并传 `fileID` 给服务端，验证服务端读取原文件、预览和提交，并验证另一成员无法预览该文件。目标环境查询到一个私有 Bucket。Bucket 列表和 PG 读取计划只能佐证配置，原生上传、身份映射与跨成员拒绝仍待真机验收。参考 [CloudBase 小程序 PG 模式](https://docs.cloudbase.net/quick-start/pg-in-miniprogram) 和 [OPA 鉴权](https://docs.cloudbase.net/envconfig/authz-opa/intro)。
+
+### #144 小程序原生 Excel 导入候选
+
+- 小程序用 `wx.cloud.uploadFile` 上传原始 `.xlsx`，云函数只接收平台文件 ID 和当前成员的上传凭据。函数以 `wx-server-sdk` 读取原始字节，与 Web 复用签名模板解析、字段差异和提交规则。模板由同一 ERP 账号从 Web 下载，小程序继续使用自身导入权限；已有 Web API 格式保持兼容。
+- `120_native_excel_import.sql` 将暂存上传限定到现有私有 Bucket 中当前上传者自己的 Excel 路径。预览持久化前再次核对微信绑定的 ERP 成员。隔离回归覆盖跨成员或换绑访问拒绝、随意文件路径拒绝、损坏工作簿、有效预览和同键提交。
+- 真实验收使用现有工作区 `65bfcd63b4754c74`，在 iPhone 上核对上传文件 ID 格式、存储身份、回执打开和已提交数据的回读。目标环境目前没有对象 RLS policy，候选迁移尚未应用。发布分支门禁按用户要求排在开发与合入之后，微信正式预览仍走现有同提交校验。参考 [CloudBase 存储 SDK](https://docs.cloudbase.net/storage/sdk) 和 [PG 存储权限](https://docs.cloudbase.net/storage/pg/data-permission)。

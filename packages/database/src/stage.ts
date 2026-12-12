@@ -20,6 +20,7 @@ const reads = new Set([
   'operations.result',
   'excel.ledger',
   'excel.ledgerWorkbook',
+  'excel.reserveImport',
   'rbac.users.list',
 ]);
 const writes = new Set([
@@ -36,6 +37,8 @@ const writes = new Set([
   'master.shelves.create',
   'master.shelves.update',
   'master.shelves.delete',
+  'excel.previewImport',
+  'excel.commitImport',
   'rbac.users.create',
   'rbac.users.update',
 ]);

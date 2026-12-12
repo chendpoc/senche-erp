@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { permissionCode } from '../packages/constants/src/permissions.ts';
+import { basicExcelSpec } from '../packages/database/src/basic-excel-import.ts';
+import { buildWorkbook, inspectWorkbook } from '../packages/database/src/excel-workbook.ts';
 import { sharedMiniStage, supportsSharedMiniStage } from '../packages/database/src/shared-mini-stage.ts';
 import { writeFingerprint } from '../packages/database/src/stage-write.ts';
 
@@ -103,4 +106,111 @@ test('shared mini stage preserves gateway business errors and rejects bad argume
   assert.equal((await sharedMiniStage(
     { action: 'samples.list', args: [{}] }, ctx, workspace, undefined, secret, noRequest,
   )).code, 'AUTH_SETUP');
+});
+
+test('native Excel validates the member before download and only sends parsed rows to the gateway', async () => {
+  const actor = 'workspace-admin';
+  const otherActor = 'another-workspace-admin';
+  const bucket = 'test-bucket';
+  const receiptUrl = 'https://storage.example.invalid/receipt.xlsx';
+  let currentActor = actor;
+  let canImport = true;
+  const context = {
+    rows: [{
+      sampleId: 'sample-1', sampleCode: 'X001', expectedVersion: 1,
+      values: { sample_code: 'X001', name: '旧名称' },
+      visibleKeys: ['sample_code', 'name'], editableKeys: ['name'],
+    }],
+    choices: { supplier_id: [], category_id: [] },
+  };
+  const operations: { operation: string; input: Record<string, unknown>; request_key?: string }[] = [];
+  const request: typeof fetch = async (url, options) => {
+    const input = JSON.parse(String(options?.body));
+    if (String(url).endsWith('/rpc/senche_native_auth_v1')) {
+      return Response.json({
+        user: { id: currentActor, name: '仓库管理员', dept_id: null },
+        identity: input.identity_hash,
+        access: [{
+          id: canImport ? permissionCode.sampleImportXlsx : permissionCode.sampleListView,
+          name: '权限', type: 'action', parent_id: null, client_scope: 'miniprogram', role_id: 'manager',
+        }],
+      });
+    }
+    assert.ok(String(url).endsWith('/rpc/senche_native_material_v1'));
+    operations.push(input);
+    if (input.operation === 'excel.templateContext') return Response.json(context);
+    if (input.operation === 'excel.previewImport') {
+      return Response.json({ jobId: input.input.jobId, total: 1, passed: 1, failed: 0 });
+    }
+    assert.equal(input.operation, 'excel.commitImport');
+    return Response.json({ jobId: input.input.jobId, status: 'committed', committed: 1 });
+  };
+  let bytes = Buffer.from('not a workbook');
+  const downloads: string[] = [];
+  const uploads: string[] = [];
+  const storage = {
+    bucket, secret,
+    async download(fileId: string) {
+      downloads.push(fileId);
+      return bytes;
+    },
+    async upload(path: string, receipt: Buffer) {
+      assert.ok(receipt.length > 0);
+      uploads.push(path);
+      return 'cloud://receipt/preview.xlsx';
+    },
+    async url(fileId: string) {
+      assert.equal(fileId, 'cloud://receipt/preview.xlsx');
+      return receiptUrl;
+    },
+  };
+  const invoke = (action: string, args: unknown[], client = ctx) =>
+    sharedMiniStage({ action, args }, client, workspace, 'service-key', secret, request, storage);
+
+  canImport = false;
+  assert.partialDeepStrictEqual(await invoke('excel.reserveImport', [{}]), { ok: false, code: 'FORBIDDEN' });
+  canImport = true;
+  const reserved = await invoke('excel.reserveImport', [{}]);
+  assert.ok(reserved.ok && 'cloudPath' in reserved.data && 'fileId' in reserved.data && 'ticket' in reserved.data);
+  const { cloudPath, fileId, ticket } = reserved.data;
+  assert.match(cloudPath, /^test-bucket\/excel\/65bfcd63b4754c74\/incoming\/trusted-wx-fixture-admin\/.+\.xlsx$/);
+  assert.equal(fileId, 'cloud://' + env + '.' + cloudPath);
+  assert.equal(typeof ticket, 'string');
+  const previewArgs = [{ fileId, ticket }, 'preview-123'];
+
+  currentActor = otherActor;
+  assert.partialDeepStrictEqual(await invoke('excel.previewImport', previewArgs), { ok: false, code: 'FORBIDDEN' });
+  currentActor = actor;
+  assert.partialDeepStrictEqual(await invoke('excel.previewImport', previewArgs, { ...ctx, openId: 'trusted-wx-fixture-another' }), {
+    ok: false, code: 'FORBIDDEN',
+  });
+  assert.deepEqual(downloads, []);
+  assert.deepEqual(operations, []);
+
+  assert.partialDeepStrictEqual(await invoke('excel.previewImport', previewArgs), { ok: false, code: 'WORKBOOK_INVALID', status: 400 });
+  assert.deepEqual(downloads, [fileId]);
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(operations, []);
+
+  const template = await buildWorkbook(basicExcelSpec(workspace, actor, context), context.rows, secret);
+  const { sheet } = await inspectWorkbook(template, secret);
+  sheet.getCell('B2').value = '新名称';
+  bytes = Buffer.from(await sheet.workbook.xlsx.writeBuffer());
+  const preview = await invoke('excel.previewImport', previewArgs);
+  assert.ok(preview.ok && 'jobId' in preview.data);
+  const { jobId } = preview.data;
+  assert.partialDeepStrictEqual(preview.data, {
+    total: 1, passed: 1, failed: 0, receiptUrl,
+    rows: [{ rowNumber: 2, status: 'valid', field_diffs: [{ field: 'name', before: '旧名称', after: '新名称' }] }],
+  });
+  assert.equal(uploads.length, 1);
+  const commit = await invoke('excel.commitImport', [{ jobId, commitMode: 'atomic' }, 'commit-123']);
+  assert.deepEqual(commit, { ok: true, data: { jobId, status: 'committed', committed: 1 } });
+  assert.deepEqual(operations.map(input => [input.operation, input.request_key]), [
+    ['excel.templateContext', null], ['excel.previewImport', 'preview-123'], ['excel.commitImport', 'commit-123'],
+  ]);
+  assert.deepEqual(operations[0].input, { sampleIds: ['sample-1'], expectedActor: actor });
+  assert.equal(operations[1].input.fileHash, createHash('sha256').update(bytes).digest('hex'));
+  assert.equal(operations[1].input.expectedActor, actor);
+  assert.ok(!('ticket' in operations[1].input) && !('fileId' in operations[1].input));
 });

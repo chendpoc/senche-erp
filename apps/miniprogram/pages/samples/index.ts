@@ -95,7 +95,7 @@ Page(guardPage({
     const allowed = withAuthGuard(api, state);
     const admin = state.user.role === 'admin';
     const access = { tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
-      members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false),
+      members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false) || allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true) };
     const candidates = state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status));
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);

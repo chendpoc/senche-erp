@@ -147,7 +147,7 @@ export async function handleBusinessRequest<T>(
     const { action, args } = command;
     const native = credentials.client === 'miniprogram';
     if (native && (!/^[A-Za-z0-9_-]{20,128}$/.test(credentials.openId ?? '') || !credentials.appId)) denied('IDENTITY', 401);
-    if (native && (action === 'excel.previewImport' || action === 'excel.commitImport')) denied('ACTION', 400);
+    if (native && ['excel.reserveImport', 'excel.previewImport', 'excel.commitImport'].includes(action)) denied('ACTION', 400);
     const raw = credentials.accessToken ?? '';
     if (native && action === warehouseAction.authLogout) return { ok: true, data: {} };
     if (

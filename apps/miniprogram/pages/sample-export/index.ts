@@ -31,7 +31,7 @@ const blankQuery = () => ({
   search: "",
 });
 const isAllowed = (state) =>
-  state?.user?.active === true &&
+  Boolean(state?.user) && state.user.active !== false &&
   withAuthGuard(warehouse, state)(permissionCode.sampleExportXlsx, state.user.role === "admin" && state.user.sampleExport === true);
 function scopeKey(scope) {
   const parts = [scope?.id, scope?.memberId, scope?.accountId];
@@ -90,11 +90,29 @@ function openDocument(path: string) {
     }),
   );
 }
+const importRequestId = (step: string) =>
+  'xlsx-' + step + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+const importAllowed = (state) =>
+  Boolean(state?.user) && state.user.active !== false && withAuthGuard(warehouse, state)(permissionCode.sampleImportXlsx, false);
+const emptyImport = () => ({ importName: "", importPreview: null, importResult: null, importMode: "atomic", importCommitPending: false });
+
+function importView(draft) {
+  return draft ? {
+    importName: draft.file.name,
+    importPreview: draft.preview || null,
+    importResult: draft.result || null,
+    importMode: draft.mode,
+    importCommitPending: Boolean(draft.commitKey && !draft.result),
+  } : emptyImport();
+}
+
 Page({
   data: {
     loading: true,
     allowed: false,
     ledgerAllowed:false,
+    importAllowed: false,
+    ...emptyImport(),
     query: blankQuery(),
     categories: [],
     owners: [],
@@ -120,6 +138,8 @@ Page({
     this.sampleId = options.id || "";
   },
   onUnload() {
+    this.importPicker = null;
+    this.importDraft = null;
     cancelPageRead(this);
   },
   onHide() {
@@ -127,6 +147,8 @@ Page({
     this.setData({
       loading: true,
       allowed: false,
+      importAllowed: false,
+      ...emptyImport(),
       templates: [],
       templateLink: "",
       templateSamples: [],
@@ -145,6 +167,8 @@ Page({
     this.setData({
       loading: true,
       allowed: false,
+      importAllowed: false,
+      ...emptyImport(),
       busy: false,
       preview: null,
       requestId: "",
@@ -157,19 +181,39 @@ Page({
     try {
       const state = await warehouse.getSnapshot({ exportOptions: true });
       if (!current()) return;
-      const ledgerAllowed=isAllowed(state);
+      let ledgerAllowed = isAllowed(state);
       const templateAllowed=Array.isArray(state.permissions)&&warehouse.hasPerm(permissionCode.excelTemplateDownload,state);
-      if (!ledgerAllowed && !templateAllowed) throw new Error("当前成员没有样品导出授权");
+      const canImport = importAllowed(state);
+      if (!ledgerAllowed && !templateAllowed && !canImport) {
+        this.importDraft = null;
+        throw new Error("当前成员没有台账访问权限");
+      }
       this.account = scopeKey(state.workspace);
-      privateDir(this.account);
+      this.importActor = state.workspace.memberId;
+      let exportOptions = {};
+      let exportError = "";
+      if (ledgerAllowed) {
+        try {
+          exportOptions = options(state);
+          privateDir(this.account);
+        } catch (error) {
+          if (!canImport) throw error;
+          ledgerAllowed = false;
+          exportError = error.message;
+        }
+      }
+      if (!canImport || this.importDraft?.account !== this.account) this.importDraft = null;
       const query = {
         ...blankQuery(),
         scope: this.sampleId ? "single" : "filtered",
         sampleId: this.sampleId,
       };
       this.setData({
-        ...(ledgerAllowed?options(state):{}),
+        ...exportOptions,
+        error: exportError,
         ledgerAllowed,
+        importAllowed: canImport,
+        ...importView(this.importDraft),
         templates: [],
         templateIndex: 0,
         templateLink: "",
@@ -181,7 +225,7 @@ Page({
         loading: false,
         allowed: true,
       });
-      if (Array.isArray(state.permissions)) {
+      if (templateAllowed || (ledgerAllowed && Array.isArray(state.permissions))) {
         const all = await withPagedList(
           page => warehouse.flowRequest(webAction.excel.listTemplates, { page, pageSize: 100 }),
           current,
@@ -195,12 +239,139 @@ Page({
         });
       }
     } catch (error) {
-      if (current())
+      if (current()) {
+        if (!this.data.importAllowed) this.importDraft = null;
         this.setData({
           loading: false,
           error: error.message || "导出暂不可用",
         });
+      }
     }
+  },
+  chooseImportFile() {
+    if (!this.data.importAllowed || this.data.busy || this.importPicker || this.data.importCommitPending) return;
+    const picker = { account: this.account, actor: this.importActor };
+    this.importPicker = picker;
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'file',
+      extension: ['xlsx'],
+      success: ({ tempFiles }) => {
+        if (this.importPicker !== picker) return;
+        this.importPicker = null;
+        if (this.account !== picker.account) return;
+        const file = tempFiles?.[0];
+        if (!file?.path || !/\.xlsx$/i.test(file.name)) {
+          if (this.data.importAllowed) this.setData({ error: "请选择 .xlsx 工作簿" });
+          return;
+        }
+        this.importDraft = { account: picker.account, actor: picker.actor, file, previewKey: importRequestId('preview'), mode: 'atomic' };
+        if (this.data.importAllowed) this.setData({ ...importView(this.importDraft), error: "", notice: "" });
+      },
+      fail: (error) => {
+        if (this.importPicker !== picker) return;
+        this.importPicker = null;
+        if (this.data.importAllowed && !/cancel/i.test(error.errMsg || ''))
+          this.setData({ error: "工作簿选取失败，请重试" });
+      },
+    });
+  },
+  async previewImport() {
+    const draft = this.importDraft;
+    if (!this.data.importAllowed || this.data.busy || !draft || draft.account !== this.account || draft.preview || draft.commitKey) return;
+    const current = beginPageRead(this);
+    return withSubmitLock(this, async () => {
+      try {
+        draft.upload ||= await warehouse.uploadImportWorkbook(draft.file.path, draft.actor);
+        if (!current()) return;
+        if (warehouse.currentUser()?.id !== draft.actor)
+          throw Object.assign(new Error("当前账号已变化，请重新进入"), { status: 401 });
+        const preview = await warehouse.call('excel/preview', {
+          method: 'POST', body: draft.upload, key: draft.previewKey,
+        });
+        if (!current()) return;
+        if (!preview || typeof preview.jobId !== 'string' || !Array.isArray(preview.rows) ||
+            ![preview.total, preview.passed, preview.failed].every(value => Number.isInteger(value) && value >= 0) ||
+            preview.passed + preview.failed !== preview.total)
+          throw new Error("预览回执不完整，请使用当前工作簿重试");
+        draft.preview = preview;
+        this.setData(importView(draft));
+      } catch (error) {
+        const forbidden = error.status === 401 || error.status === 403;
+        if (forbidden && this.importDraft === draft) this.importDraft = null;
+        if (current()) this.setData({
+          ...(forbidden ? { ...emptyImport(), importAllowed: false } : {}),
+          error: error.message || "工作簿预览失败，请重试",
+        });
+      }
+    }, { error: "", notice: "" }, current);
+  },
+  async openImportReceipt() {
+    const draft = this.importDraft;
+    const url = draft?.preview?.receiptUrl;
+    if (!this.data.importAllowed || this.data.busy || !draft || draft.account !== this.account ||
+        warehouse.currentUser()?.id !== draft.actor || typeof url !== 'string' ||
+        !/^https:\/\//i.test(url)) return;
+    const current = beginPageRead(this);
+    return withSubmitLock(this, async () => {
+      try {
+        const path = await new Promise<string>((resolve, reject) => wx.downloadFile({
+          url,
+          success: (response) => {
+            if (response.statusCode === 200 && response.tempFilePath) resolve(response.tempFilePath);
+            else reject(new Error("校验回执下载失败或已过期"));
+          },
+          fail: () => reject(new Error("校验回执下载失败或已过期")),
+        }));
+        if (current() && warehouse.currentUser()?.id === draft.actor) await openDocument(path);
+      } catch (error) {
+        if (current()) this.setData({ error: error.message || "无法打开校验回执" });
+      }
+    }, { error: "" }, current);
+  },
+  chooseImportMode(event) {
+    const mode = event.currentTarget.dataset.mode;
+    const draft = this.importDraft;
+    if (!this.data.importAllowed || this.data.busy || !draft?.preview || draft.commitKey ||
+        !['atomic', 'partial'].includes(mode)) return;
+    draft.mode = mode;
+    this.setData({ importMode: mode });
+  },
+  async commitImport() {
+    const draft = this.importDraft;
+    if (!this.data.importAllowed || this.data.busy || !draft?.preview ||
+        draft.account !== this.account || draft.result || !draft.preview.passed ||
+        (draft.mode === 'atomic' && draft.preview.failed)) return;
+    if (warehouse.currentUser()?.id !== draft.actor) {
+      this.importDraft = null;
+      this.setData({ ...emptyImport(), importAllowed: false, error: "当前账号已变化，请重新进入" });
+      return;
+    }
+    const current = beginPageRead(this);
+    draft.commitKey ||= importRequestId('commit');
+    return withSubmitLock(this, async () => {
+      try {
+        const result = await warehouse.call('excel/commit', {
+          method: 'POST', body: { jobId: draft.preview.jobId, commitMode: draft.mode }, key: draft.commitKey,
+        });
+        if (result?.status !== 'committed' || result.jobId !== draft.preview.jobId ||
+            !Number.isInteger(result.committed))
+          throw new Error("提交回执不完整，请重试当前提交");
+        draft.result = result;
+        if (current()) this.setData(importView(draft));
+      } catch (error) {
+        const forbidden = error.status === 401 || error.status === 403;
+        const stale = ['CONFLICT_VERSION_MISMATCH', 'VERSION_CONFLICT'].includes(error.code);
+        if (error.status >= 400 && error.status < 500 && error.status !== 429) draft.commitKey = '';
+        if ((forbidden || stale) && this.importDraft === draft) this.importDraft = null;
+        if (current()) this.setData({
+          ...importView(this.importDraft),
+          ...(forbidden ? { importAllowed: false } : {}),
+          error: stale ? "样品版本已变化，请获取最新模板后重新导入"
+            : error.message || "提交结果待确认，请重试当前提交",
+        });
+      }
+    }, { error: "", notice: "", importCommitPending: true }, current);
   },
   chooseTemplate(event) {
     const templateIndex = Number(event.detail.value);
