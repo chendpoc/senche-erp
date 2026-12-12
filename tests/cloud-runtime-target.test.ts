@@ -12,7 +12,7 @@ test('cloud SDK initialization pins the approved Shanghai region', () => {
   assert.deepEqual(cloudInitOptions('current-env'), { env: 'current-env', region: 'ap-shanghai' });
 });
 
-test('runtime function identity only accepts platform metadata', () => {
+test('runtime function identity prefers the platform function name', () => {
   assert.equal(runtimeFunctionName({ SCF_FUNCTIONNAME: 'sencheWarehouse' }), 'sencheWarehouse');
   assert.equal(runtimeFunctionName({ FUNCTION_NAME: 'sencheWarehouse' }), 'sencheWarehouse');
   assert.equal(runtimeFunctionName({}), undefined);
@@ -25,7 +25,7 @@ const release = {
 };
 const entrySource = readFileSync(new URL('../cloudfunctions/sencheWarehouse/index.js', import.meta.url), 'utf8');
 
-function entry(functionName: string | undefined, wxContext: { APPID: string; ENV: string }, manifest?: unknown) {
+function entry(functionName: string | undefined, wxContext: { APPID: string; ENV: string }, manifest?: unknown, platformEnv?: string) {
   const initializations: unknown[] = [];
   const actions: string[] = [];
   const exports: { main?: (event: Record<string, unknown>) => Promise<unknown> } = {};
@@ -65,8 +65,8 @@ function entry(functionName: string | undefined, wxContext: { APPID: string; ENV
   };
   runInNewContext(entrySource, {
     exports,
-    process: { env: { SCF_FUNCTIONNAME: functionName } },
-    console: { log() {} },
+    process: { env: { SCF_FUNCTIONNAME: functionName, TCB_ENV: platformEnv } },
+    console: { log() {}, warn() {} },
     require(path: string) {
       if (modules[path] === undefined) throw new Error('Missing ' + path);
       return modules[path];
@@ -77,6 +77,22 @@ function entry(functionName: string | undefined, wxContext: { APPID: string; ENV
 }
 
 const wxContext = { APPID: productionTarget.appId, ENV: productionTarget.envId };
+
+test('CloudBase V2 attests the packaged target when the platform exposes only its environment', async () => {
+  const request = { action: 'checkRelease', releaseSha: release.sourceSha, functionName: productionTarget.functionName };
+  const v2 = entry(undefined, wxContext, release, productionTarget.envId);
+  assert.deepEqual(await v2.main(request), { ok: true, data: release });
+  for (const rejected of [
+    entry(undefined, wxContext, release, 'alternate-env'),
+    entry(undefined, wxContext, undefined, productionTarget.envId),
+    entry(undefined, wxContext, { ...release, functionName: 'alternate-function' }, productionTarget.envId),
+    entry('alternate-function', wxContext, release, productionTarget.envId),
+    entry(undefined, { ...wxContext, ENV: 'alternate-env' }, release, productionTarget.envId),
+  ]) {
+    assert.equal((await rejected.main(request) as { code: string }).code, 'TARGET');
+    assert.deepEqual(rejected.actions, []);
+  }
+});
 
 test('production entry checks trusted target before native RPC even if event supplies matching values', async () => {
   const event = { action: 'auth.mpSession', APPID: wxContext.APPID, ENV: wxContext.ENV, functionName: productionTarget.functionName };
