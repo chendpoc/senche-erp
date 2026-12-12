@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { admittedFixtureDocument } from '../scripts/demo/phone-fixture.cts';
 import { createHandler, APP_ID } from '../cloudfunctions/sencheWarehouse/handler.js';
-import productionTarget from '../apps/miniprogram/config/target-contract.json' with { type: 'json' };
+import { productionTarget } from '../packages/constants/src/target.ts';
 
 const admin = 'openid-admin-0000000000000000';
 const storage = 'cloud://combined-pony-d8g6eu28363d20b29.bucket/';

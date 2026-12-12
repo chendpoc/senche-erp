@@ -10,6 +10,8 @@
 
 使用 Node 24.18.0 和 pnpm 9.15.9。在根目录冻结安装后，运行 `pnpm dev:web` 启动 Vite 管理后台，通过现有账号密码或小程序授权码登录。`pnpm build:web` 单独构建浏览器资源，`pnpm build:function` 生成云函数包。微信开发者工具继续打开仓库根目录，根项目配置指向小程序 workspace。
 
+首次在微信开发者工具编译、真机调试或预览前，在仓库根目录运行 `npm run build:mini-packages` 生成小程序共享包。
+
 | 工作区 | 职责 |
 |---|---|
 | `apps/miniprogram` | 原生微信页面和组件 |
