@@ -75,6 +75,6 @@ export async function issueSharedMpSession(proof: {
     if (!parsed.success) return failure('UNAVAILABLE');
     const { menus, permissions } = accessFromRows(parsed.data.access);
     return {ok: true, data: {access_token: accessToken, refresh_token: refreshToken, expires_in: parsed.data.expires_in,
-      user: parsed.data.user, menus, permissions}};
+      refresh_expires_in: parsed.data.refresh_expires_in, user: parsed.data.user, menus, permissions}};
   } catch { return failure('UNAVAILABLE'); }
 }

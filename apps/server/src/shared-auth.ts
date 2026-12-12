@@ -203,6 +203,7 @@ export async function sharedAuth(rt: Runtime, op: Op, input: unknown, rateKey?: 
       access_token: access,
       refresh_token: refresh,
       expires_in: p.expiresIn,
+      refresh_expires_in: p.refreshExpiresIn,
       user: p.user,
       permissions: p.permissions,
       menus: p.menus,

@@ -24,12 +24,20 @@ type Result = {
     menus?: unknown[];
     user?: unknown;
     expires_in?: number;
+    refresh_expires_in?: number;
+    expires?: number;
   };
 };
 type Invoke = (
   command: Command,
   web: { credential: string; refreshCredential?: string; rateKey?: string; revision?: number },
 ) => Promise<Result>;
+const policySeconds = (value: unknown) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+const legacySessionSeconds = (data: { expires_in?: number; expires?: number }) =>
+  policySeconds(data.expires_in) ??
+  (typeof data.expires === 'number' ? policySeconds(Math.ceil((data.expires - Date.now()) / 1000)) : undefined);
+
 export function adminHttp(base: string, invoke: Invoke) {
   const url = new URL(base);
   const cookieName = 'senche_admin';
@@ -99,7 +107,9 @@ export function adminHttp(base: string, invoke: Invoke) {
     if (result.ok && ['webLogin', 'auth.passwordLogin', 'auth.refresh'].includes(input.action)) {
       const data = result.data;
       if (data?.access_token && data.refresh_token) {
-        headers['Set-Cookie'] = cookie(data.access_token + '.' + data.refresh_token, 7 * 24 * 60 * 60);
+        const maxAge = policySeconds(data.refresh_expires_in);
+        if (maxAge === undefined) return reply(503, { ok: false, code: 'UNAVAILABLE', message: '登录会话策略无效' });
+        headers['Set-Cookie'] = cookie(data.access_token + '.' + data.refresh_token, maxAge);
         return reply(200, {
           ok: true,
           data: {
@@ -111,7 +121,9 @@ export function adminHttp(base: string, invoke: Invoke) {
         });
       }
       if (login && data?.token) {
-        headers['Set-Cookie'] = cookie(data.token, 3600);
+        const maxAge = legacySessionSeconds(data);
+        if (maxAge === undefined) return reply(503, { ok: false, code: 'UNAVAILABLE', message: '登录会话策略无效' });
+        headers['Set-Cookie'] = cookie(data.token, maxAge);
         return reply(200, { ok: true });
       }
     }

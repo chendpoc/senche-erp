@@ -21,7 +21,10 @@ test('Cloud Run retires the legacy Web UI and preserves path handling', async ()
 });
 
 test('Cloud Run preserves sessions and supplies only server-owned identity context', async () => {
-  const tokens = { access_token: 'a'.repeat(64), refresh_token: 'b'.repeat(64) };
+  const tokens = {
+    access_token: 'a'.repeat(64), refresh_token: 'b'.repeat(64),
+    expires_in: 1234, refresh_expires_in: 5678,
+  };
   const calls: { cmd: Command; web: WebContext }[] = [];
   const serve = createAdminHandler({ adminHttp, base, directory, invoke: async (cmd, web) => {
     calls.push({ cmd, web });
@@ -33,6 +36,7 @@ test('Cloud Run preserves sessions and supplies only server-owned identity conte
   const login = await post('auth.passwordLogin');
   const cookie = login.headers.get('set-cookie')!.split(';')[0];
   assert.equal(cookie, 'senche_admin=' + tokens.access_token + '.' + tokens.refresh_token);
+  assert.match(login.headers.get('set-cookie')!, /Max-Age=5678;/);
   assert.equal((await login.text()).includes(tokens.access_token), false);
   await post('auth.refresh', { cookie, 'x-forwarded-for': 'forged', 'x-openid': 'forged' });
   assert.equal(calls[1].web.credential, tokens.access_token);
