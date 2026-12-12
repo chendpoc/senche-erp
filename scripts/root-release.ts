@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { disabledClient, invalidate, withClientLock } from './root-release-hooks.ts';
 import { productionTarget } from '../packages/constants/src/target.ts';
-import { cleanReleaseSha, productionManifestFile, productionRelease } from './production-release.ts';
+import { cleanReleaseSha, miniProgramTargetPath, miniProgramTargetSource, productionManifestFile, productionRelease } from './production-release.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const build = join(root, 'build');
@@ -25,8 +25,7 @@ function checkTree() {
 
 function manifest(sourceSha: string) {
   const project = JSON.parse(readFileSync(join(root, 'project.config.json'), 'utf8'));
-  const targetCopy = JSON.parse(readFileSync(join(root, 'apps/miniprogram/config/target-contract.json'), 'utf8'));
-  if (JSON.stringify(targetCopy) !== JSON.stringify(productionTarget))
+  if (readFileSync(join(root, miniProgramTargetPath), 'utf8') !== miniProgramTargetSource)
     throw new Error('小程序目标契约副本已过期，请运行 pnpm sync:target。');
   if (project.miniprogramRoot !== 'apps/miniprogram/' || project.appid !== productionTarget.appId)
     throw new Error('项目与正式目标不一致。');

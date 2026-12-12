@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { productionTarget } from '../packages/constants/src/target.ts';
 import { resolveApiTarget } from '../apps/web/vite.config.ts';
+import miniProgramTarget from '../apps/miniprogram/config/target-contract.ts';
 
 const source = (file: string) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const json = (file: string) => JSON.parse(source(file));
 
 test('mini program target is generated from the public target contract', () => {
-  assert.deepEqual(json('apps/miniprogram/config/target-contract.json'), productionTarget);
+  assert.deepEqual(miniProgramTarget, productionTarget);
   assert.equal(json('project.config.json').appid, productionTarget.appId);
   assert.equal(json('cloudbaserc.json').envId, productionTarget.envId);
   assert.equal(productionTarget.adminUrl, productionTarget.apiOrigin + '/mini');
@@ -28,7 +29,7 @@ test('runtime consumers reference the contract instead of copying target literal
     'cloudfunctions/sencheWarehouse/actions/request-policy.ts',
     'cloudfunctions/sencheWarehouse/admin/http.ts',
     'packages/database/src/shared-rpc.ts',
-    'scripts/root-release.ts',    'scripts/root-release.ts',
+    'scripts/root-release.ts',
     'scripts/migrate-shared.ts',
     'scripts/deploy/warehouse-route.ts',
     'scripts/cloudrun-probe/verify.ts',

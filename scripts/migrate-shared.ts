@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { workspaceIdFrom } from '../packages/constants/src/workspace.ts';
 import { executableMigrationSql } from '../packages/database/src/migrate.ts';
 import { productionTarget } from '../packages/constants/src/target.ts';
+import { miniProgramTargetPath, miniProgramTargetSource } from './production-release.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = 'packages/database/src/';
@@ -17,8 +18,7 @@ export function loadReleaseMigrations(sha: string) {
     throw new Error('Supply the full commit SHA of the checked-out release.');
   }
   workspaceIdFrom(process.env);
-  const target = JSON.parse(git('show', sha + ':apps/miniprogram/config/target-contract.json'));
-  if (target.envId !== envId || target.appId !== productionTarget.appId || target.functionName !== productionTarget.functionName) {
+  if (git('show', sha + ':' + miniProgramTargetPath) !== miniProgramTargetSource) {
     throw new Error('Release does not match the configured production target.');
   }
   const files = git('ls-tree', '-rz', '--name-only', sha, '--', directory + 'sql', directory + 'shared-sql').split('\0');

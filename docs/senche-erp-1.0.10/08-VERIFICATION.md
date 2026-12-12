@@ -15,6 +15,7 @@
 - 正式云函数使用平台上下文核对 AppID、环境和运行函数名，再进入业务路由。新小程序在建立会话前调用同一目标的 `checkRelease`，核对实际运行包里的提交与工作区，后续请求也核对同一个提交。云端清单缺失或版本不同会明确提示。旧客户端的普通业务调用继续走既有协议，现场验收须用新版体验码。
 - 真实验收先记录 CloudRun、函数部署与小程序候选提交，再用 Web 和 iPhone 对读同一个样品的标识、版本和可见字段。目标环境仍未部署本候选，云端同一 SHA 与真机对读待验证。见 [#124 配置核查](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7647733288)。
 - 维护者已在微信公众平台配置 `combined-pony` 相关合法域名。真机验收开启合法域名校验，核对照片预览与 Excel 回执实际使用的临时链接域名，并测试 `wx.cloud.uploadFile`。参考 [CloudBase 微信小程序合法域名说明](https://docs.cloudbase.net/api-reference/webv3/quick-start/wechat-miniprogram#合法域名)。
+- 微信开发者工具复现首屏空白。`config/cloudbase.js` 加载 JSON 时，微信运行时尝试解析 `config/target-contract.json.js`，中断 `app.js`。目标契约改为由 `productionTarget` 生成的 CommonJS 模块，发布和迁移继续校验同一份生成结果。运行 `npm run build:mini-packages` 后重新编译，模拟器已渲染仓库准入页面，控制台未再出现该模块错误。正式云端握手及真机业务验收待同一发布提交验证。
 
 ## 能力支持矩阵
 
