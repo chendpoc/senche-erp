@@ -28,7 +28,6 @@ test('mini writes share pending work and keep one operation id across unknown-re
       reLaunch: () => {},
       getAccountInfoSync: () => ({ miniProgram: { appId: manifest.appId } }),
       cloud: { init() {}, callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
-        if (data.action === 'checkRelease') return { result: { ok: true, data: manifest } };
         if (data.action === 'auth.mpSession')
           return { result: { ok: true, data: { user: { id: userId, name: 'User' }, permissions: [], menus: [], roleIds: [] } } };
         if (data.action !== 'samples.create') throw new Error('unexpected ' + data.action);

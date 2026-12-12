@@ -4,7 +4,6 @@ import type { RequestConfig } from '@senche/request';
 interface CloudConfig {
   functionName: string;
   envId: string;
-  sourceSha?: string;
 }
 interface Failure {
   ok: false;
@@ -34,7 +33,7 @@ declare const wx: {
     callFunction<T>(request: {
       name: string;
       config: { env: string };
-      data: RequestConfig & { sourceSha?: string };
+      data: RequestConfig;
     }): Promise<CloudResponse<T>>;
   };
 };
@@ -49,9 +48,7 @@ export function createCloudRequest({
     let response: CloudResponse<T>;
     beforeSend?.();
     try {
-      const data: RequestConfig & { sourceSha?: string } = { action, args };
-      if (config.sourceSha) data.sourceSha = config.sourceSha;
-      response = await wx.cloud.callFunction<T>({ name: config.functionName, config: { env: config.envId }, data });
+      response = await wx.cloud.callFunction<T>({ name: config.functionName, config: { env: config.envId }, data: { action, args } });
     } catch (error) {
       const diagnostic = describeFailure(action, error, 'sdk');
       retainFirstCloudFailure(diagnostic);
