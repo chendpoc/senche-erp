@@ -25,22 +25,22 @@
 | --- | --- | --- | --- |
 | 目标环境 | PG 模式、上海、国内站 | `queryEnv(info)`：`RuntimeBackends.postgresql=true`，状态 `NORMAL` | 通过 |
 | 云函数运行时 | 事件函数可用 | `queryFunctions(listFunctions)`：`sencheWarehouse`、`authBridge` 均为 `Nodejs24.11` | 通过（现状读取） |
-| 可信 APPID/OPENID | 只接受 `cloud.getWXContext()`，拒绝伪造上下文 | `index.js` 校验 APPID，身份只来自可信上下文；伪造/无上下文回归 | 通过（源码与离线回归） |
+| 可信 APPID/OPENID | 只接受 `cloud.getWXContext()`，拒绝伪造上下文 | 正式 AppID 在开发者工具发出原生调用，线上 `joinStatus` 返回 `INVITE_REQUIRED`；伪造与无上下文用例已回归 | 部分验证（真机身份和绑定待测） |
 | 真机调用与伪造上下文 | 真机可信身份，伪造无效 | 需要微信真机/体验版执行 | 未验证 |
-| PG schema 与权限 | 单一 `senche` schema、迁移校验和、service_role 限定 RPC | `queryPgDatabase(objects)` 读取既有 schema；新 migration 仅在开发测试库执行 | 通过（只读与隔离测试） |
+| PG schema 与权限 | 单一 `senche` schema、迁移校验和、service_role 限定 RPC | `combined-pony` 已应用升级，回读 57 条校验和与正式提交一致；Web readiness 返回 200 | 通过（真实环境） |
 | PG 事务/连接池/原子 RPC | 并发核销仅一方成功，事务失败回滚 | 本地 PostgreSQL 16：`postgres-invitation`、`postgres-cross-client-loop`、Nest HTTP direct/shared RPC | 通过 |
-| 官方 PG 普通查询、过滤、分页 | 官方 SDK/网关与复杂 SQL 各就其位 | 目标环境 `public` 无表或视图。Node SDK 4.2.0 无凭据调用只读 readiness RPC 返回 401，未返回数据 | 部分验证（网关拒绝通过。授权查询、权限过滤和分页待验证） |
+| 官方 PG 普通查询、过滤、分页 | 官方 SDK/网关与复杂 SQL 各就其位 | 目标环境 `public` 无表或视图。Node SDK 4.2.0 通过授权调用只读 readiness RPC 返回 200，无凭据调用返回 401 | 部分验证（普通查询、用户权限过滤和分页待测） |
 | 一次性邀请 | 高熵、摘要、限期、单次原子核销、限速、撤销、冲突拒绝 | `031_native_invitations.sql` 与 3 组 PG 用例 | 通过 |
 | 停用/解绑/撤权 | 下一次请求失效 | direct/shared RPC、Nest HTTP、mini 请求回归 | 通过 |
-| Web Auth | 管理员建号、禁止公开注册、撤权 | 用户名密码 provider 已开；Publishable Key 未配置，按 PRD 保留安全 Cookie Session | 通过（替代路径） |
+| Web Auth | 管理员建号、禁止公开注册、撤权 | 按 PRD 保留 Cookie Session。公网未登录调用 `/api/auth/me` 和 `/api/samples` 均返回 `401 SESSION_REVOKED`，不含业务数据 | 部分验证（已登录后的业务权限与撤权待测） |
 | Web logout 边界 | 过期 access 可退出，refresh/logout 不可恢复 | direct/shared 均按用户会话代次撤销；refresh-only 与竞态 PG 用例验证替换 token 也不能存活 | 通过 |
 | 原生文件资产 | 双端同一 `cloud://` 资产、pending/ready/failed、归属与对象范围校验 | `032_native_storage.sql` 记录样品关联，attachment trigger 禁止跨样品重挂；Nest SDK 替身与 PG 越权/撤权用例 | 通过（实现与离线回归） |
-| 真机原生存储 | 原生上传下载、直接 SDK 不可绕过、临时 URL 撤权窗口 | 目标 PG 中普通角色的 `storage.objects` 读取计划均被 RLS 拦截。微信原生传输、业务身份映射和临时 URL 撤权仍需真机与隔离对象测试 | 部分验证（PG 读取边界通过） |
+| 真机原生存储 | 原生上传下载、直接 SDK 不可绕过、临时 URL 撤权窗口 | 目标 `storage.objects` 开启 RLS，已部署照片和 Excel 的两条 `authenticated INSERT` 策略。以 `anon` 与 `authenticated` 分别执行只读 `EXPLAIN SELECT 1`，均返回 `One-Time Filter: false` | 部分验证（真机上传、跨端读取与撤权待测） |
 | Excel | 双端同列序、服务端生成、原生回执文件 | 共享 `excel-ledger.ts`、Excel/PG 回归 | 通过 |
 | 稳定 operationId | 连点一次、未知结果同键、参数变化新键 | `client-request.test.ts` 与服务端唯一约束/幂等回归 | 通过 |
 | 日常/集成/Release 门禁 | 受影响检查、main 依赖检查、release 全量 | `test-affected.ts`、`test-release.ts`、`release.yml` | 通过（配置与本地复现） |
-| 分支保护 | 失败不可合入 | 当前 `main` 返回 Branch not protected；新工作流推送后需设置必需检查 | 未验证 |
-| 真实生产验收 | 部署 SHA、迁移、Readiness、真机与 Web 全流程、回滚证据 | 未部署、未修改正式业务数据 | 未验证 |
+| 发布分支保护 | 失败不可合入 | `release/**` 规则已拦截失败的 #150。#160 通过必需的 `release-gate` 后合入，发布提交的 push CI 通过 | 通过 |
+| 真实生产验收 | 部署 SHA、迁移、Readiness、真机与 Web 全流程、回滚证据 | `37bb47b` 的 CloudRun `032` 与云函数 `4` 已部署，57 条迁移一致，公网 readiness 正常 | 部分验证（真机、登录后 Web 业务和回滚待验收） |
 
 ## 可复现命令
 
@@ -96,7 +96,7 @@ node scripts/test-release.ts
 - 用 `main@c10a2d7` 的已发布 SQL 初始化 PostgreSQL 16，保留迁移记录。修改前 direct PG 与 shared wrapper 均报 `Applied migration changed: 020_master.sql`。
 - 恢复 020、021、022、024、026、028 六份 SQL 的原始字节。新增 `033_ready_upload_references.sql`，在 032 建立状态列后替换五个实际生效的函数。早期 022 的入库函数已由 028 替代。shared 发布迁移先应用 base SQL，readiness 自动校验 033 的校验和。
 - 验证：设置隔离 PostgreSQL 16 的 `PG_TEST_URL`、`PG_SHARED_TEST_URL` 和 `SENCHE_WORKSPACE_ID` 后运行 `node --test tests/postgres-review-upgrade.test.ts`，3 项通过。覆盖 main、目标环境记录对应的迁移基线、旧记录 checksum 及 applied_at 保持、重复执行、direct 空库和 shared readiness RPC。
-- 目标 CloudBase 只读查到 41 个已应用迁移，校验和全部匹配，包括六个历史文件。目标环境缺少主线的 028 workspace prerequisites、029、030 与 shared/115 workspace authority；031 起尚未应用。按此基线在隔离 PG 16 重放升级和 readiness 已通过。目标环境的新版本升级尚未执行。
+- 整改时从目标 CloudBase 只读查到 41 个已应用迁移，包括六个历史文件，校验和全部匹配。按此基线在隔离 PG 16 重放升级和 readiness 已通过。随后目标环境已升级，正式候选 `37bb47b` 回读的 57 条校验和均一致。
 
 ### #135 · 已确认所有权约束依赖现有限流锁，未观察到并发覆盖
 
@@ -171,7 +171,7 @@ node scripts/test-release.ts
 - `git ls-remote --heads origin refs/heads/main` 返回基线 `c10a2d7`。CloudBase CLI 只读核对 CloudRun、迁移及存储元数据。
 - `tcb db execute` 使用管理入口默认角色查询 `information_schema.tables`、`has_schema_privilege` 和 `has_function_privilege`。目标环境 `public` 有 0 张表或视图，`senche` 有 49 张表。数据库角色 `anon`、`authenticated` 均无业务 schema 的 `USAGE` 和 readiness RPC 的 `EXECUTE`，`service_role` 有该 RPC 的 `EXECUTE`。显式指定 `--role postgres` 时，管理入口映射出的角色不存在。改用默认角色后查询成功。
 - 未配置应用凭据时，用 Node SDK 4.2.0 执行 `app.rdb().rpc('senche_stage_one_ready_v1', { workspace, required: [] }, { get: true })`，目标网关返回 HTTP 401 和 `INVALID_CREDENTIALS`，无数据。正常查询、排序分页及角色可见范围仍须使用隔离环境和测试身份。现网业务表保留在私有 schema。参考 [CloudBase PostgreSQL 连接方式](https://docs.cloudbase.net/database/postgresql/connecting-to-postgresql)、[公开 schema 约束](https://docs.cloudbase.net/http-api/pgdb/postgresql-restful-api) 和 [RPC 调用](https://docs.cloudbase.net/en/api-reference/webv3-pg/postgresql/rpc)。
-- 目标 PG 有 1 个私有 Bucket，`storage.objects` 已启用 RLS，目录无该表的策略。分别以 `anon` 和 `authenticated` 在只读事务中执行 `EXPLAIN (COSTS OFF) SELECT 1 FROM storage.objects`，均返回 `One-Time Filter: false`。两角色的表级 `SELECT` 授权未让行通过 RLS。只执行执行计划，没有打开任何文件或读取对象行。微信 SDK 的上传下载、停用账号和临时 URL 仍须通过隔离对象验收。
+- 目标 PG 启用了 `storage.objects` 的 RLS，并在迁移后新增照片和 Excel 的两条 `authenticated INSERT` 策略。分别以 `anon` 和 `authenticated` 在只读事务中执行 `EXPLAIN (COSTS OFF) SELECT 1 FROM storage.objects`，均返回 `One-Time Filter: false`。此检查只执行了计划。微信 SDK 上传下载、停用账号和临时 URL 仍须通过测试对象验收。
 
 ### Stage 04 跨端契约核对
 
@@ -225,13 +225,13 @@ Nest 原生附件独立修复已随 #143 合入。在 Node SDK 4.2.0 上，解�
 
 - 小程序用 `wx.cloud.uploadFile` 上传原始 `.xlsx`，云函数只接收平台文件 ID 和当前成员的上传凭据。函数以 `wx-server-sdk` 读取原始字节，与 Web 复用签名模板解析、字段差异和提交规则。模板由同一 ERP 账号从 Web 下载，小程序继续使用自身导入权限；已有 Web API 格式保持兼容。
 - `120_native_excel_import.sql` 将暂存上传限定到现有私有 Bucket 中当前上传者自己的 Excel 路径。预览持久化前再次核对微信绑定的 ERP 成员。隔离回归覆盖跨成员或换绑访问拒绝、随意文件路径拒绝、损坏工作簿、有效预览和同键提交。
-- 真实验收使用现有工作区 `65bfcd63b4754c74`，在 iPhone 上核对上传文件 ID 格式、存储身份、回执打开和已提交数据的回读。目标环境目前没有对象 RLS policy，候选迁移尚未应用。发布分支门禁按用户要求排在开发与合入之后，微信正式预览仍走现有同提交校验。参考 [CloudBase 存储 SDK](https://docs.cloudbase.net/storage/sdk) 和 [PG 存储权限](https://docs.cloudbase.net/storage/pg/data-permission)。
+- 真实验收使用现有工作区 `65bfcd63b4754c74`，在 iPhone 上核对上传文件 ID 格式、存储身份、回执打开和已提交数据的回读。已在目标环境回读 Excel 暂存对象的 `authenticated INSERT` 策略，真机传输待测。参考 [CloudBase 存储 SDK](https://docs.cloudbase.net/storage/sdk) 和 [PG 存储权限](https://docs.cloudbase.net/storage/pg/data-permission)。
 
 ### #129 小程序照片资产候选
 
 - 编辑照片曾绕回目标云函数没有配置的直连 PG。旧归档也没有登记新版样品写入所需的 `ready` 资产。小程序在编辑时曾把 `cloud://` 文件 ID 当成待上传的本机文件。候选为目标环境接通共享 PG 附件分配及完成事务，后台校验 JPG/PNG 原文件，新增和编辑沿用已有附件关联规则。列表签发首图预览链接，详情签发可见图片链接，样品继续保存文件 ID。
 - `121_native_sample_photos.sql` 将私有 Bucket 的照片暂存写入绑定到微信身份、有效 ERP 准入、工作区、提报或样品更新权限。Excel 暂存也复核 ERP 准入与导入权限。隔离 PostgreSQL 验证未绑定、换绑或解除绑定、越权样品和错误 Bucket 拒绝，验证新增 PNG、编辑加入 JPG、重复归档、已存在照片保留和授权详情临时链接。归档前仍须验证签发凭据，暂存对象不会自动成为业务资产。
-- 真机需要复核 `auth.uid()` 与原生上传身份对应、SDK 返回的文件 ID、跨端同资产、撤权后无法再次申请 URL，以及此前签发链接的有效时间。临时链接配置为五分钟，真实失效时间尚未实测。CloudBase 迁移未应用。
+- 已在目标 CloudBase 回读照片暂存对象的 `authenticated INSERT` 策略。真机需要复核 `auth.uid()` 与原生上传身份对应、SDK 返回的文件 ID、跨端同资产、撤权后无法再次申请 URL，以及此前签发链接的有效时间。临时链接配置为五分钟，真实失效时间待测。
 - 暂存原件在重试窗口内可复用。验收结束后，管理员可用 `tcb storage objects list -b senche-demo --prefix photos/65bfcd63b4754c74/incoming/` 列出照片暂存对象，确认测试对象与重试窗口已过后，用 `tcb storage objects rm -b senche-demo <object-key>` 清理对应键。Excel 暂存对应 `excel/65bfcd63b4754c74/incoming/`，正式 `material/` 对象和回执目录不在清理范围。自动清理和目标环境的清理演练仍待完成。参考 [PG 云存储管理](https://docs.cloudbase.net/storage/pg/introduce) 和 [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)。
 
 ### #130 小程序台账导出候选
