@@ -6,7 +6,6 @@
 const { createHash } = require('node:crypto');
 const { createHandler, APP_ID } = require('../../cloudfunctions/sencheWarehouse/handler');
 const { validateState } = require('../../cloudfunctions/sencheWarehouse/warehouse');
-const demoTarget = require('../../config/demo-target.json');
 const { installClock } = require('./clock.cjs');
 const { IDENTITIES, RUN_ID, USERS, SHELVES, UNCLAIMED } = require('./manifest.cjs');
 
@@ -225,7 +224,7 @@ async function buildSeed({ start, stepMinutes } = {}) {
     const digest = createHash('sha256').update(JSON.stringify(data.state)).digest('hex');
     data.demo = {
       runId: RUN_ID, version: DEMO_VERSION, digest,
-      generatedBy: 'scripts/demo/generate.cjs', collection: demoTarget.collection, document: demoTarget.document,
+      generatedBy: 'scripts/demo/generate.cjs',
     };
     const payload = JSON.stringify(data);
     return { payload, state: data.state, demo: data.demo, ledger, ticks: clock.elapsedTicks() };

@@ -9,7 +9,7 @@ import { provisionGatewayAdmin } from '@senche/warehouse/postgres/gateway';
 import { migrate, migrationDirectory } from '@senche/warehouse/postgres/migrate';
 import { signBridgeAssertion } from '@senche/warehouse/postgres/bridge';
 import { challengeDigest, hashPassword, phoneNumberFields } from '@senche/warehouse/postgres/auth';
-const { testWorkspaceId } = require('@senche/scripts/fixtures/workspace.ts');
+import { testWorkspaceId } from '@senche/scripts/fixtures/workspace.ts';
 
 for (const gateway of [false, true])
   test(
