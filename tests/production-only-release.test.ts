@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import target from '../apps/miniprogram/config/target-contract.ts';
 
 const source = (file: string) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
@@ -26,7 +27,7 @@ test('unprepared client contains no cloud target at all', () => {
   runInNewContext(source('apps/miniprogram/config/cloudbase.js'), {
     module,
     require(path: string) {
-      if (path === './target-contract.json') return JSON.parse(source('apps/miniprogram/config/target-contract.json'));
+      if (path === './target-contract') return target;
       throw new Error('Missing release');
     },
   });

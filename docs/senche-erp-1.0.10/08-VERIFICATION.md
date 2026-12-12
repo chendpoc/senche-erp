@@ -15,6 +15,7 @@
 - 正式云函数使用平台上下文核对 AppID、环境和运行函数名，再进入业务路由。新小程序在建立会话前调用同一目标的 `checkRelease`，核对实际运行包里的提交与工作区，后续请求也核对同一个提交。云端清单缺失或版本不同会明确提示。旧客户端的普通业务调用继续走既有协议，现场验收须用新版体验码。
 - 真实验收先记录 CloudRun、函数部署与小程序候选提交，再用 Web 和 iPhone 对读同一个样品的标识、版本和可见字段。目标环境仍未部署本候选，云端同一 SHA 与真机对读待验证。见 [#124 配置核查](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7647733288)。
 - 维护者已在微信公众平台配置 `combined-pony` 相关合法域名。真机验收开启合法域名校验，核对照片预览与 Excel 回执实际使用的临时链接域名，并测试 `wx.cloud.uploadFile`。参考 [CloudBase 微信小程序合法域名说明](https://docs.cloudbase.net/api-reference/webv3/quick-start/wechat-miniprogram#合法域名)。
+- 微信开发者工具复现首屏空白。`config/cloudbase.js` 加载 JSON 时，微信运行时尝试解析 `config/target-contract.json.js`，中断 `app.js`。目标契约改为由 `productionTarget` 生成的 CommonJS 模块，发布和迁移继续校验同一份生成结果。运行 `npm run build:mini-packages` 后重新编译，模拟器已渲染仓库准入页面，控制台未再出现该模块错误。正式云端握手及真机业务验收待同一发布提交验证。
 
 ## 能力支持矩阵
 
@@ -128,13 +129,14 @@ node scripts/test-release.ts
 - Web 以摘要作为键，认证路径直发。小程序的认证和含密码的用户创建不进入重试缓存。只保留未知结果的隐式请求键，最多 100 条、30 分钟，明确失败、成功和主动取消不保留。退出或切换会话清理及隔离挂起请求。
 - `node --test tests/client-request.test.ts tests/web-request.test.ts` 覆盖连点合并、未知结果同键、明确失败新键、取消及会话变更。仍需浏览器和真机端到端验收。
 
-### #141 · 发布门禁已验证失败拦截，正式候选检查待通过
+### #141 · 发布门禁通过
 
 - release PR、分支推送及版本 tag 均触发 Release gate。PG runner 初始化测试库和角色，并执行镜像构建、全量回归和迁移检查。
 - 全量回归发现旧快照夹具仍用自定义 schema，现改为在可丢弃库内运行真实迁移。修复构建前 TypeScript 入口与仓库质量检查发现的存量问题。
 - GitHub 已启用只匹配 `release/**` 的规则集，合并需通过 `release-gate`。临时发布分支的探针 PR 因两个 Dockerfile 不一致被拦截。[规则集](https://github.com/chendpoc/senche-erp/rules/29354471) · [失败拦截证据](https://github.com/chendpoc/senche-erp/pull/150#issuecomment-7648354754)
-- `29e2ea5` 在正式发布分支的 Docker 构建通过。全量回归先运行 Nest HTTP 测试，随后才构建 Web，导致干净 runner 的 `/mini/` 在两种 PostgreSQL 接入方式下均返回 404。现将发布构建提前到 Nest 测试之前，等待 GitHub 验证通过路径和正式发布提交。[首次发布检查](https://github.com/chendpoc/senche-erp/actions/runs/48952742161)
-- CloudRun `026` 从同一 `29e2ea5` 的完整仓库构建，实例就绪，流量为 0%。数据库迁移、同提交云函数和 Web／iPhone 业务验收仍待完成。[CloudRun 构建证据](https://github.com/chendpoc/senche-erp/issues/131#issuecomment-7648273839)
+- `29e2ea5` 的 Docker 构建通过。全量回归先运行 Nest HTTP 测试，随后才构建 Web，导致干净 runner 的 `/mini/` 在两种 PostgreSQL 接入方式下均返回 404。#151 将 `build:release` 提前到 `test:server` 前。[首次发布检查](https://github.com/chendpoc/senche-erp/actions/runs/48952742161) · [修复 PR](https://github.com/chendpoc/senche-erp/pull/151)
+- `node scripts/test-release.ts` 在隔离 PostgreSQL 上通过。本地运行通过 434 项业务、24 项 Nest、49 项 PostgreSQL、22 项质量测试，跳过 1 项未配置 Redis 的可选测试。受保护的 #152 检查成功后合入。正式分支 `push` 的 `release-gate` 对提交 `e281e9c6ffa7a2c676e42b0f3f713a66609c8b02` 独立通过。[受保护 PR](https://github.com/chendpoc/senche-erp/pull/152) · [正式发布检查](https://github.com/chendpoc/senche-erp/actions/runs/48954114964)
+- 正式提交已通过 `root-release.ts verify production`，微信开发者工具已生成同一提交的预览码。CloudRun `028` 从该提交的完整仓库构建，实例就绪，流量为 0%。数据库当时确认有 41 条历史迁移且校验和一致，候选还需应用 16 条。云端切换和 Web／iPhone 业务验收继续在 #131 记录。[CloudBase 证据](https://github.com/chendpoc/senche-erp/issues/131#issuecomment-7648661764)
 
 ### #142 · 已确认重复执行，命令计划回归通过
 
@@ -153,14 +155,14 @@ node scripts/test-release.ts
 | 04 #128 | 本地 Nest 与隔离 PG 可独立启动，共享 RPC 在本地验证 | 隔离环境分开停止一个运行时，验证另一个运行时业务与审计 |
 | 05 #129 | 双端资产模型与 Web 文件处理回归；目标函数的照片直传开关未启用 | 在候选发布配置中核验照片直传，再用真机验证上传、越权、撤权窗口、临时 URL 和双端同资产 |
 | 06 #130 | 双端请求生命周期、跨端入库同键确认及结果查询回归 | 隔离 CloudBase 上的客户端端到端提交、失败恢复与结果查询 |
-| 07 #131 | 本地候选构建和门禁配置 | GitHub merge 阻断、真实部署/迁移 SHA、Web/微信真机 E2E 和回滚 |
+| 07 #131 | 已验证受保护发布分支的失败拦截和同 SHA 全量门禁，CloudRun 候选零流量就绪 | 真实部署/迁移 SHA、Web/微信真机 E2E 和回滚 |
 
 ### 继续真实验收所需条件
 
 - `tcb env list` 在当前账号的上海地域返回两个环境。`combined-pony-d8g6eu28363d20b29` 是唯一发布目标。历史桥接环境 `senche-erp-env-d2gpc6fa34f0b10e2` 的环境明细未列出 PostgreSQL，函数列表只有 Nodejs18.15 的旧 `authBridge`。已运行销毁预览，用户选择暂时保留旧环境。此次未销毁任何资源。见 [历史架构记录](../../specs/cloudbase-run-unified-backend-plan.md)。
 - 用户确认新 Web 入口直接使用 `combined-pony` 的 CloudRun 地址。候选修改共享管理链接及其小程序副本，保留历史 Worker 的配置供现有线上入口使用。页面、静态资源和 Nest API 在 CloudRun 同源。发布时验证 `SENCHE_PUBLIC_ORIGIN` 与 CloudRun origin 一致，并在真机从新的管理链接验证登录码流程。此前只读检查确认 `senche.space/mini*` 的已部署 Worker 仍引用历史 `cloud1-d1gwqdgc1e2160a77`，CloudRun 的 `/mini` 已返回当前 Web 管理页。此次未修改 Cloudflare。
 - 当前工作区未检测到已配对的物理 iPhone/iPad，且无可用 ADB 工具确认 Android 真机连接。真实验收需要维护者确认 `combined-pony` 内的测试身份、数据范围、候选部署操作窗口及可用真机，再验证邀请、撤权、样品、入库、扫码、Excel、审计、文件和回退。
-- 代码整改通过目标为 `main` 的 PR 交付。提交前核对时 `release/1.0.10` 尚不存在。GitHub 发布分支合入拦截及同一发布 SHA 校验需要候选发布提交与适用的 release ruleset。
+- 代码整改通过目标为 `main` 的 PR 交付。`release/1.0.10` 的有效规则已阻止失败 PR，正式门禁通过后的完整提交 SHA 已用于生成小程序和云端候选。
 
 ### Stage 00/05 目标环境只读复核
 

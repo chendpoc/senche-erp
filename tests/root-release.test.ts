@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import target from '../apps/miniprogram/config/target-contract.ts';
+import { miniProgramTargetPath } from '../scripts/production-release.ts';
 
 const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-const json = (file: string) => JSON.parse(source(file));
-const target = json('apps/miniprogram/config/target-contract.json');
 const releaseSha = 'a'.repeat(40);
 const releaseEnv = {
   ...process.env,
@@ -33,8 +33,8 @@ test('root runtime only initializes a valid production manifest', () => {
     runInNewContext(source('apps/miniprogram/config/cloudbase.js'), {
       module: configModule,
       require(path: string) {
-        if (path === './target-contract.json') return target;
-        if (!release) throw new Error('Missing generated module');
+        if (path === './target-contract') return target;
+        if (path !== './generated/cloud-release.js' || !release) throw new Error('Missing module ' + path);
         return release;
       },
     });
@@ -76,7 +76,7 @@ test('root preparation is production-only and rejects stale or missing configura
   for (const file of ['root-release.ts', 'root-release-hooks.ts', 'release-ci.ts', 'production-release.ts'])
     write('scripts/' + file, source('scripts/' + file));
   for (const file of ['workspace.ts', 'target.ts']) write('packages/constants/src/' + file, source('packages/constants/src/' + file));
-  write('apps/miniprogram/config/target-contract.json', source('apps/miniprogram/config/target-contract.json'));
+  write(miniProgramTargetPath, source(miniProgramTargetPath));
   write('project.config.json', JSON.stringify({ appid: target.appId, miniprogramRoot: 'apps/miniprogram/' }));
   write('.gitignore', 'build/\n/apps/miniprogram/config/generated/\n');
   git('init', '-q');

@@ -3,6 +3,8 @@ import { productionTarget } from '../packages/constants/src/target.ts';
 import { workspaceIdFrom } from '../packages/constants/src/workspace.ts';
 
 export const productionManifestFile = 'production-release.json';
+export const miniProgramTargetPath = 'apps/miniprogram/config/target-contract.ts';
+export const miniProgramTargetSource = 'module.exports = ' + JSON.stringify(productionTarget, null, 2) + ';\n';
 
 export function cleanReleaseSha(root: string) {
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
