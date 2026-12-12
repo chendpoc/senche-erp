@@ -236,3 +236,7 @@ Nest 原生附件独立修复已随 #143 合入。在 Node SDK 4.2.0 上，解�
 
 - 只读复核 `combined-pony` 中 `sencheWarehouse` 和 CloudRun `senche-warehouse-preview-005`。两者都有共享 PG 网关配置，均使用工作区 `65bfcd63b4754c74`，均未配置直连备选库；CloudRun 就绪返回 PostgreSQL 正常，数据库登记的唯一工作区相符。
 - 小程序已校验正式 AppID、环境和函数名；现行云函数无法回读正式包的提交 SHA。同库配置已验证，同一提交及同一条样品的 Web 与 iPhone 对读仍待验证。验收要求和后续配置统一记在 [#124](https://github.com/chendpoc/senche-erp/issues/124#issuecomment-7647733288)。
+
+### 发布门禁验收分支记录
+
+验收 PR 的 Dockerfile 一致性检查曾故意失败。GitHub 判定该非草稿、无冲突 PR 为 BLOCKED。此提交恢复 Dockerfile 一致性，供独立验收分支执行通过路径。

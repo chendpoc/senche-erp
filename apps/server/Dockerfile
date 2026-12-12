@@ -21,5 +21,3 @@ RUN rm -f .env .env.* apps/miniprogram/config.json
 USER node
 EXPOSE 9000
 CMD ["node","apps/server/dist/main.js"]
-
-# Intentional Dockerfile mismatch on the disposable release-gate probe only.
