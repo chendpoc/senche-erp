@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { createPool } from '../cloudfunctions/sencheWarehouse/postgres/database.ts';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { sharedMigration } from './helpers/shared-migration.ts';
 import { sharedWebSession, supportsSharedWebSession } from '../cloudfunctions/sencheWarehouse/postgres/shared-web-session.ts';
 import { approvedDemoWorkspaceId as workspace } from '../cloudfunctions/sencheWarehouse/postgres/rbac-access.ts';
 import type { AuthContext } from '../cloudfunctions/sencheWarehouse/postgres/auth.ts';
@@ -54,8 +55,9 @@ test('shared administrator code redemption, rotation, revocation and warehouse c
         if (!(await pool.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[role])).rowCount)
           await pool.query('CREATE ROLE ' + role);
       }
-      await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/103_web_session.sql', import.meta.url), 'utf8'));
+      await pool.query(await sharedMigration('103_web_session.sql'));
       await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/sql/029_session_policy.sql', import.meta.url), 'utf8'));
+      await pool.query(await sharedMigration('115_workspace_authority.sql'));
       const query = "SELECT has_function_privilege($1,'public.senche_web_session_v1(text,text,text,text,text,text)','EXECUTE') AS allowed";
       for (const [role,want] of [['anon',false],['authenticated',false],['service_role',true]])
         assert.equal((await pool.query(query,[role])).rows[0].allowed,want);

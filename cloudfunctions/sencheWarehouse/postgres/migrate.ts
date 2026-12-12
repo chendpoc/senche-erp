@@ -4,6 +4,10 @@ import { pathToFileURL } from 'node:url';
 import type { Pool } from 'pg';
 import { createPool, transaction } from './database.ts';
 
+export function executableMigrationSql(sql: string) {
+  return sql.replace(/^CREATE FUNCTION /gm, 'CREATE OR REPLACE FUNCTION ');
+}
+
 export function migrationDirectory(shared = false) {
   return new URL(shared ? './shared-sql/' : './sql/', import.meta.url);
 }

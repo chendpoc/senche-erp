@@ -64,6 +64,7 @@ function repository() {
   chmodSync(pre, 0o755);
   // Hook fixtures test local manifest invalidation. The real CI verifier is tested separately.
   write('scripts/release-ci.ts', "export async function verifyProductionReleaseCi() { return 'release/1.2.3'; }\n");
+  write('packages/constants/src/workspace.ts', readFileSync(new URL('../packages/constants/src/workspace.ts', import.meta.url), 'utf8'));
   git('add', '.');
   git('commit', '-qm', 'before tracked release hooks');
   return {

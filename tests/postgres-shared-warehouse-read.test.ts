@@ -10,6 +10,7 @@ import { createPool, transaction } from '../cloudfunctions/sencheWarehouse/postg
 import { createGateway, provisionGatewayAdmin } from '../cloudfunctions/sencheWarehouse/postgres/gateway.ts';
 import { handleBusinessRequest } from '../cloudfunctions/sencheWarehouse/postgres/bff.ts';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
+import { sharedMigration } from './helpers/shared-migration.ts';
 
 const require = createRequire(import.meta.url);
 const { createHandler, APP_ID, WORKSPACE_ID } = require('../cloudfunctions/sencheWarehouse/handler.js');
@@ -31,17 +32,18 @@ test(
         if (!(await pool.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[role])).rowCount)
           await pool.query('CREATE ROLE '+role);
       for (const file of ['102_mp_warehouse_read.sql','103_web_session.sql','106_web_snapshot.sql','108_mp_preflight.sql','109_web_ready.sql'])
-        await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/'+file, import.meta.url),'utf8'));
+        await pool.query(await sharedMigration(file));
       const readiness = () => transaction(pool, async tx => {
         await tx.query('SET LOCAL ROLE service_role');
         return (await tx.query('SELECT public.senche_web_ready_v1() AS result')).rows[0].result.ready;
       });
       assert.equal(await readiness(), false, 'business readiness requires the allowlist RPC');
-      await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/104_web_allowlist.sql', import.meta.url),'utf8'));
+      await pool.query(await sharedMigration('104_web_allowlist.sql'));
       assert.equal(await readiness(), false, 'business readiness requires the identity bridge');
       for (const file of ['101_mp_auth_rpc.sql','110_mp_bridge.sql'])
-        await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/shared-sql/'+file,import.meta.url),'utf8'));
+        await pool.query(await sharedMigration(file));
       await pool.query(await readFile(new URL('../cloudfunctions/sencheWarehouse/postgres/sql/029_session_policy.sql', import.meta.url), 'utf8'));
+      await pool.query(await sharedMigration('115_workspace_authority.sql'));
       assert.equal(await readiness(), true);
       const gateway = createGateway(pool, workspace);
       const secret = 'bff-test-secret'.repeat(4);

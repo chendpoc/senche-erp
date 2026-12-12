@@ -1,5 +1,8 @@
+import { workspaceIdFrom } from '@senche/constants';
 import { runtimeEnvironment } from '../config/env.ts';
 import { createHash } from 'node:crypto';
+
+export { workspaceIdFrom };
 
 export const APP_ID = 'wx0d1335302a36aa18';
 const DEFAULT_FUNCTION_NAME = 'sencheWarehouse';
@@ -15,13 +18,6 @@ export function configuredTarget(env = runtimeEnvironment()) {
 }
 export const { functionName: FUNCTION_NAME, collection: COLLECTION, document: DOCUMENT } = configuredTarget();
 export const memberKey = (openId: string) => createHash('sha256').update(openId).digest('hex');
-export function workspaceIdFrom(env: NodeJS.ProcessEnv) {
-  const configured = env.SENCHE_WORKSPACE_ID;
-  if (!configured || !/^[a-f0-9]{16}$/.test(configured))
-    throw new Error('SENCHE_WORKSPACE_ID must be an explicit 16-character hexadecimal workspace ID');
-  // Production has one authoritative workspace, shared by CloudRun, this function and PostgreSQL.
-  return configured;
-}
 export const WORKSPACE_ID = workspaceIdFrom(runtimeEnvironment());
 // 候选核对令牌的签名密钥：生产环境必须配置；缺省派生值只在测试／隔离环境生效，其余环境关闭可信签发
 export const DERIVED_SIGNING_KEY = createHash('sha256')

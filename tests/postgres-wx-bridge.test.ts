@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { sharedMigration } from "./helpers/shared-migration.ts";
 import test from "node:test";
 import {
   exchangeBridgeAssertion,
@@ -140,15 +140,8 @@ test(
         )
           await pool.query("CREATE ROLE " + role);
       for (const file of ["101_mp_auth_rpc.sql", "110_mp_bridge.sql"])
-        await pool.query(
-          await readFile(
-            new URL(
-              "../cloudfunctions/sencheWarehouse/postgres/shared-sql/" + file,
-              import.meta.url,
-            ),
-            "utf8",
-          ),
-        );
+        await pool.query(await sharedMigration(file));
+      await pool.query(await sharedMigration("115_workspace_authority.sql"));
       await pool.query(
         "INSERT INTO senche.gateway_workspace(workspace_id) VALUES($1)",
         [config.workspace],

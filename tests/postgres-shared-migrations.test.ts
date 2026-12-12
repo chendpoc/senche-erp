@@ -9,6 +9,19 @@ test('shared migrations require a pinned release and numeric SQL filenames', () 
   assert.throws(() => migrationStatement({ name: '../oops.sql', sql: '' }), /Invalid migration filename/);
 });
 
+test('shared migration wrapper binds the explicitly configured workspace', () => {
+  const previous = process.env.SENCHE_WORKSPACE_ID;
+  process.env.SENCHE_WORKSPACE_ID = '0123456789abcdef';
+  try {
+    const statement = migrationStatement({ name: '001_probe.sql', sql: 'SELECT 1' });
+    assert.ok(statement.includes('0123456789abcdef'));
+    assert.equal(statement.includes('65bfcd63b4754c74'), false);
+  } finally {
+    if (previous === undefined) delete process.env.SENCHE_WORKSPACE_ID;
+    else process.env.SENCHE_WORKSPACE_ID = previous;
+  }
+});
+
 test('shared migration SQL supports retry, drift detection, workspace checks, private tables and rollback', {
   skip: !process.env.PG_SHARED_TEST_URL,
 }, async () => {

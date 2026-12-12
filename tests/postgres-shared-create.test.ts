@@ -1,7 +1,7 @@
 import { withIsolatedPg } from './helpers/postgres.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { sharedMigration } from './helpers/shared-migration.ts';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { migrate } from '../cloudfunctions/sencheWarehouse/postgres/migrate.ts';
@@ -33,15 +33,8 @@ test(
           await pool.query('CREATE ROLE ' + role);
       }
       for (const name of ['102_mp_warehouse_read', '103_web_session', '105_mp_create', '106_web_snapshot'])
-        await pool.query(
-          await readFile(
-            new URL(
-              '../cloudfunctions/sencheWarehouse/postgres/shared-sql/' + name + '.sql',
-              import.meta.url,
-            ),
-            'utf8',
-          ),
-        );
+        await pool.query(await sharedMigration(name));
+      await pool.query(await sharedMigration('115_workspace_authority.sql'));
       const openId = 'trusted-wx-fixture-member';
       const secret = 'test-create-phone-secret'.repeat(3);
       const phone = phoneNumberFields('13800000001', secret);

@@ -1,4 +1,4 @@
-import { environmentKey } from '@senche/constants';
+import { environmentKey, workspaceIdFrom } from '@senche/constants';
 import { createBridgeHandler } from './bridge-http.ts';
 import { exchangeBridgeAssertion } from './postgres/bridge.ts';
 import { adminHttp } from './assets/http.js';
@@ -11,7 +11,7 @@ import { sharedWebAllowlist, supportsSharedWebAllowlist } from './postgres/share
 import { sharedWebSnapshot } from './postgres/shared-web-snapshot.ts';
 import { targetEnvironment } from './postgres/shared-rpc.ts';
 
-const workspace = '65bfcd63b4754c74';
+const workspace = workspaceIdFrom(process.env);
 const key = process.env[environmentKey.cloudbaseApiKey];
 const base = process.env[environmentKey.adminUrl] ?? 'https://admin-next.senche.space/mini';
 if (!['https://admin-next.senche.space/mini', 'https://senche.space/mini'].includes(base))

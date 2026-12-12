@@ -65,6 +65,7 @@ test('root preparation rejects stale manifests, keeps builds ignored and preserv
   write('scripts/root-release.ts', source('scripts/root-release.ts'));
   write('scripts/root-release-hooks.ts', source('scripts/root-release-hooks.ts'));
   write('scripts/release-ci.ts', source('scripts/release-ci.ts'));
+  write('packages/constants/src/workspace.ts', source('packages/constants/src/workspace.ts'));
   write('config/demo-target.json', JSON.stringify(demo));
   write('project.config.json', JSON.stringify({ appid: demo.appId, miniprogramRoot: 'apps/miniprogram/' }));
   write('.gitignore', 'build/\n/apps/miniprogram/config/generated/\n');

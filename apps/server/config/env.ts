@@ -1,6 +1,5 @@
-import { environmentKey } from '@senche/constants';
+import { environmentKey, workspaceIdFrom } from '@senche/constants';
 import { z } from 'zod';
-import { approvedDemoWorkspaceId } from '@senche/warehouse/postgres/rbac-access';
 import { targetEnvironment } from '@senche/warehouse/postgres/shared-rpc';
 
 const environment = z.object({
@@ -40,13 +39,12 @@ export function parseEnvironment(env: NodeJS.ProcessEnv = process.env) {
       'Invalid configuration for ' +
         parsed.error.issues.map((issue) => issue.path.join('.')).join(', '),
     );
-  const config = parsed.data;
+  const config = { ...parsed.data, SENCHE_WORKSPACE_ID: workspaceIdFrom(env) };
   const gateway = env.NODE_ENV === 'production' || !!env.CLOUDBASE_ENV_ID;
   if (
     gateway &&
     (env.CLOUDBASE_ENV_ID !== targetEnvironment ||
       !env[environmentKey.cloudbaseApiKey] ||
-      config.SENCHE_WORKSPACE_ID !== approvedDemoWorkspaceId ||
       config[environmentKey.wechatAppId] !== 'wx0d1335302a36aa18')
   ) {
     throw new Error(
