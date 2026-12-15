@@ -14,6 +14,7 @@ function currentUser() {
     sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
+  const inventoryStatus = row.inventoryStatus || (row.status === 'stored' ? 'stored' : 'not_stocked');
   const stockByShelf = row.stockByShelf || [];
   const receivedQuantity = Number(row.receivedQuantity || 0);
   const material = row.material || {};
@@ -38,6 +39,9 @@ function mapSample(row) {
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
     canVerify: server.hasPerm(permissionCode.sampleVerify) && ['stored', 'sealed'].includes(row.status),
     deleted: Boolean(row.archivedAt), archived: Boolean(row.archivedAt),
+    inventoryStatus, statusLabel: inventoryStatus === 'stored' ? '已入库' : '未入库',
+    pendingInboundQuantity: row.pendingInboundQuantity, stockedQuantity: row.stockedQuantity,
+    quarantinedQuantity: row.quarantinedQuantity,
     receivedQuantity: row.receivedQuantity, stockByShelf,
     remainingQuantity: Math.max(0, Number(material.quantity || 0) - receivedQuantity),
     stockQuantity: stockByShelf.reduce((sum, item) => sum + item.quantity, 0),
@@ -60,8 +64,19 @@ async function samplePages(path) {
   }
 }
 async function receiptRows(sampleId) {
-  const result = await server.call('inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=200');
-  return result.rows.map(row => ({
+  const rows = [];
+  const seen = new Set();
+  const path = 'inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=200';
+  let after = '';
+  for (;;) {
+    const result = await server.call(path + (after ? '&after=' + encodeURIComponent(after) : ''));
+    rows.push(...result.rows);
+    if (result.rows.length < 200) break;
+    after = result.rows[result.rows.length - 1].id;
+    if (!after || seen.has(after)) throw new Error('收样记录已变化，请刷新');
+    seen.add(after);
+  }
+  return rows.map(row => ({
     ...row, shelfId: row.original_shelf_id || '',
     shelfName: snapshot?.shelves?.find(shelf => shelf.id === row.original_shelf_id)?.name || '',
     receivedAt: row.confirmed_at || row.received_at,
@@ -71,7 +86,7 @@ async function receiptRows(sampleId) {
 function withReceiptSummary(sample, receipts) {
   const confirmed = receipts.filter(row => row.state === 'confirmed')
     .sort((a, b) => String(a.receivedAt).localeCompare(String(b.receivedAt)));
-  const receivedQuantity = confirmed.reduce((total, row) => total + Number(row.quantity || 0), 0);
+  const receivedQuantity = receipts.filter(row => row.state !== 'voided').reduce((total, row) => total + Number(row.quantity || 0), 0);
   const latest = confirmed.at(-1);
   return {
     ...sample, receipts,
@@ -132,7 +147,8 @@ async function getSnapshot() {
     logs, counts: {
       total: samples.length, pending: samples.filter(sample => sample.status === 'pending').length,
       transit: samples.filter(sample => sample.status === 'transit').length,
-      stored: samples.filter(sample => sample.status === 'stored').length,
+      stored: samples.filter(sample => sample.inventoryStatus === 'stored').length,
+      notStocked: samples.filter(sample => sample.inventoryStatus === 'not_stocked').length,
       mine: samples.filter(sample => sample.ownerId === user.id).length,
       stockVisible: samplePage.rows.every(row => Array.isArray(row.stockByShelf)),
       stock: samples.reduce((sum, sample) => sum + sample.stockQuantity, 0),

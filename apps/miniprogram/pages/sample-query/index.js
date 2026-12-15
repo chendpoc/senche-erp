@@ -7,6 +7,11 @@ const { sampleThumbnail, cameraAttempt, recordResolvedScan, resumableScan, withS
 const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
 const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
 
+const INVENTORY_OPTIONS = [
+  { value: '', label: '全部状态' },
+  { value: 'not_stocked', label: '未入库' },
+  { value: 'stored', label: '已入库' },
+];
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
   { value: sampleStatus.pending, label: sampleStatusLabels.pending },
@@ -29,6 +34,7 @@ const exactMatch = (sample, keyword) => Boolean(keyword) && (
 
 function matchesStatus(sample, status) {
   if (!status) return true;
+  if (sample.inventoryStatus && ['stored', 'not_stocked'].includes(status)) return sample.inventoryStatus === status;
   if (status === 'onsiteAll') return sample.deliveryMode === deliveryMode.onsite || Boolean(sample.onsiteProgress) || sample.status === 'onsite';
   if (status === onsitePhase.awaitingReceipt) return sample.onsiteProgress ? sample.onsiteProgress.phase === status : sample.status === sampleStatus.onsite;
   return sample.status === status || sample.onsiteProgress?.phase === status;
@@ -201,6 +207,7 @@ Page({
     const scope = this._scope;
     if (!scope) return;
     const shelfOptions = [{ value: '', label: '全部货架' }, ...Array.from(scope.shelves, ([value, label]) => ({ value, label }))];
+    const statusOptions = warehouse.isCloud ? INVENTORY_OPTIONS : STATUS_OPTIONS;
     const owners = ownerOptions(scope.all);
     const filters = { ...this._filters };
     const shelfIndex = Math.max(0, shelfOptions.findIndex((option) => option.value === filters.shelf));
@@ -219,7 +226,7 @@ Page({
     }).map((sample) => projectCard(sample, filters.shelf, scope.shelves));
     this.setData({
       state: 'ready', filters, cards, shelfOptions, ownerOptions: owners, shelfIndex, ownerIndex,
-      statusIndex: Math.max(0, STATUS_OPTIONS.findIndex((option) => option.value === filters.status)),
+      statusOptions, statusIndex: Math.max(0, statusOptions.findIndex((option) => option.value === filters.status)),
       typeLabel: scope.types.get(filters.type) || '',
       isFiltered: Boolean(keyword || filters.shelf || filters.owner || filters.status || filters.type),
     });
@@ -242,7 +249,7 @@ Page({
       this.renderResults();
     }
   },
-  onStatusChange(event) { this.updateFilter('status', STATUS_OPTIONS[event.detail.value]?.value || ''); },
+  onStatusChange(event) { this.updateFilter('status', this.data.statusOptions[event.detail.value]?.value || ''); },
   onShelfChange(event) { this.updateFilter('shelf', this.data.shelfOptions[event.detail.value]?.value || ''); },
   onOwnerChange(event) { this.updateFilter('owner', this.data.ownerOptions[event.detail.value]?.value || ''); },
   clearType() { this.updateFilter('type', ''); },

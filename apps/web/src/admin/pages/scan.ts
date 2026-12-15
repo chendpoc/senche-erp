@@ -63,7 +63,7 @@ export default defineComponent({
         <a-input-search v-model:value="code" size="large" enter-button="查询" :loading="loading" placeholder="扫描或输入样品编码" @search="resolve" />
       </a-card>
       <a-card v-if="result" :bordered="false" class="scan-result">
-        <div class="scan-result-heading"><div><span class="section-kicker">{{ result.kind === 'unit' ? 'UNIT / SAMPLE' : 'SAMPLE' }}</span><h3>{{ result.sample.name }}</h3><code>{{ result.sample.productCode || result.sample.code }}</code></div><a-tag :color="statusColor[result.sample.status]">{{ statusLabel[result.sample.status] || result.sample.status }}</a-tag></div>
+        <div class="scan-result-heading"><div><span class="section-kicker">{{ result.kind === 'unit' ? 'UNIT / SAMPLE' : 'SAMPLE' }}</span><h3>{{ result.sample.name }}</h3><code>{{ result.sample.productCode || result.sample.code }}</code></div><a-tag :color="statusColor[result.sample.inventoryStatus || result.sample.status]">{{ statusLabel[result.sample.inventoryStatus || result.sample.status] || result.sample.status }}</a-tag></div>
         <a-descriptions bordered :column="2">
           <a-descriptions-item label="品类">{{ result.sample.categoryId || '—' }}</a-descriptions-item>
           <a-descriptions-item label="货位">{{ result.sample.shelfId || '未分配' }}</a-descriptions-item>

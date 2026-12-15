@@ -4,6 +4,10 @@ export interface Sample {
   code: string;
   productCode?: string;
   status: string;
+  inventoryStatus?: 'not_stocked' | 'stored';
+  receivedQuantity?: number;
+  pendingInboundQuantity?: number;
+  stockedQuantity?: number;
   categoryId?: string;
   supplierId?: string;
   supplier?: string;
@@ -57,6 +61,7 @@ export interface Receipt {
   tracking_number?: string;
 }
 export const statusLabel: Record<string, string> = {
+  not_stocked: '未入库',
   pending: '待收样',
   transit: '运输中',
   stored: '已入库',
@@ -64,6 +69,7 @@ export const statusLabel: Record<string, string> = {
   onsite: '现场提报',
 };
 export const statusColor: Record<string, string> = {
+  not_stocked: 'gold',
   pending: 'gold',
   transit: 'geekblue',
   stored: 'green',

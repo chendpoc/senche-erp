@@ -73,6 +73,18 @@ test(
           )
         ).rows[0].stock;
       assert.deepEqual(await stock(), []);
+      const projection = async () =>
+        (
+          await client.query(
+            "SELECT stage_sample_projection(s,$1) AS data FROM biz_sample s WHERE id='sample'",
+            [admin],
+          )
+        ).rows[0].data;
+      const pending = await projection();
+      assert.equal(pending.inventoryStatus, 'not_stocked');
+      assert.equal(pending.receivedQuantity, 6);
+      assert.equal(pending.pendingInboundQuantity, 3);
+      assert.equal(pending.quarantinedQuantity, 3);
       const base = { receiptBatchId: receipt.id, version: 2, shelfId: 'shelf' };
       await assert.rejects(
         command(admin, 'confirm', {
@@ -88,6 +100,11 @@ test(
         /CONFLICT/,
       );
       await command(admin, 'confirm', base);
+      const stored = await projection();
+      assert.equal(stored.inventoryStatus, 'stored');
+      assert.equal(stored.receivedQuantity, 6);
+      assert.equal(stored.stockedQuantity, 2);
+      assert.equal(stored.pendingInboundQuantity, 1);
       const original = (
         await client.query("SELECT product_code,qr_code FROM biz_sample WHERE id='sample'")
       ).rows[0];

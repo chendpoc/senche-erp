@@ -177,7 +177,7 @@ export default defineComponent({
           <template v-if="column.key === 'select'"><input type="checkbox" :checked="selectedKeys.includes(record.id)" @change="toggle(record.id)" :aria-label="'选择' + record.name" /></template>
           <template v-else-if="column.key === 'sample'"><div class="sample-name">{{ record.name }}</div><code>{{ record.productCode || record.code }}</code></template>
           <template v-else-if="column.key === 'shelf'">{{ shelves.find(item => item.id === record.shelfId)?.name || '未分配' }}</template>
-          <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[record.status]">{{ statusLabel[record.status] || record.status }}</a-tag></template>
+          <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[record.inventoryStatus || record.status]">{{ statusLabel[record.inventoryStatus || record.status] || record.status }}</a-tag><div v-if="record.receivedQuantity != null">实收 {{ record.receivedQuantity }} · 待入库 {{ record.pendingInboundQuantity }} · 已入库 {{ record.stockedQuantity }}</div><span v-if="record.status === 'sealed'">已封存</span></template>
           <template v-else-if="column.key === 'tags'"><a-tag v-for="tag in record.tags" :key="tag">{{ tag }}</a-tag><span v-if="!record.tags.length">—</span></template>
           <template v-else-if="column.key === 'verified'"><a-tag :color="record.verified ? 'green' : 'default'">{{ record.verified ? '已核实' : '未核实' }}</a-tag></template>
           <template v-else-if="column.key === 'actions'" class="table-actions">
