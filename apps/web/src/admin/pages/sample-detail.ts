@@ -45,6 +45,7 @@ export default defineComponent({
       workflowLoading = ref(false),
       choosing = ref(false),
       denied = ref(false),
+      workspaceError = ref(''),
       workflowError = ref(''),
       editing = ref(false),
       editorKey = ref(0),
@@ -124,6 +125,7 @@ export default defineComponent({
       const current = revision;
       loading.value = true;
       denied.value = false;
+      workspaceError.value = '';
       try {
         const data = await request<SampleWorkspace>(`samples/${sampleId.value}/workspace`);
         if (current !== revision) return;
@@ -136,6 +138,9 @@ export default defineComponent({
       } catch (cause) {
         if (current === revision) {
           denied.value = cause instanceof ApiError && [403, 404].includes(cause.status);
+          if (!denied.value)
+            workspaceError.value =
+              cause instanceof Error && cause.message ? cause.message : '样品详情加载失败';
           workspace.value = undefined;
         }
         throw cause;
@@ -361,6 +366,7 @@ export default defineComponent({
       (id) => {
         revision++;
         selected.value = undefined;
+        workspaceError.value = '';
         denied.value = false;
         workspace.value = undefined;
         workflow.value = undefined;
@@ -401,6 +407,7 @@ export default defineComponent({
       workflowLoading,
       choosing,
       denied,
+      workspaceError,
       workflowError,
       editing,
       editorKey,
@@ -474,6 +481,9 @@ export default defineComponent({
         <a-result v-if="denied && !loading" status="403" title="无权限查看此样品" sub-title="样品不存在，或当前账号没有该样品的数据权限。">
           <template #extra><a-button type="primary" @click="$router.push('/samples/detail')">重新选择样品</a-button></template>
         </a-result>
+        <a-alert v-if="workspaceError" type="error" show-icon :message="workspaceError">
+          <template #action><a-button size="small" @click="initialLoad">重试</a-button></template>
+        </a-alert>
         <a-spin v-if="!workspace && loading" class="detail-loading" />
         <template v-if="workspace && sample">
           <a-card :bordered="false" class="flow-card">
