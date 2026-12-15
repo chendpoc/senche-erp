@@ -140,7 +140,7 @@ Component({
             display: Array.isArray(value)
               ? value.join("、")
               : String(value ?? ""),
-            writable: this.data.editable && !(this.data.formVersionId && ["image", "file"].includes(f.type)) && canChange(f, this.data.action),
+            writable: this.data.editable && canChange(f, this.data.action),
           };
         });
       this.setData({
@@ -261,6 +261,7 @@ Component({
         const { fileId } = await api.flowRequest(warehouseAction.workflowUploadAttachment, {
           sampleId: this.data.sampleId,
           nodeKey: this.data.runtime.nodeKey,
+          ...(this.data.formVersionId ? { formVersionId: this.data.formVersionId, taskId: this.data.taskId } : {}),
           fieldKey: field.field_key,
           expectedVersion: this.data.runtime.expectedVersion,
           payload: Object.fromEntries(
