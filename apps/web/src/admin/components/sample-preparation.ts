@@ -64,7 +64,9 @@ export default defineComponent({
       error = ref('');
     const kind = ref<Kind>('bom'),
       draft = ref<Record<string, unknown>>({});
-    const definition = computed(() => state.value?.definitions.find((form) => form.kind === kind.value));
+    const definition = computed(() =>
+      state.value?.definitions.find((form) => form.kind === kind.value),
+    );
     const history = computed(() =>
       (state.value?.forms ?? [])
         .filter((item) => item.kind === kind.value)
@@ -73,7 +75,11 @@ export default defineComponent({
     function choose(value: Kind) {
       kind.value = value;
       const previous = history.value[0]?.values ?? {};
-      draft.value = Object.fromEntries((definition.value?.fields ?? []).filter((field) => Object.hasOwn(previous, field.field_key)).map((field) => [field.field_key, previous[field.field_key]]));
+      draft.value = Object.fromEntries(
+        (definition.value?.fields ?? [])
+          .filter((field) => Object.hasOwn(previous, field.field_key))
+          .map((field) => [field.field_key, previous[field.field_key]]),
+      );
     }
     async function load() {
       state.value = await request<Preparation>('inbound/preparation', {
