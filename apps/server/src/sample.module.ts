@@ -32,7 +32,7 @@ const listing = z
     minPrice: z.coerce.number().nonnegative().optional(),
     maxPrice: z.coerce.number().nonnegative().optional(),
     keyword: z.string().trim().max(128).optional(),
-    status: z.enum(['pending', 'transit', 'stored', 'sealed', 'onsite']).optional(),
+    status: z.enum(['pending', 'review_pending', 'transit', 'stored', 'sealed', 'onsite']).optional(),
     ownerId: id.optional(),
     from: z
       .string()
