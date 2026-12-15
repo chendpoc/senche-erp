@@ -70,11 +70,13 @@ export default defineComponent({
       claimOpen = ref(false),
       tracking = ref('');
     const move = reactive({ fromShelfId: '', shelfId: '', unitIds: [] as string[] });
+    const inspectionFiles = ref<string[]>([]);
     const inspecting = ref<SampleBatch>();
     const outcome = ref<Inspection['outcome']>();
     const reason = ref('');
     function openInspection(batch: SampleBatch) {
       inspecting.value = batch;
+      inspectionFiles.value = [];
       outcome.value = undefined;
       reason.value = '';
     }
@@ -85,6 +87,7 @@ export default defineComponent({
         receiptBatchId: batch.id,
         version: batch.version,
         outcome: outcome.value,
+        evidenceFiles: inspectionFiles.value,
         reason: reason.value.trim() || undefined,
       });
     }
@@ -274,13 +277,13 @@ export default defineComponent({
         message.error(cause instanceof Error ? cause.message : '快递查询失败');
       }
     }
-    async function evidence(file: File) {
-      if (busy.value || receive.evidenceFiles.length >= 12) return false;
+    async function evidence(file: File, files = receive.evidenceFiles) {
+      if (busy.value || files.length >= 12) return false;
       busy.value = 'upload';
       const current = revision;
       try {
         const key = await uploadAttachment(file);
-        if (current === revision) receive.evidenceFiles.push(key);
+        if (current === revision) files.push(key);
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '凭证上传失败');
       } finally {
@@ -478,6 +481,7 @@ export default defineComponent({
       receive,
       confirm,
       inspecting,
+      inspectionFiles,
       outcome,
       reason,
       openInspection,
@@ -614,7 +618,7 @@ export default defineComponent({
                     <a-form-item label="实收件数" required><a-input-number v-model:value="receive.quantity" :min="1" :max="10000" /></a-form-item>
                     <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[{ value: 'pending', label: '已收样待入库' }, { value: 'late', label: '补到待上架' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
                     <a-form-item label="运单"><a-input v-model:value="receive.trackingNumber" :placeholder="sample.trackingNumber||'选填'" /></a-form-item>
-                    <a-upload :show-upload-list="false" :before-upload="evidence" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="busy==='upload'">上传凭证 ({{ receive.evidenceFiles.length }})</a-button></a-upload>
+                    <a-upload :show-upload-list="false" :before-upload="file => evidence(file)" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="busy==='upload'">上传凭证 ({{ receive.evidenceFiles.length }})</a-button></a-upload>
                     <a-form-item label="备注"><a-input v-model:value="receive.note" :maxlength="500" /></a-form-item>
                     <a-button type="primary" html-type="submit" :loading="busy === 'receive'">登记收样</a-button>
                   </a-form>
@@ -703,6 +707,7 @@ export default defineComponent({
                         <a-radio v-if="inspecting.inspections.at(-1)?.outcome==='failed'" value="closed">关单，不入库</a-radio>
                       </a-radio-group>
                     </a-form-item>
+                    <a-upload :before-upload="file => evidence(file, inspectionFiles)" :show-upload-list="false" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="busy==='upload'">照片或报告（选填，已传 {{ inspectionFiles.length }} 个）</a-button></a-upload>
                     <a-form-item label="原因或备注" :required="outcome!=='passed'"><a-textarea v-model:value="reason" :maxlength="500" /></a-form-item>
                   </a-form>
                 </a-modal>
