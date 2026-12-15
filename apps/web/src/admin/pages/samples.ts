@@ -45,6 +45,7 @@ export default defineComponent({
       status: undefined as string | undefined,
       categoryId: undefined as string | undefined,
       supplierId: undefined as string | undefined,
+      submitterId: undefined as string | undefined,
       ownerId: undefined as string | undefined,
       from: '',
       to: '',
@@ -99,6 +100,7 @@ export default defineComponent({
         filters.status,
         filters.categoryId,
         filters.supplierId,
+        filters.submitterId,
         filters.ownerId,
         filters.from,
         filters.to,
@@ -122,10 +124,10 @@ export default defineComponent({
       queryError.value = '';
       try {
         const path = pool.value ? 'samples/pool' : 'samples';
-        const { categoryId, supplierId, keyword, status, ownerId, from, to } = filters;
+        const { categoryId, supplierId, keyword, status, ownerId, submitterId, from, to } = filters;
         const data = await samplePages((page, pageSize) =>
           request<Page<Sample>>(path, {
-            params: { categoryId, supplierId, keyword, status, ownerId, from, to, page, pageSize },
+            params: { categoryId, supplierId, keyword, status, ownerId, submitterId, from, to, page, pageSize },
           }).then((result) => {
             if (page === 1 && current === revision) serverBlind.value = Boolean(result.blind);
             return result;
@@ -157,6 +159,7 @@ export default defineComponent({
         status: undefined,
         categoryId: undefined,
         supplierId: undefined,
+        submitterId: undefined,
         ownerId: undefined,
         from: '',
         to: '',
@@ -318,6 +321,7 @@ export default defineComponent({
           <a-form-item label="关键字"><a-input v-model:value="filters.keyword" name="keyword" allow-clear placeholder="样品名 / 产品编码" /></a-form-item>
           <a-form-item label="当前阶段"><a-select v-model:value="filters.status" name="status" allow-clear placeholder="全部状态" :options="statusOptions" /></a-form-item>
           <a-form-item label="品类"><a-select v-model:value="filters.categoryId" name="categoryId" allow-clear placeholder="全部品类" :options="categories.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
+          <a-form-item v-if="!blind && can(permissionCode.sysUserManage)" label="原提报人"><a-select v-model:value="filters.submitterId" allow-clear show-search option-filter-prop="label" placeholder="全部提报人" :options="ownerOptions" /></a-form-item>
           <a-form-item v-if="!blind" label="负责人"><a-select v-model:value="filters.ownerId" name="ownerId" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" :options="ownerOptions" /></a-form-item>
           <a-form-item v-if="!blind" label="供应商"><a-select v-model:value="filters.supplierId" name="supplierId" allow-clear placeholder="全部供应商" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
           <a-form-item label="更新时间"><a-input v-model:value="filters.from" name="from" type="date" aria-label="更新开始日期" /></a-form-item>

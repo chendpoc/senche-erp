@@ -34,6 +34,7 @@ const listing = z
     keyword: z.string().trim().max(128).optional(),
     status: z.enum(['pending', 'transit', 'stored', 'sealed', 'onsite']).optional(),
     ownerId: id.optional(),
+    submitterId: id.optional(),
     from: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
