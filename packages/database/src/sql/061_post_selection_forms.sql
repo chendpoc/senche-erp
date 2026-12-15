@@ -10,11 +10,11 @@ BEGIN
   SELECT snapshot INTO original FROM wf_definition_version WHERE id='standard-sample-v1/1';
   graph := original;
   FOR spec IN SELECT * FROM (VALUES
-    ('design_spec_sheet','设计资料','N6D_DESIGN','product_design','[["design_material","材质"],["design_dimensions","尺寸"],["design_package_weight","包材重量"],["design_drawing_plan","出图计划"],["design_sample_plan","打样计划"]]'::jsonb),
+    ('design_spec_sheet','设计资料','N6D_DESIGN','product_design','[["design_drawing_file","设计图"],["design_material","材质"],["design_dimensions","尺寸"],["design_package_weight","包材重量"],["design_drawing_plan","出图计划"],["design_sample_plan","打样计划"]]'::jsonb),
     ('logistics_spec_sheet','仓配资料','N6E_LOGISTICS','logistics','[["logistics_weight","仓配重量"],["logistics_destination","目的仓或直发"],["logistics_fees","物流费用"]]'::jsonb),
     ('office_schedule_sheet','总办排期','N7_EXEC_OFFICE','executive_office','[["office_order_quantity","订单量"],["office_first_batch_quantity","首批量"],["office_schedule","排期"],["office_live_time","直播时间"]]'::jsonb)
   ) AS catalog(id,title,node_key,role_id,columns) LOOP
-    SELECT jsonb_agg(jsonb_build_object('field_key',f->>0,'label',f->>1,'type','short_text',
+    SELECT jsonb_agg(jsonb_build_object('field_key',f->>0,'label',f->>1,'type',CASE WHEN f->>0='design_drawing_file' THEN 'file' ELSE 'short_text' END,
       'storage_target','extra:'||(f->>0),'excel_column_key',f->>0) ORDER BY ord)
       INTO fields FROM jsonb_array_elements(spec.columns) WITH ORDINALITY AS items(f,ord);
     INSERT INTO wf_form_schema(id,name,draft) VALUES(spec.id,spec.title,jsonb_build_object('fields',fields));

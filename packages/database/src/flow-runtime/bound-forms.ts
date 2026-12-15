@@ -160,6 +160,14 @@ export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
     access.roleIds,
   );
   await validateFlowReferences(tx, form, p.payload);
+  for (const field of form.fields.filter(f => ['file','image'].includes(f.type))) {
+    const value = p.payload[field.field_key];
+    if (!value) continue;
+    const ids = Array.isArray(value) ? value : [value];
+    const found = await tx.query('SELECT file_id FROM wf_bound_attachment WHERE task_id=$1 AND form_version_id=$2 AND field_key=$3 AND file_id=ANY($4::text[])',
+      [taskId,b.form_version_id,field.field_key,ids]);
+    if (found.rowCount !== new Set(ids).size) denied();
+  }
   await tx.query(
     `INSERT INTO wf_bound_submission
     (id,task_id,form_version_id,revision,action_type,actor_id,values_json,field_diffs)

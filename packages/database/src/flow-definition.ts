@@ -212,8 +212,7 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
       if (binding.role_id === 'external_buyer') errors('外部买手不能办理内部附表');
       const bound = forms.get(binding.form_version_id);
       if (!bound) fail('FORM_VERSION_INVALID', '附表版本不存在');
-      if (bound.fields.some(f => systemField(f) || f.computed || f.conditional_rules?.length ||
-        ['file', 'image'].includes(f.type))) errors('独立样品附表暂不支持系统字段、计算、条件联动或附件');
+      if (bound.fields.some(f => systemField(f) || f.computed || f.conditional_rules?.length)) errors('独立样品附表暂不支持系统字段、计算或条件联动');
     }
     const own = new Map(form?.fields.map((f) => [f.field_key, f]));
     for (const row of [n.field_permissions, ...Object.values(n.role_permissions ?? {})])

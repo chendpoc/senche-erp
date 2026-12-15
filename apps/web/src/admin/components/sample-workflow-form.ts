@@ -99,6 +99,8 @@ export default defineComponent({
             body: {
               sampleId: props.sampleId,
               nodeKey: props.workflow.nodeKey,
+              formVersionId: props.workflow.formVersionId,
+              taskId: props.workflow.taskId,
               fieldKey: field.field_key,
               expectedVersion: props.workflow.expectedVersion,
               payload: payload(),
