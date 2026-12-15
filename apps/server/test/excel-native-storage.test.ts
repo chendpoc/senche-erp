@@ -42,7 +42,7 @@ test('native storage initializes the SDK as a method before uploading', async (t
 
 test('direct PostgreSQL runtime can read original workbooks from private CloudBase storage', async (t) => {
   const source = Buffer.from('original');
-  const init = t.mock.method(cloudbase, 'init', (config) => {
+  const init = t.mock.method(cloudbase, 'init', (config: NonNullable<Parameters<typeof cloudbase.init>[0]>) => {
     assert.equal(config.accessKey, 'fixture-storage-only');
     return {
       async downloadFile({ fileID }: { fileID: string }) {
