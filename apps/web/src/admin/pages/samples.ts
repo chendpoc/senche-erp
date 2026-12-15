@@ -1,5 +1,6 @@
 import { samplePages } from '../sample-pages.ts';
 import { computed, defineComponent, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { request } from '../../request/admin-api.ts';
@@ -9,43 +10,74 @@ import { statusColor, statusLabel } from '../model.ts';
 import SampleEditor from './sample-editor.ts';
 import PageHeader from '../components/page-header.ts';
 import DataTable from '../components/data-table.ts';
+import { displaySampleStatus, formatSampleTime } from '../sample-format.ts';
+
+const statusOptions = [
+  { value: 'pending', label: '待收样' },
+  { value: 'transit', label: '运输中' },
+  { value: 'stored', label: '已入库' },
+  { value: 'sealed', label: '已封存' },
+  { value: 'onsite', label: '现场提报' },
+];
+const blindRoles = new Set(['pricing_food', 'pricing_nonfood', 'quality_control']);
 
 export default defineComponent({
   components: { SampleEditor, PageHeader, DataTable },
   setup() {
+    const router = useRouter();
     const rows = ref<Sample[]>([]),
       shelves = ref<Option[]>([]),
       categories = ref<Option[]>([]),
       suppliers = ref<Option[]>([]),
-      users = ref<Option[]>([]);
+      users = ref<Option[]>([]),
+      owners = ref<Option[]>([]);
     const loading = ref(false),
       pool = ref(false),
       editing = ref<Sample>(),
       creating = ref(false),
-      editorKey = ref(0);
+      editorKey = ref(0),
+      serverBlind = ref(false);
     const selectedKeys = ref<string[]>([]),
       reassignVisible = ref(false);
     const filters = reactive({
-      categoryId: undefined,
-      supplierId: undefined,
+      keyword: '',
+      status: undefined as string | undefined,
+      categoryId: undefined as string | undefined,
+      supplierId: undefined as string | undefined,
+      ownerId: undefined as string | undefined,
+      from: '',
+      to: '',
       fromUserId: '',
       toUserId: '',
     });
     const can = session.can;
+    const blind = computed(
+      () =>
+        serverBlind.value ||
+        Boolean(session.state.profile?.roleIds.some((role) => blindRoles.has(role))),
+    );
     const selectedRows = computed(() =>
       rows.value.filter((row) => selectedKeys.value.includes(row.id)),
     );
     const columns = computed(() => [
+      { title: '样品名', key: 'sample', width: 240, fixed: 'left' as const },
       ...(can(permissionCode.sampleRecordReassign)
-        ? [{ title: '选择', key: 'select', width: 48 }]
+        ? [{ title: '选择', key: 'select', width: 48, fixed: 'left' as const }]
         : []),
-      { title: '样品', key: 'sample', width: 260 },
-      { title: '货位', key: 'shelf', width: 140 },
-      { title: '状态', key: 'status', width: 110 },
-      { title: '标签', key: 'tags', width: 220 },
-      { title: '核实', key: 'verified', width: 100 },
-      { title: '操作', key: 'actions', width: 170, fixed: 'right' as const },
+      { title: '产品编码', key: 'productCode', width: 180 },
+      { title: '品类', key: 'category', width: 140 },
+      { title: '当前阶段 / 状态', key: 'status', width: 140 },
+      { title: '批次入库进度', key: 'progress', width: 180 },
+      ...(!blind.value ? [{ title: '负责人', key: 'owner', width: 150 }] : []),
+      { title: '更新时间', key: 'updatedAt', width: 180 },
+      { title: '操作', key: 'actions', width: 250, fixed: 'right' as const },
     ]);
+    const ownerOptions = computed(() =>
+      (users.value.length ? users.value : owners.value).map((row) => ({
+        value: row.id,
+        label: row.name,
+      })),
+    );
     async function options() {
       [shelves.value, categories.value, suppliers.value] = await Promise.all([
         request<{ rows: Option[] }>('master/shelves/lookup').then((data) => data.rows),
@@ -63,18 +95,49 @@ export default defineComponent({
       loading.value = true;
       try {
         const path = pool.value ? 'samples/pool' : 'samples';
-        const { categoryId, supplierId } = filters;
+        const { categoryId, supplierId, keyword, status, ownerId, from, to } = filters;
         const data = await samplePages((page, pageSize) =>
-          request<Page<Sample>>(path, { params: { categoryId, supplierId, page, pageSize } }),
+          request<Page<Sample>>(path, {
+            params: { categoryId, supplierId, keyword, status, ownerId, from, to, page, pageSize },
+          }).then((result) => {
+            if (page === 1 && current === revision) serverBlind.value = Boolean(result.blind);
+            return result;
+          }),
         );
         if (current !== revision) return;
         rows.value = data;
+        if (!blind.value) {
+          const known = new Map(owners.value.map((row) => [row.id, row]));
+          for (const row of data) {
+            if (row.ownerId && !known.has(row.ownerId))
+              known.set(row.ownerId, { id: row.ownerId, name: row.ownerName || row.ownerId });
+          }
+          owners.value = [...known.values()];
+        }
         selectedKeys.value = [];
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '样品加载失败');
       } finally {
         if (current === revision) loading.value = false;
       }
+    }
+    function reset() {
+      Object.assign(filters, {
+        keyword: '',
+        status: undefined,
+        categoryId: undefined,
+        supplierId: undefined,
+        ownerId: undefined,
+        from: '',
+        to: '',
+      });
+      return load();
+    }
+    function open(row: Sample) {
+      return router.push({ name: 'SampleDetail', params: { id: row.id } });
+    }
+    function openInbound(row: Sample) {
+      return router.push({ path: '/inbound', query: { sampleId: row.id } });
     }
     function edit(row: Sample) {
       editing.value = row;
@@ -90,12 +153,17 @@ export default defineComponent({
         title: action === 'archive' ? '归档样品？' : '重新启用选品？',
         content: row.name,
         async onOk() {
-          await request(`samples/${row.id}/${action}`, {
-            method: 'POST',
-            body: { version: row.version },
-          });
-          message.success('已更新');
-          await load();
+          try {
+            await request(`samples/${row.id}/${action}`, {
+              method: 'POST',
+              body: { version: row.version },
+            });
+            message.success('已更新');
+            await load();
+          } catch (cause) {
+            message.error(cause instanceof Error ? cause.message : '样品已更新，请刷新后重试');
+            await load();
+          }
         },
       });
     }
@@ -125,8 +193,17 @@ export default defineComponent({
         message.error(cause instanceof Error ? cause.message : '转派失败');
       }
     }
+    function progressPercent(row: Sample) {
+      const expected = row.expectedQuantity ?? row.material?.quantity ?? 0;
+      if (!expected) return 0;
+      return Math.min(100, Math.round(((row.receivedQuantity ?? 0) / expected) * 100));
+    }
     onMounted(async () => {
-      await options();
+      try {
+        await options();
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '筛选项加载失败');
+      }
       await load();
     });
     return {
@@ -147,52 +224,71 @@ export default defineComponent({
       filters,
       selectedRows,
       can,
+      blind,
       statusColor,
       statusLabel,
+      statusOptions,
+      ownerOptions,
+      tableScroll: { x: 1500 },
       load,
+      reset,
+      open,
+      openInbound,
       edit,
       saved,
       transition,
       reassign,
       toggle,
-      userOptions: computed(() => users.value.map((row) => ({ value: row.id, label: row.name }))),
+      progressPercent,
+      displaySampleStatus,
+      formatSampleTime,
     };
   },
   template: `
     <div class="page-stack">
-      <page-header kicker="SAMPLE REGISTER" title="样品台账" description="资料、货位、状态、标签与人工核实共用同一份主档。">
+      <page-header kicker="SAMPLE WORKSPACE" title="样品列表" description="按阶段、品类、批次和负责人定位样品，进入详情办理当前任务。">
         <a-button v-if="can(permissionCode.sampleRecordReassign)" @click="reassignVisible = true">批量转派</a-button>
-        <a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating = true">新建样品</a-button>
+        <a-button @click="load" :loading="loading">刷新</a-button>
+        <a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating = true">+ 新增样品</a-button>
       </page-header>
       <a-card :bordered="false" class="filter-card">
-        <a-form layout="inline">
-          <a-form-item label="品类"><a-select v-model:value="filters.categoryId" allow-clear placeholder="全部品类" :options="categories.map(row => ({ value: row.id, label: row.name }))" @change="load" /></a-form-item>
-          <a-form-item label="供应商"><a-select v-model:value="filters.supplierId" allow-clear placeholder="全部供应商" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" @change="load" /></a-form-item>
-          <a-form-item v-if="can(permissionCode.sampleRecordDelete)" label="资源范围"><a-radio-group v-model:value="pool" @change="load"><a-radio-button :value="false">在库样品</a-radio-button><a-radio-button :value="true">产品库资源池</a-radio-button></a-radio-group></a-form-item>
-          <a-form-item><a-button @click="load">刷新</a-button></a-form-item>
+        <a-form layout="inline" aria-label="样品筛选" @submit.prevent="load">
+          <a-form-item label="关键字"><a-input v-model:value="filters.keyword" name="keyword" allow-clear placeholder="样品名 / 产品编码" /></a-form-item>
+          <a-form-item label="当前阶段"><a-select v-model:value="filters.status" name="status" allow-clear placeholder="全部状态" :options="statusOptions" /></a-form-item>
+          <a-form-item label="品类"><a-select v-model:value="filters.categoryId" name="categoryId" allow-clear placeholder="全部品类" :options="categories.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
+          <a-form-item v-if="!blind" label="负责人"><a-select v-model:value="filters.ownerId" name="ownerId" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" :options="ownerOptions" /></a-form-item>
+          <a-form-item v-if="!blind" label="供应商"><a-select v-model:value="filters.supplierId" name="supplierId" allow-clear placeholder="全部供应商" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
+          <a-form-item label="更新时间"><a-input v-model:value="filters.from" name="from" type="date" aria-label="更新开始日期" /></a-form-item>
+          <a-form-item label="至"><a-input v-model:value="filters.to" name="to" type="date" aria-label="更新结束日期" /></a-form-item>
+          <a-form-item v-if="can(permissionCode.sampleRecordDelete)" label="资源范围"><a-radio-group v-model:value="pool"><a-radio-button :value="false">在库样品</a-radio-button><a-radio-button :value="true">产品库资源池</a-radio-button></a-radio-group></a-form-item>
+          <a-form-item class="filter-actions"><a-space><a-button type="primary" html-type="submit">查询</a-button><a-button @click="reset">重置</a-button></a-space></a-form-item>
         </a-form>
       </a-card>
-      <data-table :pagination="{ pageSize: 50 }" title="样品列表" description="状态变更与人工核实会同时写入操作日志。" :columns="columns" :rows="rows" :loading="loading">
+      <data-table :pagination="{ pageSize: 50 }" title="样品列表" :description="rows.length + ' 条授权记录'" :columns="columns" :rows="rows" :loading="loading" :scroll="tableScroll">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'select'"><input type="checkbox" :checked="selectedKeys.includes(record.id)" @change="toggle(record.id)" :aria-label="'选择' + record.name" /></template>
-          <template v-else-if="column.key === 'sample'"><div class="sample-name">{{ record.name }}</div><code>{{ record.productCode || record.code }}</code></template>
-          <template v-else-if="column.key === 'shelf'">{{ shelves.find(item => item.id === record.shelfId)?.name || '未分配' }}</template>
-          <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[record.status]">{{ statusLabel[record.status] || record.status }}</a-tag></template>
-          <template v-else-if="column.key === 'tags'"><a-tag v-for="tag in record.tags" :key="tag">{{ tag }}</a-tag><span v-if="!record.tags.length">—</span></template>
-          <template v-else-if="column.key === 'verified'"><a-tag :color="record.verified ? 'green' : 'default'">{{ record.verified ? '已核实' : '未核实' }}</a-tag></template>
-          <template v-else-if="column.key === 'actions'" class="table-actions">
-            <a-button v-if="can(permissionCode.sampleRecordUpdate)" type="link" @click="edit(record)">编辑</a-button>
+          <template v-else-if="column.key === 'sample'"><a-button type="link" class="sample-name-link" @click="open(record)">{{ record.name }}</a-button><code>{{ record.code }}</code></template>
+          <template v-else-if="column.key === 'productCode'"><code>{{ record.productCode || record.code }}</code></template>
+          <template v-else-if="column.key === 'category'">{{ record.categoryName || record.categoryId || '—' }}</template>
+          <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[displaySampleStatus(record)]">{{ statusLabel[displaySampleStatus(record)] || displaySampleStatus(record) }}</a-tag></template>
+          <template v-else-if="column.key === 'progress'"><div class="batch-progress"><a-progress :percent="progressPercent(record)" :show-info="false" size="small" /><span>{{ record.receivedQuantity || 0 }} / {{ record.expectedQuantity ?? record.material?.quantity ?? '—' }}</span></div></template>
+          <template v-else-if="column.key === 'owner'">{{ record.ownerName || record.ownerId || '—' }}</template>
+          <template v-else-if="column.key === 'updatedAt'">{{ formatSampleTime(record.updatedAt) }}</template>
+          <template v-else-if="column.key === 'actions'"><div class="table-actions">
+            <a-button type="link" @click="open(record)">查看详情</a-button>
+            <a-button v-if="!pool && (can(permissionCode.inboundReceive) || can(permissionCode.inboundConfirm))" type="link" @click="openInbound(record)">收样/入库</a-button>
+            <a-button v-if="can(permissionCode.sampleRecordUpdate) && !pool && !blind" type="link" @click="edit(record)">编辑</a-button>
             <a-button v-if="can(permissionCode.sampleRecordDelete) && !pool" type="link" danger @click="transition(record, 'archive')">归档</a-button>
             <a-button v-if="can(permissionCode.sampleRecordDelete) && pool" type="link" @click="transition(record, 'restart')">重新启用</a-button>
-          </template>
+          </div></template>
         </template>
       </data-table>
       <sample-editor v-if="editing || creating" :key="editorKey" :sample="editing" :shelves="shelves" :categories="categories" :suppliers="suppliers" @saved="saved" @close="editing = undefined; creating = false" />
       <a-modal v-model:open="reassignVisible" title="批量转派现负责人" @ok="reassign">
         <p>已选择 {{ selectedRows.length }} 条样品。原提报人保持不变，仅调整现负责人。</p>
         <a-form layout="vertical">
-          <a-form-item label="原负责人"><a-select v-model:value="filters.fromUserId" :options="userOptions" placeholder="请选择离职或已撤权买手" /></a-form-item>
-          <a-form-item label="新负责人"><a-select v-model:value="filters.toUserId" :options="userOptions" placeholder="请选择新负责人" /></a-form-item>
+          <a-form-item label="原负责人"><a-select v-model:value="filters.fromUserId" :options="ownerOptions" placeholder="请选择离职或已撤权买手" /></a-form-item>
+          <a-form-item label="新负责人"><a-select v-model:value="filters.toUserId" :options="ownerOptions" placeholder="请选择新负责人" /></a-form-item>
         </a-form>
       </a-modal>
     </div>`,

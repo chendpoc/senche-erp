@@ -1,0 +1,89 @@
+import { errorCode, httpHeader, warehouseAction } from '@senche/constants';
+import { Inject, Injectable } from '@nestjs/common';
+import { AuthError } from '@senche/database/auth';
+import { transaction } from '@senche/database/database';
+import { dispatchFlowRuntime } from '@senche/database/flow-runtime';
+import { idempotentWrite } from '@senche/database/stage-write';
+import { assertDatabaseWorkspace } from '@senche/database/workspace';
+import { validatePrincipal, type AuthRequest } from './auth.guard.js';
+import type { Runtime } from './runtime.js';
+import type { NativeStorage } from './native-storage.js';
+
+@Injectable()
+export class SampleWorkflowService {
+  constructor(
+    @Inject('SENCHE_RUNTIME') private readonly rt: Runtime,
+    @Inject('SENCHE_STORAGE') private readonly storage: NativeStorage,
+  ) {}
+
+  async current(req: AuthRequest, sampleId: string) {
+    if (this.rt.shared) return { ok: true, data: null };
+    const data = await transaction(this.rt.pool, async (tx) => {
+      await assertDatabaseWorkspace(tx, this.rt.workspace);
+      const actor = await validatePrincipal(tx, req);
+      return dispatchFlowRuntime(tx, actor, warehouseAction.workflowCurrentNode, { sampleId });
+    });
+    return { ok: true, data };
+  }
+
+  async execute(req: AuthRequest, input: Record<string, unknown>) {
+    if (this.rt.shared) {
+      throw new AuthError(errorCode.unavailable, '当前部署暂不支持流程表单操作', 503);
+    }
+    const key = req.get(httpHeader.idempotencyKey);
+    if (!key || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)) {
+      throw new AuthError('INVALID_IDEMPOTENCY_KEY', '请提供有效的幂等键', 400);
+    }
+    const data = await transaction(this.rt.pool, async (tx) => {
+      await assertDatabaseWorkspace(tx, this.rt.workspace);
+      const actor = await validatePrincipal(tx, req);
+      return idempotentWrite(
+        tx,
+        {
+          workspace: this.rt.workspace,
+          actor: actor.userId,
+          operation: warehouseAction.workflowExecuteAction,
+          key,
+          input,
+          fingerprintSecret: this.rt.phoneSecret,
+        },
+        () => dispatchFlowRuntime(tx, actor, warehouseAction.workflowExecuteAction, input),
+      );
+    });
+    return { ok: true, data };
+  }
+
+  async upload(req: AuthRequest, input: Record<string, unknown>) {
+    if (this.rt.shared) {
+      throw new AuthError(errorCode.unavailable, '当前部署暂不支持流程附件上传', 503);
+    }
+    const key = req.get(httpHeader.idempotencyKey);
+    if (!key || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)) {
+      throw new AuthError('INVALID_IDEMPOTENCY_KEY', '请提供有效的幂等键', 400);
+    }
+    const data = await transaction(this.rt.pool, async (tx) => {
+      await assertDatabaseWorkspace(tx, this.rt.workspace);
+      const actor = await validatePrincipal(tx, req);
+      return idempotentWrite(
+        tx,
+        {
+          workspace: this.rt.workspace,
+          actor: actor.userId,
+          operation: warehouseAction.workflowUploadAttachment,
+          key,
+          input,
+          fingerprintSecret: this.rt.phoneSecret,
+        },
+        () =>
+          dispatchFlowRuntime(
+            tx,
+            actor,
+            warehouseAction.workflowUploadAttachment,
+            input,
+            (path, bytes) => this.storage.upload(path, bytes),
+          ),
+      );
+    });
+    return { ok: true, data };
+  }
+}

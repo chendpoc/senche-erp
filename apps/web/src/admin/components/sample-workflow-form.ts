@@ -1,0 +1,166 @@
+import { defineComponent, reactive, ref, watch } from 'vue';
+import { message } from 'ant-design-vue';
+import { fileBase64, request } from '../../request/admin-api.ts';
+import type { Option, WorkflowAction, WorkflowField, WorkflowView } from '../model.ts';
+import { canWriteWorkflowField, workflowActionLabels } from '../sample-format.ts';
+
+export default defineComponent({
+  props: {
+    sampleId: { type: String, required: true },
+    workflow: { type: Object as () => WorkflowView, required: true },
+    categories: { type: Array as () => Option[], required: true },
+    shelves: { type: Array as () => Option[], required: true },
+    users: { type: Array as () => Option[], required: true },
+    busy: { type: Boolean, default: false },
+  },
+  emits: ['run'],
+  setup(props, { emit }) {
+    const action = ref<WorkflowAction>('submit'),
+      comment = ref(''),
+      uploading = ref('');
+    const draft = reactive<Record<string, unknown>>({}),
+      changes = reactive<Record<string, unknown>>({});
+    watch(
+      () => props.workflow,
+      (workflow) => {
+        action.value = workflow.allowedActions[0] ?? 'submit';
+        comment.value = '';
+        for (const key of Object.keys(draft)) delete draft[key];
+        for (const key of Object.keys(changes)) delete changes[key];
+        for (const field of workflow.fields)
+          draft[field.field_key] =
+            field.type === 'multi_select' && !Array.isArray(field.value) ? [] : field.value;
+      },
+      { immediate: true },
+    );
+    function writable(field: WorkflowField) {
+      return canWriteWorkflowField(field, action.value);
+    }
+    function mark(field: WorkflowField) {
+      if (writable(field)) changes[field.field_key] = draft[field.field_key];
+    }
+    function options(field: WorkflowField) {
+      const source =
+        field.reference === 'biz_category'
+          ? props.categories
+          : field.reference === 'biz_shelf'
+            ? props.shelves
+            : field.reference === 'sys_user'
+              ? props.users
+              : undefined;
+      if (source) return source.map((row) => ({ value: row.id, label: row.name }));
+      return (field.options ?? field.validation?.options ?? []).map((value) => ({
+        value,
+        label: value,
+      }));
+    }
+    function display(field: WorkflowField) {
+      const value = draft[field.field_key];
+      if (Array.isArray(value)) return value.join('、') || '—';
+      if (value === null || value === undefined || value === '') return '—';
+      if (typeof value === 'object') return JSON.stringify(value);
+      const matched = options(field).find((option) => option.value === value);
+      return matched?.label ?? String(value);
+    }
+    function payload() {
+      return Object.fromEntries(
+        props.workflow.fields
+          .filter((field) => writable(field) && Object.hasOwn(changes, field.field_key))
+          .map((field) => [field.field_key, changes[field.field_key]]),
+      );
+    }
+    function run() {
+      if (props.busy || uploading.value || !props.workflow.allowedActions.length) return;
+      if (action.value === 'reject' && !comment.value.trim())
+        return message.warning('退回必须填写原因');
+      emit('run', {
+        actionType: action.value,
+        payload: payload(),
+        comment: comment.value.trim() || undefined,
+      });
+    }
+    async function upload(file: File, field: WorkflowField) {
+      if (props.busy || uploading.value || !writable(field)) return false;
+      if (file.size > 2 * 1024 * 1024) {
+        message.warning('请选择不超过 2 MiB 的附件');
+        return false;
+      }
+      uploading.value = field.field_key;
+      try {
+        const result = await request<{ fileId: string }>(
+          `samples/${props.sampleId}/workflow/attachments`,
+          {
+            method: 'POST',
+            body: {
+              sampleId: props.sampleId,
+              nodeKey: props.workflow.nodeKey,
+              fieldKey: field.field_key,
+              expectedVersion: props.workflow.expectedVersion,
+              payload: payload(),
+              fileName: file.name,
+              contentBase64: await fileBase64(file),
+            },
+          },
+        );
+        draft[field.field_key] = result.fileId;
+        changes[field.field_key] = result.fileId;
+        message.success('附件已上传，提交表单后生效');
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '附件上传失败');
+      } finally {
+        uploading.value = '';
+      }
+      return false;
+    }
+    return {
+      action,
+      comment,
+      uploading,
+      draft,
+      writable,
+      mark,
+      options,
+      display,
+      run,
+      upload,
+      workflowActionLabels,
+    };
+  },
+  template: `
+    <div class="workflow-form">
+      <div class="workflow-node-heading"><div><span class="section-kicker">CURRENT NODE</span><h3>{{ workflow.title }}</h3></div><a-tag color="blue">{{ workflow.nodeKey }}</a-tag></div>
+      <a-form layout="vertical" aria-label="当前节点表单" @submit.prevent="run">
+        <a-form-item v-if="workflow.allowedActions.length" label="办理动作">
+          <a-radio-group v-model:value="action" :disabled="busy || Boolean(uploading)">
+            <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ workflowActionLabels[item] }}</a-radio-button>
+          </a-radio-group>
+        </a-form-item>
+        <div class="form-grid">
+          <a-form-item v-for="field in workflow.fields" :key="field.field_key" :label="field.label" :required="field.required">
+            <span v-if="!writable(field)" class="readonly-field">{{ display(field) }}</span>
+            <a-select v-else-if="field.type === 'select' || field.type === 'reference'" v-model:value="draft[field.field_key]"
+              :options="options(field)" show-search option-filter-prop="label" placeholder="请选择" @change="mark(field)" />
+            <a-select v-else-if="field.type === 'multi_select'" v-model:value="draft[field.field_key]" mode="multiple"
+              :options="options(field)" placeholder="请选择" @change="mark(field)" />
+            <a-input v-else-if="field.type === 'date'" v-model:value="draft[field.field_key]" type="date" @change="mark(field)" />
+            <a-textarea v-else-if="field.type === 'long_text'" v-model:value="draft[field.field_key]" :rows="3" @input="mark(field)" />
+            <a-input-number v-else-if="field.type === 'number' || field.type === 'decimal'" v-model:value="draft[field.field_key]"
+              :min="field.validation?.min" :max="field.validation?.max" style="width: 100%" @change="mark(field)" />
+            <div v-else-if="field.type === 'image' || field.type === 'file'" class="workflow-upload">
+              <a-upload :accept="field.type === 'image' ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,application/pdf,.xlsx,.docx'"
+                :show-upload-list="false" :before-upload="file => upload(file, field)">
+                <a-button :loading="uploading === field.field_key">{{ display(field) === '—' ? '选择附件' : '更换附件' }}</a-button>
+              </a-upload>
+              <span v-if="display(field) !== '—'" class="field-hint">{{ display(field) }}</span>
+            </div>
+            <a-input v-else v-model:value="draft[field.field_key]" @input="mark(field)" />
+          </a-form-item>
+        </div>
+        <a-form-item v-if="action === 'reject'" label="退回原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
+        <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading)">
+          {{ workflowActionLabels[action] }}
+        </a-button>
+        <a-alert v-else type="info" show-icon message="当前节点由其他角色办理，表单为只读。" />
+      </a-form>
+    </div>`,
+});

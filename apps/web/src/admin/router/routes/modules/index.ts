@@ -4,13 +4,37 @@ import { permissionCode } from '@senche/constants';
 const routes: RouteRecordRaw[] = [
   {
     path: '/samples',
-    name: 'Samples',
-    component: () => import('@/pages/samples.ts'),
+    name: 'SampleManagement',
     meta: {
-      title: '样品台账',
+      title: '样品管理',
       icon: 'ant-design:database-outlined',
       permission: permissionCode.sampleListView,
     },
+    children: [
+      {
+        path: '',
+        name: 'Samples',
+        component: () => import('@/pages/samples.ts'),
+        meta: { title: '样品列表', permission: permissionCode.sampleListView },
+      },
+      {
+        path: 'detail',
+        name: 'SampleDetailGuide',
+        component: () => import('@/pages/sample-detail.ts'),
+        meta: { title: '样品详情', permission: permissionCode.sampleListView },
+      },
+      {
+        path: ':id',
+        name: 'SampleDetail',
+        component: () => import('@/pages/sample-detail.ts'),
+        meta: {
+          title: '样品详情',
+          hideInMenu: true,
+          activeMenu: 'SampleDetailGuide',
+          permission: permissionCode.sampleListView,
+        },
+      },
+    ],
   },
   {
     path: '/inbound',

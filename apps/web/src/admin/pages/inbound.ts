@@ -1,5 +1,6 @@
 import { samplePages } from '../sample-pages.ts';
 import { defineComponent, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { batchLabel, pendingReceipts, type Batch } from '../pending-receipts.ts';
@@ -12,6 +13,7 @@ import DataTable from '../components/data-table.ts';
 export default defineComponent({
   components: { PageHeader, DataTable },
   setup() {
+    const route = useRoute();
     const columns = [
       { title: '快递单号', dataIndex: 'tracking_number', key: 'tracking', width: 240 },
       { title: '实收件数', dataIndex: 'quantity', key: 'quantity', width: 120 },
@@ -168,7 +170,14 @@ export default defineComponent({
         confirming.value = false;
       }
     }
-    onMounted(load);
+    onMounted(async () => {
+      await load();
+      const sampleId = typeof route.query.sampleId === 'string' ? route.query.sampleId : '';
+      if (sampleId) {
+        receive.sampleId = sampleId;
+        await selectSample(sampleId);
+      }
+    });
     return {
       permissionCode,
       batches,
@@ -200,7 +209,7 @@ export default defineComponent({
       <div class="two-column">
         <a-card :bordered="false" class="work-card">
           <div class="panel-heading"><span>01</span><div><h3>收样登记</h3><p>可关联已提报样品，或先登记未认领快递。</p></div></div>
-          <a-form layout="vertical" @finish="submitReceive">
+          <a-form layout="vertical" @submit.prevent="submitReceive">
             <a-form-item label="关联样品"><a-select v-model:value="receive.sampleId" allow-clear show-search option-filter-prop="label"
               :options="samples.map(row => ({ value: row.id, label: row.name + ' / ' + row.code }))" placeholder="选择样品；不选则按快递登记" /></a-form-item>
             <a-form-item v-if="!receive.sampleId" label="快递单号" required><a-input v-model:value="receive.trackingNumber" placeholder="输入未认领包裹单号" /></a-form-item>
@@ -212,7 +221,7 @@ export default defineComponent({
         </a-card>
         <a-card :bordered="false" class="work-card">
           <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>选择样品和待入库批次，核对实收件数后选择货位。</p></div></div>
-          <a-form layout="vertical" @finish="submitConfirm">
+          <a-form layout="vertical" @submit.prevent="submitConfirm">
             <a-form-item label="待入库样品" required>
               <a-select :value="confirm.sampleId" @change="id => selectSample(id)" show-search allow-clear option-filter-prop="label"
                 :disabled="confirming || !session.can(permissionCode.inboundConfirm)"

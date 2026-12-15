@@ -63,6 +63,15 @@ export const transformMenuToRoutes = (
   return routeList;
 };
 
+export function visibleMenuRoutes(routes: RouteRecordRaw[]): RouteRecordRaw[] {
+  return routes
+    .filter((route) => !route.meta?.hideInMenu)
+    .map((route) => ({
+      ...route,
+      children: route.children ? visibleMenuRoutes(route.children) : undefined,
+    }));
+}
+
 export const generateDynamicRoutes = (menus: RouteRecordRaw[]) => {
   const permitted = routeModules.filter((route) =>
     session.can(route.meta?.permission as string | string[] | undefined),
@@ -73,7 +82,7 @@ export const generateDynamicRoutes = (menus: RouteRecordRaw[]) => {
   rootRoute.children = allRoute;
   const router = getRouter();
   router.addRoute(rootRoute);
-  return routes;
+  return visibleMenuRoutes(routes);
 };
 
 /**

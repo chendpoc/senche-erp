@@ -177,6 +177,160 @@ code {
   margin-bottom: 4px;
   font-weight: 600;
 }
+.sample-name-link.ant-btn {
+  display: block;
+  height: auto;
+  max-width: 210px;
+  margin: 0 0 4px;
+  padding: 0;
+  overflow: hidden;
+  color: #1677ff;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-progress {
+  display: grid;
+  grid-template-columns: minmax(72px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.batch-progress .ant-progress {
+  margin: 0;
+}
+.sample-picker-card {
+  max-width: 720px;
+}
+.sample-picker-card .ant-card-body {
+  padding: 28px;
+}
+.detail-loading {
+  display: block;
+  padding: 80px;
+  text-align: center;
+}
+.flow-card,
+.timeline-card {
+  min-width: 0;
+}
+.flow-canvas-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  background: #fcfcfc;
+  overscroll-behavior-x: contain;
+}
+.flow-canvas-scroll canvas {
+  display: block;
+  pointer-events: none;
+}
+.flow-legend {
+  flex-shrink: 0;
+}
+.sample-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 4fr) minmax(0, 8fr);
+  gap: 20px;
+  align-items: start;
+}
+.sample-detail-main {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.sample-status-timeline {
+  margin-top: 20px;
+}
+.sample-status-timeline .ant-timeline-item {
+  padding-bottom: 24px;
+}
+.timeline-event-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+.sample-status-timeline time {
+  color: #8c8c8c;
+  font-size: 12px;
+}
+.timeline-actor {
+  margin-top: 5px;
+  font-size: 13px;
+}
+.timeline-summary {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  color: #595959;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.workflow-node-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.workflow-node-heading h3 {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+.workflow-form .ant-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 0;
+}
+.readonly-field {
+  display: block;
+  min-height: 32px;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+  color: #595959;
+  white-space: pre-wrap;
+}
+.workflow-upload {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.workflow-upload .field-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.operation-section {
+  padding: 16px 0;
+  border-top: 1px solid #f0f0f0;
+}
+.operation-section:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+.operation-section h4 {
+  margin: 0 0 14px;
+}
+.operation-section .ant-form-item {
+  margin-bottom: 10px;
+}
+.attachment-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f5f5f5;
+}
+.attachment-row code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cell-code {
   margin-top: 3px;
   font-size: 12px;
@@ -333,7 +487,8 @@ code {
   gap: 14px;
 }
 @media (max-width: 1000px) {
-  .two-column {
+  .two-column,
+  .sample-detail-grid {
     grid-template-columns: 1fr;
   }
 }

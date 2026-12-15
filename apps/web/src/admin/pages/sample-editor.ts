@@ -4,6 +4,7 @@ import { permissionCode } from '@senche/constants';
 import { request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Sample } from '../model.ts';
+import { sampleLocationPatch } from '../sample-format.ts';
 
 export default defineComponent({
   props: {
@@ -119,7 +120,7 @@ export default defineComponent({
               qualifications: qualifications.value,
               capacity: form.capacity,
               ...(session.can(permissionCode.sampleLocationUpdate)
-                ? { shelfId: form.shelfId, ...(form.status ? { status: form.status } : {}) }
+                ? sampleLocationPatch(props.sample!, form)
                 : {}),
               tags: form.tags
                 .split(/[，,]/)

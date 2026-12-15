@@ -89,6 +89,15 @@ test('Stage 4 template routes and permissions expose only the approved sample wo
     routes.find((route) => route.path === '/master')?.children?.map((route) => route.path),
     ['categories', 'shelves', 'suppliers'],
   );
+  const sampleGroup = routes.find((route) => route.path === '/samples');
+  assert.equal(sampleGroup?.meta?.title, '样品管理');
+  assert.deepEqual(sampleGroup?.children?.map((route) => route.path), ['', 'detail', ':id']);
+  assert.deepEqual(
+    sampleGroup?.children?.map((route) => route.meta?.title),
+    ['样品列表', '样品详情', '样品详情'],
+  );
+  assert.equal(sampleGroup?.children?.[2].meta?.hideInMenu, true);
+  assert.equal(sampleGroup?.children?.[2].meta?.activeMenu, 'SampleDetailGuide');
   for (const entity of ['categories', 'shelves', 'suppliers'])
     assert.equal(masterEntityFromPath('/master/' + entity), entity);
   for (const path of ['/warning', '/loans', '/disposals', '/reversals', '/expiry'])
