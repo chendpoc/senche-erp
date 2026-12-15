@@ -128,7 +128,8 @@ export async function fillOriginal(
         if (cell.type === ExcelJS.ValueType.Formula) {
           const formula = cell.value as ExcelJS.CellFormulaValue;
           // Excel recalculates from the exported values, never from a source file's cached result.
-          const { result: _cached, ...definition } = formula;
+          const definition = { ...formula };
+          delete definition.result;
           cell.value = definition;
         }
       }),

@@ -117,7 +117,12 @@ test(
       assert.equal((await act('first', 'pool', { minPrice: 10 })).rows.length, 0);
       assert.equal((await act('first', 'pool', { maxPrice: 10 })).rows.length, 1);
       await act('system-bootstrap', 'restart', { id: sample.id, version: 3 });
-      const minimal = { name: 'Quick', categoryId: 'food', deliveryMode: 'onsite', material: { quantity: 1, notes: '500 ml', productImages: ['p2.jpg'] } };
+      const minimal = {
+        name: 'Quick',
+        categoryId: 'food',
+        deliveryMode: 'onsite',
+        material: { quantity: 1, notes: '500 ml', productImages: ['p2.jpg'] },
+      };
       const requestId = randomUUID();
       const quick = await act('first', 'create', minimal, requestId);
       assert.deepEqual(await act('first', 'create', minimal, requestId), quick);

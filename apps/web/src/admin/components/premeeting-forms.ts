@@ -5,25 +5,52 @@ import { request } from '../../request/admin-api.ts';
 export default defineComponent({
   props: { sampleId: { type: String, required: true }, writable: Boolean },
   setup(props) {
-    const kind = ref('risk'), saving = ref(false);
-    const risk = reactive({ qualified: undefined as boolean | undefined, risk: undefined as boolean | undefined, missing: '', details: '' });
-    const quote = reactive({ party: '', unitPrice: undefined as number | undefined, unit: '', taxIncluded: undefined as boolean | undefined, currency: 'CNY', marketPrice: undefined as number | undefined });
+    const kind = ref('risk'),
+      saving = ref(false);
+    const risk = reactive({
+      qualified: undefined as boolean | undefined,
+      risk: undefined as boolean | undefined,
+      missing: '',
+      details: '',
+    });
+    const quote = reactive({
+      party: '',
+      unitPrice: undefined as number | undefined,
+      unit: '',
+      taxIncluded: undefined as boolean | undefined,
+      currency: 'CNY',
+      marketPrice: undefined as number | undefined,
+    });
     type Row = { id: string; kind: string; actor_id: string; fields: typeof quote & typeof risk };
     const rows = ref<Row[]>([]);
     async function load() {
-      rows.value = (await request<{ rows: Row[] }>('inbound/premeeting', { params: { sampleId: props.sampleId } })).rows;
+      rows.value = (
+        await request<{ rows: Row[] }>('inbound/premeeting', {
+          params: { sampleId: props.sampleId },
+        })
+      ).rows;
     }
     async function submit() {
       if (saving.value) return;
       saving.value = true;
       try {
-        await request('inbound/premeeting', { method: 'POST', body: { sampleId: props.sampleId, kind: kind.value, fields: kind.value === 'risk' ? risk : quote } });
+        await request('inbound/premeeting', {
+          method: 'POST',
+          body: {
+            sampleId: props.sampleId,
+            kind: kind.value,
+            fields: kind.value === 'risk' ? risk : quote,
+          },
+        });
         message.success('会前表单已提交');
         await load();
-      } catch (error) { message.error(error instanceof Error ? error.message : '提交失败'); }
-      finally { saving.value = false; }
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : '提交失败');
+      } finally {
+        saving.value = false;
+      }
     }
-    onMounted(() => load().catch(error => message.error(error.message)));
+    onMounted(() => load().catch((error) => message.error(error.message)));
     return { kind, risk, quote, saving, rows, submit };
   },
   template: `<a-card title="会前表单">
