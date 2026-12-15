@@ -28,6 +28,7 @@ interface Node {
   assignee_policy: { kind: string };
   allowed_actions: string[];
   form_version_id?: string;
+  form_bindings?: { scope:'sample'; title:string; role_id:string; required:boolean; form_version_id:string }[];
   field_permissions: Record<string, string>;
   role_permissions?: Record<string, Record<string, string>>;
 }
@@ -229,6 +230,11 @@ export function configPage(domain: 'form' | 'workflow') {
         items.splice(index.value, 1);
         index.value = Math.max(0, index.value - 1);
       }
+      function addBoundForm() {
+        (current.value.form_bindings ??= []).push({
+          scope: 'sample', title: '', role_id: '', required: false, form_version_id: '',
+        });
+      }
       function setMode(key: string, mode: string) {
         const n = current.value,
           roleId = (role.value ?? '').trim();
@@ -311,6 +317,7 @@ export function configPage(domain: 'form' | 'workflow') {
         add,
         renameNode,
         remove,
+        addBoundForm,
         setMode,
         applyRaw,
         change,
@@ -388,6 +395,19 @@ export function configPage(domain: 'form' | 'workflow') {
                     <pre v-if="edge.from===current.node_key && edge.when">{{json(edge.when)}}</pre>
                   </div><a-button type="link" @click="draft.transitions.push({from:current.node_key,to:''})">+ 新增流向</a-button></a-form-item>
                   <a-form-item label="已发布表单"><a-select allow-clear v-model:value="current.form_version_id" :options="formOptions"/></a-form-item>
+                  <a-form-item label="样品附表（独立提交，按角色共享）">
+                    <div v-for="(b,i) in current.form_bindings" :key="i">
+                      <a-space wrap>
+                        <a-input v-model:value="b.title" placeholder="附表名称"/>
+                        <a-select style="width:200px" v-model:value="b.form_version_id" :options="formOptions"/>
+                        <a-input v-model:value="b.role_id" placeholder="负责角色 ID"/>
+                        <a-checkbox v-model:checked="b.required">必填</a-checkbox>
+                        <a-button type="link" @click="current.form_bindings.splice(i,1)">移除</a-button>
+                      </a-space>
+                    </div>
+                    <a-button type="link" @click="addBoundForm">+ 添加样品附表</a-button>
+                    <div>仅用于共享样品字段，角色内可见。供应商风控请在供应商档案办理。</div>
+                  </a-form-item>
                   <template v-if="fieldList.length">
                     <a-form-item label="字段权限（角色 ID 留空编辑默认权限）"><a-auto-complete allow-clear v-model:value="role" :options="Object.keys(current.role_permissions || {}).map(value=>({value}))" placeholder="默认权限"/></a-form-item>
                     <div v-for="f in fieldList" :key="f.field_key" style="display:flex;justify-content:space-between;margin-bottom:6px">

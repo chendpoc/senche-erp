@@ -1,4 +1,7 @@
 export const actionName = {
+  inboundAssignShelf: 'inbound.assignShelf',
+  inboundSubmitReview: 'inbound.submitReview',
+  inboundInspect: 'inbound.inspect',
   inboundBatches: 'inbound.batches',
   inboundClaim: 'inbound.claim',
   inboundConfirm: 'inbound.confirm',

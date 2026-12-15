@@ -28,7 +28,7 @@ export async function delegationGrants(tx: TransactionContext, userId: string) {
   const grants: DelegationGrant[] = [];
   for (const client of ['web', 'miniprogram']) {
     const { rows } = await tx.query<DelegationGrant>(
-      'SELECT r.id AS role_id,m.id,m.name,r.data_scope ' + effective + ' ORDER BY m.id,r.id FOR SHARE OF u,ur,r,rm,m',
+      'SELECT r.id AS role_id,m.id,m.name,r.data_scope ' + effective + ' AND m.id=rm.menu_id ORDER BY m.id,r.id FOR SHARE OF u,ur,r,rm,m',
       [userId, client],
     );
     grants.push(...rows);

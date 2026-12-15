@@ -5,6 +5,7 @@ import { fileBase64, request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import PageHeader from '../components/page-header.ts';
 import { useTemplates, workflowExcel } from '../components/excel-templates.ts';
+import SampleTemplateSource from '../components/sample-template-source.ts';
 import DataTable from '../components/data-table.ts';
 
 interface PreviewRow {
@@ -33,7 +34,7 @@ const columns = [
   { title: '警告', key: 'warnings' },
 ];
 export default defineComponent({
-  components: { PageHeader, DataTable },
+  components: { PageHeader, DataTable, SampleTemplateSource },
   setup() {
     const templates = useTemplates();
     const history = ref<object[]>([]);
@@ -187,6 +188,7 @@ export default defineComponent({
         <span v-if="chosen">{{chosen.workflow_name}}</span><a-tag v-if="chosen">{{chosen.enabled?'启用':'停用'}}</a-tag>
         <a-button v-if="manage && chosen" @click="edit" :disabled="busy">管理模板</a-button>
       </a-space>
+      <sample-template-source v-if="manage && !shared" />
       <a-drawer v-if="editing" open width="780" title="管理模板" @close="editing=undefined">
         <template #extra><a-space><a-button @click="configure(true)" :loading="saving">{{editing.enabled?'停用':'启用'}}</a-button><a-button type="primary" :loading="saving" @click="configure(false)">保存新版本</a-button></a-space></template>
         <a-form layout="vertical">

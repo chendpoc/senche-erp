@@ -3,14 +3,16 @@ import { useRoute, useRouter } from 'vue-router';
 import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
-import { ApiError, request, uploadAttachment } from '../../request/admin-api.ts';
+import { ApiError, download, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
+import { inboundBlocker } from '../pending-receipts.ts';
 import { samplePages } from '../sample-pages.ts';
 import type {
   Option,
   Page,
   Sample,
   SampleBatch,
+  Inspection,
   Receipt,
   SampleWorkspace,
   WorkflowAction,
@@ -22,6 +24,7 @@ import PageHeader from '../components/page-header.ts';
 import SampleFlowCanvas from '../components/sample-flow-canvas.ts';
 import SampleTimeline from '../components/sample-timeline.ts';
 import SampleWorkflowForm from '../components/sample-workflow-form.ts';
+import PremeetingForms from '../components/premeeting-forms.ts';
 import SampleEditor from './sample-editor.ts';
 
 const batchStateLabels: Record<SampleBatch['state'], string> = {
@@ -33,7 +36,7 @@ const batchStateLabels: Record<SampleBatch['state'], string> = {
 };
 
 export default defineComponent({
-  components: { PageHeader, SampleFlowCanvas, SampleTimeline, SampleWorkflowForm, SampleEditor },
+  components: { PremeetingForms, PageHeader, SampleFlowCanvas, SampleTimeline, SampleWorkflowForm, SampleEditor },
   setup() {
     const route = useRoute(),
       router = useRouter();
@@ -68,6 +71,28 @@ export default defineComponent({
       claimOpen = ref(false),
       tracking = ref('');
     const move = reactive({ fromShelfId: '', shelfId: '', unitIds: [] as string[] });
+    const inspectionFiles = ref<string[]>([]);
+    const inspecting = ref<SampleBatch>();
+    const outcome = ref<Inspection['outcome']>();
+    const reason = ref('');
+    function openInspection(batch: SampleBatch) {
+      inspecting.value = batch;
+      inspectionFiles.value = [];
+      outcome.value = undefined;
+      reason.value = '';
+    }
+    function submitInspection() {
+      const batch = inspecting.value;
+      if (!batch || !outcome.value || (outcome.value !== 'passed' && !reason.value.trim())) return;
+      return inventory('inspect', {
+        receiptBatchId: batch.id,
+        version: batch.version,
+        outcome: outcome.value,
+        evidenceFiles: inspectionFiles.value,
+        reason: reason.value.trim() || undefined,
+      });
+    }
+    const targets = ref<Record<string, string>>({});
     const timelinePage = ref(1);
     const confirm = reactive({
       receiptBatchId: undefined as string | undefined,
@@ -130,6 +155,8 @@ export default defineComponent({
         const data = await request<SampleWorkspace>(`samples/${sampleId.value}/workspace`);
         if (current !== revision) return;
         workspace.value = data;
+        targets.value = {};
+        inspecting.value = undefined;
         resetMove();
         timelinePage.value = 1;
         if (data.sample.shortClose && receive.state === 'pending') receive.state = 'late';
@@ -146,6 +173,25 @@ export default defineComponent({
         throw cause;
       } finally {
         if (current === revision) loading.value = false;
+      }
+    }
+    const exportSheets = ref<string[]>([]);
+    async function exportForms(sheet?: string) {
+      try {
+        await download('excel/sample-forms/download', {sampleId: sampleId.value, sheet}, (sheet || '样品表单') + '.xlsx');
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '表单下载失败');
+      }
+    }
+    async function loadExportSheets() {
+      const current = revision;
+      exportSheets.value = [];
+      if (!sampleId.value || !session.can(permissionCode.sampleExportXlsx)) return;
+      try {
+        const names = await request<string[]>('excel/sample-forms/options', {params:{sampleId:sampleId.value}});
+        if (current === revision) exportSheets.value = names;
+      } catch (cause) {
+        if (current === revision) message.error(cause instanceof Error ? cause.message : '导出模板加载失败');
       }
     }
     async function loadWorkflow() {
@@ -166,7 +212,7 @@ export default defineComponent({
       }
     }
     async function refresh() {
-      const results = await Promise.allSettled([loadWorkspace(), loadWorkflow()]);
+      const results = await Promise.allSettled([loadWorkspace(), loadWorkflow(), loadExportSheets()]);
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
@@ -188,6 +234,7 @@ export default defineComponent({
       }
     }
     async function runWorkflow(input: {
+      formVersionId?: string;
       actionType: WorkflowAction;
       payload: Record<string, unknown>;
       comment?: string;
@@ -204,7 +251,7 @@ export default defineComponent({
             ...input,
           },
         });
-        message.success(workflowActionLabels[input.actionType] + '成功');
+        message.success(input.formVersionId ? (input.actionType === 'update' ? '草稿已保存' : '附表已提交') : workflowActionLabels[input.actionType] + '成功');
         await initialLoad();
       } catch (cause) {
         await operationFailed(cause, '流程操作失败');
@@ -250,13 +297,13 @@ export default defineComponent({
         message.error(cause instanceof Error ? cause.message : '快递查询失败');
       }
     }
-    async function evidence(file: File) {
-      if (busy.value || receive.evidenceFiles.length >= 12) return false;
+    async function evidence(file: File, files = receive.evidenceFiles) {
+      if (busy.value || files.length >= 12) return false;
       busy.value = 'upload';
       const current = revision;
       try {
         const key = await uploadAttachment(file);
-        if (current === revision) receive.evidenceFiles.push(key);
+        if (current === revision) files.push(key);
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '凭证上传失败');
       } finally {
@@ -265,12 +312,23 @@ export default defineComponent({
       return false;
     }
     async function inventory(
-      action: 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
+      action:
+        | 'submitReview'
+        | 'inspect'
+        | 'assignShelf'
+        | 'receive'
+        | 'confirm'
+        | 'move'
+        | 'shortClose'
+        | 'claim',
       body: object,
     ) {
       if (busy.value || !sample.value) return;
       const current = revision;
       const path = {
+        submitReview: 'inbound/submit-review',
+        inspect: 'inbound/inspect',
+        assignShelf: 'inbound/assign-shelf',
         receive: 'inbound/receipts',
         confirm: 'inbound/confirm',
         claim: 'inbound/claim',
@@ -288,6 +346,9 @@ export default defineComponent({
         if (current !== revision) return;
         message.success(
           {
+            submitReview: '样品已提交，等待审核',
+            inspect: '已保存本次质检记录',
+            assignShelf: '已补货位，库存总量不变',
             receive: '已登记收样',
             confirm: '已确认入库',
             move: '移库完成',
@@ -299,7 +360,7 @@ export default defineComponent({
         if (action === 'claim') claimOpen.value = false;
         if (action === 'move') resetMove();
         if (action === 'shortClose') closureReason.value = '';
-        if (path) {
+        if (path && action !== 'assignShelf') {
           confirmSubmitted.value = false;
           Object.assign(confirm, {
             receiptBatchId: action === 'confirm' ? undefined : result.id,
@@ -327,11 +388,17 @@ export default defineComponent({
     const selectedBatch = computed(() =>
       pendingBatches.value.find((item) => item.id === confirm.receiptBatchId),
     );
+    const blocker = computed(() =>
+      inboundBlocker(
+        sample.value?.reviewStatus,
+        selectedBatch.value,
+        can(permissionCode.workflowNodeApprove),
+      ),
+    );
     const confirmErrors = computed(() => {
       const errors: Record<string, string> = {};
       if (!confirmSubmitted.value) return errors;
       if (!selectedBatch.value) errors.receiptBatchId = '请选择待入库批次';
-      if (!confirm.shelfId) errors.shelfId = '请选择目标货位';
       const { manufacturedOn, expiresOn } = confirm;
       if (expiresOn && !manufacturedOn) errors.manufacturedOn = '请补充生产日期';
       if (manufacturedOn && !expiresOn) errors.expiresOn = '请补充到期日期';
@@ -341,7 +408,7 @@ export default defineComponent({
     function submitConfirm() {
       confirmSubmitted.value = true;
       const batch = selectedBatch.value;
-      if (!batch || Object.keys(confirmErrors.value).length) return;
+      if (blocker.value || !batch || Object.keys(confirmErrors.value).length) return;
       return inventory('confirm', {
         receiptBatchId: batch.id,
         version: batch.version,
@@ -379,6 +446,7 @@ export default defineComponent({
       (id) => {
         revision++;
         selected.value = undefined;
+        inspecting.value = undefined;
         workspaceError.value = '';
         denied.value = false;
         workspace.value = undefined;
@@ -432,6 +500,16 @@ export default defineComponent({
       workflowUsers,
       receive,
       confirm,
+      inspecting,
+      inspectionFiles,
+      premeetingVisible: computed(() => session.state.profile?.roleIds.includes('internal_buyer') || session.can(permissionCode.warehouseSupplierManage)),
+      outcome,
+      reason,
+      openInspection,
+      submitInspection,
+      inspectionLabels: { passed: '合格', failed: '不合格', closed: '已关单' },
+      targets,
+      blocker,
       confirmErrors,
       pendingBatches,
       can,
@@ -457,6 +535,8 @@ export default defineComponent({
       edit,
       saved,
       downloadAttachment,
+      exportSheets,
+      exportForms,
       statusColor,
       statusLabel,
       batchStateLabels,
@@ -466,7 +546,8 @@ export default defineComponent({
         { title: '批次', key: 'id', width: 210 },
         { title: '数量', key: 'quantity', width: 70 },
         { title: '状态', key: 'state', width: 110 },
-        { title: '入库货位', key: 'shelf', width: 120 },
+        { title: '批次质检', key: 'inspection', width: 240 },
+        { title: '入库货位', key: 'shelf', width: 210 },
         { title: '收样人', dataIndex: 'receivedByName', width: 100 },
         { title: '快递单号', dataIndex: 'trackingNumber', width: 140 },
         { title: '凭证', key: 'evidence', width: 110 },
@@ -501,6 +582,10 @@ export default defineComponent({
         </a-alert>
         <a-spin v-if="!workspace && loading" class="detail-loading" />
         <template v-if="workspace && sample">
+          <a-card v-if="exportSheets.length" title="原模板表单下载">
+            <a-space wrap><a-button v-for="sheet in exportSheets" :key="sheet" @click="exportForms(sheet)">{{sheet}}</a-button>
+              <a-button type="primary" @click="exportForms()">合并下载</a-button></a-space>
+          </a-card>
           <a-card :bordered="false" class="flow-card">
             <div class="panel-title"><div><h3>状态节点流程</h3><p>只读展示完整流程，当前阶段自动高亮。</p></div>
               <a-space class="flow-legend"><a-tag color="green">已完成</a-tag><a-tag color="blue">当前阶段</a-tag><a-tag>未到达</a-tag></a-space>
@@ -531,7 +616,7 @@ export default defineComponent({
                   <a-descriptions-item v-if="!workspace.blind" label="供应商">{{ sample.supplier || sample.supplierId || '—' }}</a-descriptions-item>
                   <a-descriptions-item label="申报 / 实收 / 待收">{{ sample.expectedQuantity ?? '—' }} / {{ sample.actualReceivedQuantity ?? '—' }} / {{ sample.remainingQuantity ?? '—' }}</a-descriptions-item>
                   <a-descriptions-item label="待入库 / 隔离">{{ sample.pendingInboundQuantity ?? '—' }} / {{ sample.quarantinedQuantity ?? '—' }}</a-descriptions-item>
-                  <a-descriptions-item label="累计入库 / 当前在库">{{ sample.stockedQuantity ?? '—' }} / {{ sample.stockByShelf?.reduce((sum,row)=>sum+row.quantity,0) ?? '—' }}</a-descriptions-item>
+                  <a-descriptions-item label="累计入库 / 当前在库">{{ sample.stockedQuantity ?? '—' }} / {{ sample.currentStockQuantity ?? '—' }}</a-descriptions-item>
                   <a-descriptions-item label="当前货位"><a-tag v-for="row in sample.stockByShelf" :key="row.shelfId">{{ shelfName(row.shelfId) }} · {{row.quantity}} 件</a-tag><span v-if="!sample.stockByShelf?.length">—</span></a-descriptions-item>
                   <a-descriptions-item v-if="sample.shortClose" label="短收结案" :span="2">{{formatSampleTime(sample.shortClose.closedAt)}} · 历史差额 {{sample.shortClose.gap}} 件 · {{sample.shortClose.reason}}</a-descriptions-item>
                   <a-descriptions-item label="提报方式">{{ sample.deliveryMode === 'courier' ? '快递寄样' : '现场提报' }}</a-descriptions-item>
@@ -550,26 +635,31 @@ export default defineComponent({
               </a-card>
               <a-card :bordered="false" class="work-card">
                 <div id="inventory" class="panel-title"><div><h3>状态操作</h3><p>按当前角色与批次状态展示可执行动作。</p></div></div>
+                <a-space v-if="sample.reviewStatus && !workspace.blind && !sample.archivedAt" class="operation-section">
+                  <span>样品审核 · {{ {draft:'未送审',pending:'待审核',approved:'已通过'}[sample.reviewStatus] }}</span>
+                  <a-button v-if="sample.reviewStatus==='draft' && can(permissionCode.sampleRecordCreate) && can(permissionCode.workflowNodeSubmit)" :disabled="!!busy" @click="inventory('submitReview',{sampleId,version:sample.version})">提交审核</a-button>
+                </a-space>
                 <div v-if="can(permissionCode.inboundReceive) && !workspace.blind && !sample.archivedAt" class="operation-section">
                   <h4>收样登记</h4>
                   <a-form layout="inline" @submit.prevent="submitReceive">
                     <a-form-item label="实收件数" required><a-input-number v-model:value="receive.quantity" :min="1" :max="10000" /></a-form-item>
                     <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[{ value: 'pending', label: '已收样待入库' }, { value: 'late', label: '补到待上架' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
                     <a-form-item label="运单"><a-input v-model:value="receive.trackingNumber" :placeholder="sample.trackingNumber||'选填'" /></a-form-item>
-                    <a-upload :show-upload-list="false" :before-upload="evidence" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="busy==='upload'">上传凭证 ({{ receive.evidenceFiles.length }})</a-button></a-upload>
+                    <a-upload :show-upload-list="false" :before-upload="file => evidence(file)" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="busy==='upload'">上传凭证 ({{ receive.evidenceFiles.length }})</a-button></a-upload>
                     <a-form-item label="备注"><a-input v-model:value="receive.note" :maxlength="500" /></a-form-item>
                     <a-button type="primary" html-type="submit" :loading="busy === 'receive'">登记收样</a-button>
                   </a-form>
                 </div>
                 <div v-if="can(permissionCode.inboundConfirm) && !workspace.blind && pendingBatches.length && !sample.archivedAt" class="operation-section">
                   <h4>确认入库</h4>
+                  <a-alert v-if="blocker" type="warning" :message="blocker" />
                   <a-alert v-if="workspace.missingFields?.length" type="warning" :message="'请先补齐 '+workspace.missingFields.join('、')" />
                   <a-form layout="inline" @submit.prevent="submitConfirm">
                     <a-form-item :help="confirmErrors.receiptBatchId" :validate-status="confirmErrors.receiptBatchId ? 'error' : undefined" label="待入库批次" required><a-select v-model:value="confirm.receiptBatchId" style="min-width:310px" @change="confirm.manufacturedOn=confirm.expiresOn=''" :options="pendingBatches.map(row => ({ value: row.id, label: batchStateLabels[row.state]+' · '+row.quantity+' 件 · '+formatSampleTime(row.receivedAt)+' · '+row.id.slice(-8) }))" /></a-form-item>
-                    <a-form-item :help="confirmErrors.shelfId" :validate-status="confirmErrors.shelfId ? 'error' : undefined" label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
+                    <a-form-item :help="confirm.shelfId ? undefined : '货位待补，仍计入总库存'" label="目标货位"><a-select allow-clear v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
                     <a-form-item :help="confirmErrors.manufacturedOn" :validate-status="confirmErrors.manufacturedOn ? 'error' : undefined" label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
                     <a-form-item :help="confirmErrors.expiresOn" :validate-status="confirmErrors.expiresOn ? 'error' : undefined" label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item>
-                    <a-button type="primary" html-type="submit" :disabled="!!workspace.missingFields?.length" :loading="busy === 'confirm'">确认入库</a-button>
+                    <a-button type="primary" html-type="submit" :disabled="!!blocker || !!workspace.missingFields?.length" :loading="busy === 'confirm'">{{ sample.reviewStatus==='pending' ? '通过并入库' : '确认入库' }}</a-button>
                   </a-form>
                 </div>
                 <div v-if="can(permissionCode.inboundClaim)&&!sample.archivedAt&&!workspace.blind" class="operation-section">
@@ -607,12 +697,49 @@ export default defineComponent({
                     <template v-if="column.key === 'id'"><code>{{ record.id }}</code></template>
                     <template v-else-if="column.key === 'quantity'">{{ record.quantity }}</template>
                     <template v-else-if="column.key === 'state'"><a-tag :color="record.state === 'confirmed' ? 'green' : record.state === 'quarantined' ? 'red' : 'gold'">{{ batchStateLabels[record.state] }}</a-tag></template>
-                    <template v-else-if="column.key === 'shelf'">{{ shelves.find(row => row.id === record.shelfId)?.name || record.shelfId || '—' }}</template>
+                    <template v-else-if="column.key === 'inspection'">
+                      <details v-if="record.inspections?.length">
+                        <summary>{{ inspectionLabels[record.inspections.at(-1).outcome] }} · 共 {{ record.inspections.length }} 条</summary>
+                        <p v-for="item in record.inspections" :key="item.revision">
+                          #{{ item.revision }} {{ inspectionLabels[item.outcome] }} {{ item.reason }}<br>
+                          {{ item.actorId }} · {{ formatSampleTime(item.recordedAt) }}
+                        </p>
+                      </details>
+                      <a-button v-if="record.inspections && can(permissionCode.inboundReceive) && !workspace.blind && !sample.archivedAt && ['pending','late'].includes(record.state)" type="link" :disabled="!!busy" @click="openInspection(record)">
+                        {{ record.inspections.length ? '复检' : '质检' }}{{ record.inspections.at(-1)?.outcome==='failed' ? ' / 关单' : '' }}
+                      </a-button>
+                    </template>
+                    <template v-else-if="column.key === 'shelf'">
+                      <span v-if="record.shelfId">{{ shelfName(record.shelfId) }}</span>
+                      <span v-else-if="record.assignedShelfId">后补 · {{ shelfName(record.assignedShelfId) }}</span>
+                      <template v-else-if="record.state==='confirmed'">
+                        <a-space v-if="can(permissionCode.sampleLocationUpdate) && !workspace.blind && !sample.archivedAt">
+                          <a-select style="width:120px" placeholder="货位待补" v-model:value="targets[record.id]" :options="shelves.filter(row=>row.enabled!==false).map(row=>({ value:row.id,label:row.name }))" />
+                          <a-button :disabled="!!busy || !targets[record.id]" @click="inventory('assignShelf',{ receiptBatchId:record.id, version:record.version, shelfId:targets[record.id] })">补货位</a-button>
+                        </a-space>
+                        <span v-else>货位待补</span>
+                      </template>
+                      <span v-else>—</span>
+                    </template>
                     <template v-else-if="column.key === 'evidence'"><a-button v-for="(file,i) in record.evidenceFiles" :key="file" type="link" @click="downloadAttachment(file)">凭证 {{i+1}}</a-button></template>
                     <template v-else-if="column.key === 'receivedAt'">{{ formatSampleTime(record.receivedAt) }}</template>
                   </template>
                 </a-table>
+                <a-modal :open="!!inspecting" title="寄样质检" @cancel="inspecting=undefined" @ok="submitInspection" :confirm-loading="busy==='inspect'" :ok-button-props="{disabled: !outcome || (outcome!=='passed' && !reason.trim())}">
+                  <a-form v-if="inspecting" layout="vertical">
+                    <p>{{ inspecting.id }} · 实收 {{ inspecting.quantity }} 件</p>
+                    <a-form-item label="结果" required>
+                      <a-radio-group v-model:value="outcome">
+                        <a-radio value="passed">合格</a-radio><a-radio value="failed">不合格</a-radio>
+                        <a-radio v-if="inspecting.inspections.at(-1)?.outcome==='failed'" value="closed">关单，不入库</a-radio>
+                      </a-radio-group>
+                    </a-form-item>
+                    <a-upload :before-upload="file => evidence(file, inspectionFiles)" :show-upload-list="false" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="busy==='upload'">照片或报告（选填，已传 {{ inspectionFiles.length }} 个）</a-button></a-upload>
+                    <a-form-item label="原因或备注" :required="outcome!=='passed'"><a-textarea v-model:value="reason" :maxlength="500" /></a-form-item>
+                  </a-form>
+                </a-modal>
               </a-card>
+              <premeeting-forms v-if="premeetingVisible && !workspace.blind" :key="sample.id" :sample-id="sample.id" :writable="can(permissionCode.sampleRecordUpdate) && !sample.archivedAt" />
               <a-card :bordered="false" class="work-card">
                 <div class="panel-title"><div><h3>附件信息</h3><p>{{ workspace.attachments.length }} 个样品资料附件</p></div></div>
                 <a-empty v-if="!workspace.attachments.length" description="暂无附件" />

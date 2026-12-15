@@ -4,6 +4,7 @@ export interface Sample {
   code: string;
   productCode?: string;
   status: string;
+  reviewStatus?: 'draft' | 'pending' | 'approved';
   inventoryStatus?: 'not_stocked' | 'stored';
   categoryId?: string;
   supplierId?: string;
@@ -28,6 +29,7 @@ export interface Sample {
   pendingInboundQuantity?: number;
   quarantinedQuantity?: number;
   stockedQuantity?: number;
+  currentStockQuantity?: number;
   stockByShelf?: { shelfId: string; quantity: number }[];
   shortClose?: { gap: number; reason: string; closedAt: string };
   createdAt?: string;
@@ -90,7 +92,15 @@ export interface SampleTimelineEvent {
   detail: unknown;
   comment?: string;
 }
+export interface Inspection {
+  revision: number;
+  outcome: 'passed' | 'failed' | 'closed';
+  reason: string;
+  recordedAt: string;
+  actorId: string;
+}
 export interface SampleBatch {
+  inspections?: Inspection[];
   id: string;
   sampleId: string;
   quantity: number;
@@ -98,6 +108,7 @@ export interface SampleBatch {
   version: number;
   receivedAt: string;
   confirmedAt?: string;
+  assignedShelfId?: string;
   shelfId?: string;
   trackingNumber?: string;
   note?: string;
@@ -137,6 +148,12 @@ export interface WorkflowField {
 }
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'supplement' | 'update';
 export interface WorkflowView {
+  formVersionId?: string;
+  taskId?: string;
+  formRevision?: number;
+  required?: boolean;
+  boundForms?: Pick<WorkflowView, 'nodeKey' | 'title' | 'fields' | 'allowedActions' | 'formVersionId' | 'taskId' | 'formRevision' | 'required' | 'history'>[];
+  history?: {revision:number;actorId:string;actorName:string;at:string;values:Record<string,unknown>;changes:unknown[]}[];
   sampleId: string;
   instanceId: string;
   expectedVersion: number;
@@ -149,6 +166,7 @@ export interface WorkflowView {
   allowedActions: WorkflowAction[];
 }
 export interface Receipt {
+  inspections?: Inspection[];
   id: string;
   receiptBatchId?: string;
   sampleId?: string;

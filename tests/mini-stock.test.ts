@@ -38,6 +38,10 @@ test('snapshot counts live pieces separately from records and confirmed receipts
   assert.equal(state.shelves[0].count, 3);
   assert.equal(state.shelves[0].stockQuantity, 23);
   assert.equal(state.shelves[1].stockQuantity, 0);
+  Object.assign(rows[1], { currentStockQuantity: 5, stockByShelf: [] });
+  const unshelved = await api.getSnapshot();
+  assert.equal(unshelved.counts.stock, 23);
+  assert.equal(unshelved.shelves[0].stockQuantity, 18);
   const { sample } = await api.getSample('0');
   assert.equal(sample.stockQuantity, 10);
   assert.equal(sample.stockQuantity, state.samples[0].stockQuantity);

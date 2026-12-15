@@ -9,6 +9,7 @@ import {
   blindField,
   fail,
   formObject,
+  formVersionIds,
   graphObject,
   nodeObject,
   parseForm,
@@ -204,6 +205,15 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
     const form = n.form_version_id ? forms.get(n.form_version_id) : undefined;
     if ((n.form_version_id && !form) || (n.allowed_actions.length && !form))
       fail('FORM_VERSION_INVALID', '节点需要有效的已发布表单版本');
+    const ids = formVersionIds(n);
+    if (new Set(ids).size !== ids.length) errors('同一节点不可重复挂载表单版本');
+    for (const binding of n.form_bindings ?? []) {
+      if (!n.allowed_actions.length || isBlindReviewNode(n.node_key)) errors('附表仅支持非盲审人工节点');
+      if (binding.role_id === 'external_buyer') errors('外部买手不能办理内部附表');
+      const bound = forms.get(binding.form_version_id);
+      if (!bound) fail('FORM_VERSION_INVALID', '附表版本不存在');
+      if (bound.fields.some(f => systemField(f) || f.computed || f.conditional_rules?.length)) errors('独立样品附表暂不支持系统字段、计算或条件联动');
+    }
     const own = new Map(form?.fields.map((f) => [f.field_key, f]));
     for (const row of [n.field_permissions, ...Object.values(n.role_permissions ?? {})])
       for (const [field, mode] of Object.entries(row)) {
@@ -259,7 +269,7 @@ function check(root: Root | undefined, expected: number) {
 async function validateGraph(tx: TransactionContext, input: unknown) {
   const preliminary = parse(graphObject, input);
   const ids = [
-    ...new Set(preliminary.nodes.map((n) => n.form_version_id).filter((v): v is string => Boolean(v))),
+    ...new Set(preliminary.nodes.flatMap(formVersionIds)),
   ];
   const forms = await tx.query<{ id: string; snapshot: unknown }>(
     'SELECT id,snapshot FROM wf_form_version WHERE id=ANY($1::text[]) AND deleted_at IS NULL FOR SHARE',
@@ -270,6 +280,7 @@ async function validateGraph(tx: TransactionContext, input: unknown) {
     users = new Set<string>(),
     depts = new Set<string>();
   for (const n of flow.nodes) {
+    for (const binding of n.form_bindings ?? []) roleIds.add(binding.role_id);
     for (const role of Object.keys(n.role_permissions ?? {})) roleIds.add(role);
     const a = n.assignee_policy;
     if (a.kind === 'role' && a.id) roleIds.add(a.id);

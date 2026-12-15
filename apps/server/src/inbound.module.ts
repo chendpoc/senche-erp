@@ -33,6 +33,38 @@ class InboundController {
     return this.service.run(req, actionName.inboundClaim, input);
   }
 
+  @Post('assign-shelf')
+  @HttpCode(200)
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  assignShelf(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
+    return this.service.run(req, actionName.inboundAssignShelf, input);
+  }
+
+  @Post('submit-review')
+  @HttpCode(200)
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  submitReview(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
+    return this.service.run(req, actionName.inboundSubmitReview, input);
+  }
+
+  @Post('inspect')
+  @HttpCode(200)
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  inspect(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
+    return this.service.run(req, actionName.inboundInspect, input);
+  }
+
+  @Get('premeeting')
+  premeeting(@Req() req: AuthRequest, @Query() query: Record<string, unknown>) {
+    return this.service.run(req, 'inbound.premeeting.list', query);
+  }
+
+  @Post('premeeting')
+  @HttpCode(200)
+  submitPremeeting(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
+    return this.service.run(req, 'inbound.premeeting.submit', input);
+  }
+
   @Post('confirm')
   @HttpCode(200)
   @ApiHeader({ name: httpHeader.idempotencyKey, required: true })

@@ -1,3 +1,4 @@
+import { boundViews } from './bound-forms.ts';
 import { permissionCode } from '@senche/constants';
 import { isBlindReviewNode } from '../projection/blind-review.ts';
 import { pageWindow } from '../db/query.ts';
@@ -39,6 +40,7 @@ export async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
       status: t.status,
     })),
     fields,
+    boundForms: await boundViews(tx,c,actor,access),
     allowedActions: assigned
       ? n.allowed_actions.filter((a) => access.permissions.includes(permission[a]))
       : [],

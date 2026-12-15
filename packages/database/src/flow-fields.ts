@@ -128,6 +128,13 @@ export const nodeObject = z.strictObject({
     routes: z.record(versionKey, versionKey).optional(),
   }),
   form_version_id: versionKey.nullish(),
+  form_bindings: z.array(z.strictObject({
+    form_version_id: versionKey,
+    title: z.string().trim().min(1).max(128),
+    scope: z.literal('sample'),
+    role_id: versionKey,
+    required: z.boolean(),
+  })).max(32).optional(),
   allowed_actions: z.array(action).max(5),
   field_permissions: z.record(key, mode),
   role_permissions: z.record(versionKey, z.record(key, mode)).optional(),
@@ -148,6 +155,9 @@ export const graphObject = z.strictObject({
     )
     .max(512),
 });
+export function formVersionIds(n: NodeConfig) {
+  return [...(n.form_version_id ? [n.form_version_id] : []), ...(n.form_bindings ?? []).map(b => b.form_version_id)];
+}
 export type NodeConfig = z.infer<typeof nodeObject>;
 export type FlowDefinition = z.infer<typeof graphObject>;
 export type { FieldDiff } from './audit/index.ts';

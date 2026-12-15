@@ -1,3 +1,4 @@
+import { saveBoundForm } from './flow-runtime/bound-forms.ts';
 import { warehouseAction, webAction } from '@senche/constants';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from './database.ts';
@@ -24,7 +25,11 @@ export async function dispatchFlowRuntime(
 ) {
   if (action === warehouseAction.workflowPreviewFields) return previewFields(tx, actor, input);
   if (action === webAction.flow.workflowStartInstance) return startFlowInstance(tx, actor, input);
-  if (action === warehouseAction.workflowExecuteAction) return executeFlowAction(tx, actor, input);
+  if (action === warehouseAction.workflowExecuteAction) {
+    if (input && typeof input === 'object' && 'formVersionId' in input)
+      return saveBoundForm(tx, actor, input);
+    return executeFlowAction(tx, actor, input);
+  }
   if (action === warehouseAction.workflowUploadAttachment) return attach(tx, actor, input, upload);
   if (action === warehouseAction.workflowListTasks) return listTasks(tx, actor, input);
   const p = parse(z.object({ sampleId: versionKey, nodeKey: versionKey.optional() }), input);

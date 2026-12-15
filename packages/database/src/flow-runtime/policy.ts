@@ -7,6 +7,7 @@ export const live = "('active','ready','needs_rework')";
 export const operation = z.object({
   sampleId: versionKey,
   nodeKey: versionKey,
+  formVersionId: versionKey.optional(),
   actionType: z.enum(['submit', 'approve', 'reject', 'supplement', 'update']),
   expectedVersion: z.number().int().positive(),
   payload: z.record(z.string(), z.unknown()).default({}),

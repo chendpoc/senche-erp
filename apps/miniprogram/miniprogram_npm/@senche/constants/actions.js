@@ -2,6 +2,9 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.warehouseAction = exports.webAction = exports.actionName = void 0;
 exports.actionName = {
+    inboundAssignShelf: 'inbound.assignShelf',
+    inboundSubmitReview: 'inbound.submitReview',
+    inboundInspect: 'inbound.inspect',
     inboundBatches: 'inbound.batches',
     inboundClaim: 'inbound.claim',
     inboundConfirm: 'inbound.confirm',

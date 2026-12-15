@@ -15,6 +15,7 @@ interface Row extends Option {
   dept_id?: string;
   status?: string;
   role_ids?: string[];
+  inbound_confirm?: boolean;
   data_scope?: string;
   menu_ids?: string[];
   type?: string;
@@ -54,6 +55,7 @@ export default defineComponent({
       dept_id: undefined,
       status: 'active',
       role_ids: [] as string[],
+      inbound_confirm: false,
       username: '',
       password: '',
       data_scope: 'SELF',
@@ -134,6 +136,7 @@ export default defineComponent({
         dept_id: row?.dept_id,
         status: row?.status ?? 'active',
         role_ids: [...(row?.role_ids ?? [])],
+        inbound_confirm: row?.inbound_confirm ?? false,
         username: '',
         password: '',
         data_scope: row?.data_scope ?? 'SELF',
@@ -144,6 +147,14 @@ export default defineComponent({
       });
       visible.value = true;
     }
+    const canGrantInbound = computed(
+      () =>
+        tab.value === 'users' &&
+        form.role_ids.includes('internal_buyer') &&
+        rows.value
+          .find((row) => row.id === session.state.profile?.userId)
+          ?.role_ids?.includes('super_admin'),
+    );
     async function save() {
       try {
         const resource = tab.value;
@@ -154,6 +165,10 @@ export default defineComponent({
             dept_id: form.dept_id,
             status: form.status,
             role_ids: form.role_ids,
+            ...(canGrantInbound.value &&
+            form.inbound_confirm !== (editing.value?.inbound_confirm ?? false)
+              ? { inbound_confirm: form.inbound_confirm }
+              : {}),
             ...(form.username ? { username: form.username } : {}),
             ...(form.password ? { password: form.password } : {}),
           };
@@ -297,6 +312,7 @@ export default defineComponent({
     ]);
     return {
       permissionCode,
+      canGrantInbound,
       columns,
       rolePage,
       tab,
@@ -377,6 +393,9 @@ export default defineComponent({
             <a-input v-else v-model:value="form.parent_id" />
           </a-form-item>
           <a-form-item v-if="tab === 'users'" label="角色"><a-select v-model:value="form.role_ids" mode="multiple" :options="roleOptions" /></a-form-item>
+          <a-form-item v-if="canGrantInbound" label="确认入库" extra="仅追加内部买手原可见范围内的确认权。关闭后仍保留其他角色已有权限。">
+            <a-switch v-model:checked="form.inbound_confirm" />
+          </a-form-item>
           <a-form-item v-if="tab === 'users'" label="状态"><a-select v-model:value="form.status" :options="[{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]" /></a-form-item>
           <a-form-item v-if="tab === 'users' && !editing" label="登录账号"><a-input v-model:value="form.username" /></a-form-item>
           <a-form-item v-if="tab === 'users' && !editing" label="初始密码"><a-input v-model:value="form.password" type="password" /></a-form-item>

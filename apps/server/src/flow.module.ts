@@ -11,7 +11,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { validateFlowTopology } from '@senche/database/flow-definition';
-import { fail, formObject, graphObject, parseForm, versionKey } from '@senche/database/flow-fields';
+import { fail, formVersionIds, formObject, graphObject, parseForm, versionKey } from '@senche/database/flow-fields';
 import { z } from 'zod';
 import type { AuthRequest } from './auth.guard.js';
 import { StageTwoService } from './stage-two.service.js';
@@ -73,7 +73,7 @@ class FlowController {
         else {
           const ids = [
             ...new Set(
-              definition.data.nodes.flatMap((n) => (n.form_version_id ? [n.form_version_id] : [])),
+              definition.data.nodes.flatMap(formVersionIds),
             ),
           ];
           const { data } = await this.stage.run(req, 'excel.workflow.options', { ids });
