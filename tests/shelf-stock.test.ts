@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { shelfStock } = require('../apps/miniprogram/services/shelf-stock');
+const { shelfStock } = require('../apps/miniprogram/services/shelf-stock.ts');
 
 test('shelf results use visible current quantities, not last receipt location', () => {
   const sample = { shelfId: 'B', units: [], stockByShelf: [

@@ -1,5 +1,11 @@
 // The server groups current units by shelf. Older snapshots contain individual units.
-function shelfStock(sample, shelfId) {
+type StockRow = { shelfId?: string; quantity: number; receivedAt?: string; shelfName?: string };
+type StockSource = {
+  stockByShelf?: StockRow[];
+  units?: (Omit<StockRow, 'quantity'> & { status: string })[];
+};
+
+function shelfStock(sample: StockSource, shelfId?: string): StockRow[] {
   const groups = sample.stockByShelf ?? (sample.units || [])
     .filter(unit => unit.status === 'stored')
     .map(unit => ({ ...unit, quantity: 1 }));
