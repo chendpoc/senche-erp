@@ -5,6 +5,7 @@ import { download, fileBase64, request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import PageHeader from '../components/page-header.ts';
 import { useTemplates, workflowExcel } from '../components/excel-templates.ts';
+import SampleTemplateSource from '../components/sample-template-source.ts';
 import DataTable from '../components/data-table.ts';
 
 interface PreviewRow {
@@ -33,7 +34,7 @@ const columns = [
   { title: '警告', key: 'warnings' },
 ];
 export default defineComponent({
-  components: { PageHeader, DataTable },
+  components: { PageHeader, DataTable, SampleTemplateSource },
   setup() {
     const templates = useTemplates();
     const history = ref<object[]>([]);
@@ -191,6 +192,7 @@ export default defineComponent({
         <a-select v-if="chosen && nodeOptions.length>1" style="width:240px" v-model:value="nodeKey" :options="nodeOptions" allow-clear placeholder="按当前流程节点导出"/>
         <a-button v-if="manage && chosen" @click="edit" :disabled="busy">配置模板</a-button>
       </a-space>
+      <sample-template-source v-if="manage && !shared" />
       <a-drawer v-if="editing" open width="780" title="配置受保护模板" @close="editing=undefined">
         <template #extra><a-space><a-button @click="configure(true)" :loading="saving">{{editing.enabled?'停用':'启用'}}</a-button><a-button type="primary" :loading="saving" @click="configure(false)">保存新版本</a-button></a-space></template>
         <a-form layout="vertical">
