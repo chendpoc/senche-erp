@@ -207,7 +207,7 @@ Page({
     const scope = this._scope;
     if (!scope) return;
     const shelfOptions = [{ value: '', label: '全部货架' }, ...Array.from(scope.shelves, ([value, label]) => ({ value, label }))];
-    const statusOptions = warehouse.isCloud ? INVENTORY_OPTIONS : STATUS_OPTIONS;
+    const statusOptions = scope.all.some(row => row.inventoryStatus) ? INVENTORY_OPTIONS : STATUS_OPTIONS;
     const owners = ownerOptions(scope.all);
     const filters = { ...this._filters };
     const shelfIndex = Math.max(0, shelfOptions.findIndex((option) => option.value === filters.shelf));

@@ -66,7 +66,7 @@ Page(guardPage({
     if (sample.receipt && !sample.onsiteProgress) {
       const receipt = sample.receipt;
       const total = sample.settled ? `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件` : `仍待核收 ${sample.remainingQuantity} 件`;
-      timeline.push({ title: sample.remainingQuantity > 0 ? '已部分入库，仍待收齐' : '已确认入库',
+      timeline.push({ title: sample.settled ? '核收已结清' : sample.remainingQuantity > 0 ? '已部分入库，仍待收齐' : '已确认入库',
         text: `${receipt.receiver} · 实收 ${receipt.quantity} 件 · ${receipt.shelfName || sample.shelfName} · ${total}`, time: receipt.receivedAt });
     }
     if (sample.status !== 'pending' && sample.deliveryMode !== 'onsite') {

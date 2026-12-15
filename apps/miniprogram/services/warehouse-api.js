@@ -155,6 +155,7 @@ async function getSnapshot() {
     },
     workspace: { id: config.workspaceId, memberId: user.id, accountId: user.id },
     createProtocol: 2, presentationMode: false, batchGroups: [], typesMap: {}, tasks: [],
+    statuses: [{ value: '', label: '全部' }, { value: 'not_stocked', label: '未入库' }, { value: 'stored', label: '已入库' }],
     parcels: [], unclaimedExceptions: [], createPaused: false,
   };
   snapshot = state;
