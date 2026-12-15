@@ -1,3 +1,4 @@
+const { shelfStock } = require('../../services/shelf-stock');
 const { withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const api = require('../../services/warehouse-api');
@@ -144,7 +145,7 @@ Page(guardPage({
     const eligible = source.filter(s => (!status || s.status === status) &&
       (relationIndex !== 1 || s.submitterId === user.id) && (relationIndex !== 2 || s.ownerId === user.id) &&
       category.every((c, i) => s.category[i] === c) &&
-      (!shelfId || (s.units || []).some(u => u.status === 'stored' && u.shelfId === shelfId)));
+      (!shelfId || shelfStock(s, shelfId).length > 0));
     const batches = new Map(eligible.map(sample => [sample.id, sample] as const));
     const types = new Map(this.data.types.map(type => [type.id, type] as const));
     const matches = fields => !query || fields.join(' ').toLowerCase().includes(query);

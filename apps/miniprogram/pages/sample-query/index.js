@@ -1,3 +1,4 @@
+const { shelfStock } = require('../../services/shelf-stock');
 const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { sampleStatus, sampleStatusLabels, onsitePhase, onsitePhaseLabels, deliveryMode } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const warehouse = require('../../services/warehouse-api');
@@ -22,7 +23,6 @@ const STATUS_OPTIONS = [
 const emptyFilters = () => ({ keyword: '', status: '', shelf: '', owner: '', type: '' });
 const normalize = (value) => String(value || '').trim().toLowerCase();
 const unitsOf = (sample) => sample.units || [];
-const storedAt = (unit, shelf) => unit.status === 'stored' && unit.shelfId && (!shelf || unit.shelfId === shelf);
 const exactMatch = (sample, keyword) => Boolean(keyword) && (
   normalize(sample.code) === keyword || unitsOf(sample).some((unit) => normalize(unit.code) === keyword)
 );
@@ -38,7 +38,7 @@ function matches(sample, filters, keyword, trackingVisible) {
   if (!matchesStatus(sample, filters.status)) return false;
   if (filters.owner && sample.ownerId !== filters.owner) return false;
   if (filters.type && sample.typeId !== filters.type) return false;
-  if (filters.shelf && !unitsOf(sample).some((unit) => storedAt(unit, filters.shelf))) return false;
+  if (filters.shelf && !shelfStock(sample, filters.shelf).length) return false;
   if (!keyword) return true;
   const fields = [sample.name, sample.code, sample.brand, sample.supplier, sample.typeCode];
   if (trackingVisible) fields.push(sample.trackingNo);
@@ -60,7 +60,7 @@ function ownerOptions(samples) {
 }
 
 function projectCard(sample, shelf, shelfNames) {
-  const storedUnits = unitsOf(sample).filter((unit) => storedAt(unit, shelf));
+  const storedUnits = shelfStock(sample, shelf);
   const locations = new Map();
   for (const unit of storedUnits) {
     locations.set(unit.shelfId, unit.shelfName || shelfNames.get(unit.shelfId) || '未命名货架');
@@ -73,7 +73,7 @@ function projectCard(sample, shelf, shelfNames) {
     owner: sample.ownerName || '—',
     status: sample.status,
     statusLabel: progress?.label || sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
-    stock: shelf ? storedUnits.length : (progress?.currentStockQuantity ?? sample.stockQuantity ?? 0),
+    stock: shelf ? storedUnits.reduce((sum, item) => sum + item.quantity, 0) : (progress?.currentStockQuantity ?? sample.stockQuantity ?? 0),
     onsiteQuantities: progress ? `本批实收 ${progress.receivedQuantity == null ? '—' : `${progress.receivedQuantity} 件`} · 累计入库 ${progress.stockedQuantity} 件` : '',
     locations: Array.from(locations.values()).join('、') || '—',
     image: sampleThumbnail(sample),

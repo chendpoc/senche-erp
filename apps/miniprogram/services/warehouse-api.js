@@ -140,7 +140,9 @@ async function getSample(sampleId) {
     logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action,
       time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
-  return { ...sample, sample, user, logs, shelves: snapshot?.shelves || [], units: [], receipts };
+  const shelves = snapshot?.shelves ?? (row.stockByShelf?.length
+    ? (await server.call('master/shelves/lookup')).rows : []);
+  return { ...sample, sample, user, logs, shelves, units: [], receipts };
 }
 function createBody(fields) {
   const supplier = snapshot?.suppliers?.find(row => row.id === fields.supplierId || row.name === fields.supplier);

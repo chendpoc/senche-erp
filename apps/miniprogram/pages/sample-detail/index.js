@@ -1,3 +1,4 @@
+const { shelfStock } = require('../../services/shelf-stock');
 const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
 const { formatDatasetEntries } = require('../../miniprogram_npm/@senche/utils/sample-view.js');
@@ -75,7 +76,9 @@ Page(guardPage({
     timeline.push({ title: submissionTitle, text: sample.deliveryMode === 'onsite' ? `${sample.submitterName || ''}已登记本批样品` : (sample.submitterName ? `${sample.submitterName}已填报寄样信息` : '已填报寄样信息'), time: sample.createdAt });
     // 清掉不属于当次运单的旧回包后再渲染，避免旧轨迹跟新运单同屏
     this.settleTracking(sample);
-    const stockShelves = [...new Set(result.units.filter((unit) => unit.status === 'stored').map((unit) => unit.shelfName).filter(Boolean))];
+    const shelfNames = new Map((result.shelves || []).map(shelf => [shelf.id, shelf.name]));
+    const stockShelves = [...new Set(shelfStock({ ...sample, units: result.units })
+      .map(item => item.shelfName || shelfNames.get(item.shelfId)).filter(Boolean))];
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
