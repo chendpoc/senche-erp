@@ -115,6 +115,28 @@ test(
       assert.equal((await act('first', 'pool', { minPrice: 10 })).rows.length, 0);
       assert.equal((await act('first', 'pool', { maxPrice: 10 })).rows.length, 1);
       await act('system-bootstrap', 'restart', { id: sample.id, version: 3 });
+      const minimal = { name: 'Quick', deliveryMode: 'onsite', material: { quantity: 1 } };
+      const requestId = randomUUID();
+      const quick = await act('first', 'create', minimal, requestId);
+      assert.deepEqual(await act('first', 'create', minimal, requestId), quick);
+      const saved = await act('first', 'detail', { id: quick.id });
+      assert.equal(saved.categoryId, null);
+      assert.equal(saved.supplierId, null);
+      assert.deepEqual(saved.stockByShelf, []);
+      await assert.rejects(
+        act('first', 'create', { ...minimal, supplierId: 'missing' }),
+        /INVALID_ARGUMENT/,
+      );
+      await act('system-bootstrap', 'update', {
+        id: quick.id,
+        version: quick.version,
+        supplierId: 'supplier',
+        categoryId: 'food',
+      });
+      const filled = await act('first', 'detail', { id: quick.id });
+      assert.equal(filled.code, saved.code);
+      assert.equal(filled.submitterId, 'first');
+      assert.equal(filled.supplierId, 'supplier');
       const transfer = {
         fromUserId: 'first',
         toUserId: 'next',

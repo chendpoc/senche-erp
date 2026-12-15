@@ -98,7 +98,7 @@
         />
       </view>
       <view class="field">
-        <text class="field-label">样品分类<text class="required">*</text></text>
+        <text class="field-label">样品分类{{progressiveIntake ? '（入库前补齐）' : '*'}}</text>
         <view
           class="picker-value"
           role="button"
@@ -201,7 +201,10 @@
     </view>
     <view class="form-card">
       <view class="form-heading"><text>规格与供货信息</text></view>
-      <view class="field">
+      <view
+        wx:if="{{!progressiveIntake}}"
+        class="field"
+      >
         <text class="field-label">同商品同规格档案<text class="required">*</text></text>
         <picker
           disabled="{{id || draftTypeId}}"
@@ -218,7 +221,7 @@
         <view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次沿用款号和规格，提交后生成独立批号和二维码。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
       </view>
       <view class="field">
-        <text class="field-label">可辨认规格{{intent === 'createNew' ? '（新建必填）' : ''}}</text>
+        <text class="field-label">可辨认规格{{!progressiveIntake && intent === 'createNew' ? '（新建必填）' : ''}}</text>
         <input
           disabled="{{!!draftTypeId}}"
           data-field="spec"
@@ -228,7 +231,24 @@
           maxlength="40"
         />
       </view>
-      <view class="field">
+      <view
+        wx:if="{{progressiveIntake}}"
+        class="field"
+      >
+        <text class="field-label">关联供应商（可后补）</text>
+        <picker
+          range="{{suppliers}}"
+          range-key="name"
+          bindchange="selectSupplier"
+          disabled="{{!suppliers.length}}"
+        >
+          <view class="picker-value">{{form.supplier || (suppliers.length ? '选择已有供应商' : '可先保存，供应商建档后再关联')}}</view>
+        </picker>
+      </view>
+      <view
+        wx:else
+        class="field"
+      >
         <text class="field-label">厂家名称<text class="required">*</text></text>
         <input
           data-field="supplier"
@@ -307,7 +327,7 @@
         wx:if="{{form.deliveryMode !== 'onsite'}}"
         class="field"
       >
-        <text class="field-label">快递单号<text class="required">*</text></text>
+        <text class="field-label">快递单号{{progressiveIntake ? '（可后补）' : '*'}}</text>
         <view class="tracking-input">
           <input
             disabled="{{locked}}"

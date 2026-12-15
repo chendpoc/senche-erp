@@ -122,6 +122,7 @@ async function getSnapshot() {
       text: row.action, time: row.createdAt, actor: row.actorName || row.actorId || '' }));
   }
   const state = {
+    progressiveIntake: true,
     receiptTotalsReady: samplePage.rows.every(row => row.receivedQuantity != null),
     user, permissions: server.permissions(), samples, archivedSamples,
     shelves: shelfRows, categories: categories.rows, suppliers: suppliers.rows, types: categories.rows.map(category => ({
@@ -161,10 +162,9 @@ async function getSample(sampleId) {
   return { ...sample, sample, user, logs, shelves, units: [], receipts };
 }
 function createBody(fields) {
-  const supplier = snapshot?.suppliers?.find(row => row.id === fields.supplierId || row.name === fields.supplier);
   return {
-    name: fields.name, supplierId: supplier?.id || fields.supplierId,
-    categoryId: fields.categoryId || fields.typeId, deliveryMode: fields.deliveryMode || deliveryMode.courier,
+    name: fields.name, supplierId: fields.supplierId || undefined,
+    categoryId: fields.categoryId || undefined, deliveryMode: fields.deliveryMode || deliveryMode.courier,
     ...(fields.deliveryMode !== deliveryMode.onsite && fields.carrier && fields.trackingNo
       ? { carrier: fields.carrier, trackingNumber: fields.trackingNo } : {}),
     material: {

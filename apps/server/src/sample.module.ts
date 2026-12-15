@@ -41,8 +41,8 @@ const notes = z.string().trim().max(4000);
 const sample = z
   .strictObject({
     name: shortText,
-    supplierId: id,
-    categoryId: id,
+    supplierId: id.optional(),
+    categoryId: id.optional(),
     deliveryMode: z.enum([deliveryMode.courier, deliveryMode.onsite]),
     carrier: shortText.optional(),
     trackingNumber: shortText.optional(),

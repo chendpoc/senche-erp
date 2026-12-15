@@ -568,7 +568,8 @@ Page(guardPage({
     if (otherScope) pendingHint = OTHER_SCOPE_HINT;
     else if (options.id && marker.exists) pendingHint = EDIT_PENDING_HINT;
     this.setData({
-      user, unavailable: false, checkingAccess: false, types, typeIndex, typeLabel: types[typeIndex].name, draftTypeId: options.typeId || '', firstBatch: Boolean(options.first), intent: form.typeId ? 'useExisting' : (options.first ? 'createNew' : ''),
+      progressiveIntake: state.progressiveIntake === true, suppliers: state.suppliers || [],
+      user, unavailable: false, checkingAccess: false, types, typeIndex, typeLabel: types[typeIndex].name, draftTypeId: options.typeId || '', firstBatch: Boolean(options.first), intent: form.typeId ? 'useExisting' : (options.first || state.progressiveIntake ? 'createNew' : ''),
       locked: Boolean(options.id && !['onsite', 'pending'].includes(form.status)), form, photoPreviews: form.imageUrls || form.images,
       photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
@@ -592,6 +593,13 @@ Page(guardPage({
   onUnload() {
     this.unloaded = true; this.suspendedDraft = null;
     this.fileWaitingForShow?.(); this.fileWaitingForShow = null;
+  },
+  selectSupplier(event) {
+    const selected = this.data.suppliers[Number(event.detail.value)];
+    if (selected) {
+      this.dirty = true;
+      this.setData({ 'form.supplierId': selected.id, 'form.supplier': selected.name });
+    }
   },
   typeChange(e) {
     if (this.data.draftTypeId || this.data.id) return;
@@ -802,12 +810,12 @@ Page(guardPage({
   validate() {
     const form = this.data.form;
     if (!form.name.trim()) return '请填写样品名称';
-    if (!Array.isArray(form.category) || !form.category.length) return '请选择样品分类';
+    if (!this.data.progressiveIntake && (!Array.isArray(form.category) || !form.category.length)) return '请选择样品分类';
     if (!Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1) return '寄样数量应为正整数';
     // 新建规格档案必须有可辨认规格：否则同名档案无法由人核对
-    if (!this.data.id && this.data.intent === 'createNew' && !form.spec.trim()) return '请填写可辨认规格（如容量、尺寸或型号）';
-    if (!form.supplier.trim()) return '请填写厂家名称';
-    if (form.deliveryMode !== 'onsite' && !form.trackingNo.trim()) return '请填写快递单号';
+    if (!this.data.progressiveIntake && !this.data.id && this.data.intent === 'createNew' && !form.spec.trim()) return '请填写可辨认规格（如容量、尺寸或型号）';
+    if (!this.data.progressiveIntake && !form.supplier.trim()) return '请填写厂家名称';
+    if (!this.data.progressiveIntake && form.deliveryMode !== 'onsite' && !form.trackingNo.trim()) return '请填写快递单号';
     if (form.cost && (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0)) return '成本应为不小于 0 的金额';
     return '';
   },
