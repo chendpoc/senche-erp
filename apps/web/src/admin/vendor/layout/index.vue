@@ -3,7 +3,10 @@
     <Layout.Sider
       v-if="layoutSetting.layout === 'sidemenu'"
       v-model:collapsed="collapsed"
-      :width="asiderWidth"
+      :width="220"
+      breakpoint="md"
+      :collapsed-width="narrow ? 0 : 80"
+      @breakpoint="narrow = $event"
       :trigger="null"
       collapsible
       :theme="getTheme"
@@ -43,8 +46,7 @@ import { useLayoutSettingStore } from '@/store/modules/layoutSetting';
 const layoutSettingStore = useLayoutSettingStore();
 const { layoutSetting } = storeToRefs(layoutSettingStore);
 const collapsed = ref<boolean>(false);
-// 自定义侧边栏菜单收缩和展开时的宽度
-const asiderWidth = computed(() => (collapsed.value ? 80 : 220));
+const narrow = ref(false);
 const getTheme = computed(() => (layoutSetting.value.navTheme === 'light' ? 'light' : 'dark'));
 </script>
 
@@ -60,6 +62,14 @@ const getTheme = computed(() => (layoutSetting.value.navTheme === 'light' ? 'lig
 
   .layout-content {
     flex: none;
+  }
+}
+@media (max-width: 767.98px) {
+  .layout-sider {
+    position: absolute;
+    z-index: 9;
+    inset: var(--app-header-height) auto 0 0;
+    overflow: auto;
   }
 }
 </style>

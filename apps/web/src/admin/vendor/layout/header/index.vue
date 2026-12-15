@@ -2,20 +2,42 @@
   <Layout.Header class="layout-header">
     <div class="header-left">
       <Space :size="20">
-        <span class="menu-fold cursor-pointer" @click="emit('update:collapsed', !collapsed)">
+        <button
+          type="button"
+          class="menu-fold"
+          :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
+          :aria-expanded="!collapsed"
+          @click="emit('update:collapsed', !collapsed)"
+        >
           <component :is="collapsed ? MenuUnfoldOutlined : MenuFoldOutlined" />
-        </span>
+        </button>
         <LayoutBreadcrumb />
       </Space>
     </div>
-    <Dropdown placement="bottomRight">
-      <Space class="header-account">
+    <Dropdown
+      v-model:open="accountOpen"
+      placement="bottomRight"
+      :trigger="['click']"
+      :get-popup-container="accountContainer"
+    >
+      <button
+        ref="accountTrigger"
+        type="button"
+        class="header-account"
+        aria-haspopup="menu"
+        :aria-label="'账号菜单，' + userInfo.name"
+        :aria-expanded="accountOpen"
+      >
         <Avatar :alt="userInfo.username"><UserOutlined /></Avatar>
-        <span>{{ userInfo.name }}</span>
-      </Space>
+        <span class="account-name">{{ userInfo.name }}</span>
+      </button>
       <template #overlay>
-        <Menu>
-          <Menu.Item key="logout" @click="doLogout"> <PoweroffOutlined /> 退出登录 </Menu.Item>
+        <Menu @keydown.esc="closeAccount">
+          <Menu.Item key="logout"
+            ><button type="button" @click="doLogout">
+              <PoweroffOutlined /> 退出登录
+            </button></Menu.Item
+          >
         </Menu>
       </template>
     </Dropdown>
@@ -23,7 +45,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   MenuFoldOutlined,
@@ -45,7 +67,16 @@ const router = useRouter();
 const route = useRoute();
 const userInfo = computed(() => userStore.userInfo);
 
+const accountOpen = ref(false);
+const accountTrigger = ref<HTMLButtonElement>();
+const accountContainer = (trigger: HTMLElement) => trigger.parentElement!;
+const closeAccount = () => {
+  accountOpen.value = false;
+  accountTrigger.value?.focus();
+};
+
 const doLogout = () => {
+  closeAccount();
   Modal.confirm({
     title: '确定退出登录吗？',
     centered: true,
@@ -71,7 +102,11 @@ const doLogout = () => {
   background: #fff;
 }
 
-.header-account {
+button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 4px;
   cursor: pointer;
 }
 </style>

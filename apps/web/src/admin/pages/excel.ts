@@ -250,7 +250,7 @@ export default defineComponent({
         <template #bodyCell="{column,record}">
           <template v-if="column.key==='action'">{{({'excel.exportTemplate':'下载流程模板','excel.ledger':'导出台账','excel.previewImport':'导入预检','excel.commitImport':'确认导入'})[record.action]}}</template>
           <template v-else-if="column.key==='job'">
-            <a v-if="record.template_id && record.template_id!=='buyer_basics_v1' && !shared && can(permissionCode.sampleImportXlsx)" @click="receipt(record.object_id)">下载回执 · {{record.object_id}}</a>
+            <a-button type="link" v-if="record.template_id && record.template_id!=='buyer_basics_v1' && !shared && can(permissionCode.sampleImportXlsx)" @click="receipt(record.object_id)">下载回执 · {{record.object_id}}</a-button>
             <span v-else>{{record.object_id || '—'}}</span>
           </template>
           <template v-else-if="column.key==='time'">{{new Date(record.created_at).toLocaleString()}}</template>
