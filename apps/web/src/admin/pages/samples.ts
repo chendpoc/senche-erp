@@ -14,6 +14,7 @@ import DataTable from '../components/data-table.ts';
 import { displaySampleStatus, formatSampleTime } from '../sample-format.ts';
 
 const statusOptions = [
+  { value: 'review_pending', label: '待审核' },
   { value: 'pending', label: '待收样' },
   { value: 'transit', label: '运输中' },
   { value: 'stored', label: '已入库' },
@@ -335,7 +336,7 @@ export default defineComponent({
           <template v-else-if="column.key === 'sample'"><a-button type="link" class="sample-name-link" @click="open(record)">{{ record.name }}</a-button><code>{{ record.code }}</code></template>
           <template v-else-if="column.key === 'productCode'"><code>{{ record.productCode || record.code }}</code></template>
           <template v-else-if="column.key === 'category'">{{ record.categoryName || record.categoryId || '—' }}</template>
-          <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[displaySampleStatus(record)]">{{ statusLabel[displaySampleStatus(record)] || displaySampleStatus(record) }}</a-tag></template>
+          <template v-else-if="column.key === 'status'"><a-tag v-if="record.reviewStatus==='pending'" color="orange">待审核</a-tag><a-tag :color="statusColor[displaySampleStatus(record)]">{{ statusLabel[displaySampleStatus(record)] || displaySampleStatus(record) }}</a-tag></template>
           <template v-else-if="column.key === 'progress'"><div v-if="record.actualReceivedQuantity != null" class="batch-progress"><a-progress :percent="progressPercent(record)" :show-info="false" size="small" /><span>{{ record.actualReceivedQuantity }} / {{ record.expectedQuantity ?? record.material?.quantity ?? '—' }}</span></div><span v-else>—</span></template>
           <template v-else-if="column.key === 'stock'">{{record.pendingInboundQuantity ?? '—'}} / {{record.currentStockQuantity ?? '—'}}</template>
           <template v-else-if="column.key === 'owner'">{{ record.ownerName || record.ownerId || '—' }}</template>

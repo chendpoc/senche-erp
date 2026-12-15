@@ -51,6 +51,8 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     await act('inbound.submitReview', { sampleId: 'sample', version: detail.sample.version }, 'submit');
     const pending = await act('samples.detail', { id: 'sample', workspace: 'true' });
     assert.equal(pending.sample.reviewStatus, 'pending');
+    const queue = () => act('samples.list', { status: 'review_pending', submitterId: 'system-bootstrap' });
+    assert.equal((await queue()).rows[0].id, 'sample');
     assert.equal(pending.sample.currentStockQuantity, 0);
     await db.query(`UPDATE senche.biz_category SET inbound_forms='["price"]' WHERE id='cat'`);
     await assert.rejects(act('inbound.confirm', { ...batch, version: passed.version }, 'missing'), /INVALID_ARGUMENT/);
@@ -67,6 +69,7 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     assert.equal(detail.timeline[0].detail.shelfId, null);
     assert.equal(detail.sample.status, 'stored');
     assert.equal(detail.sample.reviewStatus, 'approved');
+    assert.deepEqual((await queue()).rows, []);
     assert.equal(detail.sample.actualReceivedQuantity, 2);
     assert.equal(detail.sample.receivedQuantity, 1);
     assert.equal(detail.sample.currentStockQuantity, 1);
