@@ -3,51 +3,104 @@ import { message } from 'ant-design-vue';
 import { request } from '../../request/admin-api.ts';
 
 const kinds = { bom: 'BOM 报价', design: '设计', risk: '风控审核' } as const;
-const states = { unselected: '待选品', preparing: '准备中', ready: '已就绪', reselect: '待重新选品', eliminated: '已淘汰' };
+const states = {
+  unselected: '待选品',
+  preparing: '准备中',
+  ready: '已就绪',
+  reselect: '待重新选品',
+  eliminated: '已淘汰',
+};
 const results = { pending: '待审核', passed: '已通过', rejected: '未通过' };
 type Kind = keyof typeof kinds;
 interface Revision {
-  kind: Kind; revision: number; content: string; actorId: string; at: string; result: keyof typeof results;
+  kind: Kind;
+  revision: number;
+  content: string;
+  actorId: string;
+  at: string;
+  result: keyof typeof results;
 }
 interface Preparation {
   status: keyof typeof states;
-  canSelect: boolean; canDecide: boolean; canEdit: boolean; canReview: boolean; canReady: boolean;
+  canSelect: boolean;
+  canDecide: boolean;
+  canEdit: boolean;
+  canReview: boolean;
+  canReady: boolean;
   forms: Revision[];
-  events: {action: string; actorId: string; at: string}[];
+  events: { action: string; actorId: string; at: string }[];
 }
-const actions: Record<string,string> = {select:'确认选品',ready:'准备通过',reselect:'重新选品',eliminate:'淘汰',submit:'提交表单',review:'审核表单'};
+const actions: Record<string, string> = {
+  select: '确认选品',
+  ready: '准备通过',
+  reselect: '重新选品',
+  eliminate: '淘汰',
+  submit: '提交表单',
+  review: '审核表单',
+};
 
 export default defineComponent({
   props: { sampleId: { type: String, required: true } },
   setup(props) {
-    const state = ref<Preparation>(), busy = ref(false), error = ref('');
-    const kind = ref<Kind>('bom'), draft = ref('');
-    const history = computed(() => (state.value?.forms ?? []).filter(item => item.kind === kind.value)
-      .sort((a,b) => b.revision - a.revision));
+    const state = ref<Preparation>(),
+      busy = ref(false),
+      error = ref('');
+    const kind = ref<Kind>('bom'),
+      draft = ref('');
+    const history = computed(() =>
+      (state.value?.forms ?? [])
+        .filter((item) => item.kind === kind.value)
+        .sort((a, b) => b.revision - a.revision),
+    );
     function choose(value: Kind) {
       kind.value = value;
       draft.value = history.value[0]?.content ?? '';
     }
     async function load() {
-      state.value = await request<Preparation>('inbound/preparation', { params: { sampleId: props.sampleId } });
+      state.value = await request<Preparation>('inbound/preparation', {
+        params: { sampleId: props.sampleId },
+      });
       choose(kind.value);
     }
     async function refresh() {
       error.value = '';
-      try { await load(); }
-      catch (cause) { error.value = cause instanceof Error ? cause.message : '读取准备状态失败'; }
+      try {
+        await load();
+      } catch (cause) {
+        error.value = cause instanceof Error ? cause.message : '读取准备状态失败';
+      }
     }
-    async function write(action: string, fields: Record<string,unknown> = {}) {
+    async function write(action: string, fields: Record<string, unknown> = {}) {
       if (busy.value) return;
       busy.value = true;
       try {
-        await request('inbound/preparation',{method:'POST',body:{sampleId:props.sampleId,action,...fields}});
+        await request('inbound/preparation', {
+          method: 'POST',
+          body: { sampleId: props.sampleId, action, ...fields },
+        });
         await refresh();
-      } catch (cause) { message.error(cause instanceof Error ? cause.message : '操作失败'); }
-      finally { busy.value = false; }
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '操作失败');
+      } finally {
+        busy.value = false;
+      }
     }
     onMounted(refresh);
-    return { state, states, kinds, results, actions, kind, draft, history, choose, write, busy, error, refresh };
+    return {
+      state,
+      states,
+      kinds,
+      results,
+      actions,
+      kind,
+      draft,
+      history,
+      choose,
+      write,
+      busy,
+      error,
+      refresh,
+    };
   },
   template: `<a-card title="选品准备">
     <a-alert v-if="error" type="error" :message="error"><template #action><a-button @click="refresh">重试</a-button></template></a-alert>
