@@ -332,14 +332,14 @@ export function configPage(domain: 'form' | 'workflow') {
       </page-header>
       <data-table :columns="columns" :rows="rows" :loading="busy" :pagination="{pageSize:15}" :scroll="{x:850}">
         <template #bodyCell="{column,record}">
-          <a v-if="column.key==='name'" @click="open(record)">{{record.name}}</a>
+          <a-button type="link" v-if="column.key==='name'" @click="open(record)">{{record.name}}</a-button>
           <a-tag v-else-if="column.key==='state'" :color="record.state==='active'?'green':'default'">{{({active:'已发布',draft:'草稿',archived:'已归档'})[record.state]}}</a-tag>
           <template v-else-if="column.key==='updated'">{{new Date(record.updated_at).toLocaleString()}}</template>
           <a-space v-else-if="column.key==='actions'">
-            <a @click="open(record)">{{record.state==='archived'?'查看历史':'编辑草稿'}}</a>
+            <a-button type="link" @click="open(record)">{{record.state==='archived'?'查看历史':'编辑草稿'}}</a-button>
             <template v-if="canPublish() && record.state!=='archived'">
-              <a-popconfirm title="确认发布当前已保存的草稿？" @confirm="change('publish',record)"><a>发布</a></a-popconfirm>
-              <a-popconfirm title="归档后将停止新绑定，确认继续？" @confirm="change('archive',record)"><a>归档</a></a-popconfirm>
+              <a-popconfirm title="确认发布当前已保存的草稿？" @confirm="change('publish',record)"><a-button type="link">发布</a-button></a-popconfirm>
+              <a-popconfirm title="归档后将停止新绑定，确认继续？" @confirm="change('archive',record)"><a-button type="link">归档</a-button></a-popconfirm>
             </template>
           </a-space>
         </template>
@@ -349,7 +349,7 @@ export function configPage(domain: 'form' | 'workflow') {
           <a-button type="primary" :loading="busy" :disabled="!!raw || !detail.name.trim()" @click="change('save',selected)">保存草稿</a-button>
         </template>
         <a-space wrap v-if="detail.versions.length">已发布版本
-          <a v-for="v in detail.versions" :key="v.id" @click="snapshot(v.id)">V{{v.number}} · {{new Date(v.date).toLocaleDateString()}} · {{v.id}}</a>
+          <a-button type="link" v-for="v in detail.versions" :key="v.id" @click="snapshot(v.id)">V{{v.number}} · {{new Date(v.date).toLocaleDateString()}} · {{v.id}}</a-button>
         </a-space>
         <template v-if="selected.state!=='archived'">
           <a-divider/>
@@ -384,9 +384,9 @@ export function configPage(domain: 'form' | 'workflow') {
                   <a-form-item label="办理人"><a-space><a-select style="width:180px" v-model:value="current.assignee_policy.kind" :options="policies"/><a-input v-if="['role','user','department_head'].includes(current.assignee_policy.kind)" v-model:value="current.assignee_policy.id" placeholder="角色 / 用户 / 部门 ID"/></a-space></a-form-item>
                   <a-form-item label="允许动作"><a-checkbox-group v-model:value="current.allowed_actions" :options="actions"/></a-form-item>
                   <a-form-item label="流向"><div v-for="(edge,i) in draft.transitions" :key="i">
-                    <a-space v-if="edge.from===current.node_key"><a-select v-model:value="edge.to" style="width:220px" :options="nodeOptions"/><a-checkbox v-model:checked="edge.rework">退回</a-checkbox><a-checkbox v-model:checked="edge.fallback">默认</a-checkbox><a @click="draft.transitions.splice(i,1)">移除</a></a-space>
+                    <a-space v-if="edge.from===current.node_key"><a-select v-model:value="edge.to" style="width:220px" :options="nodeOptions"/><a-checkbox v-model:checked="edge.rework">退回</a-checkbox><a-checkbox v-model:checked="edge.fallback">默认</a-checkbox><a-button type="link" @click="draft.transitions.splice(i,1)">移除</a-button></a-space>
                     <pre v-if="edge.from===current.node_key && edge.when">{{json(edge.when)}}</pre>
-                  </div><a @click="draft.transitions.push({from:current.node_key,to:''})">+ 新增流向</a></a-form-item>
+                  </div><a-button type="link" @click="draft.transitions.push({from:current.node_key,to:''})">+ 新增流向</a-button></a-form-item>
                   <a-form-item label="已发布表单"><a-select allow-clear v-model:value="current.form_version_id" :options="formOptions"/></a-form-item>
                   <template v-if="fieldList.length">
                     <a-form-item label="字段权限（角色 ID 留空编辑默认权限）"><a-auto-complete allow-clear v-model:value="role" :options="Object.keys(current.role_permissions || {}).map(value=>({value}))" placeholder="默认权限"/></a-form-item>
