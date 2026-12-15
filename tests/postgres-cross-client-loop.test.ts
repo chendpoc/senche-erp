@@ -333,6 +333,41 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       workspace, access_hash: hash(web.accessToken), client: 'web', operation,
       input, request_key: null, fingerprint: null,
     }, config.apiKey, request);
+    const initialPreparation = await webRead('inbound.preparation.list', { sampleId });
+    assert.ok(initialPreparation.ok, JSON.stringify(initialPreparation));
+    assert.equal((initialPreparation.body as { status: string }).status, 'unselected');
+    const select = { sampleId, action: 'select' };
+    const selected = await sharedRpc('senche_material_v1', {
+      workspace, access_hash: hash(web.accessToken), client: 'web', operation: 'inbound.preparation.save',
+      input: select, request_key: 'select-after-receipt', fingerprint: writeFingerprint(select, config.phoneSecret),
+    }, config.apiKey, request);
+    assert.ok(selected.ok, JSON.stringify(selected));
+    const preparation = await sharedMiniStage(
+      { action: 'inbound.preparation.list', args: [{ sampleId }] }, otherUser, workspace, config.apiKey, config.phoneSecret, request,
+    );
+    assert.ok(preparation.ok, JSON.stringify(preparation));
+    type Definition = { kind: string; formVersionId: string; fields: { field_key: string; permission: string }[] };
+    const current = preparation.data as { status: string; definitions: Definition[] };
+    assert.equal(current.status, 'preparing');
+    const design = current.definitions.find(form => form.kind === 'design');
+    assert.ok(design);
+    const values = { design_spec: '杯身磨砂', design_days: 3 };
+    for (const key of Object.keys(values)) {
+      assert.ok(design.fields.some(field => field.field_key === key && field.permission === 'editable'));
+    }
+    const savedDesign = await sharedMiniStage({ action: 'inbound.preparation.save', args: [{
+      sampleId, action: 'submit', kind: 'design', revision: 0, formVersionId: design.formVersionId, values,
+    }, 'buyer-design-submit'] }, otherUser, workspace, config.apiKey, config.phoneSecret, request);
+    assert.ok(savedDesign.ok, JSON.stringify(savedDesign));
+    const readBack = await webRead('inbound.preparation.list', { sampleId });
+    assert.ok(readBack.ok, JSON.stringify(readBack));
+    type Submission = { kind: string; revision: number; actorId: string; formVersionId: string; values: unknown };
+    const submission = (readBack.body as { forms: Submission[] }).forms.find(form => form.kind === 'design');
+    assert.ok(submission);
+    assert.equal(submission.revision, 1);
+    assert.equal(submission.actorId, 'buyer-user');
+    assert.equal(submission.formVersionId, design.formVersionId);
+    assert.deepEqual(submission.values, values);
     const { rows: [sampleLabel] } = await pool.query('SELECT qr_code FROM senche.biz_sample WHERE id=$1', [sampleId]);
     assert.match(sampleLabel.qr_code, /^SENCHE:SQ1:[0-9a-f]{32}$/);
     const scan = { code: sampleLabel.qr_code };
