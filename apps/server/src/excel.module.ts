@@ -94,12 +94,23 @@ class ExcelController {
   }
   @Get('sample-forms/options')
   async sampleFormOptions(@Req() req: AuthRequest, @Query('sampleId') sampleId: string) {
-    return { ok: true, data: await this.sampleForms.options(req, parse(z.string().min(1), sampleId)) };
+    return {
+      ok: true,
+      data: await this.sampleForms.options(req, parse(z.string().min(1), sampleId)),
+    };
   }
   @Get('sample-forms/download')
-  async sampleFormDownload(@Req() req: AuthRequest, @Query('sampleId') sampleId: string,
-    @Query('sheet') sheet: string | undefined, @Res() res: Response) {
-    download(res, sheet || '样品表单', await this.sampleForms.download(req, parse(z.string().min(1), sampleId), sheet));
+  async sampleFormDownload(
+    @Req() req: AuthRequest,
+    @Query('sampleId') sampleId: string,
+    @Query('sheet') sheet: string | undefined,
+    @Res() res: Response,
+  ) {
+    download(
+      res,
+      sheet || '样品表单',
+      await this.sampleForms.download(req, parse(z.string().min(1), sampleId), sheet),
+    );
   }
   @Get('history')
   history(@Req() req: AuthRequest) {

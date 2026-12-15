@@ -36,7 +36,14 @@ const batchStateLabels: Record<SampleBatch['state'], string> = {
 };
 
 export default defineComponent({
-  components: { PremeetingForms, PageHeader, SampleFlowCanvas, SampleTimeline, SampleWorkflowForm, SampleEditor },
+  components: {
+    PremeetingForms,
+    PageHeader,
+    SampleFlowCanvas,
+    SampleTimeline,
+    SampleWorkflowForm,
+    SampleEditor,
+  },
   setup() {
     const route = useRoute(),
       router = useRouter();
@@ -178,7 +185,11 @@ export default defineComponent({
     const exportSheets = ref<string[]>([]);
     async function exportForms(sheet?: string) {
       try {
-        await download('excel/sample-forms/download', {sampleId: sampleId.value, sheet}, (sheet || '样品表单') + '.xlsx');
+        await download(
+          'excel/sample-forms/download',
+          { sampleId: sampleId.value, sheet },
+          (sheet || '样品表单') + '.xlsx',
+        );
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '表单下载失败');
       }
@@ -188,10 +199,13 @@ export default defineComponent({
       exportSheets.value = [];
       if (!sampleId.value || !session.can(permissionCode.sampleExportXlsx)) return;
       try {
-        const names = await request<string[]>('excel/sample-forms/options', {params:{sampleId:sampleId.value}});
+        const names = await request<string[]>('excel/sample-forms/options', {
+          params: { sampleId: sampleId.value },
+        });
         if (current === revision) exportSheets.value = names;
       } catch (cause) {
-        if (current === revision) message.error(cause instanceof Error ? cause.message : '导出模板加载失败');
+        if (current === revision)
+          message.error(cause instanceof Error ? cause.message : '导出模板加载失败');
       }
     }
     async function loadWorkflow() {
@@ -212,7 +226,11 @@ export default defineComponent({
       }
     }
     async function refresh() {
-      const results = await Promise.allSettled([loadWorkspace(), loadWorkflow(), loadExportSheets()]);
+      const results = await Promise.allSettled([
+        loadWorkspace(),
+        loadWorkflow(),
+        loadExportSheets(),
+      ]);
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
@@ -251,7 +269,13 @@ export default defineComponent({
             ...input,
           },
         });
-        message.success(input.formVersionId ? (input.actionType === 'update' ? '草稿已保存' : '附表已提交') : workflowActionLabels[input.actionType] + '成功');
+        message.success(
+          input.formVersionId
+            ? input.actionType === 'update'
+              ? '草稿已保存'
+              : '附表已提交'
+            : workflowActionLabels[input.actionType] + '成功',
+        );
         await initialLoad();
       } catch (cause) {
         await operationFailed(cause, '流程操作失败');
@@ -502,7 +526,11 @@ export default defineComponent({
       confirm,
       inspecting,
       inspectionFiles,
-      premeetingVisible: computed(() => session.state.profile?.roleIds.includes('internal_buyer') || session.can(permissionCode.warehouseSupplierManage)),
+      premeetingVisible: computed(
+        () =>
+          session.state.profile?.roleIds.includes('internal_buyer') ||
+          session.can(permissionCode.warehouseSupplierManage),
+      ),
       outcome,
       reason,
       openInspection,

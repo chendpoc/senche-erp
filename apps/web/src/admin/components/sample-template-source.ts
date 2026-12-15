@@ -17,13 +17,16 @@ export default defineComponent({
       saving.value = true;
       try {
         const config = JSON.parse(await mapping.value.text());
-        const result = await request<{revision:number}>('excel/sample-forms/source', {
-          method:'POST', body: {...config, contentBase64:await fileBase64(original.value)},
+        const result = await request<{ revision: number }>('excel/sample-forms/source', {
+          method: 'POST',
+          body: { ...config, contentBase64: await fileBase64(original.value) },
         });
         message.success('样品导出模板已保存，当前修订号 ' + result.revision);
       } catch (error) {
         message.error(error instanceof Error ? error.message : '上传原模板失败');
-      } finally { saving.value = false; }
+      } finally {
+        saving.value = false;
+      }
     }
     return { choose, original, mapping, saving, save };
   },

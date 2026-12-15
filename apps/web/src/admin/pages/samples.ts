@@ -128,7 +128,18 @@ export default defineComponent({
         const { categoryId, supplierId, keyword, status, ownerId, submitterId, from, to } = filters;
         const data = await samplePages((page, pageSize) =>
           request<Page<Sample>>(path, {
-            params: { categoryId, supplierId, keyword, status, ownerId, submitterId, from, to, page, pageSize },
+            params: {
+              categoryId,
+              supplierId,
+              keyword,
+              status,
+              ownerId,
+              submitterId,
+              from,
+              to,
+              page,
+              pageSize,
+            },
           }).then((result) => {
             if (page === 1 && current === revision) serverBlind.value = Boolean(result.blind);
             return result;

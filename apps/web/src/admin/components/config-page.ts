@@ -28,7 +28,13 @@ interface Node {
   assignee_policy: { kind: string };
   allowed_actions: string[];
   form_version_id?: string;
-  form_bindings?: { scope:'sample'; title:string; role_id:string; required:boolean; form_version_id:string }[];
+  form_bindings?: {
+    scope: 'sample';
+    title: string;
+    role_id: string;
+    required: boolean;
+    form_version_id: string;
+  }[];
   field_permissions: Record<string, string>;
   role_permissions?: Record<string, Record<string, string>>;
 }
@@ -232,7 +238,11 @@ export function configPage(domain: 'form' | 'workflow') {
       }
       function addBoundForm() {
         (current.value.form_bindings ??= []).push({
-          scope: 'sample', title: '', role_id: '', required: false, form_version_id: '',
+          scope: 'sample',
+          title: '',
+          role_id: '',
+          required: false,
+          form_version_id: '',
         });
       }
       function setMode(key: string, mode: string) {

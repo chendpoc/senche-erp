@@ -363,7 +363,11 @@ for (const gateway of [false, true])
             categoryId: 'http-cat',
             supplierId: 'http-factory',
             deliveryMode: 'onsite',
-            material: { quantity: 2, notes: '500 ml', productImages: [upload.body.data.object_key] },
+            material: {
+              quantity: 2,
+              notes: '500 ml',
+              productImages: [upload.body.data.object_key],
+            },
           },
           { ...bearer, 'x-idempotency-key': randomUUID() },
         );
@@ -401,7 +405,11 @@ for (const gateway of [false, true])
         assert.ok(review.body.ok, review.body.code);
         const inspection = await post(
           'inbound/inspect',
-          { receiptBatchId: receipt.body.data.id, version: receipt.body.data.version, outcome: 'passed' },
+          {
+            receiptBatchId: receipt.body.data.id,
+            version: receipt.body.data.version,
+            outcome: 'passed',
+          },
           { cookie, 'x-idempotency-key': randomUUID() },
         );
         assert.ok(inspection.body.ok, inspection.body.code);

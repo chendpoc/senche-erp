@@ -39,5 +39,9 @@ export function parseEnvironment(env: NodeJS.ProcessEnv = process.env) {
       'Production requires the bound combined-pony gateway, warehouse and WeChat app',
     );
   }
-  return { ...config, storageApiKey: env[environmentKey.cloudbaseApiKey], gatewayApiKey: gateway ? env[environmentKey.cloudbaseApiKey] : undefined };
+  return {
+    ...config,
+    storageApiKey: env[environmentKey.cloudbaseApiKey],
+    gatewayApiKey: gateway ? env[environmentKey.cloudbaseApiKey] : undefined,
+  };
 }

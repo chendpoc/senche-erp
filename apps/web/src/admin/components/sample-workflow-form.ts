@@ -24,9 +24,13 @@ export default defineComponent({
     watch(
       () => props.workflow,
       (workflow, previous) => {
-        if (workflow.formVersionId && workflow.taskId === previous?.taskId &&
+        if (
+          workflow.formVersionId &&
+          workflow.taskId === previous?.taskId &&
           workflow.formRevision === previous?.formRevision &&
-          workflow.allowedActions.join() === previous?.allowedActions.join()) return;
+          workflow.allowedActions.join() === previous?.allowedActions.join()
+        )
+          return;
         action.value = workflow.allowedActions[0] ?? 'submit';
         comment.value = '';
         for (const key of Object.keys(draft)) delete draft[key];
@@ -78,7 +82,14 @@ export default defineComponent({
       if (action.value === 'reject' && !comment.value.trim())
         return message.warning('退回必须填写原因');
       emit('run', {
-        ...(props.workflow.formVersionId ? {nodeKey:props.workflow.nodeKey, formVersionId:props.workflow.formVersionId,taskId:props.workflow.taskId,formRevision:props.workflow.formRevision} : {}),
+        ...(props.workflow.formVersionId
+          ? {
+              nodeKey: props.workflow.nodeKey,
+              formVersionId: props.workflow.formVersionId,
+              taskId: props.workflow.taskId,
+              formRevision: props.workflow.formRevision,
+            }
+          : {}),
         actionType: action.value,
         payload: payload(),
         comment: comment.value.trim() || undefined,
@@ -130,8 +141,12 @@ export default defineComponent({
       display,
       run,
       upload,
-      actionLabel: (a: WorkflowAction) => props.workflow.formVersionId
-        ? (a === 'update' ? '保存草稿' : '提交附表') : workflowActionLabels[a],
+      actionLabel: (a: WorkflowAction) =>
+        props.workflow.formVersionId
+          ? a === 'update'
+            ? '保存草稿'
+            : '提交附表'
+          : workflowActionLabels[a],
     };
   },
   template: `

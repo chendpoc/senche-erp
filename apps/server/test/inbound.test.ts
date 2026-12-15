@@ -87,7 +87,11 @@ test(
       assert.equal(pending.pendingInboundQuantity, 3);
       assert.equal(pending.quarantinedQuantity, 3);
       const inspected = async (id: string, version: number) => {
-        const result = await command(admin, 'inspect', { receiptBatchId: id, version, outcome: 'passed' });
+        const result = await command(admin, 'inspect', {
+          receiptBatchId: id,
+          version,
+          outcome: 'passed',
+        });
         return { receiptBatchId: id, version: result.version, shelfId: 'shelf' };
       };
       await command(admin, 'submitReview', { sampleId: 'sample', version: pending.version });
