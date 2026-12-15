@@ -810,6 +810,11 @@ Page(guardPage({
   validate() {
     const form = this.data.form;
     if (!form.name.trim()) return '请填写样品名称';
+    if (this.data.progressiveIntake && !this.data.id) {
+      if (!form.categoryId) return '请选择样品分类';
+      if (!form.description.trim()) return '请填写描述或备注';
+      if (!form.images.length) return '请添加至少一张图片';
+    }
     if (!this.data.progressiveIntake && (!Array.isArray(form.category) || !form.category.length)) return '请选择样品分类';
     if (!Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1) return '寄样数量应为正整数';
     // 新建规格档案必须有可辨认规格：否则同名档案无法由人核对

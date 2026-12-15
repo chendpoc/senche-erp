@@ -98,7 +98,7 @@
         />
       </view>
       <view class="field">
-        <text class="field-label">样品分类{{progressiveIntake ? '（入库前补齐）' : '*'}}</text>
+        <text class="field-label">样品分类{{!id ? '*' : ''}}</text>
         <view
           class="picker-value"
           role="button"
@@ -113,6 +113,7 @@
       </view>
       <view class="field">
         <text class="field-label">寄样数量<text class="required">*</text></text>
+        <view wx:if="{{!id && progressiveIntake}}">负责人：{{user.name}}</view>
         <view class="quantity-control">
           <button
             class="quantity-step"
@@ -142,7 +143,7 @@
       </view>
     </view>
     <view class="form-card">
-      <view class="form-heading"><text>实物及合规图像凭证</text><text class="muted small">{{form.images.length}} / 9</text></view>
+      <view class="form-heading"><text>实物及合规图像凭证{{!id ? '*' : ''}}</text><text class="muted small">{{form.images.length}} / 9</text></view>
       <view
         wx:for="{{photoSections}}"
         wx:for-item="section"
@@ -283,7 +284,7 @@
     <view class="form-card">
       <view class="form-heading"><text>产品参数与补充说明</text></view>
       <view class="field notes">
-        <text class="field-label">样品说明</text>
+        <text class="field-label">描述／备注（含规格）{{!id ? '*' : ''}}</text>
         <textarea
           data-field="description"
           value="{{form.description}}"

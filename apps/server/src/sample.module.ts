@@ -56,19 +56,19 @@ const sample = z
   .strictObject({
     name: shortText,
     supplierId: id.optional(),
-    categoryId: id.optional(),
+    categoryId: id,
     deliveryMode: z.enum([deliveryMode.courier, deliveryMode.onsite]),
     carrier: shortText.optional(),
     trackingNumber: shortText.optional(),
     material: z.strictObject({
-      quantity: z.number().int().min(1).max(100000),
+      quantity: z.number().int().min(1).max(100000).default(1),
       referencePrice: z.number().nonnegative().max(1000000000).optional(),
-      productImages: files.optional(),
+      productImages: files.min(1),
       parameters: notes.optional(),
       factoryEndorsement: notes.optional(),
       qualifications: files.optional(),
       capacity: notes.optional(),
-      notes: notes.optional(),
+      notes: notes.min(1),
     }),
   })
   .refine(
