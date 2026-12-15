@@ -99,7 +99,14 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     await act('inbound.inspect', { receiptBatchId: other.id, version: bad.version, outcome: 'closed', reason: '退回' }, 'close');
     await assert.rejects(act('inbound.inspect', { receiptBatchId: other.id, version: 3, outcome: 'passed' }, 'closed'), /INVALID_ARGUMENT/);
     const third = await act('inbound.receipts', input, 'third');
-    await act('inbound.inspect', { receiptBatchId: third.id, version: 1, outcome: 'passed' }, 'pass-3');
+    await db.query(`INSERT INTO senche.biz_material_upload(id,actor_id,object_key,staging_key,mime,bytes,status) VALUES
+      ('report','system-bootstrap','report.pdf','report-stage','application/pdf',12,'ready'),
+      ('foreign-report','buyer','foreign.pdf','foreign-stage','application/pdf',10,'ready')`);
+    const inspection = { receiptBatchId: third.id, version: 1, outcome: 'passed' };
+    await assert.rejects(act('inbound.inspect', { ...inspection, evidenceFiles: ['foreign.pdf'] }, 'foreign-report'), /FORBIDDEN/);
+    await act('inbound.inspect', { ...inspection, evidenceFiles: ['report.pdf'] }, 'pass-3');
+    const batches = (await act('inbound.batches', { sampleId: 'sample' })).rows;
+    assert.deepEqual(batches.find((r: { id: string }) => r.id === third.id).inspections[0].evidenceFiles, ['report.pdf']);
     const confirmThird = { receiptBatchId: third.id, version: 2 };
     await assert.rejects(act('inbound.confirm', { receiptBatchId: other.id, version: 3 }, 'closed-confirm'), /CONFLICT_VERSION_MISMATCH/);
     const final = await act('inbound.confirm', confirmThird, 'third-confirm', 'buyer');
