@@ -22,6 +22,8 @@ DECLARE binding jsonb;
 BEGIN
   FOR binding IN SELECT b FROM jsonb_array_elements(NEW.snapshot->'nodes') n,
     jsonb_array_elements(n->'form_bindings') b LOOP
+    IF binding->>'scope' IS DISTINCT FROM 'sample' OR binding->>'role_id'='external_buyer'
+      THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
     IF NOT EXISTS(SELECT FROM wf_form_version v JOIN wf_form_schema s ON s.id=v.schema_id
       JOIN sys_role r ON r.id=binding->>'role_id'
       WHERE v.id=binding->>'form_version_id' AND s.state='active' AND s.deleted_at IS NULL

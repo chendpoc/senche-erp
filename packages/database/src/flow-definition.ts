@@ -209,6 +209,7 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
     if (new Set(ids).size !== ids.length) errors('同一节点不可重复挂载表单版本');
     for (const binding of n.form_bindings ?? []) {
       if (!n.allowed_actions.length || isBlindReviewNode(n.node_key)) errors('附表仅支持非盲审人工节点');
+      if (binding.role_id === 'external_buyer') errors('外部买手不能办理内部附表');
       const bound = forms.get(binding.form_version_id);
       if (!bound) fail('FORM_VERSION_INVALID', '附表版本不存在');
       if (bound.fields.some(f => systemField(f) || f.computed || f.conditional_rules?.length ||

@@ -70,6 +70,9 @@ test(
         ["main", "a", "b", "private"].map((id) => [id, form]),
       );
       validateFlowTopology(graph, forms);
+      const external = structuredClone(graph);
+      external.nodes[0].form_bindings![0].role_id = 'external_buyer';
+      assert.throws(() => validateFlowTopology(external, forms), { code: 'INVALID_TOPOLOGY' });
       await transaction(db, async (tx) => {
         await tx.query(
           "UPDATE sys_user SET status='active' WHERE id='system-bootstrap'",
