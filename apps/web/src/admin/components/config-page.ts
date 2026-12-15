@@ -208,7 +208,23 @@ export function configPage(domain: 'form' | 'workflow') {
           index.value = nodes.value.length - 1;
         }
       }
+      function renameNode(key: string) {
+        const old = current.value.node_key;
+        if (nodes.value.some((n) => n !== current.value && n.node_key === key))
+          return message.warning('节点标识重复');
+        for (const edge of draft.value?.transitions ?? []) {
+          if (edge.from === old) edge.from = key;
+          if (edge.to === old) edge.to = key;
+        }
+        current.value.node_key = key;
+      }
       function remove() {
+        if (current.value && draft.value) {
+          const id = current.value.node_key;
+          draft.value.transitions = draft.value.transitions?.filter(
+            (e) => e.from !== id && e.to !== id,
+          );
+        }
         const items = form ? fields.value : nodes.value;
         items.splice(index.value, 1);
         index.value = Math.max(0, index.value - 1);
@@ -293,6 +309,7 @@ export function configPage(domain: 'form' | 'workflow') {
         open,
         changeType,
         add,
+        renameNode,
         remove,
         setMode,
         applyRaw,
@@ -332,7 +349,7 @@ export function configPage(domain: 'form' | 'workflow') {
           <a-button type="primary" :loading="busy" :disabled="!!raw || !detail.name.trim()" @click="change('save',selected)">保存草稿</a-button>
         </template>
         <a-space wrap v-if="detail.versions.length">已发布版本
-          <a v-for="v in detail.versions" :key="v.id" @click="snapshot(v.id)">V{{v.number}} · {{new Date(v.date).toLocaleDateString()}}</a>
+          <a v-for="v in detail.versions" :key="v.id" @click="snapshot(v.id)">V{{v.number}} · {{new Date(v.date).toLocaleDateString()}} · {{v.id}}</a>
         </a-space>
         <template v-if="selected.state!=='archived'">
           <a-divider/>
@@ -362,7 +379,7 @@ export function configPage(domain: 'form' | 'workflow') {
                   <p>条件规则（高级配置中编辑）</p><pre>{{json(fields[index].conditional_rules || [])}}</pre>
                 </template>
                 <template v-if="current">
-                  <a-form-item label="节点名称 / 标识 / 阶段"><a-space><a-input v-model:value="current.title"/><a-input v-model:value="current.node_key"/><a-input v-model:value="current.stage_code"/></a-space></a-form-item>
+                  <a-form-item label="节点名称 / 标识 / 阶段"><a-space><a-input v-model:value="current.title"/><a-input :value="current.node_key" @update:value="renameNode"/><a-input v-model:value="current.stage_code"/></a-space></a-form-item>
                   <a-form-item label="类型"><a-select v-model:value="current.kind" :options="kinds"/></a-form-item>
                   <a-form-item label="办理人"><a-space><a-select style="width:180px" v-model:value="current.assignee_policy.kind" :options="policies"/><a-input v-if="['role','user','department_head'].includes(current.assignee_policy.kind)" v-model:value="current.assignee_policy.id" placeholder="角色 / 用户 / 部门 ID"/></a-space></a-form-item>
                   <a-form-item label="允许动作"><a-checkbox-group v-model:value="current.allowed_actions" :options="actions"/></a-form-item>
