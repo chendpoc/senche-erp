@@ -149,9 +149,11 @@ export interface WorkflowField {
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'supplement' | 'update';
 export interface WorkflowView {
   formVersionId?: string;
+  taskId?: string;
+  formRevision?: number;
   required?: boolean;
-  boundForms?: Pick<WorkflowView, 'nodeKey' | 'title' | 'fields' | 'allowedActions' | 'formVersionId' | 'required' | 'history'>[];
-  history?: {revision:number;actorId:string;at:string;values:Record<string,unknown>;changes:unknown[]}[];
+  boundForms?: Pick<WorkflowView, 'nodeKey' | 'title' | 'fields' | 'allowedActions' | 'formVersionId' | 'taskId' | 'formRevision' | 'required' | 'history'>[];
+  history?: {revision:number;actorId:string;actorName:string;at:string;values:Record<string,unknown>;changes:unknown[]}[];
   sampleId: string;
   instanceId: string;
   expectedVersion: number;

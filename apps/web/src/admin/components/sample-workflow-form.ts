@@ -23,7 +23,10 @@ export default defineComponent({
       changes = reactive<Record<string, unknown>>({});
     watch(
       () => props.workflow,
-      (workflow) => {
+      (workflow, previous) => {
+        if (workflow.formVersionId && workflow.taskId === previous?.taskId &&
+          workflow.formRevision === previous?.formRevision &&
+          workflow.allowedActions.join() === previous?.allowedActions.join()) return;
         action.value = workflow.allowedActions[0] ?? 'submit';
         comment.value = '';
         for (const key of Object.keys(draft)) delete draft[key];
@@ -75,7 +78,7 @@ export default defineComponent({
       if (action.value === 'reject' && !comment.value.trim())
         return message.warning('退回必须填写原因');
       emit('run', {
-        ...(props.workflow.formVersionId ? {nodeKey:props.workflow.nodeKey, formVersionId:props.workflow.formVersionId} : {}),
+        ...(props.workflow.formVersionId ? {nodeKey:props.workflow.nodeKey, formVersionId:props.workflow.formVersionId,taskId:props.workflow.taskId,formRevision:props.workflow.formRevision} : {}),
         actionType: action.value,
         payload: payload(),
         comment: comment.value.trim() || undefined,
@@ -167,7 +170,7 @@ export default defineComponent({
       </a-form>
       <template v-if="workflow.formVersionId">
         <details v-for="r in workflow.history" :key="r.revision">
-          <summary>版本 {{r.revision}} · {{r.actorId}} · {{new Date(r.at).toLocaleString()}}</summary>
+          <summary>版本 {{r.revision}} · {{r.actorName || r.actorId}} · {{new Date(r.at).toLocaleString()}}</summary>
           <div v-for="f in workflow.fields" :key="f.field_key">{{f.label}}　{{r.values[f.field_key] ?? '—'}}</div>
           <div v-for="d in r.changes" :key="d.field_key">{{d.field_key}}　{{d.old_value ?? '—'}} → {{d.new_value ?? '—'}}</div>
         </details>

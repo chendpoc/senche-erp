@@ -75,10 +75,10 @@ test(
           "UPDATE sys_user SET status='active' WHERE id='system-bootstrap'",
         );
         await tx.query(
-          "INSERT INTO sys_user(id,name,status) VALUES ('second','乙','active')",
+          "INSERT INTO sys_user(id,name,status) VALUES ('second','乙','active'), ('third','丙','active')",
         );
         await tx.query(
-          "INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('second-role','second','super_admin')",
+          "INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('second-role','second','super_admin'), ('third-role','third','super_admin')",
         );
         await tx.query(
           "INSERT INTO wf_definition(id,name,state) VALUES ('demo','demo','active')",
@@ -112,12 +112,14 @@ test(
           definitionId: "demo",
         });
       });
+      const taskId = await transaction(db, async tx => (await tx.query("SELECT id FROM wf_task WHERE node_id='start'")).rows[0].id);
       const send = (
         v: number,
         id?: string,
         quote = "10",
         userId = actor.userId,
         actionType = "submit",
+        formRevision = 0,
       ) =>
         transaction(db, (tx) =>
           dispatchFlowRuntime(
@@ -130,29 +132,41 @@ test(
               actionType,
               expectedVersion: v,
               payload: { quote },
-              ...(id ? { formVersionId: id } : {}),
+              ...(id ? { formVersionId: id, taskId, formRevision } : {}),
             },
           ),
         );
       await assert.rejects(send(2, "private"), { code: "FORBIDDEN" });
       await send(2, "a", "9", actor.userId, "update");
-      await send(3, "a");
+      await send(3, "a", "10", actor.userId, "submit", 1);
       await assert.rejects(send(4), { code: "FIELD_REQUIRED" });
-      await send(4, "b", "30", "second");
+      // B opened the other form at version 2, before A submitted.
+      await send(2, "b", "30", "second");
       await send(5);
-      await send(6, "a", "20", "second");
+      await send(6, "a", "20", "second", "submit", 2);
+      await assert.rejects(send(6,"a","40",actor.userId,"submit",2),{code:"CONFLICT_VERSION_MISMATCH"});
+      await transaction(db, tx => tx.query(
+        "UPDATE sys_role_menu SET deleted_at=now() WHERE role_id='super_admin' AND menu_id='sample:record:update'",
+      ));
+      await assert.rejects(send(7, "a", "99","third","submit",3), { code: "FORBIDDEN" });
       const view = (await transaction(db, (tx) =>
-        dispatchFlowRuntime(tx, actor, warehouseAction.workflowCurrentNode, {
+        dispatchFlowRuntime(tx, {...actor,userId:"third"}, warehouseAction.workflowCurrentNode, {
           sampleId: "s",
         }),
       )) as {
         status: string;
         boundForms: {
-          history: { values: { quote: string }; actorId: string }[];
+          allowedActions: string[];
+          history: { values: { quote: string }; actorId: string; actorName:string; changes:unknown[] }[];
         }[];
       };
       assert.equal(view.status, "completed");
       assert.equal(view.boundForms.length, 2);
+      assert.deepEqual(view.boundForms[0].allowedActions, []);
+      assert.equal(view.boundForms[0].history[0].actorName, "乙");
+      assert.deepEqual(view.boundForms[0].history[0].changes, [
+        { field_key: "quote", old_value: "10", new_value: "20" },
+      ]);
       assert.deepEqual(
         view.boundForms[0].history.map((r) => [r.actorId, r.values.quote]),
         [

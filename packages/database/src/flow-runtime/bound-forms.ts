@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { randomUUID } from "node:crypto";
 import { permissionCode } from "@senche/constants";
 import type { TransactionContext as Tx } from "../database.ts";
@@ -73,9 +74,9 @@ export async function boundViews(
   if (!visible.length) return [];
   const rows = await tx.query(
     `SELECT t.id AS task_id,v.id AS form_id,v.snapshot,s.revision,s.action_type,s.values_json,s.field_diffs,
-       s.actor_id,s.created_at FROM unnest($1::text[], $2::text[]) AS b(task_id,form_id)
+       s.actor_id,u.name AS actor_name,s.created_at FROM unnest($1::text[], $2::text[]) AS b(task_id,form_id)
        JOIN wf_task t ON t.id=b.task_id JOIN wf_form_version v ON v.id=b.form_id
-       LEFT JOIN wf_bound_submission s ON s.task_id=t.id AND s.form_version_id=v.id ORDER BY s.revision DESC`,
+       LEFT JOIN wf_bound_submission s ON s.task_id=t.id AND s.form_version_id=v.id LEFT JOIN sys_user u ON u.id=s.actor_id ORDER BY s.revision DESC`,
     [visible.map((r) => r.taskId), visible.map((r) => r.b.form_version_id)],
   );
   return visible.map(({ n, b, taskId }) => {
@@ -94,6 +95,8 @@ export async function boundViews(
     return {
       nodeKey: n.node_key,
       formVersionId: b.form_version_id,
+      taskId,
+      formRevision: latest.revision ?? 0,
       title: b.title,
       required: b.required,
       fields: projectFields(
@@ -108,6 +111,7 @@ export async function boundViews(
         .map((r) => ({
           revision: r.revision,
           actorId: r.actor_id,
+          actorName: r.actor_name,
           at: r.created_at,
           values: r.values_json,
           changes: r.field_diffs,
@@ -117,7 +121,10 @@ export async function boundViews(
 }
 
 export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
-  const p = parse(operation, input);
+  const p = parse(operation.extend({
+    taskId:z.string().min(1),
+    formRevision:z.number().int().nonnegative(),
+  }), input);
   if (p.actionType !== "submit" && p.actionType !== "update") denied();
   await assertSampleAccess(
     tx,
@@ -129,7 +136,7 @@ export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
   await assertSampleAccess(tx, actor, permission[p.actionType], p.sampleId);
   const c = await context(tx, p.sampleId);
   if (!c) denied();
-  if (c.sample.version !== p.expectedVersion) conflict();
+
   const access = await loadAccess(tx, actor.userId, actor.clientScope);
   if (isBlindReviewNode(selectNode(c, actor, access.roleIds).node_key))
     denied();
@@ -141,6 +148,8 @@ export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
   );
   if (!match) denied();
   const { taskId, n, b } = match;
+  // The locked sample serializes writes, but only this task and form own the revision.
+  if (taskId !== p.taskId) conflict();
   const row = (
     await tx.query(
       `SELECT v.snapshot,s.values_json,s.revision,s.action_type FROM wf_form_version v
@@ -149,6 +158,7 @@ export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
       [taskId, b.form_version_id],
     )
   ).rows[0];
+  if ((row.revision ?? 0) !== p.formRevision) conflict();
   if (row.action_type === "submit") {
     if (p.actionType !== "submit") denied();
     await assertSampleAccess(tx, actor, permission.update, p.sampleId);
@@ -182,5 +192,5 @@ export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
     "UPDATE biz_sample SET version=version+1,updated_at=now() WHERE id=$1",
     [p.sampleId],
   );
-  return { sampleId: p.sampleId, expectedVersion: p.expectedVersion + 1 };
+  return { sampleId: p.sampleId, expectedVersion: c.sample.version + 1 };
 }

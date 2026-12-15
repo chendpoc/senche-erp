@@ -112,6 +112,8 @@ const flowAction = z.strictObject({
   sampleId: id,
   nodeKey: id,
   formVersionId: id.optional(),
+  taskId: id.optional(),
+  formRevision: z.number().int().nonnegative().optional(),
   actionType: z.enum(['submit', 'approve', 'reject', 'supplement', 'update']),
   expectedVersion: z.number().int().positive(),
   payload: z.record(z.string(), z.unknown()).default({}),
