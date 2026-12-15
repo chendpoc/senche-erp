@@ -54,7 +54,7 @@ test(
       await assert.rejects(command('stranger', 'claim', claim), /FORBIDDEN/);
       assert.equal((await command('stranger', 'unclaimed', {})).rows.length, 0);
       assert.equal((await command('owner', 'unclaimed', {})).rows.length, 1);
-      await command('owner', 'claim', claim);
+      const claimed = await command('owner', 'claim', claim);
       const late = await command(admin, 'receipts', { code: 'S1', quantity: 1, state: 'late' });
       const isolated = await command(admin, 'receipts', {
         sampleId: 'sample',
@@ -86,7 +86,12 @@ test(
       assert.equal(pending.actualReceivedQuantity, 6);
       assert.equal(pending.pendingInboundQuantity, 3);
       assert.equal(pending.quarantinedQuantity, 3);
-      const base = { receiptBatchId: receipt.id, version: 2, shelfId: 'shelf' };
+      const inspected = async (id: string, version: number) => {
+        const result = await command(admin, 'inspect', { receiptBatchId: id, version, outcome: 'passed' });
+        return { receiptBatchId: id, version: result.version, shelfId: 'shelf' };
+      };
+      await command(admin, 'submitReview', { sampleId: 'sample', version: pending.version });
+      const base = await inspected(receipt.id, claimed.version);
       await assert.rejects(
         command(admin, 'confirm', {
           ...base,
@@ -113,7 +118,7 @@ test(
       assert.match(original.product_code, /^FO-/);
       assert.equal(original.qr_code, 'SENCHE:SQ1:' + oldToken);
       await assert.rejects(command(admin, 'confirm', { ...base, ...dates }), /CONFLICT/);
-      await command(admin, 'confirm', { ...base, ...dates, receiptBatchId: late.id, version: 1 });
+      await command(admin, 'confirm', { ...(await inspected(late.id, late.version)), ...dates });
       assert.deepEqual(
         (await client.query("SELECT product_code,qr_code FROM biz_sample WHERE id='sample'"))
           .rows[0],
@@ -210,7 +215,7 @@ test(
       assert.equal((await recon()).needsReview, true);
       // Rules are rechecked after registration; only a successful confirmation freezes the form.
       const extra = await command(admin, 'receipts', { sampleId: 'sample', quantity: 1 });
-      const payload = { receiptBatchId: extra.id, version: extra.version, shelfId: 'shelf' };
+      const payload = await inspected(extra.id, extra.version);
       await client.query("SELECT stage_master_v1($1,'master.categories.update',$2)", [
         admin,
         { id: 'cat', version: 1, inboundForms: ['spec'] },
@@ -251,11 +256,7 @@ test(
       const receive = async (quantity: number) =>
         command(admin, 'receipts', { sampleId: 'hundred', quantity });
       const confirm = async (batch: { id: string; version: number }) =>
-        command(admin, 'confirm', {
-          receiptBatchId: batch.id,
-          version: batch.version,
-          shelfId: 'shelf',
-        });
+        command(admin, 'confirm', await inspected(batch.id, batch.version));
       const first = await receive(30),
         second = await receive(50);
       const registered = await summary();
@@ -263,6 +264,7 @@ test(
       assert.equal(registered.remainingQuantity, 20);
       assert.equal(registered.receivedQuantity, 0);
       assert.deepEqual(registered.stockByShelf, []);
+      await command(admin, 'submitReview', { sampleId: 'hundred', version: registered.version });
       await confirm(first);
       assert.equal((await summary()).pendingInboundQuantity, 50);
       await confirm(second);
