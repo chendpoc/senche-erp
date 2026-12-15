@@ -6,8 +6,6 @@ DECLARE
   fields jsonb;
   graph jsonb;
   original jsonb;
-  next_version integer;
-  next_id text;
 BEGIN
   SELECT snapshot INTO original FROM wf_definition_version WHERE id='standard-sample-v1/1';
   graph := original;
@@ -29,12 +27,7 @@ BEGIN
         'title',spec.title,'role_id',spec.role_id,'scope','sample','required',false))) ELSE n END ORDER BY ord)
       FROM jsonb_array_elements(graph->'nodes') WITH ORDINALITY AS nodes(n,ord)));
   END LOOP;
-  -- Preserve customized active definitions and unpublished drafts.
-  IF EXISTS (SELECT FROM wf_definition WHERE id='standard-sample-v1' AND active_version_id='standard-sample-v1/1' AND state='active') THEN
-    SELECT max(number)+1 INTO next_version FROM wf_definition_version WHERE definition_id='standard-sample-v1';
-    next_id := 'standard-sample-v1/'||next_version;
-    INSERT INTO wf_definition_version(id,definition_id,number,snapshot) VALUES(next_id,'standard-sample-v1',next_version,graph);
-    UPDATE wf_definition SET active_version_id=next_id,draft=CASE WHEN draft=original THEN graph ELSE draft END,
-      version=version+1,updated_at=now() WHERE id='standard-sample-v1';
-  END IF;
+  -- The active version is pinned by Excel templates and in-flight instances.
+  UPDATE wf_definition SET draft=graph,version=version+1,updated_at=now()
+    WHERE id='standard-sample-v1' AND active_version_id='standard-sample-v1/1' AND draft=original AND state='active';
 END $$;
