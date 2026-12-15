@@ -484,7 +484,7 @@ Page(guardPage({
     this.loadOptions = options;
     if (options.nodeKey && options.id) {
       wx.setNavigationBarTitle({ title: '节点表单' });
-      this.setData({ nodeKey: options.nodeKey, nodeSample: options.id, nodeVisible: true });
+      this.setData({ nodeKey: options.nodeKey, nodeSample: options.id, taskId: options.taskId || '', formVersionId: options.formVersionId || '', nodeVisible: true });
       return;
     }
     return this.loadForm();

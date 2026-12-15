@@ -3,6 +3,8 @@
     wx:if="{{nodeVisible}}"
     sample-id="{{nodeSample}}"
     node-key="{{nodeKey}}"
+    task-id="{{taskId}}"
+    form-version-id="{{formVersionId}}"
     editable="{{true}}"
     bind:picker="nodePicker"
   />

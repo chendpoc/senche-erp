@@ -341,6 +341,8 @@ async function operationResult(requestId) {
   return server.call('operations/' + encodeURIComponent(requestId));
 }
 const api = {
+  workflowReady: () => server.sessionReady(),
+  draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
   ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
   submitReview: (sampleId, version) => server.call('inbound/submit-review', { method: 'POST', body: { sampleId, version } }),
   inspectReceipt: (receiptBatchId, version, outcome, reason) =>
@@ -380,6 +382,8 @@ const api = {
   getOnsiteActionResult: async () => null,
   flowRequest: async (action, input) => {
     if (action === 'qrcode.resolve') return resolveCode(input.code, input.mode === 'presentation').then(result => result.resolved);
+    if (['workflow.currentNode', 'workflow.executeAction', 'workflow.previewFields', 'workflow.uploadAttachment'].includes(action))
+      return server.callAction(action, [input]);
     return unsupported();
   },
   scanWarehouseCode: (code, presentation) => resolveCode(code, presentation),
