@@ -1,3 +1,4 @@
+import { samplePages } from '../sample-pages.ts';
 import { defineComponent, onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
@@ -40,7 +41,9 @@ export default defineComponent({
       loading.value = true;
       try {
         [samples.value, shelves.value, unclaimed.value] = await Promise.all([
-          request<Page<Sample>>('samples', { params: { pageSize: 200 } }).then((data) => data.rows),
+          samplePages((page, pageSize) =>
+            request<Page<Sample>>('samples', { params: { page, pageSize } }),
+          ),
           request<{ rows: Option[] }>('master/shelves/lookup').then((data) => data.rows),
           session.can(permissionCode.inboundClaim)
             ? request<{ rows: Receipt[] }>('inbound/unclaimed').then((data) => data.rows)

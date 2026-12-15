@@ -1,3 +1,4 @@
+import { samplePages } from '../sample-pages.ts';
 import { computed, defineComponent, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
@@ -56,18 +57,23 @@ export default defineComponent({
           await request<Page<Option>>('rbac/users', { params: { pageSize: 200 } })
         ).rows;
     }
+    let revision = 0;
     async function load() {
+      const current = ++revision;
       loading.value = true;
       try {
-        const data = await request<Page<Sample>>(pool.value ? 'samples/pool' : 'samples', {
-          params: { ...filters, pageSize: 200 },
-        });
-        rows.value = data.rows;
+        const path = pool.value ? 'samples/pool' : 'samples';
+        const { categoryId, supplierId } = filters;
+        const data = await samplePages((page, pageSize) =>
+          request<Page<Sample>>(path, { params: { categoryId, supplierId, page, pageSize } }),
+        );
+        if (current !== revision) return;
+        rows.value = data;
         selectedKeys.value = [];
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '样品加载失败');
       } finally {
-        loading.value = false;
+        if (current === revision) loading.value = false;
       }
     }
     function edit(row: Sample) {
@@ -99,6 +105,9 @@ export default defineComponent({
         : [...selectedKeys.value, id];
     }
     async function reassign() {
+      if (selectedRows.value.length > 200) {
+        return message.warning('每次最多转派 200 条，请分批选择');
+      }
       if (!selectedRows.value.length) return message.warning('请选择需要转派的样品');
       try {
         await request('samples/reassign', {
@@ -163,7 +172,7 @@ export default defineComponent({
           <a-form-item><a-button @click="load">刷新</a-button></a-form-item>
         </a-form>
       </a-card>
-      <data-table title="样品列表" description="状态变更与人工核实会同时写入操作日志。" :columns="columns" :rows="rows" :loading="loading">
+      <data-table :pagination="{ pageSize: 50 }" title="样品列表" description="状态变更与人工核实会同时写入操作日志。" :columns="columns" :rows="rows" :loading="loading">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'select'"><input type="checkbox" :checked="selectedKeys.includes(record.id)" @change="toggle(record.id)" :aria-label="'选择' + record.name" /></template>
           <template v-else-if="column.key === 'sample'"><div class="sample-name">{{ record.name }}</div><code>{{ record.productCode || record.code }}</code></template>
