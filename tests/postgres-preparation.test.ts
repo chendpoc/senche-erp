@@ -41,6 +41,15 @@ test('selection preparation gates the newest revision, isolates risk and preserv
     await call({action:'select'});
     await call({action:'ready'});
     assert.equal((await call({})).status,'ready');
+    await db.query(`INSERT INTO senche.biz_sample(id,code,name,status,owner_id,review_status) VALUES('s2','S2','乙','stored','buyer','approved');
+      INSERT INTO senche.biz_receipt_batch(id,sample_id,quantity,state,received_by,confirmed_by,confirmed_at)
+        VALUES('b2','s2',1,'confirmed','system-bootstrap','system-bootstrap',now());
+      INSERT INTO senche.biz_sample_unit(id,sample_id,status,receipt_batch_id) VALUES ('u2','s2','stored','b2')`);
+    await call({action:'select',sampleId:'s2'});
+    await call({action:'eliminate',sampleId:'s2'});
+    assert.equal((await call({sampleId:'s2'})).status,'eliminated');
+    await assert.rejects(call({action:'select',sampleId:'s2'}),/FORBIDDEN/);
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM senche.biz_sample_unit WHERE sample_id='s2' AND status='stored'")).rows[0].n,1);
     assert.deepEqual((await db.query("SELECT review_status,(SELECT count(*)::int FROM senche.biz_sample_unit WHERE sample_id='s') AS stock FROM senche.biz_sample WHERE id='s'")).rows,[{review_status:'approved',stock:1}]);
   });
 });
