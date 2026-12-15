@@ -162,6 +162,10 @@
       class="panel menu-row link"
       bind:tap="receive"
     >查看寄样批次</view>
+    <sample-preparation
+      wx:if="{{tab === 'archive' && user.canViewPreparation && sample.id && !presentationMode}}"
+      sample-id="{{sample.id}}"
+    />
     <navigator
       wx:if="{{tab === 'archive' && canDownloadWorkbook && !sample.deleted}}"
       class="panel menu-row link"

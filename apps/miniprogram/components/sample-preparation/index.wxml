@@ -1,0 +1,71 @@
+<view
+  class="panel"
+  wx:if="{{state}}"
+>
+  <view>选品准备 · {{statusLabel}}</view>
+  <button
+    wx:if="{{state.canSelect}}"
+    data-action="select"
+    bindtap="save"
+    disabled="{{saving}}"
+  >确认选品</button>
+  <block wx:if="{{state.canDecide}}">
+    <button
+      data-action="ready"
+      bindtap="save"
+      disabled="{{saving || !state.canReady}}"
+    >准备通过</button>
+    <button
+      data-action="reselect"
+      bindtap="save"
+      disabled="{{saving}}"
+    >重新选品</button>
+    <button
+      data-action="eliminate"
+      bindtap="save"
+      disabled="{{saving}}"
+    >淘汰</button>
+  </block>
+  <block wx:if="{{state.status !== 'unselected'}}">
+    <picker
+      range="{{labels}}"
+      value="{{index}}"
+      bindchange="choose"
+    ><view>{{labels[index]}} ›</view></picker>
+    <block wx:if="{{state.canEdit}}">
+      <textarea
+        value="{{draft}}"
+        bindinput="input"
+        maxlength="-1"
+        placeholder="填写本表内容"
+      />
+      <button
+        data-action="submit"
+        bindtap="save"
+        disabled="{{saving}}"
+      >提交本表</button>
+    </block>
+    <view
+      wx:for="{{history}}"
+      wx:key="revision"
+    >
+      <view>版本 {{item.revision}} · {{item.label}} · {{item.actorId}} · {{item.at}}</view>
+      <text>{{item.content}}</text>
+      <block wx:if="{{index === 0 && state.canReview && item.result === 'pending'}}">
+        <button
+          data-action="review"
+          data-result="passed"
+          bindtap="save"
+          disabled="{{saving}}"
+        >审核通过</button>
+        <button
+          data-action="review"
+          data-result="rejected"
+          bindtap="save"
+          disabled="{{saving}}"
+        >审核不通过</button>
+      </block>
+    </view>
+  </block>
+</view>
+<view wx:if="{{error}}">{{error}}<button bindtap="load">重试</button></view>
