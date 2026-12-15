@@ -1,5 +1,5 @@
 import { computed, defineComponent, reactive, ref, watch } from 'vue';
-import { message } from 'ant-design-vue';
+import { message, TreeSelect } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
@@ -7,6 +7,7 @@ import type { Option, Sample } from '../model.ts';
 import { sampleLocationPatch } from '../sample-format.ts';
 
 export default defineComponent({
+  components: { TreeSelect },
   props: {
     sample: { type: Object as () => Sample | undefined, default: undefined },
     shelves: { type: Array as () => Option[], required: true },
@@ -168,7 +169,7 @@ export default defineComponent({
           <a-form-item label="产品名称" required><a-input v-model:value="form.name" :maxlength="200" required /></a-form-item>
           <a-form-item v-if="creating" label="提报方式"><a-radio-group v-model:value="form.deliveryMode"><a-radio-button value="courier">快递寄样</a-radio-button><a-radio-button value="onsite">现场提报</a-radio-button></a-radio-group></a-form-item>
           <a-form-item label="关联供应商（可后补）"><a-select v-model:value="form.supplierId" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择供应商" /></a-form-item>
-          <a-form-item label="品类" :required="creating"><a-select v-model:value="form.categoryId" :options="categories.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择品类" /></a-form-item>
+          <a-form-item label="品类" :required="creating"><tree-select v-model:value="form.categoryId" :tree-data-simple-mode="{ id: 'id', pId: 'parentId' }" :tree-data="categories" :field-names="{ value: 'id', label: 'name' }" placeholder="请选择品类" /></a-form-item>
           <template v-if="form.deliveryMode === 'courier'">
             <a-form-item label="快递公司"><a-input v-model:value="form.carrier" /></a-form-item>
             <a-form-item label="快递单号"><a-input v-model:value="form.trackingNumber" /></a-form-item>

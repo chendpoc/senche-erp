@@ -112,8 +112,8 @@
         </view>
       </view>
       <view class="field">
-        <text class="field-label">寄样数量<text class="required">*</text></text>
         <view wx:if="{{!id && progressiveIntake}}">负责人：{{user.name}}</view>
+        <text class="field-label">寄样数量</text>
         <view class="quantity-control">
           <button
             class="quantity-step"
@@ -221,7 +221,7 @@
         </picker>
         <view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次沿用款号和规格，提交后生成独立批号和二维码。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
       </view>
-      <view class="field">
+      <view wx:if="{{!progressiveIntake || id}}" class="field">
         <text class="field-label">可辨认规格{{!progressiveIntake && intent === 'createNew' ? '（新建必填）' : ''}}</text>
         <input
           disabled="{{!!draftTypeId}}"
