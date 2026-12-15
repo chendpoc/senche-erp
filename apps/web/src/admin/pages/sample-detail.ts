@@ -11,6 +11,7 @@ import type {
   Page,
   Sample,
   SampleBatch,
+  Inspection,
   Receipt,
   SampleWorkspace,
   WorkflowAction,
@@ -68,6 +69,24 @@ export default defineComponent({
       claimOpen = ref(false),
       tracking = ref('');
     const move = reactive({ fromShelfId: '', shelfId: '', unitIds: [] as string[] });
+    const inspecting = ref<SampleBatch>();
+    const outcome = ref<Inspection['outcome']>();
+    const reason = ref('');
+    function openInspection(batch: SampleBatch) {
+      inspecting.value = batch;
+      outcome.value = undefined;
+      reason.value = '';
+    }
+    function submitInspection() {
+      const batch = inspecting.value;
+      if (!batch || !outcome.value || (outcome.value !== 'passed' && !reason.value.trim())) return;
+      return inventory('inspect', {
+        receiptBatchId: batch.id,
+        version: batch.version,
+        outcome: outcome.value,
+        reason: reason.value.trim() || undefined,
+      });
+    }
     const targets = ref<Record<string, string>>({});
     const timelinePage = ref(1);
     const confirm = reactive({
@@ -132,6 +151,7 @@ export default defineComponent({
         if (current !== revision) return;
         workspace.value = data;
         targets.value = {};
+        inspecting.value = undefined;
         resetMove();
         timelinePage.value = 1;
         if (data.sample.shortClose && receive.state === 'pending') receive.state = 'late';
@@ -267,12 +287,13 @@ export default defineComponent({
       return false;
     }
     async function inventory(
-      action: 'assignShelf' | 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
+      action: 'inspect' | 'assignShelf' | 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
       body: object,
     ) {
       if (busy.value || !sample.value) return;
       const current = revision;
       const path = {
+        inspect: 'inbound/inspect',
         assignShelf: 'inbound/assign-shelf',
         receive: 'inbound/receipts',
         confirm: 'inbound/confirm',
@@ -291,6 +312,7 @@ export default defineComponent({
         if (current !== revision) return;
         message.success(
           {
+            inspect: '已保存本次质检记录',
             assignShelf: '已补货位，库存总量不变',
             receive: '已登记收样',
             confirm: '已确认入库',
@@ -382,6 +404,7 @@ export default defineComponent({
       (id) => {
         revision++;
         selected.value = undefined;
+        inspecting.value = undefined;
         workspaceError.value = '';
         denied.value = false;
         workspace.value = undefined;
@@ -435,6 +458,12 @@ export default defineComponent({
       workflowUsers,
       receive,
       confirm,
+      inspecting,
+      outcome,
+      reason,
+      openInspection,
+      submitInspection,
+      inspectionLabels: { passed: '合格', failed: '不合格', closed: '已关单' },
       targets,
       confirmErrors,
       pendingBatches,
@@ -470,6 +499,7 @@ export default defineComponent({
         { title: '批次', key: 'id', width: 210 },
         { title: '数量', key: 'quantity', width: 70 },
         { title: '状态', key: 'state', width: 110 },
+        { title: '批次质检', key: 'inspection', width: 240 },
         { title: '入库货位', key: 'shelf', width: 210 },
         { title: '收样人', dataIndex: 'receivedByName', width: 100 },
         { title: '快递单号', dataIndex: 'trackingNumber', width: 140 },
@@ -611,6 +641,18 @@ export default defineComponent({
                     <template v-if="column.key === 'id'"><code>{{ record.id }}</code></template>
                     <template v-else-if="column.key === 'quantity'">{{ record.quantity }}</template>
                     <template v-else-if="column.key === 'state'"><a-tag :color="record.state === 'confirmed' ? 'green' : record.state === 'quarantined' ? 'red' : 'gold'">{{ batchStateLabels[record.state] }}</a-tag></template>
+                    <template v-else-if="column.key === 'inspection'">
+                      <details v-if="record.inspections?.length">
+                        <summary>{{ inspectionLabels[record.inspections.at(-1).outcome] }} · 共 {{ record.inspections.length }} 条</summary>
+                        <p v-for="item in record.inspections" :key="item.revision">
+                          #{{ item.revision }} {{ inspectionLabels[item.outcome] }} {{ item.reason }}<br>
+                          {{ item.actorId }} · {{ formatSampleTime(item.recordedAt) }}
+                        </p>
+                      </details>
+                      <a-button v-if="record.inspections && can(permissionCode.inboundReceive) && !workspace.blind && !sample.archivedAt && ['pending','late'].includes(record.state)" type="link" :disabled="!!busy" @click="openInspection(record)">
+                        {{ record.inspections.length ? '复检' : '质检' }}{{ record.inspections.at(-1)?.outcome==='failed' ? ' / 关单' : '' }}
+                      </a-button>
+                    </template>
                     <template v-else-if="column.key === 'shelf'">
                       <span v-if="record.shelfId">{{ shelfName(record.shelfId) }}</span>
                       <span v-else-if="record.assignedShelfId">后补 · {{ shelfName(record.assignedShelfId) }}</span>
@@ -627,6 +669,18 @@ export default defineComponent({
                     <template v-else-if="column.key === 'receivedAt'">{{ formatSampleTime(record.receivedAt) }}</template>
                   </template>
                 </a-table>
+                <a-modal :open="!!inspecting" title="寄样质检" @cancel="inspecting=undefined" @ok="submitInspection" :confirm-loading="busy==='inspect'" :ok-button-props="{disabled: !outcome || (outcome!=='passed' && !reason.trim())}">
+                  <a-form v-if="inspecting" layout="vertical">
+                    <p>{{ inspecting.id }} · 实收 {{ inspecting.quantity }} 件</p>
+                    <a-form-item label="结果" required>
+                      <a-radio-group v-model:value="outcome">
+                        <a-radio value="passed">合格</a-radio><a-radio value="failed">不合格</a-radio>
+                        <a-radio v-if="inspecting.inspections.at(-1)?.outcome==='failed'" value="closed">关单，不入库</a-radio>
+                      </a-radio-group>
+                    </a-form-item>
+                    <a-form-item label="原因或备注" :required="outcome!=='passed'"><a-textarea v-model:value="reason" :maxlength="500" /></a-form-item>
+                  </a-form>
+                </a-modal>
               </a-card>
               <a-card :bordered="false" class="work-card">
                 <div class="panel-title"><div><h3>附件信息</h3><p>{{ workspace.attachments.length }} 个样品资料附件</p></div></div>
