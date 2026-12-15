@@ -19,86 +19,16 @@ code {
   font-family: 'SFMono-Regular', 'JetBrains Mono', monospace;
   font-size: 12px;
 }
-.admin-shell {
-  min-height: 100vh;
-}
-.admin-shell > .ant-layout {
-  min-width: 0;
-}
-.brand {
-  height: 64px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 20px;
-  color: #fff;
-}
-.brand-name {
-  font-weight: 600;
-  white-space: nowrap;
-}
-.ant-layout-sider-collapsed .brand {
-  padding-inline: 24px;
-}
-.ant-layout-sider-collapsed .brand-name,
-.ant-layout-sider-collapsed .sider-caption {
-  display: none;
-}
-.admin-sider .ant-menu {
-  border-inline-end: 0 !important;
-}
-.sider-caption {
-  position: absolute;
-  bottom: 20px;
-  padding: 0 22px;
-  color: rgba(255, 255, 255, 0.65);
-  font-size: 12px;
-}
-.admin-shell .admin-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 64px;
-  padding: 0 20px;
-  background: #fff;
-  border-bottom: 1px solid #f0f0f0;
-}
 .header-left {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-.collapse-button {
-  width: 36px;
-  padding: 0;
 }
 .header-account {
   display: flex;
   align-items: center;
   gap: 9px;
   cursor: pointer;
-}
-.admin-content {
-  background: #f5f5f5;
-}
-.workspace-tabs {
-  padding: 6px 12px 0;
-  background: #fff;
-  border-bottom: 1px solid #f0f0f0;
-}
-.workspace-tabs .ant-tabs-nav {
-  margin-bottom: 0;
-}
-.workspace-content {
-  min-width: 0;
-  padding: 24px;
-}
-.workspace-footer {
-  padding: 0 24px 22px;
-  font-size: 12px;
 }
 .page-stack {
   display: grid;
@@ -493,42 +423,8 @@ code {
   }
 }
 @media (max-width: 720px) {
-  .admin-shell .admin-sider {
-    flex: 0 0 80px !important;
-    width: 80px !important;
-    min-width: 80px !important;
-    max-width: 80px !important;
-  }
-  .admin-sider .brand {
-    padding-inline: 24px;
-  }
-  .admin-sider .brand-name,
-  .admin-sider .sider-caption,
-  .admin-sider .ant-menu-item > span:last-child {
+  .header-account .account-name {
     display: none;
-  }
-  .admin-sider .ant-menu-item {
-    padding-inline: 0 !important;
-    text-align: center;
-  }
-  .admin-sider .ant-menu-item-icon {
-    margin-inline-end: 0 !important;
-  }
-  .collapse-button {
-    display: none;
-  }
-  .admin-shell .admin-header {
-    height: 58px;
-    padding: 0 12px;
-  }
-  .header-account > span {
-    display: none;
-  }
-  .workspace-content {
-    padding: 16px 12px 28px;
-  }
-  .workspace-footer {
-    padding-inline: 12px;
   }
   .page-heading {
     align-items: flex-start;
