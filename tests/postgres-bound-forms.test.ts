@@ -143,7 +143,23 @@ test(
       // B opened the other form at version 2, before A submitted.
       await send(2, "b", "30", "second");
       await send(5);
+      await db.query(`INSERT INTO senche.gateway_workspace(workspace_id) VALUES ('65bfcd63b4754c74');
+        INSERT INTO senche.biz_category(id,name,code_prefix) VALUES ('cat','样品','S');
+        UPDATE senche.biz_sample SET category_id='cat' WHERE id='s'`);
+      const inbound = async (op: string, input: object) => (await db.query(
+        "SELECT senche.stage_material_v1('65bfcd63b4754c74','system-bootstrap','web',$1,$2,$3,$4) AS data",
+        ['inbound.' + op, input, op, 'a'.repeat(64)],
+      )).rows[0].data;
+      await inbound('submitReview', {sampleId:'s',version:6});
+      const batch = await inbound('receipts', {sampleId:'s',quantity:1});
+      await inbound('inspect', {receiptBatchId:batch.id,version:1,outcome:'passed'});
+      await inbound('confirm', {receiptBatchId:batch.id,version:2});
       await send(6, "a", "20", "second", "submit", 2);
+      const frozen = await db.query(`SELECT f.values_json->>'quote' AS quote,s.review_status
+        FROM senche.biz_inbound_snapshot snap JOIN senche.biz_sample s ON s.id=snap.sample_id
+        JOIN senche.wf_bound_submission f ON (snap.form_data->'boundSubmissions') ? f.id
+        WHERE f.form_version_id='a'`);
+      assert.deepEqual(frozen.rows,[{quote:'10',review_status:'approved'}]);
       await assert.rejects(send(6,"a","40",actor.userId,"submit",2),{code:"CONFLICT_VERSION_MISMATCH"});
       await transaction(db, tx => tx.query(
         "UPDATE sys_role_menu SET deleted_at=now() WHERE role_id='super_admin' AND menu_id='sample:record:update'",
