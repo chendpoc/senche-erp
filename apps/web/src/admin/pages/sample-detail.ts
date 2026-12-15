@@ -299,13 +299,15 @@ export default defineComponent({
         if (action === 'claim') claimOpen.value = false;
         if (action === 'move') resetMove();
         if (action === 'shortClose') closureReason.value = '';
-        if (path)
+        if (path) {
+          confirmSubmitted.value = false;
           Object.assign(confirm, {
             receiptBatchId: action === 'confirm' ? undefined : result.id,
             shelfId: undefined,
             manufacturedOn: '',
             expiresOn: '',
           });
+        }
         await initialLoad();
       } catch (cause) {
         if (current === revision) await operationFailed(cause, '库存操作失败');
@@ -321,14 +323,25 @@ export default defineComponent({
         note: receive.note || undefined,
       });
     }
+    const confirmSubmitted = ref(false);
+    const selectedBatch = computed(() =>
+      pendingBatches.value.find((item) => item.id === confirm.receiptBatchId),
+    );
+    const confirmErrors = computed(() => {
+      const errors: Record<string, string> = {};
+      if (!confirmSubmitted.value) return errors;
+      if (!selectedBatch.value) errors.receiptBatchId = '请选择待入库批次';
+      if (!confirm.shelfId) errors.shelfId = '请选择目标货位';
+      const { manufacturedOn, expiresOn } = confirm;
+      if (expiresOn && !manufacturedOn) errors.manufacturedOn = '请补充生产日期';
+      if (manufacturedOn && !expiresOn) errors.expiresOn = '请补充到期日期';
+      if (expiresOn && expiresOn < manufacturedOn) errors.expiresOn = '到期日期不能早于生产日期';
+      return errors;
+    });
     function submitConfirm() {
-      const batch = pendingBatches.value.find((item) => item.id === confirm.receiptBatchId);
-      if (!batch || !confirm.shelfId) return message.warning('请选择待入库批次和目标货位');
-      if (
-        Boolean(confirm.manufacturedOn) !== Boolean(confirm.expiresOn) ||
-        confirm.expiresOn < confirm.manufacturedOn
-      )
-        return message.warning('请核对生产和到期日期');
+      confirmSubmitted.value = true;
+      const batch = selectedBatch.value;
+      if (!batch || Object.keys(confirmErrors.value).length) return;
       return inventory('confirm', {
         receiptBatchId: batch.id,
         version: batch.version,
@@ -373,6 +386,7 @@ export default defineComponent({
         editing.value = false;
         busy.value = '';
         Object.assign(receive, newReceipt());
+        confirmSubmitted.value = false;
         Object.assign(confirm, {
           receiptBatchId: undefined,
           shelfId: undefined,
@@ -418,6 +432,7 @@ export default defineComponent({
       workflowUsers,
       receive,
       confirm,
+      confirmErrors,
       pendingBatches,
       can,
       open,
@@ -550,10 +565,10 @@ export default defineComponent({
                   <h4>确认入库</h4>
                   <a-alert v-if="workspace.missingFields?.length" type="warning" :message="'请先补齐 '+workspace.missingFields.join('、')" />
                   <a-form layout="inline" @submit.prevent="submitConfirm">
-                    <a-form-item label="待入库批次" required><a-select v-model:value="confirm.receiptBatchId" style="min-width:310px" @change="confirm.manufacturedOn=confirm.expiresOn=''" :options="pendingBatches.map(row => ({ value: row.id, label: batchStateLabels[row.state]+' · '+row.quantity+' 件 · '+formatSampleTime(row.receivedAt)+' · '+row.id.slice(-8) }))" /></a-form-item>
-                    <a-form-item label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
-                    <a-form-item label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
-                    <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item>
+                    <a-form-item :help="confirmErrors.receiptBatchId" :validate-status="confirmErrors.receiptBatchId ? 'error' : undefined" label="待入库批次" required><a-select v-model:value="confirm.receiptBatchId" style="min-width:310px" @change="confirm.manufacturedOn=confirm.expiresOn=''" :options="pendingBatches.map(row => ({ value: row.id, label: batchStateLabels[row.state]+' · '+row.quantity+' 件 · '+formatSampleTime(row.receivedAt)+' · '+row.id.slice(-8) }))" /></a-form-item>
+                    <a-form-item :help="confirmErrors.shelfId" :validate-status="confirmErrors.shelfId ? 'error' : undefined" label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
+                    <a-form-item :help="confirmErrors.manufacturedOn" :validate-status="confirmErrors.manufacturedOn ? 'error' : undefined" label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
+                    <a-form-item :help="confirmErrors.expiresOn" :validate-status="confirmErrors.expiresOn ? 'error' : undefined" label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item>
                     <a-button type="primary" html-type="submit" :disabled="!!workspace.missingFields?.length" :loading="busy === 'confirm'">确认入库</a-button>
                   </a-form>
                 </div>

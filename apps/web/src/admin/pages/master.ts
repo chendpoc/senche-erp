@@ -216,7 +216,9 @@ export default defineComponent({
       },
       { immediate: true },
     );
+    const submitted = ref(false);
     function edit(row?: Row) {
+      submitted.value = false;
       editing.value = row;
       files.value = [...(row?.qualifications ?? [])];
       form.value = Object.fromEntries(
@@ -270,15 +272,21 @@ export default defineComponent({
         saving.value = false;
       }
     }
+    const errors = computed(() => {
+      const result: Record<string, string> = {};
+      if (!submitted.value) return result;
+      const { name, code, codePrefix } = form.value;
+      if (!String(name ?? '').trim()) result.name = '请填写名称';
+      if (entity.value === 'categories' && !/^[A-Z0-9]{1,16}$/.test(String(codePrefix ?? '')))
+        result.codePrefix = '编码前缀须为 1–16 位大写字母或数字';
+      if (entity.value === 'shelves' && !code) result.code = '请填写货架号';
+      return result;
+    });
     function save() {
+      submitted.value = true;
+      if (Object.keys(errors.value).length) return;
       const body = { ...form.value };
-      if (!String(body.name ?? '').trim()) return message.warning('请填写名称');
-      if (entity.value === 'categories') {
-        body.parentId ??= null;
-        if (!/^[A-Z0-9]{1,16}$/.test(String(body.codePrefix ?? '')))
-          return message.warning('编码前缀须为 1–16 位大写字母或数字');
-      }
-      if (entity.value === 'shelves' && !body.code) return message.warning('请填写货架号');
+      if (entity.value === 'categories') body.parentId ??= null;
       if (entity.value === 'suppliers') {
         if (body.creditCode === '') body.creditCode = null;
         body.qualifications = files.value;
@@ -292,18 +300,25 @@ export default defineComponent({
         onOk: () => write(row, { enabled: !row.enabled }),
       });
     }
+    const reviewSubmitted = ref(false);
+    const noteMissing = computed(
+      () => reviewSubmitted.value && review.conclusion !== 'approved' && !review.note.trim(),
+    );
     function startReview(row: Row) {
+      reviewSubmitted.value = false;
       editing.value = row;
       Object.assign(review, { conclusion: 'approved', note: '' });
       reviewing.value = true;
     }
     function submitReview() {
-      if (review.conclusion !== 'approved' && !review.note.trim())
-        return message.warning('请填写审核说明');
+      reviewSubmitted.value = true;
+      if (noteMissing.value) return;
       return write(editing.value, { ...review }, '/review');
     }
     return {
       entity,
+      errors,
+      noteMissing,
       config,
       guide,
       id,
@@ -435,7 +450,7 @@ export default defineComponent({
     <a-empty v-else description="记录不存在或没有查看权限" />
     <a-modal v-model:open="visible" :title="(editing?'编辑':'新增')+config.title" :confirm-loading="saving" :ok-button-props="{disabled:uploading}" @ok="save">
       <a-form layout="vertical">
-        <a-form-item v-for="field in config.fields" :key="field" :label="labels[field]" :required="['name','code','codePrefix'].includes(field)">
+        <a-form-item v-for="field in config.fields" :key="field" :label="labels[field]" :help="errors[field]" :validate-status="errors[field] ? 'error' : undefined" :required="['name','code','codePrefix'].includes(field)">
           <a-select v-if="field==='parentId'" show-search option-filter-prop="label" allow-clear v-model:value="form.parentId" placeholder="顶级类别" :options="parents.filter(item=>item.id!==editing?.id).map(item=>({value:item.id,label:item.name}))" />
           <a-select v-else-if="field==='inboundForms'" mode="multiple" allow-clear v-model:value="form.inboundForms" :options="inbound" placeholder="留空仅校验基本入库条件" />
           <a-switch v-else-if="field==='isFood'" v-model:checked="form.isFood" />
@@ -452,7 +467,7 @@ export default defineComponent({
       <p>{{editing?.name}}</p>
       <a-form layout="vertical">
         <a-form-item label="审核结论"><a-radio-group v-model:value="review.conclusion" :options="decisions" /></a-form-item>
-        <a-form-item label="说明" :required="review.conclusion!=='approved'"><a-textarea v-model:value="review.note" :maxlength="500" show-count /></a-form-item>
+        <a-form-item label="说明" :help="noteMissing ? '请填写审核说明' : undefined" :validate-status="noteMissing ? 'error' : undefined" :required="review.conclusion!=='approved'"><a-textarea v-model:value="review.note" :maxlength="500" show-count /></a-form-item>
       </a-form>
     </a-modal>
   </div>`,
