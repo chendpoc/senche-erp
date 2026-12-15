@@ -40,14 +40,21 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     assert.equal(detail.timeline[0].detail.note, '外包装已复核');
     assert.equal(detail.batches.length, 1);
 
+    const batch = { receiptBatchId: received.id, version: received.version };
+    await assert.rejects(act('inbound.confirm', batch, 'unchecked'), /INVALID_ARGUMENT/);
+    const failed = await act('inbound.inspect', { ...batch, outcome: 'failed', reason: '破损' }, 'fail');
+    await assert.rejects(act('inbound.confirm', { ...batch, version: failed.version }, 'failed'), /INVALID_ARGUMENT/);
+    const passed = await act('inbound.inspect', { ...batch, version: failed.version, outcome: 'passed' }, 'pass');
+    const history = (await act('inbound.batches', { sampleId: 'sample' })).rows[0].inspections;
+    assert.deepEqual(history.map((row: { outcome: string }) => row.outcome), ['failed', 'passed']);
     const confirmed = await act('inbound.confirm', {
       receiptBatchId: received.id,
-      version: received.version,
+      version: passed.version,
       shelfId: 'shelf',
     }, 'confirm-once');
     assert.equal(confirmed.audit.shelfId, 'shelf');
     detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
-    assert.equal(detail.timeline.length, 2);
+    assert.equal(detail.timeline.length, 4);
     assert.equal(detail.timeline[0].action, 'inbound.confirm');
     assert.equal(detail.timeline[0].detail.shelfId, 'shelf');
     assert.equal(detail.sample.status, 'stored');

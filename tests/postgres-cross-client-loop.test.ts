@@ -249,6 +249,11 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     assert.ok(receipt.ok, JSON.stringify(receipt));
     const batch = receipt.data as { receiptBatchId: string; state: string; version: number };
     assert.equal(batch.state, 'pending');
+    const inspection = await sharedMiniStage(
+      { action: 'inbound.inspect', args: [{ receiptBatchId: batch.receiptBatchId, version: batch.version, outcome: 'passed' }, 'mini-inspect'] },
+      mini, workspace, config.apiKey, config.phoneSecret, request);
+    assert.ok(inspection.ok, JSON.stringify(inspection));
+    batch.version = (inspection.data as { version: number }).version;
     const confirm = { receiptBatchId: batch.receiptBatchId, shelfId, version: batch.version };
     const denied = await sharedMiniStage(
       { action: 'inbound.confirm', args: [confirm, 'buyer-confirm'] },
