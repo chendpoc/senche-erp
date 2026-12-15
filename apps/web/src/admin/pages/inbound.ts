@@ -1,7 +1,8 @@
 import { defineComponent, onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
-import { request } from '../../request/admin-api.ts';
+import { batchLabel, pendingReceipts, type Batch } from '../pending-receipts.ts';
+import { ApiError, request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page, Receipt, Sample } from '../model.ts';
 import PageHeader from '../components/page-header.ts';
@@ -30,12 +31,44 @@ export default defineComponent({
       note: '',
     });
     const confirm = reactive({
-      receiptBatchId: undefined,
-      version: 1,
+      sampleId: undefined as string | undefined,
+      receiptBatchId: undefined as string | undefined,
       shelfId: undefined,
       manufacturedOn: '',
       expiresOn: '',
     });
+    const batches = ref<Batch[]>([]);
+    const reading = ref(false);
+    let revision = 0;
+    async function selectSample(sampleId?: string, preferred?: string) {
+      const current = ++revision;
+      confirm.sampleId = sampleId;
+      confirm.receiptBatchId = undefined;
+      confirm.shelfId = undefined;
+      confirm.manufacturedOn = '';
+      confirm.expiresOn = '';
+      batches.value = [];
+      reading.value = false;
+      if (!sampleId || !session.can(permissionCode.inboundConfirm)) return;
+      reading.value = true;
+      try {
+        const rows = await pendingReceipts(sampleId, async (after) => {
+          const result = await request<Page<Batch>>('inbound/receipts', {
+            params: { sampleId, limit: 200, after },
+          });
+          return result.rows;
+        });
+        if (current !== revision) return;
+        batches.value = rows;
+        confirm.receiptBatchId = rows.find((row) => row.id === preferred)?.id;
+      } catch (cause) {
+        if (current === revision) {
+          message.error(cause instanceof Error ? cause.message : '待入库批次加载失败');
+        }
+      } finally {
+        if (current === revision) reading.value = false;
+      }
+    }
     async function load() {
       loading.value = true;
       try {
@@ -55,7 +88,7 @@ export default defineComponent({
     async function claim(row: Receipt) {
       if (!receive.sampleId) return message.warning('请先在收样登记中选择关联样品');
       const sample = samples.value.find((item) => item.id === receive.sampleId)!;
-      await request('inbound/claim', {
+      const claimed = await request<Receipt>('inbound/claim', {
         method: 'POST',
         body: {
           receiptBatchId: row.id,
@@ -66,12 +99,13 @@ export default defineComponent({
       message.success('包裹已认领');
       receive.trackingNumber = '';
       await load();
+      await selectSample(sample.id, claimed.id);
     }
     async function submitReceive() {
       if (receiving.value) return;
       receiving.value = true;
       try {
-        await request('inbound/receipts', {
+        const saved = await request<Receipt>('inbound/receipts', {
           method: 'POST',
           body: {
             ...(receive.sampleId
@@ -85,6 +119,7 @@ export default defineComponent({
         message.success('收样登记已完成，实物尚未正式入库');
         receive.note = '';
         await load();
+        if (saved.sampleId) await selectSample(saved.sampleId, saved.id);
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '收样登记失败');
       } finally {
@@ -92,14 +127,21 @@ export default defineComponent({
       }
     }
     async function submitConfirm() {
-      if (confirming.value) return;
+      if (confirming.value || reading.value || !session.can(permissionCode.inboundConfirm)) return;
+      const batch = batches.value.find((row) => row.id === confirm.receiptBatchId);
+      if (!batch || batch.sample_id !== confirm.sampleId || !confirm.shelfId) {
+        return message.warning('请选择待入库批次和目标货位');
+      }
+      if (Boolean(confirm.manufacturedOn) !== Boolean(confirm.expiresOn)) {
+        return message.warning('生产日期和到期日期需同时填写或同时留空');
+      }
       confirming.value = true;
       try {
         await request('inbound/confirm', {
           method: 'POST',
           body: {
-            receiptBatchId: confirm.receiptBatchId,
-            version: confirm.version,
+            receiptBatchId: batch.id,
+            version: batch.version,
             shelfId: confirm.shelfId,
             ...(confirm.manufacturedOn && confirm.expiresOn
               ? { manufacturedOn: confirm.manufacturedOn, expiresOn: confirm.expiresOn }
@@ -107,10 +149,18 @@ export default defineComponent({
           },
         });
         message.success('确认入库完成');
-        confirm.receiptBatchId = undefined;
+        await selectSample(confirm.sampleId);
         await load();
       } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '确认入库失败');
+        if (
+          cause instanceof ApiError &&
+          (cause.status === 409 || cause.code?.includes('CONFLICT'))
+        ) {
+          message.warning('批次已发生变化，请核对最新记录后再操作');
+          await selectSample(confirm.sampleId);
+        } else {
+          message.error(cause instanceof Error ? cause.message : '确认入库失败');
+        }
       } finally {
         confirming.value = false;
       }
@@ -118,6 +168,11 @@ export default defineComponent({
     onMounted(load);
     return {
       permissionCode,
+      batches,
+      batchLabel,
+      reading,
+      selectSample,
+      load,
       columns,
       session,
       samples,
@@ -137,7 +192,7 @@ export default defineComponent({
   template: `
     <div class="page-stack">
       <page-header kicker="TWO-STEP INBOUND" title="收样与入库" description="先记录实物到达，再独立确认入库，两个动作分别留痕。">
-        <a-button @click="load">刷新</a-button>
+        <a-button @click="load(); selectSample(confirm.sampleId)" :disabled="confirming || receiving">刷新</a-button>
       </page-header>
       <div class="two-column">
         <a-card :bordered="false" class="work-card">
@@ -153,14 +208,21 @@ export default defineComponent({
           </a-form>
         </a-card>
         <a-card :bordered="false" class="work-card">
-          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>填写已收样批次的版本和货位；日期为可选批次信息，不做临期预警。</p></div></div>
+          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>选择样品和待入库批次，核对实收件数后选择货位。</p></div></div>
           <a-form layout="vertical" @finish="submitConfirm">
-            <a-form-item label="收样批次" required><a-input v-model:value="confirm.receiptBatchId" placeholder="输入 receipt_batch_id" /></a-form-item>
-            <a-form-item label="批次版本" required><a-input-number v-model:value="confirm.version" :min="1" /></a-form-item>
+            <a-form-item label="待入库样品" required>
+              <a-select :value="confirm.sampleId" @change="id => selectSample(id)" show-search allow-clear option-filter-prop="label"
+                :disabled="confirming || !session.can(permissionCode.inboundConfirm)"
+                :options="samples.map(row => ({ value: row.id, label: row.name + ' / ' + row.code }))" placeholder="按名称或编号搜索样品" />
+            </a-form-item>
+            <a-form-item label="待入库批次" required>
+              <a-select v-model:value="confirm.receiptBatchId" :loading="reading" :disabled="!confirm.sampleId || reading || confirming"
+                :options="batches.map(row => ({ value: row.id, label: batchLabel(row) }))" placeholder="选择批次，核对实收件数" not-found-content="暂无待入库批次" />
+            </a-form-item>
             <a-form-item label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
             <div class="form-grid"><a-form-item label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
               <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item></div>
-            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="!session.can(permissionCode.inboundConfirm)">确认入库</a-button>
+            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || !confirm.receiptBatchId || !confirm.shelfId || !session.can(permissionCode.inboundConfirm)">确认入库</a-button>
           </a-form>
         </a-card>
       </div>
