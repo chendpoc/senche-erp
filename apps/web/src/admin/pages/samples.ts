@@ -1,5 +1,5 @@
 import { samplePages } from '../sample-pages.ts';
-import { computed, defineComponent, onMounted, reactive, ref } from 'vue';
+import { computed, defineComponent, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
@@ -91,10 +91,35 @@ export default defineComponent({
           await request<Page<Option>>('rbac/users', { params: { pageSize: 200 } })
         ).rows;
     }
+    const queryError = ref('');
+    const currentPage = ref(1);
+    watch(
+      () => [
+        filters.keyword,
+        filters.status,
+        filters.categoryId,
+        filters.supplierId,
+        filters.ownerId,
+        filters.from,
+        filters.to,
+        pool.value,
+      ],
+      () => {
+        currentPage.value = 1;
+      },
+    );
+    function query() {
+      currentPage.value = 1;
+      return load();
+    }
+    function changePage(page: number) {
+      currentPage.value = page;
+    }
     let revision = 0;
     async function load() {
       const current = ++revision;
       loading.value = true;
+      queryError.value = '';
       try {
         const path = pool.value ? 'samples/pool' : 'samples';
         const { categoryId, supplierId, keyword, status, ownerId, from, to } = filters;
@@ -118,7 +143,10 @@ export default defineComponent({
         }
         selectedKeys.value = [];
       } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '样品加载失败');
+        if (current !== revision) return;
+        rows.value = [];
+        selectedKeys.value = [];
+        queryError.value = cause instanceof Error && cause.message ? cause.message : '样品加载失败';
       } finally {
         if (current === revision) loading.value = false;
       }
@@ -133,7 +161,7 @@ export default defineComponent({
         from: '',
         to: '',
       });
-      return load();
+      return query();
     }
     function open(row: Sample) {
       return router.push({ name: 'SampleDetail', params: { id: row.id } });
@@ -234,6 +262,10 @@ export default defineComponent({
     return {
       permissionCode,
       columns,
+      queryError,
+      currentPage,
+      changePage,
+      query,
       rows,
       shelves,
       categories,
@@ -282,7 +314,7 @@ export default defineComponent({
         <a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating = true">+ 新增样品</a-button>
       </page-header>
       <a-card :bordered="false" class="filter-card">
-        <a-form layout="inline" aria-label="样品筛选" @submit.prevent="load">
+        <a-form layout="inline" aria-label="样品筛选" @submit.prevent="query">
           <a-form-item label="关键字"><a-input v-model:value="filters.keyword" name="keyword" allow-clear placeholder="样品名 / 产品编码" /></a-form-item>
           <a-form-item label="当前阶段"><a-select v-model:value="filters.status" name="status" allow-clear placeholder="全部状态" :options="statusOptions" /></a-form-item>
           <a-form-item label="品类"><a-select v-model:value="filters.categoryId" name="categoryId" allow-clear placeholder="全部品类" :options="categories.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
@@ -294,7 +326,10 @@ export default defineComponent({
           <a-form-item class="filter-actions"><a-space><a-button type="primary" html-type="submit">查询</a-button><a-button @click="reset">重置</a-button></a-space></a-form-item>
         </a-form>
       </a-card>
-      <data-table :pagination="{ pageSize: 50 }" title="样品列表" :description="rows.length + ' 条授权记录'" :columns="columns" :rows="rows" :loading="loading" :scroll="tableScroll">
+      <a-alert v-if="queryError" type="error" show-icon :message="queryError">
+        <template #action><a-button size="small" @click="query">重试</a-button></template>
+      </a-alert>
+      <data-table v-else :pagination="{ current: currentPage, pageSize: 50, onChange: changePage }" title="样品列表" :description="rows.length + ' 条授权记录'" :columns="columns" :rows="rows" :loading="loading" :scroll="tableScroll">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'select'"><input type="checkbox" :checked="selectedKeys.includes(record.id)" @change="toggle(record.id)" :aria-label="'选择' + record.name" /></template>
           <template v-else-if="column.key === 'sample'"><a-button type="link" class="sample-name-link" @click="open(record)">{{ record.name }}</a-button><code>{{ record.code }}</code></template>
