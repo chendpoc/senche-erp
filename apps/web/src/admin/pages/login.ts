@@ -1,4 +1,4 @@
-import { defineComponent, reactive, ref } from 'vue';
+import { defineComponent, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { LockOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons-vue';
 import { session } from '../session.ts';
@@ -22,6 +22,7 @@ export default defineComponent({
         error.value = cause instanceof Error ? cause.message : '验证码加载失败';
       }
     }
+    onMounted(captcha);
     async function submit() {
       if (busy.value) return;
       busy.value = true;
@@ -62,31 +63,33 @@ export default defineComponent({
           <a-tab-pane key="code" tab="小程序授权码" />
         </a-tabs>
         <a-alert v-if="error" type="error" :message="error" show-icon class="login-error" />
-        <a-form v-if="mode === 'password'" layout="vertical" @submit.prevent="submit">
-          <a-form-item label="账号或手机号" required>
-            <a-input v-model:value="form.account" size="large" autocomplete="username" placeholder="请输入账号或手机号"><template #prefix><UserOutlined /></template></a-input>
-          </a-form-item>
-          <a-form-item label="密码" required>
-            <a-input-password v-model:value="form.password" size="large" autocomplete="current-password" placeholder="请输入密码"><template #prefix><LockOutlined /></template></a-input-password>
-          </a-form-item>
-          <a-form-item label="验证码" required>
-            <div class="captcha-row">
-              <a-input v-model:value="form.answer" size="large" maxlength="6" autocomplete="off" placeholder="6 位数字"><template #prefix><SafetyOutlined /></template></a-input>
-              <a-button html-type="button" class="captcha-button" @click="captcha"><img v-if="captchaImage" :src="captchaImage" alt="图形验证码" /><span v-else>获取验证码</span></a-button>
-            </div>
-          </a-form-item>
+        <a-form layout="vertical" @submit="submit">
+          <template v-if="mode === 'password'">
+            <a-form-item label="账号或手机号" required>
+              <a-input v-model:value="form.account" size="large" autocomplete="username" placeholder="请输入账号或手机号"><template #prefix><UserOutlined /></template></a-input>
+            </a-form-item>
+            <a-form-item label="密码" required>
+              <a-input-password v-model:value="form.password" size="large" autocomplete="current-password" placeholder="请输入密码"><template #prefix><LockOutlined /></template></a-input-password>
+            </a-form-item>
+            <a-form-item label="验证码" required>
+              <div class="captcha-row">
+                <a-input v-model:value="form.answer" size="large" maxlength="6" autocomplete="off" placeholder="6 位数字"><template #prefix><SafetyOutlined /></template></a-input>
+                <a-button html-type="button" class="captcha-button" @click="captcha"><img v-if="captchaImage" :src="captchaImage" alt="图形验证码" /><span v-else>获取验证码</span></a-button>
+              </div>
+            </a-form-item>
+          </template>
+          <template v-else-if="mode === 'join'">
+            <a-form-item label="邀请码" required><a-input v-model:value="form.code" size="large" autocomplete="one-time-code" placeholder="输入 12 位邀请码"/></a-form-item>
+            <a-form-item label="账号" required><a-input v-model:value="form.account" size="large" autocomplete="username" placeholder="字母开头，3–64 位字母、数字或 _ . -"/></a-form-item>
+            <a-form-item label="初始密码" required><a-input-password v-model:value="form.password" size="large" autocomplete="new-password" placeholder="10–128 位密码"/></a-form-item>
+          </template>
+          <template v-else>
+            <a-form-item label="一次性授权码" required>
+              <a-input-password v-model:value="form.code" size="large" maxlength="64" autocomplete="one-time-code" placeholder="在小程序中领取，60 秒内有效"><template #prefix><SafetyOutlined /></template></a-input-password>
+            </a-form-item>
+          </template>
+          <a-button type="primary" size="large" block :loading="busy" html-type="submit">{{ mode==='join' ? '加入并登录' : '进入样品台账' }}</a-button>
         </a-form>
-        <a-form v-else-if="mode==='join'" layout="vertical" @submit.prevent="submit">
-          <a-form-item label="邀请码" required><a-input v-model:value="form.code" size="large" autocomplete="one-time-code" placeholder="输入 12 位邀请码"/></a-form-item>
-          <a-form-item label="账号" required><a-input v-model:value="form.account" size="large" autocomplete="username" placeholder="字母开头，3–64 位字母、数字或 _ . -"/></a-form-item>
-          <a-form-item label="初始密码" required><a-input-password v-model:value="form.password" size="large" autocomplete="new-password" placeholder="10–128 位密码"/></a-form-item>
-        </a-form>
-        <a-form v-else layout="vertical" @submit.prevent="submit">
-          <a-form-item label="一次性授权码" required>
-            <a-input-password v-model:value="form.code" size="large" maxlength="64" autocomplete="one-time-code" placeholder="在小程序中领取，60 秒内有效"><template #prefix><SafetyOutlined /></template></a-input-password>
-          </a-form-item>
-        </a-form>
-        <a-button type="primary" size="large" block :loading="busy" @click="submit">{{ mode==='join' ? '加入并登录' : '进入样品台账' }}</a-button>
         <p class="login-note">会话通过同源安全 Cookie 保存，权限变更后旧会话会立即失效。</p>
       </a-card>
     </main>`,
