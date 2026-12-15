@@ -158,11 +158,13 @@ export class SampleTemplateService {
           });
       }
     }
-    if (maps.some(m => [m, ...m.cells].some(b => b.nodeKey === 'preparation'))) {
-      const { data } = await this.stage.run(req, 'inbound.preparation.list', { sampleId }).catch(error => {
-        if (error?.code === 'FORBIDDEN' || error?.status === 403) return { data: { forms: [] } };
-        throw error;
-      });
+    if (maps.some((m) => [m, ...m.cells].some((b) => b.nodeKey === 'preparation'))) {
+      const { data } = await this.stage
+        .run(req, 'inbound.preparation.list', { sampleId })
+        .catch((error) => {
+          if (error?.code === 'FORBIDDEN' || error?.status === 403) return { data: { forms: [] } };
+          throw error;
+        });
       views.push(...preparationExportForms(data.forms));
     }
     const sheets = maps.filter((m) => hasVisibleForm(m, views));
