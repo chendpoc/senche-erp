@@ -13,6 +13,8 @@ type DetailPage = {
     sample: Record<string, unknown>; user: { id: string; role: string }; flowRuntime?: typeof active;
     flowProgress?: { business: { detail: string }[]; availability: string }; flowBusy?: boolean; datasetRows?: { details: string }[];
   };
+  refresh(): Promise<void>;
+  submitReview(): Promise<void>;
   loadFlowProgress(): Promise<void>;
   loadDatasetRows(): Promise<void>;
   clearDetail(): void;
@@ -92,4 +94,19 @@ test('sample detail displays dataset values and discards a response after access
   finish!(rows);
   await late;
   assert.deepEqual(page.data.datasetRows, []);
+});
+
+test('买手送审只提交当前样品版本，重复点击和已送审不再发起请求', async () => {
+  const { page, toasts } = fixture(true, async () => null);
+  const submissions: unknown[][] = [];
+  require(apiPath).submitReview = async (...args: unknown[]) => { submissions.push(args); };
+  Object.assign(page.data.sample, { reviewStatus: 'draft', version: 7 });
+  page.refresh = async () => { page.data.sample.reviewStatus = 'pending'; };
+  await page.submitReview();
+  assert.equal(submissions.length, 0);
+  page.data.sample.canSubmitReview = true;
+  await Promise.all([page.submitReview(), page.submitReview()]);
+  await page.submitReview();
+  assert.deepEqual(submissions, [['sample-1', 7]]);
+  assert.deepEqual(toasts, ['样品已提交，等待审核']);
 });

@@ -349,6 +349,16 @@ Page(guardPage({
       if (active()) this.setData({ onsiteBusy: false });
     }
   },
+  submitReview() {
+    const sample = this.data.sample;
+    if (this.detailHidden || !sample?.canSubmitReview || sample.deleted || sample.reviewStatus !== 'draft') return;
+    return this.withWrite(async () => {
+      await api.submitReview(sample.id, sample.version);
+      if (this.unloaded || this.detailHidden || sample !== this.data.sample) return;
+      toast('样品已提交，等待审核');
+      await this.refresh();
+    });
+  },
   async verifySample() {
     if (!this.data.sample?.canVerify || this.data.sample.verified || this.data.busy) return;
     this.setData({ busy: true });

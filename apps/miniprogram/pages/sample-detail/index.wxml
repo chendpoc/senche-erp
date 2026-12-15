@@ -162,6 +162,19 @@
       class="panel menu-row link"
       url="/pages/sample-export/index?id={{sample.id}}"
     >导出本条样品</navigator>
+    <view
+      wx:if="{{tab === 'archive' && sample.reviewStatus && !sample.deleted}}"
+      class="panel menu-row"
+    >
+      <text>样品审核 · {{sample.reviewStatus === 'approved' ? '已通过' : sample.reviewStatus === 'pending' ? '待审核' : '未送审'}}</text>
+      <t-button
+        wx:if="{{sample.canSubmitReview && sample.reviewStatus === 'draft'}}"
+        size="small"
+        theme="primary"
+        disabled="{{busy || flowBusy || onsiteBusy || retryWrite}}"
+        bind:tap="submitReview"
+      >提交审核</t-button>
+    </view>
     <view class="tab-row">
       <view
         wx:for="{{tabs}}"
