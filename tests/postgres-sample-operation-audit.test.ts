@@ -50,14 +50,25 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     const confirmed = await act('inbound.confirm', {
       receiptBatchId: received.id,
       version: passed.version,
-      shelfId: 'shelf',
     }, 'confirm-once');
-    assert.equal(confirmed.audit.shelfId, 'shelf');
+    assert.equal(confirmed.audit.shelfId, null);
     detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
     assert.equal(detail.timeline.length, 4);
     assert.equal(detail.timeline[0].action, 'inbound.confirm');
-    assert.equal(detail.timeline[0].detail.shelfId, 'shelf');
+    assert.equal(detail.timeline[0].detail.shelfId, null);
     assert.equal(detail.sample.status, 'stored');
     assert.equal(detail.sample.receivedQuantity, 1);
+    assert.equal(detail.sample.currentStockQuantity, 1);
+    assert.deepEqual(detail.sample.stockByShelf, []);
+    const assign = { ...batch, version: confirmed.version, shelfId: 'shelf' };
+    await assert.rejects(act('inbound.assignShelf', { ...assign, shelfId: 'invalid' }, 'bad'), /INVALID_ARGUMENT/);
+    const assigned = await act('inbound.assignShelf', assign, 'assign');
+    assert.deepEqual(await act('inbound.assignShelf', assign, 'assign'), assigned);
+    await assert.rejects(act('inbound.assignShelf', assign, 'again'), /CONFLICT_VERSION_MISMATCH/);
+    detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
+    assert.equal(detail.sample.currentStockQuantity, 1);
+    assert.equal(detail.sample.stockByShelf[0].quantity, 1);
+    assert.equal(detail.sample.stockByShelf[0].shelfId, 'shelf');
+    assert.deepEqual((await db.query('SELECT shelf_id FROM senche.biz_inbound_snapshot')).rows, [{ shelf_id: null }]);
   });
 });

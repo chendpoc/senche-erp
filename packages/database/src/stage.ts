@@ -33,6 +33,7 @@ const writes = new Set([
   'inbound.receipts',
   'inbound.confirm',
   'inbound.inspect',
+  'inbound.assignShelf',
   'inbound.claim',
   'master.categories.create',
   'master.categories.update',

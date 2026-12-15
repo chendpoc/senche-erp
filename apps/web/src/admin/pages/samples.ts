@@ -337,7 +337,7 @@ export default defineComponent({
           <template v-else-if="column.key === 'category'">{{ record.categoryName || record.categoryId || '—' }}</template>
           <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[displaySampleStatus(record)]">{{ statusLabel[displaySampleStatus(record)] || displaySampleStatus(record) }}</a-tag></template>
           <template v-else-if="column.key === 'progress'"><div v-if="record.actualReceivedQuantity != null" class="batch-progress"><a-progress :percent="progressPercent(record)" :show-info="false" size="small" /><span>{{ record.actualReceivedQuantity }} / {{ record.expectedQuantity ?? record.material?.quantity ?? '—' }}</span></div><span v-else>—</span></template>
-          <template v-else-if="column.key === 'stock'">{{record.pendingInboundQuantity ?? '—'}} / {{record.stockByShelf?.reduce((sum,row)=>sum+row.quantity,0) ?? '—'}}</template>
+          <template v-else-if="column.key === 'stock'">{{record.pendingInboundQuantity ?? '—'}} / {{record.currentStockQuantity ?? '—'}}</template>
           <template v-else-if="column.key === 'owner'">{{ record.ownerName || record.ownerId || '—' }}</template>
           <template v-else-if="column.key === 'updatedAt'">{{ formatSampleTime(record.updatedAt) }}</template>
           <template v-else-if="column.key === 'actions'"><div class="table-actions">

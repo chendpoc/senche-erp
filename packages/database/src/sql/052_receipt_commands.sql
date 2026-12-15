@@ -8,6 +8,11 @@ SET search_path=pg_catalog,senche,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION stage_receipt_history(text) FROM PUBLIC;
 
+ALTER TABLE biz_receipt_batch DROP CONSTRAINT biz_receipt_batch_check1,
+  ADD CHECK (state <> 'confirmed' OR num_nonnulls(sample_id,confirmed_by,confirmed_at)=3),
+  ADD COLUMN assigned_shelf_id text REFERENCES biz_shelf(id);
+ALTER TABLE biz_inbound_snapshot ALTER COLUMN shelf_id DROP NOT NULL;
+
 CREATE OR REPLACE FUNCTION stage_inbound_legacy_v1(uid text,operation text,input jsonb) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,senche,pg_temp AS $$
 DECLARE
@@ -26,10 +31,12 @@ DECLARE
   cap integer;
   sample_token text;
   last_check biz_receipt_inspection;
+  moved integer;
 BEGIN
   CASE operation
     WHEN 'inbound.receipts' THEN permission:='inbound:receive'; allowed:=ARRAY['sampleId','code','trackingNumber','quantity','state','note','evidenceFiles'];
     WHEN 'inbound.inspect' THEN permission:='inbound:receive'; allowed:=ARRAY['receiptBatchId','version','outcome','reason'];
+    WHEN 'inbound.assignShelf' THEN permission:='inbound:confirm'; allowed:=ARRAY['receiptBatchId','version','shelfId'];
     WHEN 'inbound.claim' THEN permission:='inbound:claim'; allowed:=ARRAY['receiptBatchId','sampleId','version'];
     WHEN 'inbound.confirm' THEN permission:='inbound:confirm'; allowed:=ARRAY['receiptBatchId','shelfId','manufacturedOn','expiresOn','version'];
     WHEN 'inbound.unclaimed' THEN permission:='inbound:claim'; allowed:=ARRAY['after','limit','trackingNumber'];
@@ -106,7 +113,26 @@ BEGIN
       AND x.archived_at IS NULL AND stage_sample_visible(uid,x,permission) FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
     IF b.version<>expected THEN RAISE EXCEPTION 'CONFLICT_VERSION_MISMATCH'; END IF;
-    IF operation='inbound.inspect' THEN
+    IF operation='inbound.assignShelf' OR (operation='inbound.confirm' AND input?'shelfId') THEN
+      SELECT * INTO shelf FROM biz_shelf WHERE id=input->>'shelfId' AND enabled AND deleted_at IS NULL
+        AND warehouse_id=(SELECT workspace_id FROM gateway_workspace WHERE singleton) FOR SHARE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+    END IF;
+    IF operation='inbound.assignShelf' THEN
+      IF b.state<>'confirmed' OR coalesce(b.original_shelf_id,b.assigned_shelf_id) IS NOT NULL
+        THEN RAISE EXCEPTION 'CONFLICT_VERSION_MISMATCH'; END IF;
+      UPDATE biz_sample_unit SET shelf_id=shelf.id,
+        service_fields=jsonb_set(service_fields,'{attributes,shelvedAt}',to_jsonb(now())),version=version+1,updated_at=now()
+        WHERE receipt_batch_id=b.id AND status='stored' AND deleted_at IS NULL AND shelf_id IS NULL;
+      GET DIAGNOSTICS moved=ROW_COUNT;
+      IF moved<>b.quantity THEN RAISE EXCEPTION 'CONFLICT_VERSION_MISMATCH'; END IF;
+      UPDATE biz_receipt_batch SET assigned_shelf_id=shelf.id,version=version+1 WHERE id=b.id RETURNING * INTO b;
+      UPDATE biz_sample SET shelf_id=shelf.id,version=version+1,updated_at=now()
+        WHERE id=s.id AND shelf_id IS NULL AND NOT EXISTS(
+          SELECT FROM biz_receipt_batch newer WHERE newer.sample_id=s.id AND newer.confirmed_at>b.confirmed_at);
+      RETURN jsonb_build_object('id',b.id,'receiptBatchId',b.id,'sampleId',s.id,'version',b.version,
+        'state',b.state,'shelfId',shelf.id,'audit',jsonb_build_object('quantity',moved,'shelfId',shelf.id));
+    ELSIF operation='inbound.inspect' THEN
       IF stage_sample_blind(uid) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
       SELECT * INTO last_check FROM biz_receipt_inspection WHERE receipt_id=b.id ORDER BY revision DESC LIMIT 1;
       IF b.state NOT IN ('pending','late') OR coalesce(input->>'outcome','') NOT IN ('passed','failed','closed')
@@ -135,9 +161,6 @@ BEGIN
         IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
       END IF;
       IF cardinality(stage_inbound_missing(s,category))>0 THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
-      SELECT * INTO shelf FROM biz_shelf WHERE id=input->>'shelfId' AND enabled AND deleted_at IS NULL
-        AND warehouse_id=(SELECT workspace_id FROM gateway_workspace WHERE singleton) FOR SHARE;
-      IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
       IF (input ? 'manufacturedOn')<>(input ? 'expiresOn') OR (input->>'manufacturedOn') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
         OR (input->>'expiresOn') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
       b.manufactured_on:=(input->>'manufacturedOn')::date;
@@ -167,7 +190,7 @@ BEGIN
       INSERT INTO biz_sample_unit(id,sample_id,shelf_id,status,receipt_batch_id,product_code,qr_code,service_fields)
       SELECT gen_random_uuid()::text,s.id,shelf.id,'stored',b.id,code,'senche://unit/'||code,
         jsonb_build_object('attributes',jsonb_build_object('code',code,'typeId',coalesce(s.extra_data->>'typeId',s.category_id),
-          'receivedAt',b.received_at,'shelvedAt',b.confirmed_at)) FROM minted;
+          'receivedAt',b.received_at,'shelvedAt',CASE WHEN shelf.id IS NOT NULL THEN b.confirmed_at END)) FROM minted;
     END IF;
   END IF;
   IF b.sample_id IS NOT NULL AND operation IN ('inbound.receipts','inbound.claim') THEN
@@ -177,4 +200,43 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('id',b.id,'receiptBatchId',b.id,'sampleId',b.sample_id,'state',b.state,'version',b.version,'quantity',b.quantity);
 EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format OR invalid_text_representation THEN RAISE EXCEPTION 'INVALID_ARGUMENT';
+END $$;
+
+CREATE OR REPLACE FUNCTION stage_sample_projection(s biz_sample, uid text) RETURNS jsonb LANGUAGE plpgsql STABLE
+SET search_path=pg_catalog,senche,pg_temp AS $$
+DECLARE result jsonb; received bigint; pending bigint; isolated bigint; confirmed bigint; legacy bigint:=0;
+BEGIN
+  SELECT coalesce(sum(quantity),0),
+         coalesce(sum(quantity) FILTER (WHERE state IN ('pending','late')),0),
+         coalesce(sum(quantity) FILTER (WHERE state='quarantined'),0),
+         coalesce(sum(quantity) FILTER (WHERE state='confirmed'),0)
+    INTO received,pending,isolated,confirmed
+    FROM biz_receipt_batch b WHERE sample_id=s.id AND (state<>'voided' OR EXISTS(
+      SELECT FROM biz_receipt_inspection i WHERE i.receipt_id=b.id AND i.outcome='closed'));
+  -- Only reconcile old units when there is legacy evidence. Never mint new units on read.
+  IF EXISTS (SELECT FROM biz_sample_unit WHERE sample_id=s.id AND receipt_batch_id IS NULL AND deleted_at IS NULL) THEN
+    legacy:=greatest(0,(stage_inbound_reconciliation(s.id)->>'stockedQuantity')::bigint-confirmed);
+  END IF;
+  result:=jsonb_build_object('inventoryStatus',CASE WHEN confirmed+legacy>0 OR s.status='stored'
+    THEN 'stored' ELSE 'not_stocked' END,'id',s.id,'name',s.name,'code',s.code,'productCode',s.product_code,'qrCode',s.qr_code,'status',s.status,'categoryId',s.category_id,
+    'categoryName',(SELECT c.name FROM biz_category c WHERE c.id=s.category_id),
+    'createdAt',s.created_at,'updatedAt',s.updated_at,'expectedQuantity',s.extra_data->'sample_quantity',
+    'receivedQuantity',confirmed,
+    'deliveryMode',s.delivery_mode,'archivedAt',s.archived_at,'version',s.version,'shelfId',s.shelf_id,'tags',s.tags,
+    'verified',s.verified_at IS NOT NULL,'verifiedBy',s.verified_by,'verifiedAt',s.verified_at);
+  IF stage_sample_blind(uid) THEN RETURN result; END IF;
+  RETURN result || jsonb_build_object('supplierId',s.supplier_id,'supplier',s.supplier,'carrier',s.carrier,
+    'trackingNumber',s.tracking_number,'ownerId',s.owner_id,'ownerName',(SELECT u.name FROM sys_user u WHERE u.id=s.owner_id),
+    'submitterId',s.extra_data->>'submitterId','submitterName',(SELECT u.name FROM sys_user u WHERE u.id=s.extra_data->>'submitterId'),
+    'actualReceivedQuantity',received+legacy,'shortClose',s.extra_data->'shortClose',
+    'remainingQuantity',CASE WHEN s.extra_data?'sample_quantity' THEN greatest(0,(s.extra_data->>'sample_quantity')::bigint-received-legacy) END,
+    'pendingInboundQuantity',pending,
+    'quarantinedQuantity',isolated,'stockedQuantity',confirmed+legacy,
+    'currentStockQuantity',(SELECT count(*) FROM biz_sample_unit u
+      WHERE u.sample_id=s.id AND u.status='stored' AND u.deleted_at IS NULL),
+    'stockByShelf',(SELECT coalesce(jsonb_agg(to_jsonb(stock) ORDER BY stock."shelfId"),'[]'::jsonb)
+      FROM (SELECT u.shelf_id AS "shelfId", count(*) AS quantity, max(b.received_at) AS "receivedAt"
+        FROM biz_sample_unit u LEFT JOIN biz_receipt_batch b ON b.id=u.receipt_batch_id
+        WHERE u.sample_id=s.id AND u.status='stored' AND u.deleted_at IS NULL AND u.shelf_id IS NOT NULL GROUP BY u.shelf_id) stock),
+    'material',stage_sample_material(s.extra_data,false));
 END $$;
