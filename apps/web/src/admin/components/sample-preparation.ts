@@ -12,10 +12,26 @@ const states = {
 };
 const results = { pending: '待审核', passed: '已通过', rejected: '未通过' };
 type Kind = keyof typeof kinds;
+interface PreparationField {
+  field_key: string;
+  label: string;
+  type: string;
+  value?: unknown;
+  required?: boolean;
+  validation?: { options?: string[]; min?: number; max?: number };
+}
+interface Definition {
+  kind: Kind;
+  formVersionId: string;
+  fields: PreparationField[];
+}
 interface Revision {
   kind: Kind;
   revision: number;
   content: string;
+  formVersionId?: string;
+  values?: Record<string, unknown>;
+  fields?: PreparationField[];
   actorId: string;
   at: string;
   result: keyof typeof results;
@@ -28,6 +44,7 @@ interface Preparation {
   canReview: boolean;
   canReady: boolean;
   forms: Revision[];
+  definitions: Definition[];
   events: { action: string; actorId: string; at: string }[];
 }
 const actions: Record<string, string> = {
@@ -46,7 +63,8 @@ export default defineComponent({
       busy = ref(false),
       error = ref('');
     const kind = ref<Kind>('bom'),
-      draft = ref('');
+      draft = ref<Record<string, unknown>>({});
+    const definition = computed(() => state.value?.definitions.find((form) => form.kind === kind.value));
     const history = computed(() =>
       (state.value?.forms ?? [])
         .filter((item) => item.kind === kind.value)
@@ -54,7 +72,8 @@ export default defineComponent({
     );
     function choose(value: Kind) {
       kind.value = value;
-      draft.value = history.value[0]?.content ?? '';
+      const previous = history.value[0]?.values ?? {};
+      draft.value = Object.fromEntries((definition.value?.fields ?? []).filter((field) => Object.hasOwn(previous, field.field_key)).map((field) => [field.field_key, previous[field.field_key]]));
     }
     async function load() {
       state.value = await request<Preparation>('inbound/preparation', {
@@ -94,6 +113,7 @@ export default defineComponent({
       actions,
       kind,
       draft,
+      definition,
       history,
       choose,
       write,
@@ -115,14 +135,20 @@ export default defineComponent({
       </a-space>
       <template v-if="state.status!=='unselected'">
         <a-tabs :active-key="kind" @change="choose"><a-tab-pane v-for="(label,key) in kinds" :key="key" :tab="label" /></a-tabs>
-        <template v-if="state.status==='preparing' && state.canEdit">
-          <a-textarea v-model:value="draft" :aria-label="kinds[kind]" :rows="3" />
-          <a-button :disabled="busy" @click="write('submit',{kind,content:draft,revision:history[0]?.revision ?? 0})">提交本表</a-button>
-        </template>
+        <a-form v-if="state.status==='preparing' && state.canEdit && definition" layout="vertical" @finish="write('submit',{kind,formVersionId:definition.formVersionId,values:draft,revision:history[0]?.revision ?? 0})">
+          <a-form-item v-for="field in definition.fields" :key="field.field_key" :label="field.label" :required="field.required">
+            <a-select v-if="field.type==='select' || field.type==='multi_select'" v-model:value="draft[field.field_key]" allow-clear :mode="field.type==='multi_select'?'multiple':undefined" :options="(field.validation?.options ?? []).map(value=>({value,label:value}))" />
+            <a-input-number v-else-if="field.type==='number' || field.type==='decimal'" v-model:value="draft[field.field_key]" :min="field.validation?.min" :max="field.validation?.max" />
+            <a-textarea v-else-if="field.type==='long_text'" v-model:value="draft[field.field_key]" :rows="3" />
+            <a-input v-else v-model:value="draft[field.field_key]" :type="field.type==='date'?'date':'text'" />
+          </a-form-item>
+          <a-button :disabled="busy" html-type="submit">提交本表</a-button>
+        </a-form>
         <a-list :data-source="history" :locale="{emptyText:'暂无可见版本'}">
           <template #renderItem="{item}"><a-list-item><div>
             <strong>版本 {{item.revision}} · {{results[item.result]}}</strong>
-            <p>{{item.actorId}} · {{item.at}}</p><p style="white-space:pre-wrap">{{item.content}}</p>
+            <p>{{item.actorId}} · {{item.at}}</p><dl v-if="item.formVersionId"><template v-for="field in item.fields" :key="field.field_key"><dt>{{field.label}}</dt><dd style="white-space:pre-wrap">{{Array.isArray(field.value)?field.value.join('、'):(field.value ?? '—')}}</dd></template></dl>
+            <p v-else style="white-space:pre-wrap">{{item.content}}</p>
             <a-space v-if="state.status==='preparing' && state.canReview && item.revision===history[0]?.revision && item.result==='pending'">
               <a-button :disabled="busy" @click="write('review',{kind,revision:item.revision,result:'passed'})">审核通过</a-button>
               <a-button :disabled="busy" @click="write('review',{kind,revision:item.revision,result:'rejected'})">审核不通过</a-button>
