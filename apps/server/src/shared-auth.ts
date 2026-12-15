@@ -44,7 +44,7 @@ const actor = z.object({
   expires_in: z.number().int().positive(),
   refresh_expires_in: z.number().int().positive(),
 });
-function profile(body: unknown, clientScope: 'web' | 'miniprogram') {
+export function profile(body: unknown, clientScope: 'web' | 'miniprogram') {
   const a = actor.parse(body);
   return {
     ...accessFromRows(a.access),

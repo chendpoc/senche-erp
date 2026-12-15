@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import { withIsolatedPg } from './helpers/postgres.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+
+test('receipt and confirmation notes appear in the sample workspace timeline once', { skip: !process.env.PG_TEST_URL }, async () => {
+  await withIsolatedPg(async (db) => {
+    await migrate(db);
+    const workspace = '65bfcd63b4754c74';
+    await db.query(`INSERT INTO senche.gateway_workspace(workspace_id) VALUES ('${workspace}');
+      UPDATE senche.sys_user SET status='active' WHERE id='system-bootstrap';
+      INSERT INTO senche.biz_category(id,name,code_prefix) VALUES ('cat','杯壶','CUP');
+      INSERT INTO senche.biz_shelf(id,code,name,warehouse_id) VALUES ('shelf','A-01','A 区 01','${workspace}');
+      INSERT INTO senche.biz_sample(id,code,name,status,owner_id,category_id,delivery_mode,extra_data)
+        VALUES ('sample','S-1','保温杯','pending','system-bootstrap','cat','courier','{"sample_quantity":2,"submitterId":"system-bootstrap"}');`);
+    async function act(operation: string, input: Record<string, unknown>, key?: string) {
+      const result = await db.query(
+        'SELECT senche.stage_material_v1($1,$2,$3,$4,$5,$6,$7) AS data',
+        [
+          workspace,
+          'system-bootstrap',
+          'web',
+          operation,
+          input,
+          key ?? null,
+          key ? createHash('sha256').update(JSON.stringify(input)).digest('hex') : null,
+        ],
+      );
+      return result.rows[0].data;
+    }
+
+    const input = { sampleId: 'sample', quantity: 1, state: 'pending', note: '外包装已复核' };
+    const received = await act('inbound.receipts', input, 'receive-once');
+    assert.equal(received.audit.note, '外包装已复核');
+    assert.deepEqual(await act('inbound.receipts', input, 'receive-once'), received);
+    let detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
+    assert.equal(detail.timeline.length, 1);
+    assert.equal(detail.timeline[0].action, 'inbound.receipts');
+    assert.equal(detail.timeline[0].detail.note, '外包装已复核');
+    assert.equal(detail.batches.length, 1);
+
+    const confirmed = await act('inbound.confirm', {
+      receiptBatchId: received.id,
+      version: received.version,
+      shelfId: 'shelf',
+    }, 'confirm-once');
+    assert.equal(confirmed.audit.shelfId, 'shelf');
+    detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
+    assert.equal(detail.timeline.length, 2);
+    assert.equal(detail.timeline[0].action, 'inbound.confirm');
+    assert.equal(detail.timeline[0].detail.shelfId, 'shelf');
+    assert.equal(detail.sample.status, 'stored');
+    assert.equal(detail.sample.receivedQuantity, 1);
+  });
+});

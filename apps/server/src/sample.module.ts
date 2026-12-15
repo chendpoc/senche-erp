@@ -16,6 +16,8 @@ import { z } from 'zod';
 import { AuthError } from '@senche/database/auth';
 import type { AuthRequest } from './auth.guard.js';
 import { StageTwoService } from './stage-two.service.js';
+import { SampleWorkflowService } from './sample-workflow.service.js';
+import { UploadModule } from './upload.module.js';
 
 const id = z.string().trim().min(1).max(160);
 const shortText = z.string().trim().min(1).max(200);
@@ -29,20 +31,32 @@ const listing = z
     supplierId: id.optional(),
     minPrice: z.coerce.number().nonnegative().optional(),
     maxPrice: z.coerce.number().nonnegative().optional(),
+    keyword: z.string().trim().max(128).optional(),
+    status: z.enum(['pending', 'transit', 'stored', 'sealed', 'onsite']).optional(),
+    ownerId: id.optional(),
+    from: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    to: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
   })
   .refine(
     (value) =>
       value.minPrice === undefined ||
       value.maxPrice === undefined ||
       value.minPrice <= value.maxPrice,
-  );
+  )
+  .refine((value) => !value.from || !value.to || value.from <= value.to);
 const files = z.array(z.string().min(1).max(512)).max(20);
 const notes = z.string().trim().max(4000);
 const sample = z
   .strictObject({
     name: shortText,
-    supplierId: id,
-    categoryId: id,
+    supplierId: id.optional(),
+    categoryId: id.optional(),
     deliveryMode: z.enum([deliveryMode.courier, deliveryMode.onsite]),
     carrier: shortText.optional(),
     trackingNumber: shortText.optional(),
@@ -70,6 +84,12 @@ const update = revision
     carrier: shortText.optional(),
     trackingNumber: shortText.optional(),
     shelfId: id.optional(),
+    move: z
+      .strictObject({ fromShelfId: id, shelfId: id, unitIds: z.array(id).min(1).max(10000) })
+      .optional(),
+    shortClose: z
+      .strictObject({ reason: shortText, actualReceivedQuantity: z.number().int().nonnegative() })
+      .optional(),
     status: z.enum(['stored', 'sealed']).optional(),
     tags: z
       .array(z.string().trim().min(1).max(30))
@@ -88,6 +108,27 @@ const update = revision
   })
   .refine((value) => Object.keys(value).some((key) => key !== 'version'))
   .refine((value) => (value.carrier === undefined) === (value.trackingNumber === undefined));
+const flowAction = z.strictObject({
+  sampleId: id,
+  nodeKey: id,
+  actionType: z.enum(['submit', 'approve', 'reject', 'supplement', 'update']),
+  expectedVersion: z.number().int().positive(),
+  payload: z.record(z.string(), z.unknown()).default({}),
+  comment: z.string().trim().max(1000).optional(),
+});
+const flowAttachment = z.strictObject({
+  sampleId: id,
+  nodeKey: id,
+  fieldKey: id,
+  expectedVersion: z.number().int().positive().optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+  fileName: z.string().regex(/^[^/\\\x00-\x1f]{1,160}$/),
+  contentBase64: z
+    .string()
+    .min(4)
+    .max(2796204)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+});
 const transfer = z
   .strictObject({
     fromUserId: id,
@@ -109,7 +150,10 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 @ApiTags('Samples')
 @Controller('samples')
 class SampleController {
-  constructor(@Inject(StageTwoService) private readonly service: StageTwoService) {}
+  constructor(
+    @Inject(StageTwoService) private readonly service: StageTwoService,
+    @Inject(SampleWorkflowService) private readonly workflow: SampleWorkflowService,
+  ) {}
 
   @Get() list(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.service.run(req, 'samples.list', parse(listing, query));
@@ -119,6 +163,35 @@ class SampleController {
   }
   @Get('quick') quick(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.service.run(req, 'samples.quick', parse(z.strictObject({ code: id }), query));
+  }
+  @Get(':id/units')
+  units(@Req() req: AuthRequest, @Param('id') target: string, @Query('shelfId') shelf: string) {
+    return this.service.run(req, 'samples.detail', {
+      id: parse(id, target),
+      fromShelfId: parse(id, shelf),
+    });
+  }
+  @Get(':id/workspace') workspace(@Req() req: AuthRequest, @Param('id') target: string) {
+    return this.service.run(req, 'samples.detail', { id: parse(id, target), workspace: 'true' });
+  }
+  @Get(':id/workflow') currentWorkflow(@Req() req: AuthRequest, @Param('id') target: string) {
+    return this.workflow.current(req, parse(id, target));
+  }
+  @Post(':id/workflow/attachments')
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  uploadWorkflow(@Req() req: AuthRequest, @Param('id') target: string, @Body() input: unknown) {
+    const attachment = parse(flowAttachment, input);
+    if (attachment.sampleId !== target)
+      throw new AuthError(errorCode.invalidArgument, '样品标识不匹配', 400);
+    return this.workflow.upload(req, attachment);
+  }
+  @Post(':id/workflow')
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  executeWorkflow(@Req() req: AuthRequest, @Param('id') target: string, @Body() input: unknown) {
+    const action = parse(flowAction, input);
+    if (action.sampleId !== target)
+      throw new AuthError(errorCode.invalidArgument, '样品标识不匹配', 400);
+    return this.workflow.execute(req, action);
   }
   @Get(':id') detail(@Req() req: AuthRequest, @Param('id') target: string) {
     return this.service.run(req, 'samples.detail', { id: parse(id, target) });
@@ -151,7 +224,7 @@ class SampleController {
   ) {
     return this.service.run(req, 'samples.archive', {
       id: parse(id, target),
-      ...parse(revision, input),
+      ...parse(revision.extend({ reason: shortText.optional() }), input),
     });
   }
   @Post(':id/restart') restart(
@@ -168,5 +241,9 @@ class SampleController {
     return this.service.run(req, 'samples.reassign', parse(transfer, input));
   }
 }
-@Module({ controllers: [SampleController] })
+@Module({
+  imports: [UploadModule],
+  controllers: [SampleController],
+  providers: [SampleWorkflowService],
+})
 export class SampleModule {}

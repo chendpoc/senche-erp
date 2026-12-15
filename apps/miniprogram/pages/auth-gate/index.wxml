@@ -6,7 +6,7 @@
     password
     disabled="{{busy}}"
     bindinput="input"
-    placeholder="输入一次性邀请码"
+    placeholder="输入邀请码或微信绑定码"
     confirm-type="done"
     bindconfirm="enter"
   />
@@ -15,7 +15,7 @@
     disabled="{{busy || !inviteCode}}"
     loading="{{busy}}"
     bindtap="enter"
-  >完成准入</button>
+  >使用邀请码加入</button>
   <button
     disabled="{{busy}}"
     bindtap="retry"

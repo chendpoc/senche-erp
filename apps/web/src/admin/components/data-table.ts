@@ -16,6 +16,10 @@ export default defineComponent({
       type: [Boolean, Object] as PropType<boolean | Record<string, unknown>>,
       default: false,
     },
+    scroll: {
+      type: Object as PropType<{ x?: string | number; y?: string | number }>,
+      default: undefined,
+    },
   },
   template: `
     <a-card :bordered="false" class="data-card">
@@ -29,6 +33,7 @@ export default defineComponent({
         :loading="loading"
         :row-key="rowKey"
         :pagination="pagination"
+        :scroll="scroll"
         size="middle"
       >
         <template #bodyCell="slotData"><slot name="bodyCell" v-bind="slotData" /></template>

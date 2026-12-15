@@ -67,6 +67,11 @@ class MasterDataController {
   get(@Req() req: AuthRequest, @Param('entity') value: string, @Param('id') id: string) {
     return this.stage.run(req, 'master.' + entity(value) + '.get', { id });
   }
+  @Post('suppliers/:id/review')
+  @WriteKey()
+  review(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.stage.run(req, 'master.suppliers.review', identified(id, body));
+  }
   @Post(':entity')
   @EntityParam()
   @WriteKey()

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { NativeContext } from './native-auth.ts';
-import { invitationDigest, nativeIdentityDigest } from './native-auth.ts';
+import { memberJoinInput, invitationDigest, nativeIdentityDigest } from './native-auth.ts';
 import { accessFromRows } from './rbac-access.ts';
 import { failure, sharedRpc } from './shared-rpc.ts';
 
@@ -29,8 +29,11 @@ export async function sharedNativeAuth(
   const operation = action === 'auth.mpSession' ? 'session' : action === 'auth.inviteRedeem' ? 'redeem' : action === 'issueWebLogin' ? 'issue' : '';
   if (!operation) return failure('INVALID_INPUT');
   const code = operation === 'issue' ? randomBytes(32).toString('hex') : args[0];
-  if (['redeem', 'issue'].includes(operation) && (typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,128}$/.test(code))) return failure('INVALID_INPUT');
-  const reply = await sharedRpc('senche_native_auth_v1', {
+  const join = operation === 'redeem' && memberJoinInput(ctx, code);
+  if (!join && ['redeem', 'issue'].includes(operation) && (typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,128}$/.test(code))) return failure('INVALID_INPUT');
+  const reply = join
+    ? await sharedRpc('senche_member_join_v1', { workspace, input: join }, apiKey, request)
+    : await sharedRpc('senche_native_auth_v1', {
     workspace,
     operation,
     app_id: ctx.appId,

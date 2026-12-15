@@ -52,6 +52,16 @@ export const session = {
     state.profile = { ...data, userId: data.user.id, roleIds: [], clientScope: 'web' };
     state.ready = true;
   },
+  async join({ account, password, code }: { account: string; password: string; code: string }) {
+    const data = await request<LoginData & { roleIds: string[] }>('auth/join', {
+      method: 'POST',
+      body: { account, password, code },
+      retry: false,
+    });
+    clearRequestSession();
+    state.profile = { ...data, userId: data.user.id, clientScope: 'web' };
+    state.ready = true;
+  },
   async exchange(code: string) {
     const data = await request<LoginData>('auth/exchange', {
       method: 'POST',

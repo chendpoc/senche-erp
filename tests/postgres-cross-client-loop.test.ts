@@ -23,6 +23,8 @@ import { testWorkspaceId as workspace } from '../scripts/fixtures/workspace.ts';
 const { createHandler, APP_ID, WORKSPACE_ID } = createRequire(import.meta.url)('../cloudfunctions/sencheWarehouse/handler.js');
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const rpc = {
+  senche_member_admin_v1: ['workspace','access_hash','operation','input'],
+  senche_member_join_v1: ['workspace','input'],
   senche_material_v1: ['workspace', 'access_hash', 'client', 'operation', 'input', 'request_key', 'fingerprint'],
   senche_native_material_v1: ['workspace', 'app_id', 'identity_hash', 'operation', 'input', 'request_key', 'fingerprint'],
   senche_native_auth_v1: ['workspace', 'operation', 'app_id', 'identity_hash', 'union_hash', 'code_digest'],
@@ -135,6 +137,19 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const webLogin = await sharedWebSession('webLogin', { client: 'web', accessToken: webCode.data!.token }, workspace, config.apiKey, request);
     assert.ok(webLogin.ok, webLogin.code);
     const web = { client: 'web' as const, accessToken: webLogin.data!.access_token, phoneSecret: config.phoneSecret };
+
+    const shortCode = 'ABCDEFGH2345';
+    const group = await sharedRpc('senche_member_admin_v1', {workspace, access_hash:hash(web.accessToken),
+      operation:'create', input:{dept_id:'root',roles:['internal_buyer'],maxUses:1,minutes:10,digest:hash(shortCode)}}, config.apiKey,request);
+    assert.ok(group.ok);
+    const context={client:'miniprogram' as const,appId:APP_ID,openId:'trusted-new-group-member'};
+    const joined=await sharedNativeAuth('auth.inviteRedeem',[shortCode.toLowerCase()],context,workspace,config.apiKey,request);
+    assert.ok(joined.ok,joined.code);
+    const resumed=await sharedNativeAuth('auth.mpSession',[],context,workspace,config.apiKey,request);
+    assert.equal(resumed.data?.user.id,joined.data?.user.id);
+    assert.deepEqual(resumed.data?.roleIds,['internal_buyer']);
+    const exhausted=await sharedNativeAuth('auth.inviteRedeem',[shortCode],{...context,openId:'trusted-next-group-member'},workspace,config.apiKey,request);
+    assert.equal(exhausted.code,'INVITE_EXHAUSTED');
 
     const invite = await sharedInvitationAdmin('create', { user_id: 'buyer-user' }, web.accessToken, workspace, config.apiKey, request);
     assert.ok(invite.ok, invite.code);

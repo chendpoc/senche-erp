@@ -142,7 +142,7 @@ Page(guardPage({
     const category = (categoryOptions[categoryIndex] || categoryOptions[0]).path;
     const includeHistory = user.role === 'admin' && (this.data.includeArchived || shelfId);
     const source = includeHistory ? samples.concat(this.data.archivedSamples || []) : samples;
-    const eligible = source.filter(s => (!status || s.status === status) &&
+    const eligible = source.filter(s => (!status || (s.inventoryStatus || s.status) === status) &&
       (relationIndex !== 1 || s.submitterId === user.id) && (relationIndex !== 2 || s.ownerId === user.id) &&
       category.every((c, i) => s.category[i] === c) &&
       (!shelfId || shelfStock(s, shelfId).length > 0));

@@ -35,9 +35,10 @@ export const useUserStore = defineStore('user', () => {
   watch(
     () => session.state.profile,
     (profile) => {
-      if (!profile && menus.value.length) {
+      if (!profile && getRouter().hasRoute('NoAccess')) {
         menus.value = [];
         resetRouter();
+        void getRouter().replace({ name: 'Login' });
       }
     },
   );

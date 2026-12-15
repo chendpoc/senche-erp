@@ -4,6 +4,7 @@ export interface Sample {
   code: string;
   productCode?: string;
   status: string;
+  inventoryStatus?: 'not_stocked' | 'stored';
   categoryId?: string;
   supplierId?: string;
   supplier?: string;
@@ -16,7 +17,21 @@ export interface Sample {
   verifiedBy?: string;
   verifiedAt?: string;
   ownerId?: string;
+  ownerName?: string;
   submitterId?: string;
+  submitterName?: string;
+  categoryName?: string;
+  expectedQuantity?: number;
+  receivedQuantity?: number;
+  actualReceivedQuantity?: number;
+  remainingQuantity?: number;
+  pendingInboundQuantity?: number;
+  quarantinedQuantity?: number;
+  stockedQuantity?: number;
+  stockByShelf?: { shelfId: string; quantity: number }[];
+  shortClose?: { gap: number; reason: string; closedAt: string };
+  createdAt?: string;
+  updatedAt?: string;
   carrier?: string;
   trackingNumber?: string;
   material: {
@@ -46,6 +61,92 @@ export interface Page<T> {
   page?: number;
   pageSize?: number;
   hasMore?: boolean;
+  blind?: boolean;
+}
+export interface SampleFlowNode {
+  key: string;
+  title: string;
+  kind: string;
+  state: 'completed' | 'current' | 'pending';
+}
+export interface SampleFlow {
+  instanceId?: string;
+  status: string;
+  version?: number;
+  currentNodeKey?: string;
+  activeNodes: string[];
+  completedNodes: string[];
+  nodes: SampleFlowNode[];
+  transitions: { from: string; to: string; rework?: boolean }[];
+}
+export interface SampleTimelineEvent {
+  id: string;
+  at: string;
+  action: string;
+  nodeKey?: string;
+  nodeTitle?: string;
+  actorId?: string;
+  actorName: string;
+  detail: unknown;
+  comment?: string;
+}
+export interface SampleBatch {
+  id: string;
+  sampleId: string;
+  quantity: number;
+  state: 'pending' | 'late' | 'quarantined' | 'confirmed' | 'voided';
+  version: number;
+  receivedAt: string;
+  confirmedAt?: string;
+  shelfId?: string;
+  trackingNumber?: string;
+  note?: string;
+  evidenceFiles?: string[];
+  receivedByName?: string;
+  confirmedByName?: string;
+}
+export interface SampleWorkspace {
+  sample: Sample;
+  missingFields?: string[];
+  flow: SampleFlow;
+  timeline: SampleTimelineEvent[];
+  batches: SampleBatch[];
+  attachments: { id: string; fileId: string; kind?: string; createdAt: string }[];
+  blind: boolean;
+}
+export interface WorkflowField {
+  field_key: string;
+  label: string;
+  type:
+    | 'short_text'
+    | 'long_text'
+    | 'number'
+    | 'decimal'
+    | 'date'
+    | 'select'
+    | 'multi_select'
+    | 'image'
+    | 'file'
+    | 'reference';
+  permission: 'readonly' | 'fill_once' | 'supplement_only' | 'editable';
+  value: unknown;
+  required?: boolean;
+  options?: string[];
+  validation?: { required?: boolean; min?: number; max?: number; options?: string[] };
+  reference?: 'biz_category' | 'biz_shelf' | 'sys_user';
+}
+export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'supplement' | 'update';
+export interface WorkflowView {
+  sampleId: string;
+  instanceId: string;
+  expectedVersion: number;
+  currentNodeKey: string;
+  nodeKey: string;
+  title: string;
+  status: string;
+  activeNodes: { nodeKey: string; title: string; status: string }[];
+  fields: WorkflowField[];
+  allowedActions: WorkflowAction[];
 }
 export interface Receipt {
   id: string;
@@ -57,6 +158,7 @@ export interface Receipt {
   tracking_number?: string;
 }
 export const statusLabel: Record<string, string> = {
+  not_stocked: '未入库',
   pending: '待收样',
   transit: '运输中',
   stored: '已入库',
@@ -64,6 +166,7 @@ export const statusLabel: Record<string, string> = {
   onsite: '现场提报',
 };
 export const statusColor: Record<string, string> = {
+  not_stocked: 'gold',
   pending: 'gold',
   transit: 'geekblue',
   stored: 'green',

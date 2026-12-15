@@ -28,6 +28,7 @@ export default defineComponent({
       error.value = '';
       try {
         if (mode.value === 'password') await session.passwordLogin(form);
+        else if (mode.value === 'join') await session.join(form);
         else await session.exchange(form.code);
         const target = typeof route.query.redirect === 'string' ? route.query.redirect : '/samples';
         await router.replace(target);
@@ -55,7 +56,8 @@ export default defineComponent({
     <main class="login-shell">
       <a-card class="login-panel">
         <div class="login-panel-heading"><span>管理后台</span><h2>欢迎回来</h2></div>
-        <a-tabs v-model:active-key="mode" centered>
+        <a-tabs v-model:active-key="mode" centered @change="form.code='';form.password='';error=''">
+          <a-tab-pane key="join" tab="使用邀请码加入" />
           <a-tab-pane key="password" tab="账号密码登录" />
           <a-tab-pane key="code" tab="小程序授权码" />
         </a-tabs>
@@ -74,12 +76,17 @@ export default defineComponent({
             </div>
           </a-form-item>
         </a-form>
+        <a-form v-else-if="mode==='join'" layout="vertical" @submit.prevent="submit">
+          <a-form-item label="邀请码" required><a-input v-model:value="form.code" size="large" autocomplete="one-time-code" placeholder="输入 12 位邀请码"/></a-form-item>
+          <a-form-item label="账号" required><a-input v-model:value="form.account" size="large" autocomplete="username" placeholder="字母开头，3–64 位字母、数字或 _ . -"/></a-form-item>
+          <a-form-item label="初始密码" required><a-input-password v-model:value="form.password" size="large" autocomplete="new-password" placeholder="10–128 位密码"/></a-form-item>
+        </a-form>
         <a-form v-else layout="vertical" @submit.prevent="submit">
           <a-form-item label="一次性授权码" required>
             <a-input-password v-model:value="form.code" size="large" maxlength="64" autocomplete="one-time-code" placeholder="在小程序中领取，60 秒内有效"><template #prefix><SafetyOutlined /></template></a-input-password>
           </a-form-item>
         </a-form>
-        <a-button type="primary" size="large" block :loading="busy" @click="submit">进入样品台账</a-button>
+        <a-button type="primary" size="large" block :loading="busy" @click="submit">{{ mode==='join' ? '加入并登录' : '进入样品台账' }}</a-button>
         <p class="login-note">会话通过同源安全 Cookie 保存，权限变更后旧会话会立即失效。</p>
       </a-card>
     </main>`,

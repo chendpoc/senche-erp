@@ -55,6 +55,44 @@ test(
         });
         return { status: response.status, body: await response.json() };
       };
+      const preset = { dept_id: 'root', roles: ['internal_buyer'] };
+      for (const invalid of [
+        { maxUses: 0 },
+        { maxUses: 11 },
+        { minutes: 1441 },
+        { minutes: 1.5 },
+      ]) {
+        assert.equal(
+          (await api('auth/member-invites', 'POST', { ...preset, ...invalid })).status,
+          400,
+        );
+      }
+      const groupInvitation = await api('auth/member-invites', 'POST', preset);
+      assert.equal(groupInvitation.status, 200, JSON.stringify(groupInvitation.body));
+      const { code, max_uses, expires_at, created_at } = groupInvitation.body.data;
+      assert.match(code, /^[2-9A-HJ-NP-Z]{12}$/);
+      assert.equal(max_uses, 1);
+      assert.equal(Date.parse(expires_at) - Date.parse(created_at), 600000);
+      const joined = await fetch(base + 'auth/join', {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ code, account: 'new-buyer', password: 'fixture-password' }),
+      });
+      const result = await joined.json();
+      assert.equal(joined.status, 200, JSON.stringify(result));
+      assert.deepEqual(result.data.roleIds, ['internal_buyer']);
+      assert.equal(result.data.access_token, undefined);
+      const cookies = joined.headers.getSetCookie();
+      assert.equal(cookies.length, 2);
+      for (const cookie of cookies) assert.match(cookie, /HttpOnly; Secure; SameSite=Strict/i);
+      const me = await fetch(base + 'auth/me', {
+        headers: { cookie: cookies.map((c) => c.split(';')[0]).join('; ') },
+      });
+      assert.equal(me.status, 200);
+      assert.equal((await me.json()).data.userId, result.data.user.id);
+      const groupList = await api('auth/member-invites', 'GET');
+      assert.equal(groupList.body.data.rows[0].state, '已用完');
+      assert.equal(groupList.body.data.rows[0].code, undefined);
       const userId = 'buyer-http';
       const buyer = {
         id: userId,

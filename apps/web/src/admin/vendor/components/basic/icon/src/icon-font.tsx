@@ -2,17 +2,9 @@ import { defineComponent, unref, computed } from 'vue';
 import { createFromIconfontCN } from '@ant-design/icons-vue';
 import type { PropType } from 'vue';
 import { isString } from '@/utils/is';
-import { uniqueSlash } from '@/utils/urlUtils';
 
-let scriptUrls = [uniqueSlash(`${import.meta.env.BASE_URL}/iconfont.js`)];
-
-// 文档：https://antdv.com/components/icon-cn#components-icon-demo-iconfont
-let MyIconFont = createFromIconfontCN({
-  // scriptUrl: '//at.alicdn.com/t/font_8d5l8fzk5b87iudi.js',
-  // scriptUrl: '//at.alicdn.com/t/font_2184398_zflo1kjcemp.js',
-  // iconfont字体图标本地化，详见：/public/iconfont.js
-  scriptUrl: scriptUrls,
-});
+let scriptUrls: string[] = [];
+let MyIconFont = createFromIconfontCN({});
 
 export default defineComponent({
   name: 'IconFont',

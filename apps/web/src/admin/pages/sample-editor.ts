@@ -4,6 +4,7 @@ import { permissionCode } from '@senche/constants';
 import { request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Sample } from '../model.ts';
+import { sampleLocationPatch } from '../sample-format.ts';
 
 export default defineComponent({
   props: {
@@ -42,8 +43,8 @@ export default defineComponent({
         if (!sample) return;
         Object.assign(form, {
           name: sample.name,
-          supplierId: sample.supplierId,
-          categoryId: sample.categoryId,
+          supplierId: sample.supplierId ?? undefined,
+          categoryId: sample.categoryId ?? undefined,
           deliveryMode: sample.deliveryMode,
           carrier: sample.carrier ?? '',
           trackingNumber: sample.trackingNumber ?? '',
@@ -78,6 +79,7 @@ export default defineComponent({
       if (busy.value) return;
       busy.value = true;
       try {
+        if (!form.name.trim()) return message.warning('请填写样品名称');
         if (creating.value) {
           await request('samples', {
             method: 'POST',
@@ -119,7 +121,7 @@ export default defineComponent({
               qualifications: qualifications.value,
               capacity: form.capacity,
               ...(session.can(permissionCode.sampleLocationUpdate)
-                ? { shelfId: form.shelfId, ...(form.status ? { status: form.status } : {}) }
+                ? sampleLocationPatch(props.sample!, form)
                 : {}),
               tags: form.tags
                 .split(/[，,]/)
@@ -160,8 +162,8 @@ export default defineComponent({
         <div class="form-grid">
           <a-form-item label="产品名称" required><a-input v-model:value="form.name" :maxlength="200" required /></a-form-item>
           <a-form-item v-if="creating" label="提报方式"><a-radio-group v-model:value="form.deliveryMode"><a-radio-button value="courier">快递寄样</a-radio-button><a-radio-button value="onsite">现场提报</a-radio-button></a-radio-group></a-form-item>
-          <a-form-item label="关联供应商" required><a-select v-model:value="form.supplierId" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择供应商" /></a-form-item>
-          <a-form-item label="品类" required><a-select v-model:value="form.categoryId" :options="categories.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择品类" /></a-form-item>
+          <a-form-item label="关联供应商（可后补）"><a-select v-model:value="form.supplierId" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择供应商" /></a-form-item>
+          <a-form-item label="品类（入库前补齐）"><a-select v-model:value="form.categoryId" :options="categories.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择品类" /></a-form-item>
           <template v-if="form.deliveryMode === 'courier'">
             <a-form-item label="快递公司"><a-input v-model:value="form.carrier" /></a-form-item>
             <a-form-item label="快递单号"><a-input v-model:value="form.trackingNumber" /></a-form-item>

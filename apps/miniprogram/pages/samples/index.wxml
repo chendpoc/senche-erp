@@ -357,8 +357,8 @@
         <view class="overview-side">
           <view
             bindtap="showStatus"
-            data-status="transit"
-          ><text class="dot blue-dot"></text>运输中 <text class="count">{{counts.transit}}</text><t-icon
+            data-status="not_stocked"
+          ><text class="dot blue-dot"></text>未入库 <text class="count">{{counts.notStocked}} 条</text><t-icon
               name="chevron-right"
               size="16"
             /></view>

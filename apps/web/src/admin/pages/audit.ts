@@ -1,4 +1,6 @@
 import { defineComponent, onMounted, reactive, ref } from 'vue';
+import { permissionCode } from '@senche/constants';
+import { session } from '../session.ts';
 import { message } from 'ant-design-vue';
 import { download, request } from '../../request/admin-api.ts';
 import type { Page } from '../model.ts';
@@ -19,7 +21,7 @@ const columns = [
   { title: '操作人', key: 'actor', width: 160 },
   { title: '动作', dataIndex: 'action', key: 'action', width: 190 },
   { title: '对象', dataIndex: 'objectId', key: 'objectId', width: 220 },
-  { title: '变更详情', key: 'detail' },
+  { title: '操作', key: 'detail', fixed: 'right' as const, width: 110 },
 ];
 export default defineComponent({
   components: { PageHeader, DataTable },
@@ -28,7 +30,26 @@ export default defineComponent({
       loading = ref(false),
       hasMore = ref(false),
       page = ref(1);
-    const filters = reactive({ actorId: '', action: '', objectId: '', from: '', to: '' });
+    const detail = ref<AuditRow>();
+    const modules = Object.entries({
+      samples: '样品',
+      inbound: '收样与入库',
+      master: '主数据',
+      member: '成员邀请',
+      auth: '认证',
+      rbac: '权限',
+      excel: 'Excel',
+      workflow: '流程',
+      uploads: '附件',
+    }).map(([value, label]) => ({ value, label }));
+    const filters = reactive({
+      module: '',
+      actorId: '',
+      action: '',
+      objectId: '',
+      from: '',
+      to: '',
+    });
     function params() {
       return {
         ...filters,
@@ -58,15 +79,28 @@ export default defineComponent({
       }
     }
     onMounted(load);
-    return { columns, rows, loading, hasMore, page, filters, load, exportRows };
+    return {
+      detail,
+      modules,
+      canExport: session.can(permissionCode.auditLogExport),
+      columns,
+      rows,
+      loading,
+      hasMore,
+      page,
+      filters,
+      load,
+      exportRows,
+    };
   },
   template: `
     <div class="page-stack">
-      <page-header kicker="AUDIT TRAIL" title="操作日志" description="谁在何时修改了哪条记录、哪些字段，均可筛选与导出。">
-        <a-button @click="exportRows">导出日志</a-button>
+      <page-header kicker="AUDIT TRAIL" title="操作审计日志">
+        <a-button @click="load">刷新</a-button><a-button v-if="canExport" @click="exportRows">导出日志</a-button>
       </page-header>
       <a-card :bordered="false" class="filter-card">
         <a-form layout="inline" class="audit-filters">
+          <a-form-item label="模块"><a-select v-model:value="filters.module" :options="modules" allow-clear style="width:145px" placeholder="全部模块" /></a-form-item>
           <a-form-item label="操作人"><a-input v-model:value="filters.actorId" placeholder="操作人 ID" /></a-form-item>
           <a-form-item label="动作"><a-input v-model:value="filters.action" placeholder="如 samples.update" /></a-form-item>
           <a-form-item label="对象"><a-input v-model:value="filters.objectId" placeholder="对象 ID" /></a-form-item>
@@ -75,14 +109,30 @@ export default defineComponent({
           <a-form-item><a-button type="primary" @click="page = 1; load()">查询</a-button></a-form-item>
         </a-form>
       </a-card>
-      <data-table title="审计记录" :columns="columns" :rows="rows" :loading="loading">
+      <data-table :scroll="{x: 890}" title="审计记录" :columns="columns" :rows="rows" :loading="loading">
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'actor'">{{ record.actorName || record.actorId || '系统' }}</template>
-          <template v-else-if="column.key === 'detail'"><code class="audit-detail">{{ JSON.stringify(record.detail) }}</code></template>
+          <template v-if="column.key === 'actor'">{{ record.actorName || record.actorId || '—' }}</template>
+          <template v-else-if="column.key === 'detail'"><a-button type="link" @click="detail=record">查看详情</a-button></template>
         </template>
         <template #footer>
           <div class="pagination-row"><a-button :disabled="page === 1" @click="page--; load()">上一页</a-button><span>第 {{ page }} 页</span><a-button :disabled="!hasMore" @click="page++; load()">下一页</a-button></div>
         </template>
       </data-table>
+      <a-drawer :open="!!detail" title="操作详情" :width="520" @close="detail=undefined">
+        <template v-if="detail">
+          <a-descriptions bordered :column="1" size="small">
+            <a-descriptions-item label="操作时间">{{ new Date(detail.createdAt).toLocaleString('zh-CN') }}</a-descriptions-item>
+            <a-descriptions-item label="操作人">{{ detail.actorName || detail.actorId || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="动作">{{ detail.action }}</a-descriptions-item>
+            <a-descriptions-item label="业务对象">{{ detail.objectId || '—' }}</a-descriptions-item>
+          </a-descriptions>
+          <a-divider>变更记录</a-divider>
+          <a-empty v-if="!Object.keys(detail.detail).length" description="暂无可见变更明细"/>
+          <div v-for="(value,key) in detail.detail" :key="key">
+            <strong>{{ key==='before' ? '变更前' : key==='after' ? '变更后' : key }}</strong>
+            <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ typeof value==='object' ? JSON.stringify(value,null,2) : value }}</pre>
+          </div>
+        </template>
+      </a-drawer>
     </div>`,
 });
