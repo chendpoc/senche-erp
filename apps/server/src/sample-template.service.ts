@@ -1,3 +1,4 @@
+import { preparationExportForms } from '@senche/database/preparation-export';
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -156,6 +157,13 @@ export class SampleTemplateService {
             ],
           });
       }
+    }
+    if (maps.some(m => [m, ...m.cells].some(b => b.nodeKey === 'preparation'))) {
+      const { data } = await this.stage.run(req, 'inbound.preparation.list', { sampleId }).catch(error => {
+        if (error?.code === 'FORBIDDEN' || error?.status === 403) return { data: { forms: [] } };
+        throw error;
+      });
+      views.push(...preparationExportForms(data.forms));
     }
     const sheets = maps.filter((m) => hasVisibleForm(m, views));
     return { file, sheets, views };
