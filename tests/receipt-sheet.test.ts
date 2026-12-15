@@ -34,10 +34,10 @@ async function receiptPage(role = 'admin', samples) {
   require.cache[warehouse] = { exports: {
     async getSnapshot() {
       return {
-        user: { role, name: '测试员' },
+        user: { role, name: '测试员', canReceive: role === 'admin', canApprove: role === 'admin', canConfirm: role === 'admin' || role === 'delegated' },
         samples: samples || [
-          { id: 'sample-alpha', name: '测试瓶', code: 'TEST-01', status: 'transit', remainingQuantity: 3 },
-          { id: 'sample-beta', name: '测试盒', code: 'TEST-02', status: 'transit', remainingQuantity: 4 },
+          { id: 'sample-alpha', name: '测试瓶', code: 'TEST-01', reviewStatus: 'pending', status: 'transit', remainingQuantity: 3 },
+          { id: 'sample-beta', name: '测试盒', code: 'TEST-02', reviewStatus: 'pending', status: 'transit', remainingQuantity: 4 },
         ],
         shelves: [{ id: 'a', name: 'A-01' }, { id: 'b', name: 'B-02' }],
       };
@@ -46,9 +46,15 @@ async function receiptPage(role = 'admin', samples) {
       received.push({ stage: 'registered', rows, commandId });
       return rows.map((row, index) => ({ ...row, receiptBatchId: 'receipt-' + index, version: 1 }));
     },
+    async inboundPreview() { return []; },
+    async inspectReceipt(id, version, outcome) {
+      assert.ok(id);
+      assert.ok(['passed', 'failed', 'closed'].includes(outcome));
+      return { version: version + 1 };
+    },
     async confirmReceipts(rows, commandId) {
       received.push({ stage: 'confirmed', rows, commandId });
-      return [{ remainingQuantity: 0 }, { remainingQuantity: 2 }];
+      return rows.map(row => ({ remainingQuantity: row.expectedQuantity - row.quantity }));
     },
   } };
   try {
@@ -172,9 +178,17 @@ test('confirm validates in the sheet and sends the latest per-row values once', 
     { id: 'sample-alpha', quantity: 3, expectedQuantity: 3, shelfId: 'a', note: '' },
     { id: 'sample-beta', quantity: 2, expectedQuantity: 4, shelfId: 'b', note: '少两件' },
   ]);
-  await page.confirmInbound();
+  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
+  await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 2);
+  assert.equal(received[1].rows.length, 1);
+  assert.equal(received[1].rows[0].version, 2);
   assert.equal(received[1].stage, 'confirmed');
+  assert.equal(page.data.phase, 'registered');
+  await page.confirmInbound(tapRow(0));
+  assert.equal(received.length, 2);
+  await page.inspect({ currentTarget: { dataset: { index: 1, outcome: 'passed' } } });
+  await page.confirmInbound(tapRow(1));
   assert.equal(page.data.phase, 'done');
   assert.equal(page.data.partial, true);
 });
@@ -231,23 +245,29 @@ test('receipt registration precedes shelf assignment and missing forms block con
   page.fillExpected(tapRow(1));
   await page.dialogAction(confirm);
   assert.equal(page.data.phase, 'registered');
-  await page.confirmInbound();
-  assert.match(page.data.error, /选择入库货架/);
+  await page.confirmInbound(tapRow(0));
+  assert.match(page.data.error, /质检合格/);
   assert.equal(received.length, 1);
-  page.data.receiptBatches.forEach(row => { row.shelfId = 'a'; });
+  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'failed' } } });
+  assert.match(page.data.error, /原因/);
+  page.data.receiptBatches[0].reason = '破损';
+  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'failed' } } });
+  await page.confirmInbound(tapRow(0));
+  assert.equal(received.length, 1);
+  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
   const client = require('../apps/miniprogram/services/warehouse-api');
   client.inboundPreview = async () => ['产品图片'];
-  await page.confirmInbound();
+  await page.confirmInbound(tapRow(0));
   assert.match(page.data.error, /产品图片/);
   assert.equal(received.length, 1);
   client.inboundPreview = async () => [];
-  await page.confirmInbound();
+  await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 2);
 });
 
 test('reopen a pending batch without registering the same delivery twice', async (t) => {
-  const { page, received, restore } = await receiptPage('admin', [
-    { id: 's', name: 'A', status: 'pending', remainingQuantity: 0, pendingInboundQuantity: 3 },
+  const { page, received, restore } = await receiptPage('delegated', [
+    { reviewStatus: 'approved', id: 's', name: 'A', status: 'pending', remainingQuantity: 0, pendingInboundQuantity: 3 },
   ]);
   t.after(restore);
   const client = require('../apps/miniprogram/services/warehouse-api');
@@ -255,7 +275,7 @@ test('reopen a pending batch without registering the same delivery twice', async
     sample: page.data.waiting[0],
     receipts: [
       { state: 'confirmed', id: 'old', version: 2, quantity: 1 },
-      { state: 'late', id: 'next', version: 4, quantity: 3 },
+      { inspections: [{ outcome: 'passed' }], state: 'late', id: 'next', version: 4, quantity: 3 },
     ],
   });
   await page.resumeBatch({ currentTarget: { dataset: { id: 's' } } });
@@ -263,7 +283,7 @@ test('reopen a pending batch without registering the same delivery twice', async
   page.chooseBatch(tapRow(0));
   assert.equal(page.data.receiptBatches[0].version, 4);
   page.data.receiptBatches[0].shelfId = 'b';
-  await page.confirmInbound();
+  await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 1);
   assert.equal(received[0].stage, 'confirmed');
 });
