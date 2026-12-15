@@ -217,7 +217,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const { rows: [catalog] } = await pool.query('SELECT category_id FROM senche.biz_sample WHERE id=$1', [sampleId]);
     const newSample = await sharedMiniStage({ action: 'samples.create', args: [{
       name: '原生照片验收', categoryId: catalog.category_id, supplierId: photoSupplier, deliveryMode: 'onsite',
-      material: { quantity: 1, productImages: [firstPhoto] },
+      material: { quantity: 1, notes: '500 ml', productImages: [firstPhoto] },
     }, 'native-photo-create-1'] }, otherUser, workspace, config.apiKey, config.phoneSecret, request);
     assert.ok(newSample.ok, JSON.stringify(newSample));
     const { id: photoSampleId, version: photoSampleVersion } = newSample.data as { id: string; version: number };

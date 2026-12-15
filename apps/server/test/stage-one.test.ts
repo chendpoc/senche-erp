@@ -363,7 +363,7 @@ for (const gateway of [false, true])
             categoryId: 'http-cat',
             supplierId: 'http-factory',
             deliveryMode: 'onsite',
-            material: { quantity: 2, productImages: [upload.body.data.object_key] },
+            material: { quantity: 2, notes: '500 ml', productImages: [upload.body.data.object_key] },
           },
           { ...bearer, 'x-idempotency-key': randomUUID() },
         );
