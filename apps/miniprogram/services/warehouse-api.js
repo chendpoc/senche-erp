@@ -14,6 +14,8 @@ function currentUser() {
     sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
+  const stockByShelf = row.stockByShelf || [];
+  const receivedQuantity = Number(row.receivedQuantity || 0);
   const material = row.material || {};
   const images = material.productImages || [];
   const imageUrls = images.map(fileId => row.photoUrls?.[fileId] || (fileId.startsWith('cloud://') ? '' : fileId));
@@ -36,8 +38,9 @@ function mapSample(row) {
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
     canVerify: server.hasPerm(permissionCode.sampleVerify) && ['stored', 'sealed'].includes(row.status),
     deleted: Boolean(row.archivedAt), archived: Boolean(row.archivedAt),
-    remainingQuantity: row.status === 'stored' || row.status === 'sealed' ? 0 : (material.quantity ?? 0),
-    stockQuantity: row.status === 'stored' ? (material.quantity ?? 0) : 0,
+    receivedQuantity: row.receivedQuantity, stockByShelf,
+    remainingQuantity: Math.max(0, Number(material.quantity || 0) - receivedQuantity),
+    stockQuantity: stockByShelf.reduce((sum, item) => sum + item.quantity, 0),
     logisticsVisible: false, shortCloseSnapshot: false, units: [], receipts: [],
   };
 }
@@ -56,9 +59,9 @@ function withReceiptSummary(sample, receipts) {
   const receivedQuantity = confirmed.reduce((total, row) => total + Number(row.quantity || 0), 0);
   const latest = confirmed.at(-1);
   return {
-    ...sample, receipts, receivedQuantity,
-    remainingQuantity: Math.max(0, Number(sample.quantity || 0) - receivedQuantity),
-    stockQuantity: receivedQuantity,
+    ...sample, receipts,
+    receivedQuantity: sample.receivedQuantity ?? receivedQuantity,
+    remainingQuantity: Math.max(0, Number(sample.quantity || 0) - (sample.receivedQuantity ?? receivedQuantity)),
     receipt: latest ? { ...latest, quantity: latest.quantity } : undefined,
   };
 }
@@ -81,9 +84,18 @@ async function getSnapshot() {
   const shelfRows = shelves.rows.map(shelf => ({ ...shelf, count: 0, stockQuantity: 0 }));
   snapshot = { ...base, shelves: shelfRows };
   const samples = samplePage.rows.map(mapSample);
-  for (const shelf of shelfRows) {
-    shelf.count = samples.filter(sample => sample.shelfId === shelf.id).length;
-    shelf.stockQuantity = shelf.count;
+  const stockByCategory = new Map();
+  for (const sample of samples) {
+    stockByCategory.set(sample.categoryId, (stockByCategory.get(sample.categoryId) || 0) + sample.stockQuantity);
+  }
+  const shelfIndex = new Map(shelfRows.map(shelf => [shelf.id, shelf]));
+  for (const sample of samples) {
+    for (const item of sample.stockByShelf) {
+      const shelf = shelfIndex.get(item.shelfId);
+      if (!shelf) continue;
+      shelf.count += 1;
+      shelf.stockQuantity += item.quantity;
+    }
   }
   let archivedSamples = [];
   if (server.hasPerm(permissionCode.sampleRecordDelete))
@@ -97,6 +109,7 @@ async function getSnapshot() {
   const state = {
     user, permissions: server.permissions(), samples, archivedSamples,
     shelves: shelfRows, categories: categories.rows, suppliers: suppliers.rows, types: categories.rows.map(category => ({
+      stockQuantity: stockByCategory.get(category.id) || 0,
       ...category, spec: '', selectable: true, archived: false, visibility: 'public', ownerId: user.id,
     })),
     categoryNodes: categories.rows.map(category => ({ ...category, label: category.name, path: [category.name] })),
@@ -105,7 +118,8 @@ async function getSnapshot() {
       transit: samples.filter(sample => sample.status === 'transit').length,
       stored: samples.filter(sample => sample.status === 'stored').length,
       mine: samples.filter(sample => sample.ownerId === user.id).length,
-      stock: samples.filter(sample => sample.status === 'stored').length,
+      stockVisible: samplePage.rows.every(row => Array.isArray(row.stockByShelf)),
+      stock: samples.reduce((sum, sample) => sum + sample.stockQuantity, 0),
     },
     workspace: { id: config.workspaceId, memberId: user.id, accountId: user.id },
     createProtocol: 2, presentationMode: false, batchGroups: [], typesMap: {}, tasks: [],

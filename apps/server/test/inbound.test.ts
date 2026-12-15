@@ -65,6 +65,14 @@ test(
         (await client.query("SELECT stage_inbound_reconciliation('sample') AS summary")).rows[0]
           .summary;
       assert.equal((await recon()).stockedQuantity, 0);
+      const stock = async () =>
+        (
+          await client.query(
+            "SELECT stage_sample_projection(s,$1)->'stockByShelf' AS stock FROM biz_sample s WHERE id='sample'",
+            [admin],
+          )
+        ).rows[0].stock;
+      assert.deepEqual(await stock(), []);
       const base = { receiptBatchId: receipt.id, version: 2, shelfId: 'shelf' };
       await assert.rejects(
         command(admin, 'confirm', {
@@ -98,6 +106,16 @@ test(
       await client.query("UPDATE biz_sample_unit SET shelf_id='shelf2' WHERE receipt_batch_id=$1", [
         late.id,
       ]);
+      assert.deepEqual(
+        (await stock()).map((row: { shelfId: string; quantity: number }) => [
+          row.shelfId,
+          row.quantity,
+        ]),
+        [
+          ['shelf', 2],
+          ['shelf2', 1],
+        ],
+      );
       assert.deepEqual(await recon(), {
         stockedQuantity: 3,
         currentStockQuantity: 3,
@@ -113,6 +131,7 @@ test(
         needsReview: false,
         label: '已核对',
       });
+      assert.equal((await stock()).length, 1);
       await client.query("UPDATE biz_sample_unit SET status='voided' WHERE receipt_batch_id=$1", [
         late.id,
       ]);
