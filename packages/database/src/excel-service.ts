@@ -100,11 +100,6 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
     ids = m.rows.map((r) => r.sampleId).filter((v): v is string => !!v);
   const data = await dataset(tx, actor, t, b, ids, 'sample:import:xlsx'),
     w = workbook(t, b, data, actor, files);
-  const parsed = parseImport(inspected, w.spec, w.rows);
-  if (!parsed.length || parsed.length > limit) fail('ROW_LIMIT', '导入需包含 1 至 2000 行');
-  const seen = new Set<string>(),
-    claimed = new Set<string>(),
-    logs: Detail[] = [];
   const fileRefs = (
     await tx.query(
       'SELECT file_id,sample_id,node_key,field_key FROM wf_field_attachment WHERE sample_id=ANY($1::text[])',
@@ -118,86 +113,7 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
     t.mode === 'batch_create'
       ? await listStagedExcelFiles(tx, actor, b.node.node_key)
       : new Map<string, Set<string>>();
-  for (const r of parsed) {
-    const row: Detail = {
-      ...r,
-      payload: { ...r.payload },
-      field_diffs: [],
-      errors: [...r.errors],
-      warnings: [...r.warnings],
-      status: 'valid',
-    };
-    const actual = data.rows.get(String(row.sampleId));
-    try {
-      if (!actual) fail('SCOPE_OR_NODE_MISMATCH', '样品不在当前授权节点', 403);
-      if (row.sampleId && seen.has(row.sampleId)) fail('DUPLICATE_SAMPLE', '样品重复');
-      if (row.sampleId) seen.add(row.sampleId);
-      if (actual.expectedVersion !== row.expectedVersion) conflict();
-      if (row.errors.length) throw new Error('row');
-      if (t.layout === 'structured_form') {
-        const lineKey = w.side + '_bom_lines';
-        if (!actual.editableKeys.includes(lineKey)) denied();
-        let stored: Values = {};
-        try {
-          stored = JSON.parse(String(actual.values[lineKey] ?? '{}'));
-        } catch {}
-        for (const [k, v] of Object.entries(row.payload)) stored[k.replace(/^bom_/, '')] = v;
-        const calc = recomputeBom(w.kind, w.side, stored, w.side === 'pricing' ? buyerReferenceValues(actual) : undefined);
-        for (const [address, value] of Object.entries(r.cachedResults ?? {}))
-          if (
-            typeof value === 'number' &&
-            calc.cells[address] != null &&
-            Math.abs(value - calc.cells[address]) > 0.005
-          )
-            row.warnings.push('FORMULA_CACHE_DIFFERENCE:' + address);
-        row.payload = {
-          [lineKey]: JSON.stringify(stored),
-          [w.side + '_bom_format']: 'text',
-          [w.side === 'buyer' ? 'buyer_bom_quote' : 'pricing_guidance_price']: calc.manufacturingQuote,
-        };
-      }
-      const current = data.valuesById.get(String(row.sampleId))!;
-      const evaluated = evaluateFieldPermissions(
-        b.node,
-        b.form,
-        current,
-        row.payload,
-        actionFor(t.mode),
-        data.roleIds,
-        { excelSupplement: t.mode === 'batch_supplement' },
-      );
-      const staged = new Set<string>();
-      for (const [k, v] of Object.entries(row.payload)) {
-        const field = b.form.fields.find((f) => f.field_key === k)!;
-        if (field.reference && !isEmptyWorkbookValue(v) && !data.references.get(field.reference)?.has(String(v)))
-          fail('REFERENCE_INVALID', '引用无效');
-        if (['image', 'file'].includes(field.type) && !isEmptyWorkbookValue(v))
-          for (const file of Array.isArray(v) ? v : [v]) {
-            if (!row.sampleId) {
-              if (claimed.has(String(file)) || staged.has(String(file)))
-                fail('FILE_ALREADY_USED', '建档附件只能用于一个字段');
-              staged.add(String(file));
-            }
-            if (
-              row.sampleId
-                ? !allowedFiles.has(JSON.stringify([row.sampleId, b.node.node_key, k, file]))
-                : !reusable.get(k)?.has(String(file))
-            )
-              fail('FILE_FORBIDDEN', '附件尚未获授权', 403);
-          }
-      }
-      for (const id of staged) claimed.add(id);
-      row.field_diffs = visibleDiffs([
-        ...evaluated.field_diffs,
-        ...computeFieldPatches(b.forms, evaluated.values).field_diffs,
-      ], visibleFieldKeys(b, evaluated.values, data.roleIds));
-    } catch (e) {
-      if (!row.errors.length) row.errors.push(String((e as { code?: string }).code ?? 'ROW_INVALID'));
-      row.payload = {};
-      row.status = 'invalid';
-    }
-    logs.push(row);
-  }
+  const logs = previewRows(inspected, t, b, data, w, allowedFiles, reusable);
   const jobId = randomUUID(),
     counts = summarize(logs);
   const receipt = await storeFile(
@@ -288,4 +204,101 @@ export async function dispatchExcel(tx: Tx, actor: Actor, action: string, input:
   if (action === webAction.excel.exportTemplate) return exportTemplate(tx, actor, input, files);
   if (action === 'excel.previewImport') return preview(tx, actor, input, files);
   fail('ACTION_UNKNOWN', '未知的 Excel 操作', 400);
+}
+
+export function previewRows(
+  inspected: Awaited<ReturnType<typeof inspectWorkbook>>,
+  t: Template,
+  b: Awaited<ReturnType<typeof schema>>,
+  data: Awaited<ReturnType<typeof dataset>>,
+  w: ReturnType<typeof workbook>,
+  allowedFiles: Set<string>,
+  reusable: Map<string, Set<string>>,
+) {
+  const parsed = parseImport(inspected, w.spec, w.rows);
+  if (!parsed.length || parsed.length > limit) fail('ROW_LIMIT', '导入需包含 1 至 2000 行');
+  const seen = new Set<string>(),
+    claimed = new Set<string>(),
+    logs: Detail[] = [];
+  for (const r of parsed) {
+    const row: Detail = {
+      ...r,
+      payload: { ...r.payload },
+      field_diffs: [],
+      errors: [...r.errors],
+      warnings: [...r.warnings],
+      status: 'valid',
+    };
+    const actual = data.rows.get(String(row.sampleId));
+    try {
+      if (!actual) fail('SCOPE_OR_NODE_MISMATCH', '样品不在当前授权节点', 403);
+      if (row.sampleId && seen.has(row.sampleId)) fail('DUPLICATE_SAMPLE', '样品重复');
+      if (row.sampleId) seen.add(row.sampleId);
+      if (actual.expectedVersion !== row.expectedVersion) conflict();
+      if (row.errors.length) throw new Error('row');
+      if (t.layout === 'structured_form') {
+        const lineKey = w.side + '_bom_lines';
+        if (!actual.editableKeys.includes(lineKey)) denied();
+        let stored: Values = {};
+        try {
+          stored = JSON.parse(String(actual.values[lineKey] ?? '{}'));
+        } catch {}
+        for (const [k, v] of Object.entries(row.payload)) stored[k.replace(/^bom_/, '')] = v;
+        const calc = recomputeBom(w.kind, w.side, stored, w.side === 'pricing' ? buyerReferenceValues(actual) : undefined);
+        for (const [address, value] of Object.entries(r.cachedResults ?? {}))
+          if (
+            typeof value === 'number' &&
+            calc.cells[address] != null &&
+            Math.abs(value - calc.cells[address]) > 0.005
+          )
+            row.warnings.push('FORMULA_CACHE_DIFFERENCE:' + address);
+        row.payload = {
+          [lineKey]: JSON.stringify(stored),
+          [w.side + '_bom_format']: 'text',
+          [w.side === 'buyer' ? 'buyer_bom_quote' : 'pricing_guidance_price']: calc.manufacturingQuote,
+        };
+      }
+      const current = data.valuesById.get(String(row.sampleId))!;
+      const evaluated = evaluateFieldPermissions(
+        b.node,
+        b.form,
+        current,
+        row.payload,
+        actionFor(t.mode),
+        data.roleIds,
+        { excelSupplement: t.mode === 'batch_supplement' },
+      );
+      const staged = new Set<string>();
+      for (const [k, v] of Object.entries(row.payload)) {
+        const field = b.form.fields.find((f) => f.field_key === k)!;
+        if (field.reference && !isEmptyWorkbookValue(v) && !data.references.get(field.reference)?.has(String(v)))
+          fail('REFERENCE_INVALID', '引用无效');
+        if (['image', 'file'].includes(field.type) && !isEmptyWorkbookValue(v))
+          for (const file of Array.isArray(v) ? v : [v]) {
+            if (!row.sampleId) {
+              if (claimed.has(String(file)) || staged.has(String(file)))
+                fail('FILE_ALREADY_USED', '建档附件只能用于一个字段');
+              staged.add(String(file));
+            }
+            if (
+              row.sampleId
+                ? !allowedFiles.has(JSON.stringify([row.sampleId, b.node.node_key, k, file]))
+                : !reusable.get(k)?.has(String(file))
+            )
+              fail('FILE_FORBIDDEN', '附件尚未获授权', 403);
+          }
+      }
+      for (const id of staged) claimed.add(id);
+      row.field_diffs = visibleDiffs([
+        ...evaluated.field_diffs,
+        ...computeFieldPatches(b.forms, evaluated.values).field_diffs,
+      ], visibleFieldKeys(b, evaluated.values, data.roleIds));
+    } catch (e) {
+      if (!row.errors.length) row.errors.push(String((e as { code?: string }).code ?? 'ROW_INVALID'));
+      row.payload = {};
+      row.status = 'invalid';
+    }
+    logs.push(row);
+  }
+  return logs;
 }

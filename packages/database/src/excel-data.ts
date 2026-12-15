@@ -74,6 +74,18 @@ export async function dataset(tx: Tx, actor: Actor, t: Template, b: Binding, ids
         q.rows.map((v) => v.id),
       );
   }
+  return projectDataset(t, b, samples, roleIds, references, choices, paths, history);
+}
+export function projectDataset(
+  t: Template,
+  b: Binding,
+  samples: Values[],
+  roleIds: string[],
+  references: Map<string, Set<string>>,
+  choices: Map<string, string[]>,
+  paths: Map<string, string[]>,
+  history = false,
+) {
   const rows = new Map<string, Row>(),
     valuesById = new Map<string, Values>();
   for (const sample of samples) {
@@ -114,7 +126,7 @@ export function buyerReferenceValues(row: { visibleKeys: string[]; values: Value
   if (!row.visibleKeys.includes('buyer_bom_lines')) return {};
   try { return JSON.parse(String(row.values.buyer_bom_lines)) ?? {}; } catch { return {}; }
 }
-export function workbook(t: Template, b: Binding, data: Data, actor: Actor, files: ExcelFiles) {
+export function workbook(t: Template, b: Binding, data: Data, actor: Actor, files: Pick<ExcelFiles,"workspaceId">) {
   const side = bomSide(b),
     kind = t.template_code === 'food_bom_form' ? ('food' as const) : ('nonfood' as const);
   const showBuyerReference = side === 'pricing' && [...data.rows.values()].some(r => r.visibleKeys.includes('buyer_bom_lines'));

@@ -29,7 +29,7 @@ async function assignment(tx: Tx, n: NodeConfig, c: Context) {
   return resolveAssignment(n, c.values, c.sample.owner_id, head);
 }
 
-function resolveAssignment(n: NodeConfig, values: Values, owner: string | null, head: string | null) {
+export function resolveAssignment(n: NodeConfig, values: Values, owner: string | null, head: string | null) {
   const policy = n.assignee_policy;
   if (policy.kind === 'role') return [null, policy.id];
   if (policy.kind === 'category_role') return [null, policy.routes?.[String(values.category_family)] ?? policy.id];
@@ -100,7 +100,7 @@ type ActivationEffect =
   | { kind: 'intake'; categoryId: string }
   | { kind: 'task'; node: NodeConfig };
 
-function* advanceFlow(c: Context, keys: string[], values: Values): Generator<ActivationEffect> {
+export function* advanceFlow(c: Context, keys: string[], values: Values): Generator<ActivationEffect> {
   const state = c.instance.state;
   const queue = [...keys];
   let count = 0;

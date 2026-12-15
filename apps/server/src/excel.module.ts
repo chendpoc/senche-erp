@@ -79,6 +79,13 @@ class ExcelController {
     );
     return this.workflow.run(req, action, input);
   }
+  @Post('export')
+  @HttpCode(200)
+  cloudExport(@Req() req: AuthRequest, @Body() body: unknown) {
+    const { kind, ...input } = parse(ledger.extend({ kind: z.enum(['ledger', 'template']) }), body);
+    if (kind === 'template') parse(ids, input.sampleIds);
+    return this.service.cloudExport(req, kind, input);
+  }
   @Get('history')
   history(@Req() req: AuthRequest) {
     return this.service.history(req);
@@ -98,8 +105,8 @@ class ExcelController {
   @Post('preview')
   @HttpCode(200)
   @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
-  preview(@Req() req: AuthRequest, @Body() input: unknown) {
-    return this.service.preview(req, input);
+  async preview(@Req() req: AuthRequest, @Body() input: unknown) {
+    return { ok: true, data: await this.service.preview(req, input) };
   }
   @Post('commit')
   @HttpCode(200)

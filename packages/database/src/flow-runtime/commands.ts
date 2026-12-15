@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { permissionCode } from '@senche/constants';
 import { assertVersionMatch } from '../db/query.ts';
 import { computeFieldDiffs, fieldDiff } from '../audit/index.ts';
@@ -7,7 +8,7 @@ import { assertSampleAccess, accessibleSampleIds, loadAccess, denied, conflict, 
 import { computeFieldPatches, evaluateFieldPermissions, fail, projectFields, validateFlowReferences } from '../flow-fields.ts';
 import { standardDefinitionId, standardPricing } from '../flow-preset.ts';
 import { live, operation, permission, parse } from './policy.ts';
-import { ownerTask, context, form, node, selectNode } from './context.ts';
+import { ownerTask, context, form, node, selectNode, type Context } from './context.ts';
 import { view } from './queries.ts';
 import { outgoing, activate } from './activation.ts';
 
@@ -47,6 +48,17 @@ async function prepare(
     );
     if (known.rowCount !== new Set(ids).size) fail('FILE_FORBIDDEN', '附件不属于此样品字段', 403);
   }
+  return planAction(c, n, task, p, evaluated, partial);
+}
+
+export function planAction(
+  c: Context,
+  n: ReturnType<typeof node>,
+  task: (typeof c.tasks)[number],
+  p: z.infer<typeof operation>,
+  evaluated: ReturnType<typeof evaluateFieldPermissions>,
+  partial = false,
+) {
   const computed = computeFieldPatches([...c.forms.values()], evaluated.values);
   const values = computed.values,
     extra = { ...evaluated.extraDataPatch, ...computed.extraDataPatch },
@@ -83,6 +95,32 @@ async function prepare(
   };
 }
 
+export async function applyBom(
+  { c, n, values, extra, diffs }: ReturnType<typeof planAction>,
+  bom: 'food' | 'nonfood',
+) {
+  if (c.instance.definition_id !== standardDefinitionId || values.category_family !== bom) denied();
+  const side =
+    n.node_key === 'N6A_BUYER_DETAIL' ? 'buyer' : n.node_key === 'N6B_PRICING_BOM' ? 'pricing' : denied();
+  const raw = JSON.parse(String(values[side + '_bom_lines'] ?? '{}'));
+  const { recomputeBom } = await import('../excel-layout.ts');
+  const { cells, price, manufacturingQuote } = recomputeBom(bom, side, raw);
+  const quote = side === 'buyer' ? 'buyer_bom_quote' : 'pricing_guidance_price';
+  if (values[quote] !== manufacturingQuote) fail('BOM_PRICE_MISMATCH', '成本计算结果不一致', 409);
+  const field = side + '_bom_totals',
+    summary = {
+      template: bom,
+      calculated_cells: cells,
+      supply_price: price,
+      manufacturing_quote: manufacturingQuote,
+    };
+  const previous = c.sample.extra_data[field] ?? null;
+  const diff = fieldDiff(field, previous, summary);
+  if (diff) {
+    extra[field] = summary;
+    diffs.push(diff);
+  }
+}
 export async function previewFlowAction(tx: Tx, actor: Actor, input: unknown) {
   const { p, diffs, next } = await prepare(tx, actor, input, false);
   return {
@@ -100,7 +138,7 @@ export async function executeFlowAction(
   sourceClient: Actor['clientScope'] | 'excel_import' = actor.clientScope,
   bom?: 'food' | 'nonfood',
 ) {
-  const { p, c, n, task, complete, values, extra, diffs, columns, next } = await prepare(
+  const plan = await prepare(
     tx,
     actor,
     input,
@@ -108,33 +146,10 @@ export async function executeFlowAction(
     false,
     sourceClient === 'excel_import',
   );
+  const { p, c, n, task, complete, values, extra, diffs, columns, next } = plan;
   if (bom) {
-    if (
-      sourceClient !== 'excel_import' ||
-      c.instance.definition_id !== standardDefinitionId ||
-      values.category_family !== bom
-    )
-      denied();
-    const side =
-      n.node_key === 'N6A_BUYER_DETAIL' ? 'buyer' : n.node_key === 'N6B_PRICING_BOM' ? 'pricing' : denied();
-    const raw = JSON.parse(String(values[side + '_bom_lines'] ?? '{}'));
-    const { recomputeBom } = await import('../excel-layout.ts');
-    const { cells, price, manufacturingQuote } = recomputeBom(bom, side, raw);
-    const quote = side === 'buyer' ? 'buyer_bom_quote' : 'pricing_guidance_price';
-    if (values[quote] !== manufacturingQuote) fail('BOM_PRICE_MISMATCH', '成本计算结果不一致', 409);
-    const field = side + '_bom_totals',
-      summary = {
-        template: bom,
-        calculated_cells: cells,
-        supply_price: price,
-        manufacturing_quote: manufacturingQuote,
-      };
-    const previous = c.sample.extra_data[field] ?? null;
-    const diff = fieldDiff(field, previous, summary);
-    if (diff) {
-      extra[field] = summary;
-      diffs.push(diff);
-    }
+    if (sourceClient !== 'excel_import') denied();
+    await applyBom(plan, bom);
   }
   const state = c.instance.state;
   if (next.length) {

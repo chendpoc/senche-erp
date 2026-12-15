@@ -5,6 +5,7 @@ import { AuthError } from '@senche/database/auth';
 
 export interface NativeStorage {
   upload(cloudPath: string, bytes: Buffer): Promise<string>;
+  read?(fileId: string): Promise<Buffer>;
   temporaryUrl(fileId: string, maxAge: number): Promise<string>;
   remove(fileId: string): Promise<void>;
 }
@@ -29,6 +30,13 @@ export function createNativeStorage(runtime: {
       const result = await client().uploadFile({ cloudPath, fileContent: bytes });
       if (!result.fileID) throw new AuthError(errorCode.unavailable, '附件上传失败', 503);
       return result.fileID;
+    },
+    async read(fileId) {
+      if (runtime.nativeStorage?.read) return runtime.nativeStorage.read(fileId);
+      const { fileContent } = await client().downloadFile({ fileID: fileId });
+      if (!Buffer.isBuffer(fileContent))
+        throw new AuthError(errorCode.unavailable, '文件读取失败', 503);
+      return fileContent;
     },
     async temporaryUrl(fileId, maxAge) {
       if (runtime.nativeStorage) return runtime.nativeStorage.temporaryUrl(fileId, maxAge);

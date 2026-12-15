@@ -1,4 +1,4 @@
-import { errorCode } from '@senche/constants';
+import { errorCode, permissionCode } from '@senche/constants';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -48,12 +48,12 @@ export class ExcelService {
     const reply = await this.stage.run(req, 'excel.templateContext', { sampleIds });
     return basicExcelContext.parse(reply.data);
   }
-  private async store(purpose: string, bytes: Buffer, id = randomUUID()) {
+  async store(purpose: string, bytes: Buffer, id = randomUUID()) {
     const key =
       'excel/' + hash(this.rt.workspace).slice(0, 16) + '/' + purpose + '/' + id + '.xlsx';
     return this.storage.upload(key, bytes);
   }
-  private url(fileId: string) {
+  url(fileId: string) {
     return this.storage.temporaryUrl(fileId, 300);
   }
   history(req: AuthRequest) {
@@ -70,28 +70,60 @@ export class ExcelService {
       this.rt.excelSecret,
     );
   }
-  async preview(req: AuthRequest, input: unknown) {
+  async read(fileId: string) {
+    if (!this.storage.read) throw new AuthError(errorCode.unavailable, '文件读取失败', 503);
+    return this.storage.read(fileId);
+  }
+  bytes(input: unknown) {
     const parsed = previewShape.safeParse(input);
     if (!parsed.success) throw new AuthError(errorCode.invalidArgument, 'Excel 文件内容无效', 400);
     const bytes = Buffer.from(parsed.data.contentBase64, 'base64');
     if (bytes.length > 4 * 1024 * 1024 || bytes.toString('base64') !== parsed.data.contentBase64)
       throw new AuthError(errorCode.invalidArgument, 'Excel 文件内容无效', 400);
+    return bytes;
+  }
+  async incoming(req: AuthRequest, input: unknown) {
+    if (!req.principal.permissions.includes(permissionCode.sampleImportXlsx))
+      throw new AuthError(errorCode.forbidden, '没有导入权限', 403);
+    const original = await this.store('imports', this.bytes(input));
+    try {
+      return { original, bytes: await this.read(original) };
+    } catch (error) {
+      await this.discard(original);
+      throw error;
+    }
+  }
+  async discard(id: string) {
+    await this.storage.remove(id).catch(() => undefined);
+  }
+  async preview(req: AuthRequest, input: unknown) {
+    const { original, bytes } = await this.incoming(req, input);
     const { jobId, fileHash, rows, receipt } = await prepareBasicExcelPreview(
       bytes,
       this.rt.workspace,
       req.principal.userId,
       this.rt.excelSecret,
       async (sampleIds) => (await this.stage.run(req, 'excel.templateContext', { sampleIds })).data,
-    );
-    const receiptFileId = await this.store('receipts', receipt, jobId);
-    const reply = await this.stage.run(req, 'excel.previewImport', {
-      jobId,
-      fileHash,
-      receiptFileId,
-      rows,
+    ).catch(async (error) => {
+      await this.discard(original);
+      throw error;
     });
+    const receiptFileId = await this.store('receipts', receipt, jobId);
+    const reply = await this.stage.run(
+      req,
+      'excel.books.preview',
+      {
+        templateId: 'buyer_basics_v1',
+        jobId,
+        original,
+        receipt: receiptFileId,
+        preview: { jobId, fileHash, receiptFileId, rows },
+      },
+      undefined,
+      { fileHash },
+    );
     return {
-      ...(reply.data as object),
+      ...(reply.data as { jobId: string }),
       ...basicExcelPreviewResult(rows, await this.url(receiptFileId)),
     };
   }
@@ -101,12 +133,36 @@ export class ExcelService {
     if (!parsed.success) throw new AuthError(errorCode.invalidArgument, '导入提交参数无效', 400);
     return this.stage.run(req, 'excel.commitImport', parsed.data);
   }
+  async cloudExport(req: AuthRequest, kind: 'template' | 'ledger', input: Record<string, unknown>) {
+    const template = kind === 'template';
+    const rows = template ? [] : await this.ledgerRows(req, input, 'excel.books.ledger');
+    const bytes = template
+      ? await this.template(req, input.sampleIds)
+      : await buildLedgerWorkbook(rows);
+    const fileId = await this.store(kind, bytes);
+    await this.stage.run(req, 'excel.books.export', {
+      purpose: kind,
+      fileId,
+      ...(template
+        ? { templateId: 'buyer_basics_v1', version: 1, total: ids.parse(input.sampleIds).length }
+        : { total: rows.length }),
+    });
+    return {
+      ok: true,
+      data: { url: await this.url(fileId), fileName: template ? '基础台账.xlsx' : '样品台账.xlsx' },
+    };
+  }
   async ledger(req: AuthRequest, input: Record<string, unknown>) {
-    const reply = await this.stage.run(req, 'excel.ledger', input);
+    return buildLedgerWorkbook(await this.ledgerRows(req, input, 'excel.ledger'));
+  }
+  private async ledgerRows(req: AuthRequest, input: Record<string, unknown>, operation: string) {
+    if (!req.principal.permissions.includes(permissionCode.sampleExportXlsx))
+      throw new AuthError(errorCode.forbidden, '没有导出权限', 403);
+    const reply = await this.stage.run(req, operation, input);
     const data = z
       .object({ rows: z.array(z.record(z.string(), z.unknown())), hasMore: z.boolean() })
       .parse(reply.data);
-    return buildLedgerWorkbook(data.rows);
+    return data.rows;
   }
   async audit(req: AuthRequest, input: Record<string, unknown>) {
     const reply = await this.stage.run(req, 'audit.export', input);

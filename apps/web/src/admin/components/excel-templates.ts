@@ -7,6 +7,8 @@ import { session } from '../session.ts';
 interface WorkbookTemplate {
   id: string;
   name: string;
+  workflow_name: string;
+  uploaded: boolean;
   enabled: boolean;
   version: number;
   target_node_key: string;
@@ -30,7 +32,7 @@ export function workflowExcel<T>(action: string, input: object) {
 }
 export function useTemplates() {
   const templates = ref<WorkbookTemplate[]>([]),
-    shared = ref(false),
+    source = ref<File>(),
     templateId = ref(''),
     editing = ref<WorkbookTemplate>(),
     nodeKey = ref<string>(),
@@ -65,11 +67,10 @@ export function useTemplates() {
       const all: WorkbookTemplate[] = [];
       while (true) {
         const result = await workflowExcel<{
-          shared?: boolean;
           rows: WorkbookTemplate[];
           hasMore?: boolean;
         }>('listTemplates', { page: page++, pageSize: 100, includeDisabled: manage });
-        shared.value = !!result.shared;
+
         all.push(...result.rows);
         if (!result.hasMore) break;
       }
@@ -87,7 +88,13 @@ export function useTemplates() {
       const { id, enabled, version: expectedVersion } = item;
       await workflowExcel(
         toggle ? 'toggleTemplate' : 'saveTemplate',
-        toggle ? { id, enabled: !enabled, expectedVersion } : { ...item, expectedVersion },
+        toggle
+          ? { id, enabled: !enabled, expectedVersion }
+          : {
+              ...item,
+              expectedVersion,
+              contentBase64: source.value ? await fileBase64(source.value) : undefined,
+            },
       );
       editing.value = undefined;
       message.success('模板已更新');
@@ -119,6 +126,7 @@ export function useTemplates() {
     }
   }
   function edit() {
+    source.value = undefined;
     editing.value = JSON.parse(JSON.stringify(chosen.value));
   }
   function resetTemplate() {
@@ -128,7 +136,9 @@ export function useTemplates() {
   }
   return {
     manage,
-    shared,
+    selectSource(event: Event) {
+      source.value = (event.target as HTMLInputElement).files?.[0];
+    },
     chosen,
     templateOptions,
     templateId,

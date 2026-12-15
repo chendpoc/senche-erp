@@ -11,6 +11,10 @@ test('native storage initializes the SDK as a method before uploading', async (t
   const init = t.mock.method(cloudbase, 'init', function (this: typeof cloudbase) {
     assert.equal(this, cloudbase);
     return {
+      async downloadFile({ fileID }: { fileID: string }) {
+        assert.equal(fileID, 'cloud://isolated/incoming.xlsx');
+        return { fileContent: Buffer.from('workbook') };
+      },
       async uploadFile({ cloudPath, fileContent }: { cloudPath: string; fileContent: Buffer }) {
         assert.equal(fileContent.toString(), 'workbook');
         return { fileID: 'cloud://isolated/' + cloudPath };
@@ -22,6 +26,7 @@ test('native storage initializes the SDK as a method before uploading', async (t
     await storage.upload('incoming.xlsx', Buffer.from('workbook')),
     'cloud://isolated/incoming.xlsx',
   );
+  assert.equal((await storage.read!('cloud://isolated/incoming.xlsx')).toString(), 'workbook');
   assert.equal(init.mock.callCount(), 1);
 });
 

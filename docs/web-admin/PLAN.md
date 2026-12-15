@@ -117,3 +117,9 @@
 | <a id="aud-01"></a>AUD-01 | [事件与变更快照](modules/06-audit.md#aud-001) | L | P0 | — | 双端、服务 | 开发中，未合并 | [用例](acceptance.md#ac-aud-01) |
 | <a id="aud-02"></a>AUD-02 | [日志检索与详情](modules/06-audit.md#aud-002) | M | P0 | WEB-02、AUD-01 | Web、服务 | 部分实现 | [用例](acceptance.md#ac-aud-02) |
 | <a id="aud-03"></a>AUD-03 | [审计脱敏与关联](modules/06-audit.md#aud-003) | M | P0 | AUD-02、IAM-05 | Web、服务 | 部分实现 | [用例](acceptance.md#ac-aud-03) |
+
+### CFG-06～08 · Web Excel 云存储
+
+1. 清理页面技术说明，保留工作簿选择、模板维护、导入导出与回执。
+2. 复用原生云存储，按版本保存模板源文件、导入原件、导出文件和回执。仅服务端签发短期链接。模板更新保留旧文件，按当前权限生成可填写副本。
+3. Nest 复用签名、字段投影与预检，CloudBase RPC 负责鉴权、版本核对、事务提交和审计。验收覆盖模板更新、历史下载、重复提交、失权和失败回滚。

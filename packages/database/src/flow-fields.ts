@@ -272,13 +272,13 @@ const blindNames = new Set([
   'submittername',
   'submitterphone',
 ]);
-export function blindField(nodeKey: string, f: Field) {
-  return (
-    isBlindReviewNode(nodeKey) &&
-    [f.field_key, f.storage_target.split(':')[1]].some((v) =>
-      blindNames.has(v.replaceAll('_', '').toLowerCase()),
-    )
+export function buyerIdentityField(f: Field) {
+  return [f.field_key, f.storage_target.split(':')[1]].some((v) =>
+    blindNames.has(v.replaceAll('_', '').toLowerCase()),
   );
+}
+export function blindField(nodeKey: string, f: Field) {
+  return isBlindReviewNode(nodeKey) && buyerIdentityField(f);
 }
 function policy(n: NodeConfig, f: Field, values: Values, roles: string[]) {
   let permission = n.field_permissions[f.field_key] ?? 'hidden';
