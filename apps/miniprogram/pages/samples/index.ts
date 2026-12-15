@@ -99,7 +99,7 @@ Page(guardPage({
       create: allowed(permissionCode.sampleRecordCreate, true) };
     const candidates = state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status));
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
-    if (typeof api.getSample === 'function') {
+    if (!state.receiptTotalsReady && typeof api.getSample === 'function') {
       try {
         const detailed = await Promise.all(candidates.map(sample => api.getSample(sample.id)));
         if (this.unloaded || revision !== this.refreshRevision) return;

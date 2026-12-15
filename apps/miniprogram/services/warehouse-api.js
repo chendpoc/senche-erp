@@ -41,6 +41,21 @@ function mapSample(row) {
     logisticsVisible: false, shortCloseSnapshot: false, units: [], receipts: [],
   };
 }
+async function samplePages(path) {
+  const rows = [];
+  const seen = new Set();
+  const actor = server.currentUser()?.id;
+  for (let page = 1; ; page++) {
+    const result = await server.call(path + '?pageSize=200' + (page === 1 ? '' : '&page=' + page));
+    if (actor && actor !== server.currentUser()?.id) throw new Error('会话已变化，请重新加载');
+    for (const row of result.rows) {
+      if (seen.has(row.id)) throw new Error('样品列表已变化，请刷新');
+      seen.add(row.id);
+      rows.push(row);
+    }
+    if (result.hasMore === false || result.rows.length < 200) return { rows };
+  }
+}
 async function receiptRows(sampleId) {
   const result = await server.call('inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=200');
   return result.rows.map(row => ({
@@ -69,7 +84,7 @@ function withReceiptSummary(sample, receipts) {
  */
 async function getSnapshot() {
   const [samplePage, categories, suppliers, shelves] = await Promise.all([
-    server.call('samples?pageSize=200'),
+    samplePages('samples'),
     server.call('master/categories/lookup'),
     server.call('master/suppliers/lookup'),
     server.call('master/shelves/lookup'),
@@ -87,7 +102,7 @@ async function getSnapshot() {
   }
   let archivedSamples = [];
   if (server.hasPerm(permissionCode.sampleRecordDelete))
-    archivedSamples = (await server.call('samples/pool?pageSize=200')).rows.map(mapSample);
+    archivedSamples = (await samplePages('samples/pool')).rows.map(mapSample);
   let logs = [];
   if (server.hasPerm(permissionCode.auditLogView)) {
     const audit = await server.call('audit?pageSize=50');
@@ -95,6 +110,7 @@ async function getSnapshot() {
       text: row.action, time: row.createdAt, actor: row.actorName || row.actorId || '' }));
   }
   const state = {
+    receiptTotalsReady: samplePage.rows.every(row => row.receivedQuantity != null),
     user, permissions: server.permissions(), samples, archivedSamples,
     shelves: shelfRows, categories: categories.rows, suppliers: suppliers.rows, types: categories.rows.map(category => ({
       ...category, spec: '', selectable: true, archived: false, visibility: 'public', ownerId: user.id,
@@ -347,10 +363,21 @@ const api = {
       status: active ? 'active' : 'disabled', role_ids: current.role_ids } });
   },
   handoverUser: async (from, to) => {
-    const owned = snapshot?.samples?.filter(sample => sample.ownerId === from) || [];
-    if (!owned.length) return { ids: [] };
-    return server.call('samples/reassign', { method: 'POST', body: { fromUserId: from, toUserId: to,
-      samples: owned.map(sample => ({ id: sample.id, version: sample.version })) } });
+    const owned = (await samplePages('samples')).rows.filter(row => row.ownerId === from);
+    const ids = [];
+    for (let start = 0; start < owned.length; start += 200) {
+      const samples = owned.slice(start, start + 200).map(({ id, version }) => ({ id, version }));
+      try {
+        const result = await server.call('samples/reassign', { method: 'POST', body: {
+          fromUserId: from, toUserId: to, samples } });
+        const confirmed = new Set(result.ids);
+        if (!samples.every(row => confirmed.has(row.id))) throw new Error('回执不完整');
+        ids.push(...samples.map(row => row.id));
+      } catch (cause) {
+        throw new Error('交接已核实 ' + ids.length + '/' + owned.length + ' 条，请刷新核对后重试', { cause });
+      }
+    }
+    return { ids };
   },
   openUnclaimedParcel: async fields => server.call('inbound/receipts', { method: 'POST', body: {
     trackingNumber: fields.trackingNo, quantity: 1, state: 'pending', note: fields.note || undefined } }),

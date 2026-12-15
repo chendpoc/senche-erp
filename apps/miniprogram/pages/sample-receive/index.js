@@ -110,7 +110,7 @@ Page(guardPage({
       ['pending', 'transit', 'stored', 'sealed'].includes(sample.status) && (!this.sampleId || sample.id === this.sampleId));
     let detailed;
     try {
-      detailed = typeof api.getSample === 'function'
+      detailed = !state.receiptTotalsReady && typeof api.getSample === 'function'
         ? await Promise.all(candidates.map(sample => api.getSample(sample.id)))
         : candidates.map(sample => ({ sample }));
     }
