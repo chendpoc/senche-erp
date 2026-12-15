@@ -12,15 +12,17 @@ export interface NativeStorage {
 
 export function createNativeStorage(runtime: {
   shared?: { apiKey: string };
+  storageApiKey?: string;
   nativeStorage?: NativeStorage;
 }): NativeStorage {
   let app: ReturnType<typeof cloudbase.init> | undefined;
   const client = () => {
-    if (!runtime.shared) throw new AuthError(errorCode.unavailable, '原生附件存储尚未配置', 503);
+    const key = runtime.storageApiKey ?? runtime.shared?.apiKey;
+    if (!key) throw new AuthError(errorCode.unavailable, '原生附件存储尚未配置', 503);
     app ??= cloudbase.init({
       env: productionTarget.envId,
       region: 'ap-shanghai',
-      accessKey: runtime.shared.apiKey,
+      accessKey: key,
     });
     return app;
   };
