@@ -28,3 +28,15 @@ export function batchLabel(row: Batch) {
   const state = row.state === 'late' ? '补到' : '待入库';
   return `${state} · ${row.quantity} 件 · ${when} · ${row.id.slice(-8)}`;
 }
+
+export function inboundBlocker(
+  status: 'draft' | 'pending' | 'approved' | undefined,
+  batch: Pick<Receipt, 'inspections'> | undefined,
+  canApprove: boolean,
+) {
+  if (status === 'pending' && !canApprove) return '首次入库需由有审核权的管理员办理';
+  if (status !== 'pending' && status !== 'approved') return '请先提交样品审核';
+  if (batch && batch.inspections?.at(-1)?.outcome !== 'passed')
+    return '请在批次详情完成质检并确保合格';
+  return '';
+}

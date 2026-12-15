@@ -1,9 +1,9 @@
 import { samplePages } from '../sample-pages.ts';
-import { defineComponent, onMounted, reactive, ref } from 'vue';
+import { computed, defineComponent, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
-import { batchLabel, pendingReceipts, type Batch } from '../pending-receipts.ts';
+import { inboundBlocker, batchLabel, pendingReceipts, type Batch } from '../pending-receipts.ts';
 import { ApiError, request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page, Receipt, Sample } from '../model.ts';
@@ -41,6 +41,18 @@ export default defineComponent({
       expiresOn: '',
     });
     const batches = ref<Batch[]>([]);
+    const reviewStatus = computed(
+      () => samples.value.find((row) => row.id === confirm.sampleId)?.reviewStatus,
+    );
+    const blocker = computed(() =>
+      confirm.sampleId
+        ? inboundBlocker(
+            reviewStatus.value,
+            batches.value.find((row) => row.id === confirm.receiptBatchId),
+            session.can(permissionCode.workflowNodeApprove),
+          )
+        : '',
+    );
     const reading = ref(false);
     const missing = ref<string[]>([]);
     let revision = 0;
@@ -137,6 +149,7 @@ export default defineComponent({
     }
     async function submitConfirm() {
       if (confirming.value || reading.value || !session.can(permissionCode.inboundConfirm)) return;
+      if (blocker.value) return message.warning(blocker.value);
       if (missing.value.length) return message.warning('请先补齐入库资料');
       const batch = batches.value.find((row) => row.id === confirm.receiptBatchId);
       if (!batch || batch.sample_id !== confirm.sampleId) {
@@ -190,6 +203,8 @@ export default defineComponent({
       permissionCode,
       batches,
       batchLabel,
+      blocker,
+      reviewStatus,
       missing,
       reading,
       selectSample,
@@ -243,10 +258,14 @@ export default defineComponent({
               <a-select v-model:value="confirm.receiptBatchId" :loading="reading" :disabled="!confirm.sampleId || reading || confirming"
                 :options="batches.map(row => ({ value: row.id, label: batchLabel(row) }))" placeholder="选择批次，核对实收件数" not-found-content="暂无待入库批次" />
             </a-form-item>
+            <div v-if="blocker" role="alert" class="field-hint">
+              {{ blocker }}
+              <router-link :to="{ name:'SampleDetail',params:{id:confirm.sampleId},hash:'#inventory' }">打开样品详情</router-link>
+            </div>
             <a-form-item label="目标货位" :help="confirm.shelfId ? undefined : '货位待补，仍计入总库存'"><a-select allow-clear v-model:value="confirm.shelfId" :options="shelves.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
             <div class="form-grid"><a-form-item label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
               <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item></div>
-            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || missing.length > 0 || !confirm.receiptBatchId || !session.can(permissionCode.inboundConfirm)">确认入库</a-button>
+            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || !!blocker || missing.length > 0 || !confirm.receiptBatchId || !session.can(permissionCode.inboundConfirm)">{{ reviewStatus==='pending' ? '通过并入库' : '确认入库' }}</a-button>
           </a-form>
         </a-card>
       </div>

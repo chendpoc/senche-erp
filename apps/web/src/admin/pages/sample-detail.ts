@@ -5,6 +5,7 @@ import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { ApiError, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
+import { inboundBlocker } from '../pending-receipts.ts';
 import { samplePages } from '../sample-pages.ts';
 import type {
   Option,
@@ -210,6 +211,7 @@ export default defineComponent({
       }
     }
     async function runWorkflow(input: {
+      formVersionId?: string;
       actionType: WorkflowAction;
       payload: Record<string, unknown>;
       comment?: string;
@@ -226,7 +228,7 @@ export default defineComponent({
             ...input,
           },
         });
-        message.success(workflowActionLabels[input.actionType] + '成功');
+        message.success(input.formVersionId ? (input.actionType === 'update' ? '草稿已保存' : '附表已提交') : workflowActionLabels[input.actionType] + '成功');
         await initialLoad();
       } catch (cause) {
         await operationFailed(cause, '流程操作失败');
@@ -287,12 +289,21 @@ export default defineComponent({
       return false;
     }
     async function inventory(
-      action: 'inspect' | 'assignShelf' | 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
+      action:
+        | 'submitReview'
+        | 'inspect'
+        | 'assignShelf'
+        | 'receive'
+        | 'confirm'
+        | 'move'
+        | 'shortClose'
+        | 'claim',
       body: object,
     ) {
       if (busy.value || !sample.value) return;
       const current = revision;
       const path = {
+        submitReview: 'inbound/submit-review',
         inspect: 'inbound/inspect',
         assignShelf: 'inbound/assign-shelf',
         receive: 'inbound/receipts',
@@ -312,6 +323,7 @@ export default defineComponent({
         if (current !== revision) return;
         message.success(
           {
+            submitReview: '样品已提交，等待审核',
             inspect: '已保存本次质检记录',
             assignShelf: '已补货位，库存总量不变',
             receive: '已登记收样',
@@ -353,6 +365,13 @@ export default defineComponent({
     const selectedBatch = computed(() =>
       pendingBatches.value.find((item) => item.id === confirm.receiptBatchId),
     );
+    const blocker = computed(() =>
+      inboundBlocker(
+        sample.value?.reviewStatus,
+        selectedBatch.value,
+        can(permissionCode.workflowNodeApprove),
+      ),
+    );
     const confirmErrors = computed(() => {
       const errors: Record<string, string> = {};
       if (!confirmSubmitted.value) return errors;
@@ -366,7 +385,7 @@ export default defineComponent({
     function submitConfirm() {
       confirmSubmitted.value = true;
       const batch = selectedBatch.value;
-      if (!batch || Object.keys(confirmErrors.value).length) return;
+      if (blocker.value || !batch || Object.keys(confirmErrors.value).length) return;
       return inventory('confirm', {
         receiptBatchId: batch.id,
         version: batch.version,
@@ -465,6 +484,7 @@ export default defineComponent({
       submitInspection,
       inspectionLabels: { passed: '合格', failed: '不合格', closed: '已关单' },
       targets,
+      blocker,
       confirmErrors,
       pendingBatches,
       can,
@@ -584,6 +604,10 @@ export default defineComponent({
               </a-card>
               <a-card :bordered="false" class="work-card">
                 <div id="inventory" class="panel-title"><div><h3>状态操作</h3><p>按当前角色与批次状态展示可执行动作。</p></div></div>
+                <a-space v-if="sample.reviewStatus && !workspace.blind && !sample.archivedAt" class="operation-section">
+                  <span>样品审核 · {{ {draft:'未送审',pending:'待审核',approved:'已通过'}[sample.reviewStatus] }}</span>
+                  <a-button v-if="sample.reviewStatus==='draft' && can(permissionCode.workflowNodeSubmit)" :disabled="!!busy" @click="inventory('submitReview',{sampleId,version:sample.version})">提交审核</a-button>
+                </a-space>
                 <div v-if="can(permissionCode.inboundReceive) && !workspace.blind && !sample.archivedAt" class="operation-section">
                   <h4>收样登记</h4>
                   <a-form layout="inline" @submit.prevent="submitReceive">
@@ -597,13 +621,14 @@ export default defineComponent({
                 </div>
                 <div v-if="can(permissionCode.inboundConfirm) && !workspace.blind && pendingBatches.length && !sample.archivedAt" class="operation-section">
                   <h4>确认入库</h4>
+                  <a-alert v-if="blocker" type="warning" :message="blocker" />
                   <a-alert v-if="workspace.missingFields?.length" type="warning" :message="'请先补齐 '+workspace.missingFields.join('、')" />
                   <a-form layout="inline" @submit.prevent="submitConfirm">
                     <a-form-item :help="confirmErrors.receiptBatchId" :validate-status="confirmErrors.receiptBatchId ? 'error' : undefined" label="待入库批次" required><a-select v-model:value="confirm.receiptBatchId" style="min-width:310px" @change="confirm.manufacturedOn=confirm.expiresOn=''" :options="pendingBatches.map(row => ({ value: row.id, label: batchStateLabels[row.state]+' · '+row.quantity+' 件 · '+formatSampleTime(row.receivedAt)+' · '+row.id.slice(-8) }))" /></a-form-item>
                     <a-form-item :help="confirm.shelfId ? undefined : '货位待补，仍计入总库存'" label="目标货位"><a-select allow-clear v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
                     <a-form-item :help="confirmErrors.manufacturedOn" :validate-status="confirmErrors.manufacturedOn ? 'error' : undefined" label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
                     <a-form-item :help="confirmErrors.expiresOn" :validate-status="confirmErrors.expiresOn ? 'error' : undefined" label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item>
-                    <a-button type="primary" html-type="submit" :disabled="!!workspace.missingFields?.length" :loading="busy === 'confirm'">确认入库</a-button>
+                    <a-button type="primary" html-type="submit" :disabled="!!blocker || !!workspace.missingFields?.length" :loading="busy === 'confirm'">{{ sample.reviewStatus==='pending' ? '通过并入库' : '确认入库' }}</a-button>
                   </a-form>
                 </div>
                 <div v-if="can(permissionCode.inboundClaim)&&!sample.archivedAt&&!workspace.blind" class="operation-section">
