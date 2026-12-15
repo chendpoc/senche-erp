@@ -361,7 +361,7 @@ Page(guardPage({
   },
   assignReceiptShelf(event) {
     const { sample, receipts, shelves } = this.data;
-    if (this.detailHidden || !sample?.canConfirm || sample.deleted) return;
+    if (this.detailHidden || !sample?.canLocation || sample.deleted) return;
     const receipt = receipts.find(row => row.id === event.currentTarget.dataset.id);
     const shelf = shelves[event.detail.value];
     if (!shelf || receipt?.state !== 'confirmed' || receipt.shelfId) return;

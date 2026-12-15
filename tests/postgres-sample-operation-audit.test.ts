@@ -14,12 +14,12 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
       INSERT INTO senche.biz_shelf(id,code,name,warehouse_id) VALUES ('shelf','A-01','A 区 01','${workspace}');
       INSERT INTO senche.biz_sample(id,code,name,status,owner_id,category_id,delivery_mode,extra_data)
         VALUES ('sample','S-1','保温杯','pending','system-bootstrap','cat','courier','{"sample_quantity":2,"submitterId":"system-bootstrap"}');`);
-    async function act(operation: string, input: Record<string, unknown>, key?: string) {
+    async function act(operation: string, input: Record<string, unknown>, key?: string, actor = 'system-bootstrap') {
       const result = await db.query(
         'SELECT senche.stage_material_v1($1,$2,$3,$4,$5,$6,$7) AS data',
         [
           workspace,
-          'system-bootstrap',
+          actor,
           'web',
           operation,
           input,
@@ -30,6 +30,9 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
       return result.rows[0].data;
     }
 
+    await db.query(`INSERT INTO senche.sys_user(id,name,status) VALUES ('buyer','买手','active');
+      INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('buyer-role','buyer','internal_buyer');
+      UPDATE senche.biz_sample SET owner_id='buyer' WHERE id='sample'`);
     const input = { sampleId: 'sample', quantity: 1, state: 'pending', note: '外包装已复核' };
     const received = await act('inbound.receipts', input, 'receive-once');
     assert.equal(received.audit.note, '外包装已复核');
@@ -48,7 +51,11 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     const history = (await act('inbound.batches', { sampleId: 'sample' })).rows[0].inspections;
     assert.deepEqual(history.map((row: { outcome: string }) => row.outcome), ['failed', 'passed']);
     await assert.rejects(act('inbound.confirm', { ...batch, version: passed.version }, 'draft'), /INVALID_ARGUMENT/);
-    await act('inbound.submitReview', { sampleId: 'sample', version: detail.sample.version }, 'submit');
+    await act('inbound.submitReview', { sampleId: 'sample', version: detail.sample.version }, 'submit', 'buyer');
+    const first = { ...batch, version: passed.version };
+    await assert.rejects(act('inbound.confirm', first, 'default', 'buyer'), /FORBIDDEN/);
+    await db.query("UPDATE senche.sys_user_role SET inbound_confirm=true WHERE id='buyer-role'");
+    await assert.rejects(act('inbound.confirm', first, 'delegated', 'buyer'), /FORBIDDEN/);
     const pending = await act('samples.detail', { id: 'sample', workspace: 'true' });
     assert.equal(pending.sample.reviewStatus, 'pending');
     const queue = () => act('samples.list', { status: 'review_pending', submitterId: 'system-bootstrap' });
@@ -76,6 +83,7 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     assert.deepEqual(detail.sample.stockByShelf, []);
     const assign = { ...batch, version: confirmed.version, shelfId: 'shelf' };
     await assert.rejects(act('inbound.assignShelf', { ...assign, shelfId: 'invalid' }, 'bad'), /INVALID_ARGUMENT/);
+    await assert.rejects(act('inbound.assignShelf', assign, 'location', 'buyer'), /FORBIDDEN/);
     const assigned = await act('inbound.assignShelf', assign, 'assign');
     assert.deepEqual(await act('inbound.assignShelf', assign, 'assign'), assigned);
     await assert.rejects(act('inbound.assignShelf', assign, 'again'), /CONFLICT_VERSION_MISMATCH/);
@@ -90,9 +98,10 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     const third = await act('inbound.receipts', input, 'third');
     await act('inbound.inspect', { receiptBatchId: third.id, version: 1, outcome: 'passed' }, 'pass-3');
     const confirmThird = { receiptBatchId: third.id, version: 2 };
-    const final = await act('inbound.confirm', confirmThird, 'third-confirm');
+    await assert.rejects(act('inbound.confirm', { receiptBatchId: other.id, version: 3 }, 'closed-confirm'), /CONFLICT_VERSION_MISMATCH/);
+    const final = await act('inbound.confirm', confirmThird, 'third-confirm', 'buyer');
     assert.equal(final.audit.firstApproval, false);
-    assert.deepEqual(await act('inbound.confirm', confirmThird, 'third-confirm'), final);
+    assert.deepEqual(await act('inbound.confirm', confirmThird, 'third-confirm', 'buyer'), final);
     detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
     assert.equal(detail.sample.reviewStatus, 'approved');
     assert.equal(detail.sample.actualReceivedQuantity, 3);

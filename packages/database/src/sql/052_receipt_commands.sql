@@ -36,7 +36,7 @@ BEGIN
   CASE operation
     WHEN 'inbound.receipts' THEN permission:='inbound:receive'; allowed:=ARRAY['sampleId','code','trackingNumber','quantity','state','note','evidenceFiles'];
     WHEN 'inbound.inspect' THEN permission:='inbound:receive'; allowed:=ARRAY['receiptBatchId','version','outcome','reason'];
-    WHEN 'inbound.assignShelf' THEN permission:='inbound:confirm'; allowed:=ARRAY['receiptBatchId','version','shelfId'];
+    WHEN 'inbound.assignShelf' THEN permission:='sample:location:update'; allowed:=ARRAY['receiptBatchId','version','shelfId'];
     WHEN 'inbound.claim' THEN permission:='inbound:claim'; allowed:=ARRAY['receiptBatchId','sampleId','version'];
     WHEN 'inbound.confirm' THEN permission:='inbound:confirm'; allowed:=ARRAY['receiptBatchId','shelfId','manufacturedOn','expiresOn','version'];
     WHEN 'inbound.unclaimed' THEN permission:='inbound:claim'; allowed:=ARRAY['after','limit','trackingNumber'];

@@ -412,7 +412,7 @@
             实收 {{item.quantity}} 件 · {{item.shelfName || item.shelfId || (item.state === 'confirmed' ? '货位待补' : '未入库')}}
             <view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view>
             <picker
-              wx:if="{{sample.canConfirm && !sample.deleted && item.state === 'confirmed' && !item.shelfId && shelves.length}}"
+              wx:if="{{sample.canLocation && !sample.deleted && item.state === 'confirmed' && !item.shelfId && shelves.length}}"
               range="{{shelves}}"
               range-key="name"
               data-id="{{item.id}}"

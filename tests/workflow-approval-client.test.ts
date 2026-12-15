@@ -126,6 +126,9 @@ test('详情补货位仅对已确认且无货位的寄样提交一次归属变�
   assert.deepEqual(assignments, []);
   receipt.state = 'confirmed';
   await assign();
+  assert.deepEqual(assignments, []);
+  page.data.sample.canLocation = true;
+  await assign();
   await assign();
   assert.deepEqual(assignments, [['batch',4,'A']]);
 });

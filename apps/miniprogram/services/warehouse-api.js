@@ -178,7 +178,7 @@ async function getSample(sampleId) {
     logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action,
       time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
-  const shelves = snapshot?.shelves ?? (row.stockByShelf?.length || (sample.canConfirm && receipts.some(item => item.state === 'confirmed' && !item.shelfId))
+  const shelves = snapshot?.shelves ?? (row.stockByShelf?.length || (sample.canLocation && receipts.some(item => item.state === 'confirmed' && !item.shelfId))
     ? (await server.call('master/shelves/lookup')).rows : []);
   return { ...sample, sample, user, logs, shelves, units: [], receipts };
 }

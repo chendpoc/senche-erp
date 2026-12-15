@@ -682,7 +682,7 @@ export default defineComponent({
                       <span v-if="record.shelfId">{{ shelfName(record.shelfId) }}</span>
                       <span v-else-if="record.assignedShelfId">后补 · {{ shelfName(record.assignedShelfId) }}</span>
                       <template v-else-if="record.state==='confirmed'">
-                        <a-space v-if="can(permissionCode.inboundConfirm) && !workspace.blind && !sample.archivedAt">
+                        <a-space v-if="can(permissionCode.sampleLocationUpdate) && !workspace.blind && !sample.archivedAt">
                           <a-select style="width:120px" placeholder="货位待补" v-model:value="targets[record.id]" :options="shelves.filter(row=>row.enabled!==false).map(row=>({ value:row.id,label:row.name }))" />
                           <a-button :disabled="!!busy || !targets[record.id]" @click="inventory('assignShelf',{ receiptBatchId:record.id, version:record.version, shelfId:targets[record.id] })">补货位</a-button>
                         </a-space>
