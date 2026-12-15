@@ -1,3 +1,4 @@
+import { executeFlowAction } from '../packages/database/src/flow-runtime.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -249,6 +250,11 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     assert.ok(receipt.ok, JSON.stringify(receipt));
     const batch = receipt.data as { receiptBatchId: string; state: string; version: number };
     assert.equal(batch.state, 'pending');
+    const { rows: [review] } = await pool.query('SELECT version FROM senche.biz_sample WHERE id=$1', [sampleId]);
+    const submitted = await sharedMiniStage(
+      { action: 'inbound.submitReview', args: [{ sampleId, version: review.version }, 'mini-review'] },
+      mini, workspace, config.apiKey, config.phoneSecret, request);
+    assert.ok(submitted.ok, JSON.stringify(submitted));
     const inspection = await sharedMiniStage(
       { action: 'inbound.inspect', args: [{ receiptBatchId: batch.receiptBatchId, version: batch.version, outcome: 'passed' }, 'mini-inspect'] },
       mini, workspace, config.apiKey, config.phoneSecret, request);
@@ -264,6 +270,25 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       workspace, access_hash: hash(web.accessToken), client: 'web', operation: 'inbound.confirm',
       input: confirm, request_key: key, fingerprint: writeFingerprint(confirm, config.phoneSecret),
     }, config.apiKey, request);
+    assert.equal((await webConfirm('before-audit')).code, 'INVALID_ARGUMENT');
+    // Set up the warehouse handoff after buyer material collection, then use real node commands.
+    await pool.query(`INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES
+      ('operator','web-admin','warehouse_operator'),('reviewer','web-admin','sample_manager')`);
+    await pool.query(`UPDATE senche.wf_task SET status='completed' WHERE instance_id IN
+      (SELECT id FROM senche.wf_instance WHERE sample_id=$1)`, [sampleId]);
+    await pool.query(`WITH handoff AS (
+      UPDATE senche.wf_instance SET current_node_key='N2_WAREHOUSE_IN',
+        state='{"activeNodes":["N2_WAREHOUSE_IN"],"completedNodes":["N1_SUBMIT"]}'
+        WHERE sample_id=$1 RETURNING id)
+      INSERT INTO senche.wf_task(id,instance_id,node_id,status,assignee_role_id)
+        SELECT 'receive-task',id,'N2_WAREHOUSE_IN','active','warehouse_operator' FROM handoff`, [sampleId]);
+    const handleNode = async (nodeKey: string, actionType: string, payload: object) => {
+      const { rows: [sample] } = await pool.query('SELECT version FROM senche.biz_sample WHERE id=$1', [sampleId]);
+      await transaction(pool, tx => executeFlowAction(tx, { userId: 'web-admin', clientScope: 'web' },
+        { sampleId, nodeKey, actionType, payload, expectedVersion: sample.version }));
+    };
+    await handleNode('N2_WAREHOUSE_IN', 'submit', { inbound_at: '2026-12-15' });
+    await handleNode('N3_SAMPLE_AUDIT', 'approve', { supplier_risk_free: 'yes', credentials_complete: 'yes' });
     const confirmed = await webConfirm('web-confirm');
     assert.ok(confirmed.ok, JSON.stringify(confirmed));
     assert.equal((confirmed.body as { state: string }).state, 'confirmed');
@@ -345,7 +370,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const before = await facts();
     assert.deepEqual(before.samples.map((sample: { id: string }) => sample.id).sort(), [sampleId, photoSampleId].sort());
     assert.equal(before.instances.length, 1);
-    assert.equal(before.tasks.length, 1);
+    assert.equal(before.tasks.length, 4);
     for (const id of [requestId, 'cross-client-create-002']) {
       const denied = await save(id);
       assert.equal(denied.status, 401);

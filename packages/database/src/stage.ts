@@ -32,6 +32,7 @@ const writes = new Set([
   'samples.reassign',
   'inbound.receipts',
   'inbound.confirm',
+  'inbound.submitReview',
   'inbound.inspect',
   'inbound.assignShelf',
   'inbound.claim',

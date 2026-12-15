@@ -47,16 +47,27 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     const passed = await act('inbound.inspect', { ...batch, version: failed.version, outcome: 'passed' }, 'pass');
     const history = (await act('inbound.batches', { sampleId: 'sample' })).rows[0].inspections;
     assert.deepEqual(history.map((row: { outcome: string }) => row.outcome), ['failed', 'passed']);
+    await assert.rejects(act('inbound.confirm', { ...batch, version: passed.version }, 'draft'), /INVALID_ARGUMENT/);
+    await act('inbound.submitReview', { sampleId: 'sample', version: detail.sample.version }, 'submit');
+    const pending = await act('samples.detail', { id: 'sample', workspace: 'true' });
+    assert.equal(pending.sample.reviewStatus, 'pending');
+    assert.equal(pending.sample.currentStockQuantity, 0);
+    await db.query(`UPDATE senche.biz_category SET inbound_forms='["price"]' WHERE id='cat'`);
+    await assert.rejects(act('inbound.confirm', { ...batch, version: passed.version }, 'missing'), /INVALID_ARGUMENT/);
+    await db.query(`UPDATE senche.biz_category SET inbound_forms='[]' WHERE id='cat'`);
+    const other = await act('inbound.receipts', input, 'second');
     const confirmed = await act('inbound.confirm', {
       receiptBatchId: received.id,
       version: passed.version,
     }, 'confirm-once');
     assert.equal(confirmed.audit.shelfId, null);
     detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
-    assert.equal(detail.timeline.length, 4);
+    assert.equal(detail.timeline.length, 6);
     assert.equal(detail.timeline[0].action, 'inbound.confirm');
     assert.equal(detail.timeline[0].detail.shelfId, null);
     assert.equal(detail.sample.status, 'stored');
+    assert.equal(detail.sample.reviewStatus, 'approved');
+    assert.equal(detail.sample.actualReceivedQuantity, 2);
     assert.equal(detail.sample.receivedQuantity, 1);
     assert.equal(detail.sample.currentStockQuantity, 1);
     assert.deepEqual(detail.sample.stockByShelf, []);
@@ -70,5 +81,19 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     assert.equal(detail.sample.stockByShelf[0].quantity, 1);
     assert.equal(detail.sample.stockByShelf[0].shelfId, 'shelf');
     assert.deepEqual((await db.query('SELECT shelf_id FROM senche.biz_inbound_snapshot')).rows, [{ shelf_id: null }]);
+    const bad = await act('inbound.inspect', { receiptBatchId: other.id, version: 1, outcome: 'failed', reason: '破损' }, 'bad-2');
+    await act('inbound.inspect', { receiptBatchId: other.id, version: bad.version, outcome: 'closed', reason: '退回' }, 'close');
+    await assert.rejects(act('inbound.inspect', { receiptBatchId: other.id, version: 3, outcome: 'passed' }, 'closed'), /INVALID_ARGUMENT/);
+    const third = await act('inbound.receipts', input, 'third');
+    await act('inbound.inspect', { receiptBatchId: third.id, version: 1, outcome: 'passed' }, 'pass-3');
+    const confirmThird = { receiptBatchId: third.id, version: 2 };
+    const final = await act('inbound.confirm', confirmThird, 'third-confirm');
+    assert.equal(final.audit.firstApproval, false);
+    assert.deepEqual(await act('inbound.confirm', confirmThird, 'third-confirm'), final);
+    detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
+    assert.equal(detail.sample.reviewStatus, 'approved');
+    assert.equal(detail.sample.actualReceivedQuantity, 3);
+    assert.equal(detail.sample.currentStockQuantity, 2);
+    assert.equal(detail.sample.stockByShelf[0].quantity, 1);
   });
 });
