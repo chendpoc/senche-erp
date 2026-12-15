@@ -151,9 +151,12 @@ export function form(c: Context, n: NodeConfig) {
   const schema = n.form_version_id
     ? (c.forms.get(n.form_version_id) ?? fail('FORM_VERSION_MISSING', '流程表单版本缺失'))
     : emptyForm;
-  if (c.instance.definition_id !== standardDefinitionId || n.node_key !== 'N2_WAREHOUSE_IN') return schema;
+  if (c.instance.definition_id !== standardDefinitionId) return schema;
+  const optionalField = n.node_key === 'N1_SUBMIT' ? 'buyer_quoted_price'
+    : n.node_key === 'N2_WAREHOUSE_IN' ? 'shelf_id' : undefined;
+  if (!optionalField) return schema;
   // Stock location belongs to the receipt and can be assigned after confirmation.
-  return { ...schema, fields: schema.fields.map(field => field.field_key === 'shelf_id'
+  return { ...schema, fields: schema.fields.map(field => field.field_key === optionalField
     ? { ...field, validation: { ...field.validation, required: false } } : field) };
 }
 

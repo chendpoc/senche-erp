@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { parseForm, evaluateFieldPermissions } from '../packages/database/src/flow-fields.ts';
+import { form } from '../packages/database/src/flow-runtime/context.ts';
+const dir='packages/database/src/sql';
+const sql=readFileSync(dir+'/'+readdirSync(dir).find(f=>f.includes('flow_preset')),'utf8');
+const jsons=[...sql.matchAll(/\$json\$(.*?)\$json\$/gs)].map(m=>JSON.parse(m[1]));
+const n=jsons.find(d=>d.nodes).nodes.find(n=>n.node_key==='N1_SUBMIT');
+const schema=parseForm(jsons.find(d=>d.fields));
+const f=form({instance:{definition_id:'standard-sample-v1'},forms:new Map([[n.form_version_id,schema]])} as never,n);
+const values={name:'杯',supplier:'合成厂',category_id:'cup',product_images:['cloud://fixture/p.jpg'],product_parameters:'350ml',sample_quantity:1,factory_credentials:['cloud://fixture/a.pdf'],organization_code:'ABC',factory_capacity:'100',buyer_channel:'internal'};
+assert.equal(evaluateFieldPermissions(n,f,values,{},'submit',['internal_buyer']).complete,true);
+const fourFields={name:'杯',category_id:'cup',remarks:'350ml',product_images:['cloud://fixture/p.jpg']};
+assert.throws(()=>evaluateFieldPermissions(n,f,fourFields,{},'submit',['internal_buyer']),{code:'FIELD_REQUIRED'});
+console.log('PASS: N1 permits absent quote with other prerequisites fulfilled; four intake fields alone do not complete N1');
