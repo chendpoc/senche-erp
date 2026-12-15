@@ -5,6 +5,7 @@ import type { Option, WorkflowAction, WorkflowField, WorkflowView } from '../mod
 import { canWriteWorkflowField, workflowActionLabels } from '../sample-format.ts';
 
 export default defineComponent({
+  name: 'SampleWorkflowForm',
   props: {
     sampleId: { type: String, required: true },
     workflow: { type: Object as () => WorkflowView, required: true },
@@ -74,6 +75,7 @@ export default defineComponent({
       if (action.value === 'reject' && !comment.value.trim())
         return message.warning('退回必须填写原因');
       emit('run', {
+        ...(props.workflow.formVersionId ? {nodeKey:props.workflow.nodeKey, formVersionId:props.workflow.formVersionId} : {}),
         actionType: action.value,
         payload: payload(),
         comment: comment.value.trim() || undefined,
@@ -123,16 +125,17 @@ export default defineComponent({
       display,
       run,
       upload,
-      workflowActionLabels,
+      actionLabel: (a: WorkflowAction) => props.workflow.formVersionId
+        ? (a === 'update' ? '保存草稿' : '提交附表') : workflowActionLabels[a],
     };
   },
   template: `
     <div class="workflow-form">
-      <div class="workflow-node-heading"><div><span class="section-kicker">CURRENT NODE</span><h3>{{ workflow.title }}</h3></div><a-tag color="blue">{{ workflow.nodeKey }}</a-tag></div>
+      <div class="workflow-node-heading"><div><span class="section-kicker">{{workflow.formVersionId ? (workflow.required ? '必填附表' : '选填附表') : '当前节点'}}</span><h3>{{ workflow.title }}</h3></div><a-tag color="blue">{{ workflow.nodeKey }}</a-tag></div>
       <a-form layout="vertical" aria-label="当前节点表单" @submit.prevent="run">
         <a-form-item v-if="workflow.allowedActions.length" label="办理动作">
           <a-radio-group v-model:value="action" :disabled="busy || Boolean(uploading)">
-            <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ workflowActionLabels[item] }}</a-radio-button>
+            <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ actionLabel(item) }}</a-radio-button>
           </a-radio-group>
         </a-form-item>
         <div class="form-grid">
@@ -158,9 +161,19 @@ export default defineComponent({
         </div>
         <a-form-item v-if="action === 'reject'" label="退回原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
         <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading)">
-          {{ workflowActionLabels[action] }}
+          {{ actionLabel(action) }}
         </a-button>
         <a-alert v-else type="info" show-icon message="当前节点由其他角色办理，表单为只读。" />
       </a-form>
+      <template v-if="workflow.formVersionId">
+        <details v-for="r in workflow.history" :key="r.revision">
+          <summary>版本 {{r.revision}} · {{r.actorId}} · {{new Date(r.at).toLocaleString()}}</summary>
+          <div v-for="f in workflow.fields" :key="f.field_key">{{f.label}}　{{r.values[f.field_key] ?? '—'}}</div>
+          <div v-for="d in r.changes" :key="d.field_key">{{d.field_key}}　{{d.old_value ?? '—'}} → {{d.new_value ?? '—'}}</div>
+        </details>
+      </template>
+      <sample-workflow-form v-for="b in workflow.boundForms" :key="b.nodeKey + ':' + b.formVersionId"
+        :sample-id="sampleId" :workflow="b" :categories="categories" :shelves="shelves"
+        :users="users" :busy="busy" @run="$emit('run',$event)"/>
     </div>`,
 });
