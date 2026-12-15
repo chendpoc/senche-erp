@@ -606,7 +606,7 @@ export default defineComponent({
                 <div id="inventory" class="panel-title"><div><h3>状态操作</h3><p>按当前角色与批次状态展示可执行动作。</p></div></div>
                 <a-space v-if="sample.reviewStatus && !workspace.blind && !sample.archivedAt" class="operation-section">
                   <span>样品审核 · {{ {draft:'未送审',pending:'待审核',approved:'已通过'}[sample.reviewStatus] }}</span>
-                  <a-button v-if="sample.reviewStatus==='draft' && can(permissionCode.workflowNodeSubmit)" :disabled="!!busy" @click="inventory('submitReview',{sampleId,version:sample.version})">提交审核</a-button>
+                  <a-button v-if="sample.reviewStatus==='draft' && can(permissionCode.sampleRecordCreate) && can(permissionCode.workflowNodeSubmit)" :disabled="!!busy" @click="inventory('submitReview',{sampleId,version:sample.version})">提交审核</a-button>
                 </a-space>
                 <div v-if="can(permissionCode.inboundReceive) && !workspace.blind && !sample.archivedAt" class="operation-section">
                   <h4>收样登记</h4>

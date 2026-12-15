@@ -11,6 +11,7 @@ BEGIN
     IF input-ARRAY['sampleId','version']<>'{}' OR jsonb_typeof(input->'version') IS DISTINCT FROM 'number'
       THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
     SELECT x.* INTO s FROM biz_sample x WHERE x.id=input->>'sampleId' AND x.archived_at IS NULL
+      AND stage_sample_visible(uid,x,'sample:record:create')
       AND stage_sample_visible(uid,x,'workflow:node:submit') AND stage_sample_visible(uid,x,'sample:list:view') FOR UPDATE;
     IF NOT FOUND OR stage_sample_blind(uid) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
     IF s.version::text IS DISTINCT FROM input->>'version' OR s.review_status<>'draft'

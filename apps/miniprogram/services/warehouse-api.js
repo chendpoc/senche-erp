@@ -37,7 +37,7 @@ function mapSample(row) {
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
     canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
-    reviewStatus: row.reviewStatus, canSubmitReview: row.reviewStatus === 'draft' && server.hasPerm(permissionCode.workflowNodeSubmit),
+    reviewStatus: row.reviewStatus, canSubmitReview: row.reviewStatus === 'draft' && server.hasPerm(permissionCode.sampleRecordCreate) && server.hasPerm(permissionCode.workflowNodeSubmit),
     canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canLocation: server.hasPerm(permissionCode.sampleLocationUpdate),
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
