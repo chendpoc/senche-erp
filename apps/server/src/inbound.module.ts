@@ -65,6 +65,18 @@ class InboundController {
     return this.service.run(req, 'inbound.premeeting.submit', input);
   }
 
+  @Get('preparation')
+  preparation(@Req() req: AuthRequest, @Query() input: Record<string, unknown>) {
+    return this.service.run(req, 'inbound.preparation.list', input);
+  }
+
+  @Post('preparation')
+  @HttpCode(200)
+  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
+  savePreparation(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
+    return this.service.run(req, 'inbound.preparation.save', input);
+  }
+
   @Post('confirm')
   @HttpCode(200)
   @ApiHeader({ name: httpHeader.idempotencyKey, required: true })

@@ -24,6 +24,7 @@ import PageHeader from '../components/page-header.ts';
 import SampleFlowCanvas from '../components/sample-flow-canvas.ts';
 import SampleTimeline from '../components/sample-timeline.ts';
 import SampleWorkflowForm from '../components/sample-workflow-form.ts';
+import SamplePreparation from '../components/sample-preparation.ts';
 import PremeetingForms from '../components/premeeting-forms.ts';
 import SampleEditor from './sample-editor.ts';
 
@@ -37,6 +38,7 @@ const batchStateLabels: Record<SampleBatch['state'], string> = {
 
 export default defineComponent({
   components: {
+    SamplePreparation,
     PremeetingForms,
     PageHeader,
     SampleFlowCanvas,
@@ -526,6 +528,11 @@ export default defineComponent({
       confirm,
       inspecting,
       inspectionFiles,
+      preparationVisible: computed(() =>
+        session.state.profile?.roleIds.some((role) =>
+          ['internal_buyer', 'super_admin', 'warehouse_manager'].includes(role),
+        ),
+      ),
       premeetingVisible: computed(
         () =>
           session.state.profile?.roleIds.includes('internal_buyer') ||
@@ -767,6 +774,7 @@ export default defineComponent({
                   </a-form>
                 </a-modal>
               </a-card>
+              <sample-preparation v-if="preparationVisible && !workspace.blind" :key="'preparation-'+sample.id" :sample-id="sample.id" />
               <premeeting-forms v-if="premeetingVisible && !workspace.blind" :key="sample.id" :sample-id="sample.id" :writable="can(permissionCode.sampleRecordUpdate) && !sample.archivedAt" />
               <a-card :bordered="false" class="work-card">
                 <div class="panel-title"><div><h3>附件信息</h3><p>{{ workspace.attachments.length }} 个样品资料附件</p></div></div>

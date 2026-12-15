@@ -88,6 +88,8 @@ function actionRequest(path, options) {
     if (method === 'GET') return result('samples.detail', { id });
     if (method === 'PATCH') return result('samples.update', { ...body, id });
   }
+  if (pathname === 'inbound/preparation' && method === 'GET') return result('inbound.preparation.list');
+  if (pathname === 'inbound/preparation' && method === 'POST') return result('inbound.preparation.save');
   if (pathname === 'inbound/receipts' && method === 'GET') return result('inbound.batches');
   if (pathname === 'inbound/receipts' && method === 'POST') return result('inbound.receipts');
   if (pathname === 'inbound/submit-review' && method === 'POST') return result('inbound.submitReview');

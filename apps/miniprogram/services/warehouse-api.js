@@ -13,6 +13,7 @@ function currentUser() {
   return { ...user, role: role(roles, user), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
     canReceive: server.hasPerm(permissionCode.inboundReceive), canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canApprove: server.hasPerm(permissionCode.workflowNodeApprove),
+    canViewPreparation: roles.some(id => ['internal_buyer', 'super_admin', 'warehouse_manager'].includes(id)),
     sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
@@ -344,6 +345,8 @@ const api = {
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
   ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
+  savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
   submitReview: (sampleId, version) => server.call('inbound/submit-review', { method: 'POST', body: { sampleId, version } }),
   inspectReceipt: (receiptBatchId, version, outcome, reason) =>
     server.call('inbound/inspect', { method: 'POST', body: { receiptBatchId, version, outcome, reason: reason || undefined } }),
