@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 
 test('preparation detail submits the displayed design revision and reloads both versions for the same sample', async t => {
   const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
-  const componentPath = require.resolve('../apps/miniprogram/components/sample-preparation/index.js');
+  const componentPath = require.resolve('../apps/miniprogram/components/sample-preparation/index.ts');
   const sampleId = 'fixture-sample';
   const published = {kind:'design',formVersionId:'design/2',fields:[
     {field_key:'design_date',label:'设计日期',type:'date',permission:'editable'},
