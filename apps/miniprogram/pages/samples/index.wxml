@@ -348,7 +348,11 @@
       <view class="overview">
         <view class="overview-main">
           <text class="overview-number">{{counts.total}}</text>
-          <text class="muted">件样品档案</text>
+          <text class="muted">条样品档案</text>
+          <text
+            wx:if="{{counts.stockVisible}}"
+            class="muted"
+          >在库 {{counts.stock}} 件</text>
         </view>
         <view class="overview-side">
           <view
@@ -361,7 +365,7 @@
           <view
             bindtap="showStatus"
             data-status="stored"
-          ><text class="dot green-dot"></text>已入库 <text class="count">{{counts.stored}}</text><t-icon
+          ><text class="dot green-dot"></text>已入库 <text class="count">{{counts.stored}} 条</text><t-icon
               name="chevron-right"
               size="16"
             /></view>
