@@ -12,7 +12,7 @@ const entities = {
   categories: {
     title: '品类树',
     permission: permissionCode.warehouseCategoryManage,
-    fields: ['name', 'parentId', 'codePrefix'],
+    fields: ['name', 'parentId', 'codePrefix', 'inboundForms'],
   },
   shelves: {
     title: '货架库位',
@@ -34,6 +34,7 @@ const fieldLabels: Record<string, string> = {
   name: '名称',
   parentId: '上级品类',
   codePrefix: '编码前缀',
+  inboundForms: '入库前须补齐的资料',
   code: '货架编码',
   area: '所属区域',
   enabled: '启用状态',
@@ -58,6 +59,7 @@ export default defineComponent({
       name: '',
       parentId: undefined,
       codePrefix: '',
+      inboundForms: [] as string[],
       code: '',
       area: '',
       enabled: true,
@@ -116,6 +118,7 @@ export default defineComponent({
         name: row?.name ?? '',
         parentId: row?.parentId,
         codePrefix: row?.codePrefix ?? '',
+        inboundForms: Array.isArray(row?.inboundForms) ? [...row.inboundForms] : [],
         code: row?.code ?? '',
         area: row?.area ?? '',
         enabled: row?.enabled ?? true,
@@ -208,6 +211,9 @@ export default defineComponent({
           <template v-for="field in config().fields" :key="field">
             <a-form-item :label="fieldLabels[field]">
               <a-select v-if="field === 'parentId'" v-model:value="form.parentId" allow-clear :options="categories.filter(row => row.id !== form.id).map(row => ({ value: row.id, label: row.name }))" />
+              <a-select v-else-if="field === 'inboundForms'" v-model:value="form.inboundForms" mode="multiple" allow-clear
+                placeholder="可多选，留空仅校验基本入库条件"
+                :options="[{ value: 'supplier', label: '供应商关联' }, { value: 'spec', label: '规格参数' }, { value: 'price', label: '参考价格' }, { value: 'photo', label: '产品图片' }, { value: 'credentials', label: '资质附件' }]" />
               <a-select v-else-if="field === 'riskStatus'" v-model:value="form.riskStatus" :options="[{ value: 'normal', label: '正常' }, { value: 'risky', label: '风险' }, { value: 'blacklisted', label: '黑名单' }]" />
               <a-checkbox v-else-if="field === 'enabled'" v-model:checked="form[field]">允许入库和编辑选择</a-checkbox>
               <a-input v-else v-model:value="form[field]" />

@@ -40,6 +40,7 @@ export default defineComponent({
     });
     const batches = ref<Batch[]>([]);
     const reading = ref(false);
+    const missing = ref<string[]>([]);
     let revision = 0;
     async function selectSample(sampleId?: string, preferred?: string) {
       const current = ++revision;
@@ -49,14 +50,17 @@ export default defineComponent({
       confirm.manufacturedOn = '';
       confirm.expiresOn = '';
       batches.value = [];
+      missing.value = [];
       reading.value = false;
       if (!sampleId || !session.can(permissionCode.inboundConfirm)) return;
       reading.value = true;
       try {
         const rows = await pendingReceipts(sampleId, async (after) => {
-          const result = await request<Page<Batch>>('inbound/receipts', {
+          type Preview = Page<Batch> & { missingFields?: string[] };
+          const result = await request<Preview>('inbound/receipts', {
             params: { sampleId, limit: 200, after },
           });
+          if (current === revision) missing.value = result.missingFields ?? [];
           return result.rows;
         });
         if (current !== revision) return;
@@ -131,6 +135,7 @@ export default defineComponent({
     }
     async function submitConfirm() {
       if (confirming.value || reading.value || !session.can(permissionCode.inboundConfirm)) return;
+      if (missing.value.length) return message.warning('请先补齐入库资料');
       const batch = batches.value.find((row) => row.id === confirm.receiptBatchId);
       if (!batch || batch.sample_id !== confirm.sampleId || !confirm.shelfId) {
         return message.warning('请选择待入库批次和目标货位');
@@ -163,6 +168,9 @@ export default defineComponent({
           await selectSample(confirm.sampleId);
         } else {
           message.error(cause instanceof Error ? cause.message : '确认入库失败');
+          if (cause instanceof ApiError && cause.status === 400) {
+            await selectSample(confirm.sampleId);
+          }
         }
       } finally {
         confirming.value = false;
@@ -173,6 +181,7 @@ export default defineComponent({
       permissionCode,
       batches,
       batchLabel,
+      missing,
       reading,
       selectSample,
       load,
@@ -218,6 +227,9 @@ export default defineComponent({
                 :disabled="confirming || !session.can(permissionCode.inboundConfirm)"
                 :options="samples.map(row => ({ value: row.id, label: row.name + ' / ' + row.code }))" placeholder="按名称或编号搜索样品" />
             </a-form-item>
+            <div v-if="missing.length" role="alert" class="field-hint">
+              入库前请补齐：{{ missing.join('、') }}。在样品台账编辑资料或在品类树维护编码前缀，保存后刷新本页。
+            </div>
             <a-form-item label="待入库批次" required>
               <a-select v-model:value="confirm.receiptBatchId" :loading="reading" :disabled="!confirm.sampleId || reading || confirming"
                 :options="batches.map(row => ({ value: row.id, label: batchLabel(row) }))" placeholder="选择批次，核对实收件数" not-found-content="暂无待入库批次" />
@@ -225,7 +237,7 @@ export default defineComponent({
             <a-form-item label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
             <div class="form-grid"><a-form-item label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
               <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item></div>
-            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || !confirm.receiptBatchId || !confirm.shelfId || !session.can(permissionCode.inboundConfirm)">确认入库</a-button>
+            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || missing.length > 0 || !confirm.receiptBatchId || !confirm.shelfId || !session.can(permissionCode.inboundConfirm)">确认入库</a-button>
           </a-form>
         </a-card>
       </div>

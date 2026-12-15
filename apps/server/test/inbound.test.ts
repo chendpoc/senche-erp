@@ -165,6 +165,35 @@ test(
       await client.query("DELETE FROM biz_sample_unit WHERE id IN ('old','extra','ar')");
       assert.equal((await recon()).stockedQuantity, 2);
       assert.equal((await recon()).needsReview, true);
+      // Rules are rechecked after registration; only a successful confirmation freezes the form.
+      const extra = await command(admin, 'receipts', { sampleId: 'sample', quantity: 1 });
+      const payload = { receiptBatchId: extra.id, version: extra.version, shelfId: 'shelf' };
+      await client.query("SELECT stage_master_v1($1,'master.categories.update',$2)", [
+        admin,
+        { id: 'cat', version: 1, inboundForms: ['spec'] },
+      ]);
+      const preview = await command(admin, 'batches', { sampleId: 'sample' });
+      assert.deepEqual(preview.missingFields, ['产品规格参数']);
+      await assert.rejects(command(admin, 'confirm', payload), /INVALID_ARGUMENT/);
+      const snapshot = async () =>
+        (
+          await client.query('SELECT form_data FROM biz_inbound_snapshot WHERE receipt_id=$1', [
+            extra.id,
+          ])
+        ).rows;
+      assert.equal((await snapshot()).length, 0);
+      await client.query(
+        "UPDATE biz_sample SET extra_data=extra_data||jsonb_build_object('product_parameters','A') WHERE id='sample'",
+      );
+      await command(admin, 'confirm', payload);
+      await assert.rejects(command(admin, 'confirm', payload), /CONFLICT/);
+      await client.query(
+        "UPDATE biz_sample SET extra_data=extra_data||jsonb_build_object('product_parameters','B') WHERE id='sample'",
+      );
+      const frozen = await snapshot();
+      assert.equal(frozen.length, 1);
+      assert.equal(frozen[0].form_data.material.parameters, 'A');
+      assert.equal(frozen[0].form_data.ruleVersion, 2);
     } finally {
       client.release();
     }

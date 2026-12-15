@@ -194,6 +194,10 @@ async function saveSample(fields, sampleId, requestId, options) {
     : await server.call('samples', { method: 'POST', key: requestId, body });
   return { id: data.id, status: 'committed', canOpen: true, scope: snapshot?.workspace, createProtocol: 2 };
 }
+async function inboundPreview(sampleId) {
+  const result = await server.call('inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=1');
+  return result.missingFields || [];
+}
 async function registerReceipts(rows, commandId) {
   const result = [];
   for (const row of rows) {
@@ -316,7 +320,7 @@ async function operationResult(requestId) {
   return server.call('operations/' + encodeURIComponent(requestId));
 }
 const api = {
-  ...server, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
   logout: () => server.logout(),
   redeemInvite: code => server.redeemInvite(code),
   receiptResult: async (commandId, rows = []) => {
