@@ -11,6 +11,12 @@ test('native storage initializes the SDK as a method before uploading', async (t
   const init = t.mock.method(cloudbase, 'init', function (this: typeof cloudbase) {
     assert.equal(this, cloudbase);
     return {
+      async getTempFileURL({ fileList: [{ fileID }] }: { fileList: { fileID: string }[] }) {
+        return { fileList: [{ fileID, code: 'SUCCESS', tempFileURL: 'https://storage.invalid' }] };
+      },
+      async deleteFile({ fileList: [fileID] }: { fileList: string[] }) {
+        return { fileList: [{ fileID, code: 'SUCCESS' }] };
+      },
       async downloadFile({ fileID }: { fileID: string }) {
         assert.equal(fileID, 'cloud://isolated/incoming.xlsx');
         return { fileContent: Buffer.from('workbook') };
@@ -27,6 +33,10 @@ test('native storage initializes the SDK as a method before uploading', async (t
     'cloud://isolated/incoming.xlsx',
   );
   assert.equal((await storage.read!('cloud://isolated/incoming.xlsx')).toString(), 'workbook');
+  const id = await storage.upload('excel/test.xlsx', Buffer.from('workbook'));
+  assert.equal(id, 'cloud://isolated/senche-erp/excel/test.xlsx');
+  assert.equal(await storage.temporaryUrl(id, 300), 'https://storage.invalid');
+  await storage.remove(id);
   assert.equal(init.mock.callCount(), 1);
 });
 
