@@ -139,8 +139,8 @@ export default defineComponent({
       if (confirming.value || reading.value || !session.can(permissionCode.inboundConfirm)) return;
       if (missing.value.length) return message.warning('请先补齐入库资料');
       const batch = batches.value.find((row) => row.id === confirm.receiptBatchId);
-      if (!batch || batch.sample_id !== confirm.sampleId || !confirm.shelfId) {
-        return message.warning('请选择待入库批次和目标货位');
+      if (!batch || batch.sample_id !== confirm.sampleId) {
+        return message.warning('请选择待入库批次');
       }
       if (Boolean(confirm.manufacturedOn) !== Boolean(confirm.expiresOn)) {
         return message.warning('生产日期和到期日期需同时填写或同时留空');
@@ -229,7 +229,7 @@ export default defineComponent({
           </a-form>
         </a-card>
         <a-card :bordered="false" class="work-card">
-          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>选择样品和待入库批次，核对实收件数后选择货位。</p></div></div>
+          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>选择样品和待入库批次，核对实收件数后确认。</p></div></div>
           <a-form layout="vertical" @submit.prevent="submitConfirm">
             <a-form-item label="待入库样品" required>
               <a-select :value="confirm.sampleId" @change="id => selectSample(id)" show-search allow-clear option-filter-prop="label"
@@ -243,10 +243,10 @@ export default defineComponent({
               <a-select v-model:value="confirm.receiptBatchId" :loading="reading" :disabled="!confirm.sampleId || reading || confirming"
                 :options="batches.map(row => ({ value: row.id, label: batchLabel(row) }))" placeholder="选择批次，核对实收件数" not-found-content="暂无待入库批次" />
             </a-form-item>
-            <a-form-item label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
+            <a-form-item label="目标货位" :help="confirm.shelfId ? undefined : '货位待补，仍计入总库存'"><a-select allow-clear v-model:value="confirm.shelfId" :options="shelves.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
             <div class="form-grid"><a-form-item label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
               <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item></div>
-            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || missing.length > 0 || !confirm.receiptBatchId || !confirm.shelfId || !session.can(permissionCode.inboundConfirm)">确认入库</a-button>
+            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || missing.length > 0 || !confirm.receiptBatchId || !session.can(permissionCode.inboundConfirm)">确认入库</a-button>
           </a-form>
         </a-card>
       </div>

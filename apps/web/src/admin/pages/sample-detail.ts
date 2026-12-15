@@ -68,6 +68,7 @@ export default defineComponent({
       claimOpen = ref(false),
       tracking = ref('');
     const move = reactive({ fromShelfId: '', shelfId: '', unitIds: [] as string[] });
+    const targets = ref<Record<string, string>>({});
     const timelinePage = ref(1);
     const confirm = reactive({
       receiptBatchId: undefined as string | undefined,
@@ -130,6 +131,7 @@ export default defineComponent({
         const data = await request<SampleWorkspace>(`samples/${sampleId.value}/workspace`);
         if (current !== revision) return;
         workspace.value = data;
+        targets.value = {};
         resetMove();
         timelinePage.value = 1;
         if (data.sample.shortClose && receive.state === 'pending') receive.state = 'late';
@@ -265,12 +267,13 @@ export default defineComponent({
       return false;
     }
     async function inventory(
-      action: 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
+      action: 'assignShelf' | 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
       body: object,
     ) {
       if (busy.value || !sample.value) return;
       const current = revision;
       const path = {
+        assignShelf: 'inbound/assign-shelf',
         receive: 'inbound/receipts',
         confirm: 'inbound/confirm',
         claim: 'inbound/claim',
@@ -288,6 +291,7 @@ export default defineComponent({
         if (current !== revision) return;
         message.success(
           {
+            assignShelf: '已补货位，库存总量不变',
             receive: '已登记收样',
             confirm: '已确认入库',
             move: '移库完成',
@@ -299,7 +303,7 @@ export default defineComponent({
         if (action === 'claim') claimOpen.value = false;
         if (action === 'move') resetMove();
         if (action === 'shortClose') closureReason.value = '';
-        if (path) {
+        if (path && action !== 'assignShelf') {
           confirmSubmitted.value = false;
           Object.assign(confirm, {
             receiptBatchId: action === 'confirm' ? undefined : result.id,
@@ -331,7 +335,6 @@ export default defineComponent({
       const errors: Record<string, string> = {};
       if (!confirmSubmitted.value) return errors;
       if (!selectedBatch.value) errors.receiptBatchId = '请选择待入库批次';
-      if (!confirm.shelfId) errors.shelfId = '请选择目标货位';
       const { manufacturedOn, expiresOn } = confirm;
       if (expiresOn && !manufacturedOn) errors.manufacturedOn = '请补充生产日期';
       if (manufacturedOn && !expiresOn) errors.expiresOn = '请补充到期日期';
@@ -432,6 +435,7 @@ export default defineComponent({
       workflowUsers,
       receive,
       confirm,
+      targets,
       confirmErrors,
       pendingBatches,
       can,
@@ -466,7 +470,7 @@ export default defineComponent({
         { title: '批次', key: 'id', width: 210 },
         { title: '数量', key: 'quantity', width: 70 },
         { title: '状态', key: 'state', width: 110 },
-        { title: '入库货位', key: 'shelf', width: 120 },
+        { title: '入库货位', key: 'shelf', width: 210 },
         { title: '收样人', dataIndex: 'receivedByName', width: 100 },
         { title: '快递单号', dataIndex: 'trackingNumber', width: 140 },
         { title: '凭证', key: 'evidence', width: 110 },
@@ -531,7 +535,7 @@ export default defineComponent({
                   <a-descriptions-item v-if="!workspace.blind" label="供应商">{{ sample.supplier || sample.supplierId || '—' }}</a-descriptions-item>
                   <a-descriptions-item label="申报 / 实收 / 待收">{{ sample.expectedQuantity ?? '—' }} / {{ sample.actualReceivedQuantity ?? '—' }} / {{ sample.remainingQuantity ?? '—' }}</a-descriptions-item>
                   <a-descriptions-item label="待入库 / 隔离">{{ sample.pendingInboundQuantity ?? '—' }} / {{ sample.quarantinedQuantity ?? '—' }}</a-descriptions-item>
-                  <a-descriptions-item label="累计入库 / 当前在库">{{ sample.stockedQuantity ?? '—' }} / {{ sample.stockByShelf?.reduce((sum,row)=>sum+row.quantity,0) ?? '—' }}</a-descriptions-item>
+                  <a-descriptions-item label="累计入库 / 当前在库">{{ sample.stockedQuantity ?? '—' }} / {{ sample.currentStockQuantity ?? '—' }}</a-descriptions-item>
                   <a-descriptions-item label="当前货位"><a-tag v-for="row in sample.stockByShelf" :key="row.shelfId">{{ shelfName(row.shelfId) }} · {{row.quantity}} 件</a-tag><span v-if="!sample.stockByShelf?.length">—</span></a-descriptions-item>
                   <a-descriptions-item v-if="sample.shortClose" label="短收结案" :span="2">{{formatSampleTime(sample.shortClose.closedAt)}} · 历史差额 {{sample.shortClose.gap}} 件 · {{sample.shortClose.reason}}</a-descriptions-item>
                   <a-descriptions-item label="提报方式">{{ sample.deliveryMode === 'courier' ? '快递寄样' : '现场提报' }}</a-descriptions-item>
@@ -566,7 +570,7 @@ export default defineComponent({
                   <a-alert v-if="workspace.missingFields?.length" type="warning" :message="'请先补齐 '+workspace.missingFields.join('、')" />
                   <a-form layout="inline" @submit.prevent="submitConfirm">
                     <a-form-item :help="confirmErrors.receiptBatchId" :validate-status="confirmErrors.receiptBatchId ? 'error' : undefined" label="待入库批次" required><a-select v-model:value="confirm.receiptBatchId" style="min-width:310px" @change="confirm.manufacturedOn=confirm.expiresOn=''" :options="pendingBatches.map(row => ({ value: row.id, label: batchStateLabels[row.state]+' · '+row.quantity+' 件 · '+formatSampleTime(row.receivedAt)+' · '+row.id.slice(-8) }))" /></a-form-item>
-                    <a-form-item :help="confirmErrors.shelfId" :validate-status="confirmErrors.shelfId ? 'error' : undefined" label="目标货位" required><a-select v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
+                    <a-form-item :help="confirm.shelfId ? undefined : '货位待补，仍计入总库存'" label="目标货位"><a-select allow-clear v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
                     <a-form-item :help="confirmErrors.manufacturedOn" :validate-status="confirmErrors.manufacturedOn ? 'error' : undefined" label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
                     <a-form-item :help="confirmErrors.expiresOn" :validate-status="confirmErrors.expiresOn ? 'error' : undefined" label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item>
                     <a-button type="primary" html-type="submit" :disabled="!!workspace.missingFields?.length" :loading="busy === 'confirm'">确认入库</a-button>
@@ -607,7 +611,18 @@ export default defineComponent({
                     <template v-if="column.key === 'id'"><code>{{ record.id }}</code></template>
                     <template v-else-if="column.key === 'quantity'">{{ record.quantity }}</template>
                     <template v-else-if="column.key === 'state'"><a-tag :color="record.state === 'confirmed' ? 'green' : record.state === 'quarantined' ? 'red' : 'gold'">{{ batchStateLabels[record.state] }}</a-tag></template>
-                    <template v-else-if="column.key === 'shelf'">{{ shelves.find(row => row.id === record.shelfId)?.name || record.shelfId || '—' }}</template>
+                    <template v-else-if="column.key === 'shelf'">
+                      <span v-if="record.shelfId">{{ shelfName(record.shelfId) }}</span>
+                      <span v-else-if="record.assignedShelfId">后补 · {{ shelfName(record.assignedShelfId) }}</span>
+                      <template v-else-if="record.state==='confirmed'">
+                        <a-space v-if="can(permissionCode.inboundConfirm) && !workspace.blind && !sample.archivedAt">
+                          <a-select style="width:120px" placeholder="货位待补" v-model:value="targets[record.id]" :options="shelves.filter(row=>row.enabled!==false).map(row=>({ value:row.id,label:row.name }))" />
+                          <a-button :disabled="!!busy || !targets[record.id]" @click="inventory('assignShelf',{ receiptBatchId:record.id, version:record.version, shelfId:targets[record.id] })">补货位</a-button>
+                        </a-space>
+                        <span v-else>货位待补</span>
+                      </template>
+                      <span v-else>—</span>
+                    </template>
                     <template v-else-if="column.key === 'evidence'"><a-button v-for="(file,i) in record.evidenceFiles" :key="file" type="link" @click="downloadAttachment(file)">凭证 {{i+1}}</a-button></template>
                     <template v-else-if="column.key === 'receivedAt'">{{ formatSampleTime(record.receivedAt) }}</template>
                   </template>
