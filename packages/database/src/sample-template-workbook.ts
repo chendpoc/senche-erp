@@ -111,7 +111,10 @@ export async function fillOriginal(
             : undefined;
       }
       // Attachment identifiers and previous revisions never become cell content.
-      ws.getCell(binding.address).value =
+      const target = ws.getCell(binding.address);
+      // A mapped source cell can have notes about its old value.
+      if (target.note) target.note = "";
+      target.value =
         field &&
         !["file", "image"].includes(field.type) &&
         (typeof value === "string" ||

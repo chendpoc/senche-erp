@@ -98,3 +98,32 @@ test("BOM mappings fill separate buyer and pricing cells from the authorized ver
     assert.equal(exported.getCell("G8").formula, "B8*E8");
   }
 });
+
+test("single download removes private worksheet media and old mapped notes", async () => {
+  const source = new Workbook();
+  const allowed = source.addWorksheet("共享");
+  allowed.getCell("B2").value = "旧值";
+  allowed.getCell("B2").note = "旧人员备注";
+  const privateSheet = source.addWorksheet("仅管理员");
+  const picture = source.addImage({
+    buffer: Buffer.from("private-image-payload"),
+    extension: "png",
+  });
+  privateSheet.addImage(picture, "C3:D4");
+  const output = await fillOriginal(
+    Buffer.from(await source.xlsx.writeBuffer()),
+    [
+      {
+        sheetName: "共享",
+        nodeKey: "n",
+        formVersionId: "f",
+        cells: [{ address: "B2", fieldKey: "note" }],
+      },
+    ],
+    [{ nodeKey: "n", formVersionId: "f", fields: [] }],
+  );
+  const reopened = await openOriginal(output);
+  assert.equal(reopened.worksheets.length, 1);
+  assert.equal(reopened.model.media.length, 0);
+  assert.ok(!reopened.getWorksheet("共享")?.getCell("B2").note);
+});

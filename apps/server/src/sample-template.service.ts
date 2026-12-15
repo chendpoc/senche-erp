@@ -162,6 +162,7 @@ export class SampleTemplateService {
   }
 
   async options(req: AuthRequest, sampleId: string) {
+    if (this.rt.shared) return [];
     return (await this.projected(req, sampleId))?.sheets.map((s) => s.sheetName) ?? [];
   }
 
