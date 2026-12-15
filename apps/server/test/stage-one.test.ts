@@ -393,7 +393,23 @@ for (const gateway of [false, true])
         assert.equal((await detail()).reconciliation, undefined);
         assert.equal((await detail()).shelfId, null);
         assert.equal((await detail()).verified, false);
-        const confirm = { receiptBatchId: receipt.body.data.id, version: 1, shelfId: 'http-shelf' };
+        const review = await post(
+          'inbound/submit-review',
+          { sampleId, version: (await detail()).version },
+          { cookie, 'x-idempotency-key': randomUUID() },
+        );
+        assert.ok(review.body.ok, review.body.code);
+        const inspection = await post(
+          'inbound/inspect',
+          { receiptBatchId: receipt.body.data.id, version: receipt.body.data.version, outcome: 'passed' },
+          { cookie, 'x-idempotency-key': randomUUID() },
+        );
+        assert.ok(inspection.body.ok, inspection.body.code);
+        const confirm = {
+          receiptBatchId: receipt.body.data.id,
+          version: inspection.body.data.version,
+          shelfId: 'http-shelf',
+        };
         const confirmHeaders = { cookie, 'x-idempotency-key': randomUUID() };
         const confirmed = await post('inbound/confirm', confirm, confirmHeaders);
         assert.ok(confirmed.body.ok, confirmed.body.code);
