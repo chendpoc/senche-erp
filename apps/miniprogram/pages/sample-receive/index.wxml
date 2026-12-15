@@ -244,7 +244,14 @@
               class="muted small parcel-code"
             >{{item.parcelText}}</view>
           </view>
-          <text class="badge due-count">待收 {{item.expectedQuantity}} 件</text>
+          <text
+            wx:if="{{item.expectedQuantity}}"
+            class="badge due-count"
+          >待收 {{item.expectedQuantity}} 件</text>
+          <text
+            wx:else
+            class="badge due-count"
+          >登记本次寄样</text>
         </view>
       </view>
       <view
@@ -319,7 +326,10 @@
               </view>
               <view class="receipt-grid">
                 <view class="receipt-quantity">
-                  <view class="row between receipt-due">
+                  <view
+                    wx:if="{{item.expectedQuantity}}"
+                    class="row between receipt-due"
+                  >
                     <text wx:if="{{selectedCount > 1}}">待收 {{item.expectedQuantity}} 件 / 实收<text class="required">*</text></text>
                     <block wx:else>
                       <text>待收数量</text>
@@ -339,7 +349,7 @@
                         t-class-input="receipt-stepper-readout"
                         value="{{item.quantity || 0}}"
                         min="{{item.quantity ? 1 : 0}}"
-                        max="{{item.expectedQuantity}}"
+                        max="{{item.expectedQuantity || 10000}}"
                         data-index="{{index}}"
                         data-field="quantity"
                         bind:change="stepQuantity"
@@ -365,6 +375,7 @@
                     theme="primary"
                     variant="text"
                     data-index="{{index}}"
+                    wx:if="{{item.expectedQuantity}}"
                     bind:tap="fillExpected"
                   >{{selectedCount > 1 ? '全收' : '全部到货'}}</t-button>
                 </view>

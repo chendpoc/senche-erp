@@ -110,7 +110,8 @@ Page(guardPage({
     const waiting = state.samples.filter(sample => sample.pendingInboundQuantity > 0 &&
       (!this.sampleId || sample.id === this.sampleId));
     const candidates = state.samples.filter(sample =>
-      state.user.canReceive && ['pending', 'transit', 'stored', 'sealed'].includes(sample.status) && (!this.sampleId || sample.id === this.sampleId));
+      state.user.canReceive && (this.sampleId ? sample.id === this.sampleId
+        : ['pending', 'transit', 'stored', 'sealed'].includes(sample.status)));
     let detailed;
     try {
       detailed = !state.receiptTotalsReady && typeof api.getSample === 'function'
@@ -123,17 +124,19 @@ Page(guardPage({
       return;
     }
     if (this.unloaded || token !== this.snapshotToken) return;
-    detailed = detailed.filter(result => Number(result.sample.remainingQuantity) > 0);
+    // A follow-up receipt is started explicitly from the sample, never added to the general queue.
+    if (!this.sampleId) detailed = detailed.filter(result => Number(result.sample.remainingQuantity) > 0);
     const previous = this.data.entries;
     const stale = [];
     const entries = detailed.map(result => result.sample).map((sample) => {
       const old = previous.find((entry) => entry.id === sample.id);
       const shelf = old ? state.shelves.find((row) => row.id === old.shelfId) : null;
-      const tooMany = Boolean(old) && !blank(old.quantity) && Number(old.quantity) > sample.remainingQuantity;
+      const expectedQuantity = Number(sample.remainingQuantity) > 0 ? sample.remainingQuantity : null;
+      const tooMany = Boolean(old) && !blank(old.quantity) && Number(old.quantity) > (expectedQuantity ?? 10000);
       if (tooMany) stale.push(`${sample.name}：待收量已变化，请重新核对`);
       if (old && old.shelfId && !shelf) stale.push(`${sample.name}：原选货架已不可用，请重新选择`);
       return {
-        visible: true, id: sample.id, name: sample.name, code: sample.code, submitterName: sample.submitterName, expectedQuantity: sample.remainingQuantity,
+        visible: true, id: sample.id, name: sample.name, code: sample.code, submitterName: sample.submitterName, expectedQuantity,
         parcelText: (sample.parcel ? sample.parcel.carrier + ' ' + sample.parcel.trackingNo : ''),
         quantity: old && !tooMany ? old.quantity : '',
         shelfId: shelf ? shelf.id : '', shelfName: shelf ? shelf.name : '',
@@ -188,12 +191,12 @@ Page(guardPage({
     if (!entries.length) { toast('请先选择需要入库的样品'); return; }
     const missing = entries.find((entry) => blank(entry.quantity));
     if (missing) return this.fail(`${missing.name}：请填写本次实收件数，未到货请取消勾选`);
-    const invalid = entries.find((entry) => !Number.isInteger(Number(entry.quantity)) || Number(entry.quantity) < 1 || Number(entry.quantity) > entry.expectedQuantity);
-    if (invalid) return this.fail(`${invalid.name}：本次实收应为 1 至 ${invalid.expectedQuantity} 的整数`);
-    const withoutNote = entries.filter((entry) => Number(entry.quantity) !== entry.expectedQuantity).find((entry) => blank(entry.note));
+    const invalid = entries.find((entry) => !Number.isInteger(Number(entry.quantity)) || Number(entry.quantity) < 1 || Number(entry.quantity) > (entry.expectedQuantity ?? 10000));
+    if (invalid) return this.fail(`${invalid.name}：本次实收应为 1 至 ${invalid.expectedQuantity ?? 10000} 的整数`);
+    const withoutNote = entries.filter((entry) => entry.expectedQuantity != null && Number(entry.quantity) !== entry.expectedQuantity).find((entry) => blank(entry.note));
     if (withoutNote) return this.fail(`${withoutNote.name}：数量与待收不一致，请填写差异说明`);
     const rows = entries.map((entry) => ({
-      id: entry.id, name: entry.name, code: entry.code, expectedQuantity: entry.expectedQuantity,
+      id: entry.id, name: entry.name, code: entry.code, expectedQuantity: entry.expectedQuantity ?? Number(entry.quantity),
       quantity: Number(entry.quantity), shelfId: entry.shelfId, shelfName: entry.shelfName,
       note: blank(entry.note) ? '' : String(entry.note).trim(),
     }));

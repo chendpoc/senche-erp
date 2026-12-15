@@ -9,7 +9,7 @@ const fieldEvent = (index, field, value) => ({
   currentTarget: { dataset: { index, field } }, detail: { value },
 });
 
-async function receiptPage(role = 'admin', samples) {
+async function receiptPage(role = 'admin', samples, options = {}) {
   const warehouse = require.resolve('../apps/miniprogram/services/warehouse-api');
   const originalWarehouse = require.cache[warehouse];
   const originalPage = globalThis.Page;
@@ -59,7 +59,7 @@ async function receiptPage(role = 'admin', samples) {
   } };
   try {
     require(pagePath);
-    page.onLoad({});
+    page.onLoad(options);
     await page.onShow();
     return { page, received, restore, changeRole(next) { role = next; } };
   } catch (error) {
@@ -286,4 +286,17 @@ test('reopen a pending batch without registering the same delivery twice', async
   await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 1);
   assert.equal(received[0].stage, 'confirmed');
+});
+
+test('sample detail can register another receipt after the original quantity was fully received', async (t) => {
+  const { page, received, restore } = await receiptPage('admin', [
+    { id: 'complete', name: '收齐样品', reviewStatus: 'approved', status: 'stored', remainingQuantity: 0 },
+  ], { id: 'complete' });
+  t.after(restore);
+  page.openReceiptSheet();
+  page.input(fieldEvent(0, 'quantity', '1'));
+  await page.dialogAction(confirm);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].stage, 'registered');
+  assert.equal(received[0].rows[0].quantity, 1);
 });
