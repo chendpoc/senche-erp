@@ -5,7 +5,7 @@ import test from 'node:test';
 const require = createRequire(import.meta.url);
 test('quick intake omits empty foreign keys and later links exact master IDs', async () => {
   const path = require.resolve('../apps/miniprogram/services/server-api.ts');
-  const sent: any[] = [];
+  const sent: Array<{ route: string; body: Record<string, unknown> }> = [];
   const server = {
     hasPerm: () => false,
     call: async (route: string, options: object) => {

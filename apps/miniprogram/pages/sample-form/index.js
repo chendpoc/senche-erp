@@ -597,7 +597,7 @@ Page(guardPage({
   selectSupplier(event) {
     const selected = this.data.suppliers[Number(event.detail.value)];
     if (selected) {
-      this.dirty = true;
+      this.markDirty();
       this.setData({ 'form.supplierId': selected.id, 'form.supplier': selected.name });
     }
   },
@@ -656,7 +656,7 @@ Page(guardPage({
     this.suspendedDraft = null;
     this.formLoaded = false;
     this.changedCost = false; this.changedContact = false;
-    this.setData({ user: {}, form: defaults(), pending: null, pendingHint: '', types: [], workspace: null,
+    this.setData({ user: {}, suppliers: [], form: defaults(), pending: null, pendingHint: '', types: [], workspace: null,
       categoryLabel: '', photoSections: [], photoPreviews: [], requestId: '', reviewToken: '', typeLabel: PLACEHOLDER,
       stale: true, unavailable: true, offline: false, loading: false, checkingAccess: false });
   },
@@ -692,7 +692,7 @@ Page(guardPage({
       if (this.data.draftTypeId && !state.types.some(type => type.id === this.data.draftTypeId && type.selectable)) {
         this.denyFormAccess(); return;
       }
-      this.setData({ user, form, pending: renderPending(slot), checkingAccess: false,
+      this.setData({ user, form, suppliers: state.suppliers || [], pending: renderPending(slot), checkingAccess: false,
         loading: false, offline: false, error: '', createPaused: Boolean(state.createPaused) });
       if (!slot) updateDraftCategory(this, state);
     } catch (error) {
