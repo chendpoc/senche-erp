@@ -1,3 +1,4 @@
+const { shelfStock } = require('../../services/shelf-stock');
 const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const warehouse = require('../../services/warehouse-api');
 const { backToList, detail, guardPage, sampleThumbnail, toast } = require('../../services/page-utils');
@@ -32,10 +33,10 @@ Page(guardPage({
       const shelf = shelves.find(item => item.id === this.shelfId) || null;
       const records = admin ? state.samples.concat(state.archivedSamples || []) : state.samples;
       const rows = shelf ? records.flatMap(sample => {
-        const stock = (sample.units || []).filter(unit => unit.status === 'stored' && unit.shelfId === shelf.id);
+        const stock = shelfStock(sample, shelf.id);
         if (!stock.length) return [];
         const received = stock.map(unit => unit.receivedAt || '').filter(Boolean).sort().pop() || '';
-        return [{ id: sample.id, name: sample.name, code: sample.code, archived: sample.deleted, quantity: stock.length,
+        return [{ id: sample.id, name: sample.name, code: sample.code, archived: sample.deleted, quantity: stock.reduce((sum, item) => sum + item.quantity, 0),
           owner: sample.ownerName, thumb: sampleThumbnail(sample), icon: sample.icon, received: received.slice(0, 10) }];
       }) : [];
       const error = this.shelfId && !shelf ? '货架已删除或不可查看' : (!admin && !this.shelfId ? '仅管理员可维护货架' : '');
