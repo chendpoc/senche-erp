@@ -18,7 +18,10 @@ export class StageTwoService {
     input: Record<string, unknown>,
     attemptKey?: string,
   ) {
-    const read = req.method === 'GET' || operation === 'excel.templateContext';
+    const read =
+      req.method === 'GET' ||
+      operation === 'excel.templateContext' ||
+      operation === 'excel.workflow.options';
     const key = read ? null : (attemptKey ?? req.get(httpHeader.idempotencyKey));
     if (!read && (!key || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
       throw new AuthError('INVALID_IDEMPOTENCY_KEY', '请提供有效的幂等键', 400);

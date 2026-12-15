@@ -216,8 +216,8 @@ code {
 }
 .flow-canvas-scroll {
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  max-height: 224px;
+  overflow: auto;
   border: 1px solid #f0f0f0;
   border-radius: 8px;
   background: #fcfcfc;

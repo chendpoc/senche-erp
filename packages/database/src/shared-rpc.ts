@@ -30,6 +30,9 @@ const reasons = {
   INVALID_INPUT: [400, '请求字段无效'],
   TARGET: [403, '演示云函数版本或目标不一致'],
   PHONE_AUTH: [400, '手机号验证失败，请重新授权'],
+  ACCOUNT_EXISTS: [409, '账号已存在，请直接登录'],
+  INVITE_RANGE: [400, '人数须为 1–10，有效期须为 1–1440 分钟'],
+  INVITE_EXHAUSTED: [409, '邀请码已用完'],
   INVITE_REQUIRED: [401, '请使用管理员提供的邀请码完成准入'],
   INVITE_INVALID: [401, '邀请码无效，请核对后重试'],
   INVITE_USED: [409, '邀请码已使用，请联系管理员'],
@@ -53,7 +56,7 @@ export function databaseFailure(code:string,message:string) {
 }
 
 export async function sharedRpc(
-  name: 'senche_material_v1' | 'senche_stage_rbac_v1' | 'senche_stage_one_ready_v1' | 'senche_allowlist_command_v1' | 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1' | 'senche_stage_auth_v1' | 'senche_native_auth_v1' | 'senche_invitation_admin_v1' | 'senche_native_material_v1' | 'senche_native_read_v1' | 'senche_web_logout_v1',
+  name: 'senche_member_admin_v1' | 'senche_member_join_v1' | 'senche_material_v1' | 'senche_stage_rbac_v1' | 'senche_stage_one_ready_v1' | 'senche_allowlist_command_v1' | 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1' | 'senche_stage_auth_v1' | 'senche_native_auth_v1' | 'senche_invitation_admin_v1' | 'senche_native_material_v1' | 'senche_native_read_v1' | 'senche_web_logout_v1',
   parameters: Record<string, unknown>,
   apiKey: string,
   request: typeof fetch,

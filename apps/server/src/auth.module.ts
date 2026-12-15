@@ -1,5 +1,17 @@
 import { sessionCookie } from '@senche/constants';
-import { Body, Controller, Get, HttpCode, Inject, Module, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Param,
+  Query,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Module,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ApiBody, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -15,6 +27,7 @@ import {
   revoked,
   Public,
 } from './auth.guard.js';
+import { joinWithInvite, manageInvite } from './member-invites.js';
 import { sharedAuth } from './shared-auth.js';
 import type { Runtime } from './runtime.js';
 
@@ -166,6 +179,37 @@ export class AuthController {
         res.clearCookie(name, cookieOptions);
     }
     return { ok: true, data: {} };
+  }
+  @Public()
+  @Post('join')
+  @HttpCode(200)
+  @fields('code', 'account', 'password')
+  async join(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() input: unknown,
+  ) {
+    requireOrigin(req, this.rt);
+    return webSession(
+      res,
+      await joinWithInvite(this.rt, input, req.socket.remoteAddress || 'unavailable'),
+    );
+  }
+  @Get('member-invites')
+  listInvites(@Req() req: AuthRequest, @Query('offset') offset = '0') {
+    return manageInvite(this.rt, req.auth.accessToken, 'list', {
+      offset: body(z.coerce.number().int().nonnegative().max(2147483647), offset),
+    });
+  }
+  @Post('member-invites')
+  @HttpCode(200)
+  createInvite(@Req() req: AuthRequest, @Body() input: unknown) {
+    return manageInvite(this.rt, req.auth.accessToken, 'create', input);
+  }
+  @Post('member-invites/:id/revoke')
+  @HttpCode(200)
+  revokeInvite(@Req() req: AuthRequest, @Param('id') id: string) {
+    return manageInvite(this.rt, req.auth.accessToken, 'revoke', { id: body(z.uuid(), id) });
   }
   @Get('me')
   me(@Req() req: AuthRequest) {

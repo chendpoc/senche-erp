@@ -32,6 +32,26 @@
     </view>
     <view class="page-title">收样登记已完成</view>
     <view class="muted">{{receivedCount}} 个收样批次已创建，实物尚未正式入库</view>
+    <view
+      wx:for="{{receiptBatches}}"
+      wx:key="receiptBatchId"
+      class="panel"
+    >
+      <view>{{item.name}} · {{item.quantity}} 件</view>
+      <picker
+        range="{{shelves}}"
+        range-key="name"
+        data-index="{{index}}"
+        bindchange="assignShelf"
+        disabled="{{saving}}"
+      >
+        <view class="picker-value">{{item.shelfName || '选择入库货架'}}</view>
+      </picker>
+      <navigator
+        class="link"
+        url="/pages/sample-form/index?id={{item.id}}"
+      >补录样品资料</navigator>
+    </view>
     <view class="return-button">
       <t-button
         theme="primary"
@@ -99,6 +119,26 @@
         >重新核实</t-button>
       </view>
     </view>
+    <view
+      wx:if="{{waiting.length && phase === 'edit'}}"
+      class="panel"
+    >
+      <view class="section-title">已收样待入库</view>
+      <view
+        wx:for="{{waiting}}"
+        wx:key="id"
+        class="menu-row link"
+        data-id="{{item.id}}"
+        bind:tap="resumeBatch"
+      >{{item.name}} · {{item.pendingInboundQuantity}} 件 · 查看批次</view>
+      <view
+        wx:for="{{choices}}"
+        wx:key="receiptBatchId"
+        class="menu-row link"
+        data-index="{{index}}"
+        bind:tap="chooseBatch"
+      >{{item.label}} · 继续办理</view>
+    </view>
     <view class="panel parcel-search">
       <t-icon
         name="search"
@@ -128,7 +168,7 @@
         name="check-circle"
         size="42"
       />
-      <view class="empty-title">没有待入库样品</view>
+      <view class="empty-title">没有待收样品</view>
       <view class="return-button">
         <t-button bind:tap="goBack">返回</t-button>
       </view>
@@ -179,10 +219,10 @@
         <t-button
           id="receipt-open"
           theme="primary"
-          disabled="{{!selectedCount || saving || !shelves.length || phase !== 'edit'}}"
+          disabled="{{!selectedCount || saving || phase !== 'edit'}}"
           loading="{{saving}}"
           bind:tap="openReceiptSheet"
-        >{{selectedCount > 1 ? '批量核对' : '核对入库'}}</t-button>
+        >{{selectedCount > 1 ? '批量核对' : '核对收样'}}</t-button>
       </view>
     </block>
 
@@ -199,7 +239,7 @@
       >
         <view class="receipt-handle" />
         <view class="receipt-heading">
-          <view class="receipt-title">{{selectedCount > 1 ? '批量确认入库（共 ' + selectedCount + ' 条）' : '样品入库核验'}}</view>
+          <view class="receipt-title">{{selectedCount > 1 ? '批量登记收样（共 ' + selectedCount + ' 条）' : '样品收样登记'}}</view>
           <view
             id="receipt-close"
             class="receipt-close"
@@ -292,7 +332,7 @@
                   >{{selectedCount > 1 ? '全收' : '全部到货'}}</t-button>
                 </view>
                 <view class="receipt-shelf">
-                  <text class="receipt-label">分配入库货架<text class="required">*</text></text>
+                  <text class="receipt-label">预选货架（可后补）</text>
                   <view
                     id="receipt-shelf-{{index}}"
                     class="picker-value receipt-shelf-value"
@@ -359,10 +399,10 @@
               id="receipt-confirm"
               theme="primary"
               block
-              disabled="{{saving || !selectedCount || !shelves.length}}"
+              disabled="{{saving || !selectedCount}}"
               data-index="{{1}}"
               bind:tap="dialogAction"
-            >{{selectedCount > 1 ? '确认 ' + selectedCount + ' 条样品入库' : '确认入库'}}</t-button>
+            >{{selectedCount > 1 ? '确认 ' + selectedCount + ' 条样品收样' : '登记收样'}}</t-button>
           </view>
         </view>
       </view>

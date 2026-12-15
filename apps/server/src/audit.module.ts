@@ -10,6 +10,7 @@ import { ExcelService } from './excel.service.js';
 import { ExcelModule } from './excel.module.js';
 
 const filters = {
+  module: z.string().trim().min(1).max(64).optional(),
   actorId: z.string().trim().min(1).max(160).optional(),
   action: z.string().trim().min(1).max(160).optional(),
   objectId: z.string().trim().min(1).max(160).optional(),

@@ -21,6 +21,16 @@ test('snapshot counts live pieces separately from records and confirmed receipts
   };
   require.cache[path] = { id: path, filename: path, loaded: true, exports: server } as NodeModule;
   const api = require('../apps/miniprogram/services/warehouse-api.js');
+  Object.assign(rows[1], { inventoryStatus: 'not_stocked', status: 'pending',
+    receivedQuantity: 0, actualReceivedQuantity: 6, pendingInboundQuantity: 6, stockedQuantity: 0, stockByShelf: [] });
+  const pending = await api.getSnapshot();
+  assert.equal(pending.samples[1].statusLabel, '未入库');
+  assert.equal(pending.samples[1].remainingQuantity, 14);
+  assert.equal(pending.samples[1].pendingInboundQuantity, 6);
+  assert.equal(pending.counts.stock, 18);
+  assert.equal(pending.counts.notStocked, 1);
+  Object.assign(rows[1], { inventoryStatus: 'stored', status: 'stored',
+    pendingInboundQuantity: 1, stockedQuantity: 5, stockByShelf: [{ shelfId: 'A', quantity: 5 }] });
   const state = await api.getSnapshot();
   assert.equal(state.counts.stock, 23);
   assert.equal(state.counts.stockVisible, true);

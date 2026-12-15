@@ -77,18 +77,19 @@ test('Stage 4 downloads refresh an expired session before opening the workbook',
 });
 
 test('Stage 4 template routes and permissions expose only the approved sample workspace', async () => {
-  const [{ default: routes }, { session }, { masterEntityFromPath }] = await Promise.all([
+  const [{ default: routes, authorizedRoutes }, { session }, { masterEntityFromPath }] = await Promise.all([
     import('../apps/web/src/admin/router/routes/modules/index.ts'),
     import('../apps/web/src/admin/session.ts'),
     import('../apps/web/src/admin/pages/master.ts'),
   ]);
-  const paths = routes.map((route) => route.path);
-  for (const path of ['/samples', '/inbound', '/master', '/access', '/excel', '/audit', '/scan'])
-    assert.ok(paths.includes(path), path);
-  assert.deepEqual(
-    routes.find((route) => route.path === '/master')?.children?.map((route) => route.path),
-    ['categories', 'shelves', 'suppliers'],
-  );
+  const paths = routes.flatMap(route=>[route.path,...(route.children??[]).map(child=>child.path)]);
+  assert.deepEqual(routes.filter(route=>!route.meta?.hideInMenu).map(route=>route.meta?.title),
+    ['供应商管理','样品管理','货架与分类管理','流程与模板配置中心','组织与权限','操作审计日志']);
+  for(const path of ['/samples','/inbound','/master','/access','/excel','/audit','/scan','/forms','/flows']) assert.ok(paths.includes(path),path);
+  const permitted=authorizedRoutes(routes,(p)=>!p||p===permissionCode.warehouseShelfManage);
+  assert.deepEqual(permitted.map(r=>r.name),['Master']);
+  assert.deepEqual(permitted[0].children?.filter(r=>!r.meta?.hideInMenu).map(r=>r.name),['MasterShelves']);
+  assert.deepEqual(authorizedRoutes(routes,p=>!p),[]);
   const sampleGroup = routes.find((route) => route.path === '/samples');
   assert.equal(sampleGroup?.meta?.title, '样品管理');
   assert.deepEqual(sampleGroup?.children?.map((route) => route.path), ['', 'detail', ':id']);
@@ -97,7 +98,7 @@ test('Stage 4 template routes and permissions expose only the approved sample wo
     ['样品列表', '样品详情', '样品详情'],
   );
   assert.equal(sampleGroup?.children?.[2].meta?.hideInMenu, true);
-  assert.equal(sampleGroup?.children?.[2].meta?.activeMenu, 'SampleDetailGuide');
+  assert.equal(sampleGroup?.children?.[2].meta?.activeMenu, 'Samples');
   for (const entity of ['categories', 'shelves', 'suppliers'])
     assert.equal(masterEntityFromPath('/master/' + entity), entity);
   for (const path of ['/warning', '/loans', '/disposals', '/reversals', '/expiry'])

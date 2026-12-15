@@ -25,34 +25,31 @@ export function createRouterGuards(router: Router, whiteNameList: WhiteNameList)
     if (!session.state.ready) await session.restore();
 
     if (userStore.token) {
-      if (to.name === LOGIN_NAME) {
-        next({ path: defaultRoutePath });
-      } else {
-        const hasRoute = router.hasRoute(to.name!);
-        if (userStore.menus.length === 0) {
-          // 从后台获取菜单
-          const [err] = await _to(userStore.afterLogin());
-          if (err) {
-            userStore.clearLoginStatus();
-            Modal.destroyAll();
-            return next({ name: LOGIN_NAME });
-          }
-          // 解决警告：No match found for location with path "XXXXXXX"
-          if (to.name === PAGE_NOT_FOUND_NAME) {
-            // fullPath 里已经带了 query/hash。把它当成 path 再单独传 query，
-            // hash 会丢掉，query 也依赖 vue-router 版本是否还解析 path 里的 search。
-            next(replayRegisteredRoute(to));
-          }
-          // 如果该路由不存在，可能是动态注册的路由，它还没准备好，需要再重定向一次到该路由
-          else if (!hasRoute) {
-            next({ ...to, replace: true });
-          } else {
-            next();
-          }
-        } else {
-          next();
+      if (!router.hasRoute('NoAccess')) {
+        const [err] = await _to(userStore.afterLogin());
+        if (err) {
+          userStore.clearLoginStatus();
+          Modal.destroyAll();
+          return next({ name: LOGIN_NAME });
         }
+        return next(replayRegisteredRoute(to));
       }
+      if (
+        to.name === LOGIN_NAME ||
+        (to.path === defaultRoutePath && !router.hasRoute('Samples')) ||
+        (to.path === '/master' && !router.hasRoute('Master'))
+      ) {
+        const first = userStore.menus[0];
+        const name = router.hasRoute('Samples')
+          ? 'Samples'
+          : (first?.children?.[0]?.name ??
+            first?.name ??
+            (router.hasRoute('Inbound') ? 'Inbound' : 'NoAccess'));
+        return next({ name, replace: true });
+      }
+      if (to.name === PAGE_NOT_FOUND_NAME && userStore.menus.length === 0)
+        return next({ name: 'NoAccess' });
+      next();
     } else {
       // not login
       if (whiteNameList.some((n) => n === to.name)) {

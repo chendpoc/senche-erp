@@ -16,6 +16,7 @@ import { z } from 'zod';
 import type { Response } from 'express';
 import { AuthError } from '@senche/database/auth';
 import type { AuthRequest } from './auth.guard.js';
+import { ExcelWorkflowService } from './excel-workflow.service.js';
 import { ExcelService } from './excel.service.js';
 import { UploadModule } from './upload.module.js';
 
@@ -52,7 +53,36 @@ function download(res: Response, name: string, bytes: Buffer) {
 @ApiTags('Excel')
 @Controller('excel')
 class ExcelController {
-  constructor(@Inject(ExcelService) private readonly service: ExcelService) {}
+  constructor(
+    @Inject(ExcelService) private readonly service: ExcelService,
+    @Inject(ExcelWorkflowService) private readonly workflow: ExcelWorkflowService,
+  ) {}
+
+  @Post('workflow')
+  @HttpCode(200)
+  execute(@Req() req: AuthRequest, @Body() body: unknown) {
+    const { action, input } = parse(
+      z.strictObject({
+        action: z.enum([
+          'excel.listTemplates',
+          'excel.saveTemplate',
+          'excel.toggleTemplate',
+          'excel.exportTemplate',
+          'excel.stageAttachment',
+          'excel.previewImport',
+          'excel.commitImport',
+          'excel.getJob',
+        ]),
+        input: z.record(z.string(), z.unknown()),
+      }),
+      body,
+    );
+    return this.workflow.run(req, action, input);
+  }
+  @Get('history')
+  history(@Req() req: AuthRequest) {
+    return this.service.history(req);
+  }
   @Get('template')
   async template(
     @Req() req: AuthRequest,
@@ -81,7 +111,7 @@ class ExcelController {
 @Module({
   imports: [UploadModule],
   controllers: [ExcelController],
-  providers: [ExcelService],
+  providers: [ExcelService, ExcelWorkflowService],
   exports: [ExcelService],
 })
 export class ExcelModule {}

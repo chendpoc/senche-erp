@@ -56,6 +56,9 @@ export class ExcelService {
   private url(fileId: string) {
     return this.storage.temporaryUrl(fileId, 300);
   }
+  history(req: AuthRequest) {
+    return this.stage.run(req, 'excel.history.list', {});
+  }
   async template(req: AuthRequest, input: unknown) {
     const sampleIds = ids.parse(input);
     const context = await this.context(req, sampleIds);

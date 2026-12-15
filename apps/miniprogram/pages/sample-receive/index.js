@@ -11,8 +11,8 @@ const blank = (value) => value === '' || value === null || value === undefined |
 // 开发者工具规则不同），所以这段页面逻辑留在同文件，由 tests/receipt-sheet.test.ts 覆盖。
 const receiptSheet = {
   openReceiptSheet() {
-    const { allowed, dialogVisible, phase, saving, selectedCount, shelves } = this.data;
-    if (!allowed || dialogVisible || phase !== 'edit' || saving || !selectedCount || !shelves.length) return;
+    const { allowed, dialogVisible, phase, saving, selectedCount } = this.data;
+    if (!allowed || dialogVisible || phase !== 'edit' || saving || !selectedCount) return;
     this.setData({ dialogVisible: true, error: '' });
   },
 
@@ -87,7 +87,7 @@ Page(guardPage({
     this.receivingMember = this.commandId = this.writeLock = this.shelfTargetId = '';
     this.conflictSeen = false;
     this.guardUnload(false);
-    this.setData({ loading: false, allowed: false, entries: [], shelves: [], pending: null, receiver: '',
+    this.setData({ loading: false, allowed: false, choices: [], waiting: [], entries: [], shelves: [], pending: null, receiver: '',
       saving: false, phase: 'edit', dialogVisible: false, shelfVisible: false, shelfChoice: '', shelfTargetIndex: -1,
       selectedCount: 0, allSelected: false, receiptOrder: {}, parcelQuery: '', notice: '', conflictMessage: '',
       partial: false, receivedCount: 0, error: error?.message || '' });
@@ -106,6 +106,8 @@ Page(guardPage({
     if (state.user.role !== 'admin') { this.onAdmissionLost(); return; }
     if (this.receivingMember && this.receivingMember !== state.user.id) this.onAdmissionLost();
     this.receivingMember = state.user.id;
+    const waiting = state.samples.filter(sample => sample.pendingInboundQuantity > 0 &&
+      (!this.sampleId || sample.id === this.sampleId));
     const candidates = state.samples.filter(sample =>
       ['pending', 'transit', 'stored', 'sealed'].includes(sample.status) && (!this.sampleId || sample.id === this.sampleId));
     let detailed;
@@ -140,7 +142,7 @@ Page(guardPage({
     entries.forEach((e) => { e.visible = !this.data.parcelQuery || e.parcelText.includes(this.data.parcelQuery); });
     const targetIndex = this.data.shelfVisible ? entries.findIndex(entry => entry.id === this.shelfTargetId) : -1;
     const choice = state.shelves.find(shelf => shelf.id === this.data.shelfChoice)?.id || '';
-    this.setData({ allowed: true, loading: false, entries, shelves: state.shelves, receiver: state.user.name,
+    this.setData({ allowed: true, loading: false, waiting, choices: [], entries, shelves: state.shelves, receiver: state.user.name,
       shelfVisible: this.data.shelfVisible && targetIndex >= 0, shelfTargetIndex: targetIndex, shelfChoice: choice });
     this.updateCount();
     if (stale.length) toast(stale[0]);
@@ -175,19 +177,16 @@ Page(guardPage({
     if (index >= 0 && shelf) { patch[`entries[${index}].shelfId`] = shelf.id; patch[`entries[${index}].shelfName`] = shelf.name; }
     this.setData(patch);
   },
-  // 校验顺序：未勾选 → 未填 → 非整数/越界 → 未选库位 → 差异无备注。
+  // 校验顺序：未勾选 → 未填 → 非整数/越界 → 差异无备注；确认入库时才校验货架。
   // 先判空再判数值：Number('') === 0，否则空白输入会被报成「越界」而不是「请填写」
   submit() {
     if (this.data.saving || this.data.phase !== 'edit') return;
     const entries = this.selected();
-    if (!this.data.shelves.length) { toast('当前没有可选货架'); return; }
     if (!entries.length) { toast('请先选择需要入库的样品'); return; }
     const missing = entries.find((entry) => blank(entry.quantity));
     if (missing) return this.fail(`${missing.name}：请填写本次实收件数，未到货请取消勾选`);
     const invalid = entries.find((entry) => !Number.isInteger(Number(entry.quantity)) || Number(entry.quantity) < 1 || Number(entry.quantity) > entry.expectedQuantity);
     if (invalid) return this.fail(`${invalid.name}：本次实收应为 1 至 ${invalid.expectedQuantity} 的整数`);
-    const withoutShelf = entries.find((entry) => !entry.shelfId);
-    if (withoutShelf) return this.fail(`${withoutShelf.name}：请选择入库货架`);
     const withoutNote = entries.filter((entry) => Number(entry.quantity) !== entry.expectedQuantity).find((entry) => blank(entry.note));
     if (withoutNote) return this.fail(`${withoutNote.name}：数量与待收不一致，请填写差异说明`);
     const rows = entries.map((entry) => ({
@@ -224,18 +223,64 @@ Page(guardPage({
   },
   registered(rows) {
     this.verifyToken += 1;
-    this.setData({ phase: 'registered', receiptBatches: rows, receivedCount: rows.length, saving: false, error: '' });
+    const batches = rows.map(row => ({
+      ...row, name: row.name || this.data.entries.find(item => item.id === row.id)?.name || row.id,
+      shelfName: this.data.shelves.find(item => item.id === row.shelfId)?.name || '',
+    }));
+    this.setData({ phase: 'registered', receiptBatches: batches, receivedCount: rows.length, saving: false, error: '' });
+  },
+  async resumeBatch(event) {
+    if (this.data.saving || this.data.phase !== 'edit') return;
+    const id = event.currentTarget.dataset.id;
+    const token = this.snapshotToken;
+    this.setData({ saving: true, error: '', choices: [] });
+    try {
+      const { sample, receipts } = await api.getSample(id);
+      if (this.unloaded || token !== this.snapshotToken) return;
+      const batches = receipts.filter(row => ['pending', 'late'].includes(row.state));
+      if (!batches.length) return this.fail('批次状态已变化，请刷新');
+      this.setData({ choices: batches.map(row => ({
+        id, name: sample.name, receiptBatchId: row.id, version: row.version, quantity: row.quantity,
+        expectedQuantity: Number(sample.remainingQuantity) + Number(row.quantity),
+        label: sample.name + ' · ' + row.quantity + ' 件 · ' + row.id.slice(-8),
+      })) });
+    } catch (error) {
+      if (!this.unloaded && token === this.snapshotToken) this.fail(error.message);
+    } finally { if (!this.unloaded) this.setData({ saving: false }); }
+  },
+  chooseBatch(event) {
+    const batch = this.data.choices?.[Number(event.currentTarget.dataset.index)];
+    if (!batch || this.data.saving || this.data.phase !== 'edit') return;
+    this.commandId = '';
+    this.setData({ choices: [], pending: null });
+    this.registered([batch]);
+  },
+  assignShelf(event) {
+    if (this.data.saving || this.data.phase !== 'registered') return;
+    const shelf = this.data.shelves[Number(event.detail.value)];
+    const index = Number(event.currentTarget.dataset.index);
+    if (shelf && this.data.receiptBatches[index]) this.setData({
+      [`receiptBatches[${index}].shelfId`]: shelf.id,
+      [`receiptBatches[${index}].shelfName`]: shelf.name,
+    });
   },
   async confirmInbound() {
     const rows = this.data.receiptBatches;
     if (this.data.saving || this.data.phase !== 'registered' || !rows.length) return;
     this.setData({ saving: true, error: '' });
     try {
+      const token = this.snapshotToken;
+      for (const row of rows) {
+        if (!row.shelfId) return this.fail('请为每个批次选择入库货架');
+        const missing = await api.inboundPreview?.(row.id);
+        if (this.unloaded || token !== this.snapshotToken || !this.data.allowed) return;
+        if (missing?.length) return this.fail((row.name || row.id) + '：入库前请补齐' + missing.join('、'));
+      }
       const result = await api.confirmReceipts(rows, this.data.pending?.commandId || this.carryId());
       if (!this.unloaded) this.complete(result);
     } catch (error) {
-      if (!this.unloaded) this.setData({ saving: false, error: error.message || '确认入库失败' });
-    }
+      if (!this.unloaded) this.setData({ error: error.message || '确认入库失败' });
+    } finally { if (!this.unloaded) this.setData({ saving: false }); }
   },
   // 完成态只描述服务端结果：冲突恢复时落账的是原提交，用被驳回的本地编辑判断待收会误报
   complete(result) {

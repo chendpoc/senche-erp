@@ -14,8 +14,9 @@ function currentUser() {
     sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
+  const inventoryStatus = row.inventoryStatus || (row.status === 'stored' ? 'stored' : 'not_stocked');
   const stockByShelf = row.stockByShelf || [];
-  const receivedQuantity = Number(row.receivedQuantity || 0);
+  const receivedQuantity = row.actualReceivedQuantity ?? row.receivedQuantity;
   const material = row.material || {};
   const images = material.productImages || [];
   const imageUrls = images.map(fileId => row.photoUrls?.[fileId] || (fileId.startsWith('cloud://') ? '' : fileId));
@@ -38,10 +39,13 @@ function mapSample(row) {
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
     canVerify: server.hasPerm(permissionCode.sampleVerify) && ['stored', 'sealed'].includes(row.status),
     deleted: Boolean(row.archivedAt), archived: Boolean(row.archivedAt),
-    receivedQuantity: row.receivedQuantity, stockByShelf,
-    remainingQuantity: Math.max(0, Number(material.quantity || 0) - receivedQuantity),
+    inventoryStatus, statusLabel: inventoryStatus === 'stored' ? '已入库' : '未入库',
+    pendingInboundQuantity: row.pendingInboundQuantity, stockedQuantity: row.stockedQuantity,
+    quarantinedQuantity: row.quarantinedQuantity,
+    receivedQuantity, stockByShelf,
+    remainingQuantity: row.remainingQuantity ?? Math.max(0, Number(material.quantity || 0) - (receivedQuantity ?? 0)),
     stockQuantity: stockByShelf.reduce((sum, item) => sum + item.quantity, 0),
-    logisticsVisible: false, shortCloseSnapshot: false, units: [], receipts: [],
+    logisticsVisible: false, shortCloseSnapshot: row.shortClose, settled: Boolean(row.shortClose), historicalGap: row.shortClose?.gap, units: [], receipts: [],
   };
 }
 async function samplePages(path) {
@@ -60,8 +64,19 @@ async function samplePages(path) {
   }
 }
 async function receiptRows(sampleId) {
-  const result = await server.call('inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=200');
-  return result.rows.map(row => ({
+  const rows = [];
+  const seen = new Set();
+  const path = 'inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=200';
+  let after = '';
+  for (;;) {
+    const result = await server.call(path + (after ? '&after=' + encodeURIComponent(after) : ''));
+    rows.push(...result.rows);
+    if (result.rows.length < 200) break;
+    after = result.rows[result.rows.length - 1].id;
+    if (!after || seen.has(after)) throw new Error('收样记录已变化，请刷新');
+    seen.add(after);
+  }
+  return rows.map(row => ({
     ...row, shelfId: row.original_shelf_id || '',
     shelfName: snapshot?.shelves?.find(shelf => shelf.id === row.original_shelf_id)?.name || '',
     receivedAt: row.confirmed_at || row.received_at,
@@ -71,7 +86,7 @@ async function receiptRows(sampleId) {
 function withReceiptSummary(sample, receipts) {
   const confirmed = receipts.filter(row => row.state === 'confirmed')
     .sort((a, b) => String(a.receivedAt).localeCompare(String(b.receivedAt)));
-  const receivedQuantity = confirmed.reduce((total, row) => total + Number(row.quantity || 0), 0);
+  const receivedQuantity = receipts.filter(row => row.state !== 'voided').reduce((total, row) => total + Number(row.quantity || 0), 0);
   const latest = confirmed.at(-1);
   return {
     ...sample, receipts,
@@ -122,6 +137,7 @@ async function getSnapshot() {
       text: row.action, time: row.createdAt, actor: row.actorName || row.actorId || '' }));
   }
   const state = {
+    progressiveIntake: true,
     receiptTotalsReady: samplePage.rows.every(row => row.receivedQuantity != null),
     user, permissions: server.permissions(), samples, archivedSamples,
     shelves: shelfRows, categories: categories.rows, suppliers: suppliers.rows, types: categories.rows.map(category => ({
@@ -132,13 +148,15 @@ async function getSnapshot() {
     logs, counts: {
       total: samples.length, pending: samples.filter(sample => sample.status === 'pending').length,
       transit: samples.filter(sample => sample.status === 'transit').length,
-      stored: samples.filter(sample => sample.status === 'stored').length,
+      stored: samples.filter(sample => sample.inventoryStatus === 'stored').length,
+      notStocked: samples.filter(sample => sample.inventoryStatus === 'not_stocked').length,
       mine: samples.filter(sample => sample.ownerId === user.id).length,
       stockVisible: samplePage.rows.every(row => Array.isArray(row.stockByShelf)),
       stock: samples.reduce((sum, sample) => sum + sample.stockQuantity, 0),
     },
     workspace: { id: config.workspaceId, memberId: user.id, accountId: user.id },
     createProtocol: 2, presentationMode: false, batchGroups: [], typesMap: {}, tasks: [],
+    statuses: [{ value: '', label: '全部' }, { value: 'not_stocked', label: '未入库' }, { value: 'stored', label: '已入库' }],
     parcels: [], unclaimedExceptions: [], createPaused: false,
   };
   snapshot = state;
@@ -161,10 +179,9 @@ async function getSample(sampleId) {
   return { ...sample, sample, user, logs, shelves, units: [], receipts };
 }
 function createBody(fields) {
-  const supplier = snapshot?.suppliers?.find(row => row.id === fields.supplierId || row.name === fields.supplier);
   return {
-    name: fields.name, supplierId: supplier?.id || fields.supplierId,
-    categoryId: fields.categoryId || fields.typeId, deliveryMode: fields.deliveryMode || deliveryMode.courier,
+    name: fields.name, supplierId: fields.supplierId || undefined,
+    categoryId: fields.categoryId || undefined, deliveryMode: fields.deliveryMode || deliveryMode.courier,
     ...(fields.deliveryMode !== deliveryMode.onsite && fields.carrier && fields.trackingNo
       ? { carrier: fields.carrier, trackingNumber: fields.trackingNo } : {}),
     material: {
@@ -193,6 +210,10 @@ async function saveSample(fields, sampleId, requestId, options) {
     } })
     : await server.call('samples', { method: 'POST', key: requestId, body });
   return { id: data.id, status: 'committed', canOpen: true, scope: snapshot?.workspace, createProtocol: 2 };
+}
+async function inboundPreview(sampleId) {
+  const result = await server.call('inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=1');
+  return result.missingFields || [];
 }
 async function registerReceipts(rows, commandId) {
   const result = [];
@@ -316,7 +337,7 @@ async function operationResult(requestId) {
   return server.call('operations/' + encodeURIComponent(requestId));
 }
 const api = {
-  ...server, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
   logout: () => server.logout(),
   redeemInvite: code => server.redeemInvite(code),
   receiptResult: async (commandId, rows = []) => {

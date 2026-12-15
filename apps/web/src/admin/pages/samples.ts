@@ -1,11 +1,12 @@
 import { samplePages } from '../sample-pages.ts';
 import { computed, defineComponent, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { message, Modal } from 'ant-design-vue';
+import { transitionSample } from './sample-transition.ts';
+import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
-import type { Option, Page, Sample } from '../model.ts';
+import type { Option, Page, Receipt, Sample } from '../model.ts';
 import { statusColor, statusLabel } from '../model.ts';
 import SampleEditor from './sample-editor.ts';
 import PageHeader from '../components/page-header.ts';
@@ -61,13 +62,14 @@ export default defineComponent({
     );
     const columns = computed(() => [
       { title: '样品名', key: 'sample', width: 240, fixed: 'left' as const },
-      ...(can(permissionCode.sampleRecordReassign)
+      ...(can(permissionCode.sampleRecordReassign) && !blind.value
         ? [{ title: '选择', key: 'select', width: 48, fixed: 'left' as const }]
         : []),
       { title: '产品编码', key: 'productCode', width: 180 },
       { title: '品类', key: 'category', width: 140 },
       { title: '当前阶段 / 状态', key: 'status', width: 140 },
-      { title: '批次入库进度', key: 'progress', width: 180 },
+      { title: '实收 / 申报', key: 'progress', width: 180 },
+      ...(!blind.value ? [{ title: '待入库 / 在库', key: 'stock', width: 140 }] : []),
       ...(!blind.value ? [{ title: '负责人', key: 'owner', width: 150 }] : []),
       { title: '更新时间', key: 'updatedAt', width: 180 },
       { title: '操作', key: 'actions', width: 250, fixed: 'right' as const },
@@ -137,7 +139,7 @@ export default defineComponent({
       return router.push({ name: 'SampleDetail', params: { id: row.id } });
     }
     function openInbound(row: Sample) {
-      return router.push({ path: '/inbound', query: { sampleId: row.id } });
+      return router.push({ name: 'SampleDetail', params: { id: row.id }, hash: '#inventory' });
     }
     function edit(row: Sample) {
       editing.value = row;
@@ -148,24 +150,29 @@ export default defineComponent({
       editing.value = undefined;
       return load();
     }
-    async function transition(row: Sample, action: 'archive' | 'restart') {
-      Modal.confirm({
-        title: action === 'archive' ? '归档样品？' : '重新启用选品？',
-        content: row.name,
-        async onOk() {
-          try {
-            await request(`samples/${row.id}/${action}`, {
-              method: 'POST',
-              body: { version: row.version },
-            });
-            message.success('已更新');
-            await load();
-          } catch (cause) {
-            message.error(cause instanceof Error ? cause.message : '样品已更新，请刷新后重试');
-            await load();
-          }
-        },
-      });
+    function transition(row: Sample, action: 'archive' | 'restart') {
+      transitionSample(row, action, load);
+    }
+    const parcelOpen = ref(false),
+      saving = ref(false);
+    const parcel = reactive({ trackingNumber: '', quantity: 1, note: '' });
+    async function receiveParcel() {
+      if (saving.value || !parcel.trackingNumber.trim()) return message.warning('请输入快递单号');
+      saving.value = true;
+      try {
+        const batch = await request<Receipt>('inbound/receipts', {
+          method: 'POST',
+          body: { ...parcel, trackingNumber: parcel.trackingNumber.trim() },
+        });
+        parcelOpen.value = false;
+        Object.assign(parcel, { trackingNumber: '', quantity: 1, note: '' });
+        message.success(batch.sampleId ? '已按运单匹配样品并登记' : '已登记，请在样品详情认领');
+        if (batch.sampleId) await load();
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '登记失败');
+      } finally {
+        saving.value = false;
+      }
     }
     function toggle(id: string) {
       selectedKeys.value = selectedKeys.value.includes(id)
@@ -173,30 +180,48 @@ export default defineComponent({
         : [...selectedKeys.value, id];
     }
     async function reassign() {
-      if (selectedRows.value.length > 200) {
-        return message.warning('每次最多转派 200 条，请分批选择');
-      }
-      if (!selectedRows.value.length) return message.warning('请选择需要转派的样品');
+      if (saving.value) return;
+      const { fromUserId, toUserId } = filters;
+      const selected = selectedRows.value;
+      if (!selected.length) return message.warning('请选择需要转派的样品');
+      if (
+        !fromUserId ||
+        !toUserId ||
+        fromUserId === toUserId ||
+        selected.some((row) => row.ownerId !== fromUserId)
+      )
+        return message.warning('请核对原负责人和接收人，所选样品须归属同一负责人');
+      saving.value = true;
+      let done = 0;
       try {
-        await request('samples/reassign', {
-          method: 'POST',
-          body: {
-            fromUserId: filters.fromUserId,
-            toUserId: filters.toUserId,
-            samples: selectedRows.value.map((row) => ({ id: row.id, version: row.version })),
-          },
-        });
-        message.success('现负责人已更新');
+        while (done < selected.length) {
+          const samples = selected
+            .slice(done, done + 200)
+            .map(({ id, version }) => ({ id, version }));
+          const { ids } = await request<{ ids: string[] }>('samples/reassign', {
+            method: 'POST',
+            body: { fromUserId, toUserId, samples },
+          });
+          const checked = new Set(ids);
+          if (checked.size !== samples.length || samples.some((row) => !checked.has(row.id)))
+            throw new Error('回执不完整，请核对剩余样品');
+          done += samples.length;
+        }
+        message.success('已完成转派 ' + done + ' 条');
+      } catch (cause) {
+        message.error(
+          '已核实 ' + done + ' 条。' + (cause instanceof Error ? cause.message : '转派失败'),
+        );
+      } finally {
+        saving.value = false;
         reassignVisible.value = false;
         await load();
-      } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '转派失败');
       }
     }
     function progressPercent(row: Sample) {
       const expected = row.expectedQuantity ?? row.material?.quantity ?? 0;
       if (!expected) return 0;
-      return Math.min(100, Math.round(((row.receivedQuantity ?? 0) / expected) * 100));
+      return Math.min(100, Math.round(((row.actualReceivedQuantity ?? 0) / expected) * 100));
     }
     onMounted(async () => {
       try {
@@ -221,6 +246,10 @@ export default defineComponent({
       editorKey,
       selectedKeys,
       reassignVisible,
+      parcelOpen,
+      parcel,
+      saving,
+      receiveParcel,
       filters,
       selectedRows,
       can,
@@ -247,7 +276,8 @@ export default defineComponent({
   template: `
     <div class="page-stack">
       <page-header kicker="SAMPLE WORKSPACE" title="样品列表" description="按阶段、品类、批次和负责人定位样品，进入详情办理当前任务。">
-        <a-button v-if="can(permissionCode.sampleRecordReassign)" @click="reassignVisible = true">批量转派</a-button>
+        <a-button v-if="can(permissionCode.inboundReceive)&&!blind" @click="parcelOpen=true">登记快递</a-button>
+        <a-button v-if="can(permissionCode.sampleRecordReassign)&&!blind" @click="reassignVisible = true">批量转派</a-button>
         <a-button @click="load" :loading="loading">刷新</a-button>
         <a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating = true">+ 新增样品</a-button>
       </page-header>
@@ -260,7 +290,7 @@ export default defineComponent({
           <a-form-item v-if="!blind" label="供应商"><a-select v-model:value="filters.supplierId" name="supplierId" allow-clear placeholder="全部供应商" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
           <a-form-item label="更新时间"><a-input v-model:value="filters.from" name="from" type="date" aria-label="更新开始日期" /></a-form-item>
           <a-form-item label="至"><a-input v-model:value="filters.to" name="to" type="date" aria-label="更新结束日期" /></a-form-item>
-          <a-form-item v-if="can(permissionCode.sampleRecordDelete)" label="资源范围"><a-radio-group v-model:value="pool"><a-radio-button :value="false">在库样品</a-radio-button><a-radio-button :value="true">产品库资源池</a-radio-button></a-radio-group></a-form-item>
+          <a-form-item v-if="can(permissionCode.sampleRecordDelete)" label="资源范围"><a-radio-group v-model:value="pool" @change="load"><a-radio-button :value="false">活跃样品</a-radio-button><a-radio-button :value="true">归档样品</a-radio-button></a-radio-group></a-form-item>
           <a-form-item class="filter-actions"><a-space><a-button type="primary" html-type="submit">查询</a-button><a-button @click="reset">重置</a-button></a-space></a-form-item>
         </a-form>
       </a-card>
@@ -271,12 +301,13 @@ export default defineComponent({
           <template v-else-if="column.key === 'productCode'"><code>{{ record.productCode || record.code }}</code></template>
           <template v-else-if="column.key === 'category'">{{ record.categoryName || record.categoryId || '—' }}</template>
           <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[displaySampleStatus(record)]">{{ statusLabel[displaySampleStatus(record)] || displaySampleStatus(record) }}</a-tag></template>
-          <template v-else-if="column.key === 'progress'"><div class="batch-progress"><a-progress :percent="progressPercent(record)" :show-info="false" size="small" /><span>{{ record.receivedQuantity || 0 }} / {{ record.expectedQuantity ?? record.material?.quantity ?? '—' }}</span></div></template>
+          <template v-else-if="column.key === 'progress'"><div v-if="record.actualReceivedQuantity != null" class="batch-progress"><a-progress :percent="progressPercent(record)" :show-info="false" size="small" /><span>{{ record.actualReceivedQuantity }} / {{ record.expectedQuantity ?? record.material?.quantity ?? '—' }}</span></div><span v-else>—</span></template>
+          <template v-else-if="column.key === 'stock'">{{record.pendingInboundQuantity ?? '—'}} / {{record.stockByShelf?.reduce((sum,row)=>sum+row.quantity,0) ?? '—'}}</template>
           <template v-else-if="column.key === 'owner'">{{ record.ownerName || record.ownerId || '—' }}</template>
           <template v-else-if="column.key === 'updatedAt'">{{ formatSampleTime(record.updatedAt) }}</template>
           <template v-else-if="column.key === 'actions'"><div class="table-actions">
             <a-button type="link" @click="open(record)">查看详情</a-button>
-            <a-button v-if="!pool && (can(permissionCode.inboundReceive) || can(permissionCode.inboundConfirm))" type="link" @click="openInbound(record)">收样/入库</a-button>
+            <a-button v-if="!pool && !blind && (can(permissionCode.inboundReceive) || can(permissionCode.inboundConfirm))" type="link" @click="openInbound(record)">收样/入库</a-button>
             <a-button v-if="can(permissionCode.sampleRecordUpdate) && !pool && !blind" type="link" @click="edit(record)">编辑</a-button>
             <a-button v-if="can(permissionCode.sampleRecordDelete) && !pool" type="link" danger @click="transition(record, 'archive')">归档</a-button>
             <a-button v-if="can(permissionCode.sampleRecordDelete) && pool" type="link" @click="transition(record, 'restart')">重新启用</a-button>
@@ -284,7 +315,15 @@ export default defineComponent({
         </template>
       </data-table>
       <sample-editor v-if="editing || creating" :key="editorKey" :sample="editing" :shelves="shelves" :categories="categories" :suppliers="suppliers" @saved="saved" @close="editing = undefined; creating = false" />
-      <a-modal v-model:open="reassignVisible" title="批量转派现负责人" @ok="reassign">
+      <a-modal v-model:open="parcelOpen" title="按运单登记快递" :confirm-loading="saving" @ok="receiveParcel">
+        <p>自动匹配已有样品，未匹配的快递可在样品详情认领。</p>
+        <a-form layout="vertical">
+          <a-form-item label="快递单号" required><a-input v-model:value="parcel.trackingNumber" /></a-form-item>
+          <a-form-item label="实收件数" required><a-input-number v-model:value="parcel.quantity" :min="1" :max="10000" :precision="0" /></a-form-item>
+          <a-form-item label="备注"><a-input v-model:value="parcel.note" :maxlength="500" /></a-form-item>
+        </a-form>
+      </a-modal>
+      <a-modal v-model:open="reassignVisible" title="批量转派现负责人" @ok="reassign" :confirm-loading="saving">
         <p>已选择 {{ selectedRows.length }} 条样品。原提报人保持不变，仅调整现负责人。</p>
         <a-form layout="vertical">
           <a-form-item label="原负责人"><a-select v-model:value="filters.fromUserId" :options="ownerOptions" placeholder="请选择离职或已撤权买手" /></a-form-item>

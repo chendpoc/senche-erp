@@ -347,7 +347,7 @@
       <view class="panel">
         <view>类型合集：{{sample.typeCode}}</view>
         <view wx:if="{{sample.onsiteProgress}}">申报 {{sample.quantity}} · 实收 {{sample.onsiteProgress.receivedQuantity == null ? '待确认' : sample.receivedQuantity}} · 累计入库 {{sample.onsiteProgress.stockedQuantity}} · 在库 {{sample.stockQuantity}}</view>
-        <view wx:else>申报 {{sample.quantity}} · 累计实收 {{sample.receivedQuantity}} · 待收 {{sample.remainingQuantity}} · 在库 {{sample.stockQuantity}}</view>
+        <view wx:else>申报 {{sample.quantity}} · 累计实收 {{sample.receivedQuantity}} · 待收 {{sample.remainingQuantity}} · 待入库 {{sample.pendingInboundQuantity || 0}} · 隔离 {{sample.quarantinedQuantity || 0}} · 累计入库 {{sample.stockedQuantity || 0}} · 在库 {{sample.stockQuantity}}</view>
         <view class="muted">原提交人 {{sample.submitterName}} · 当前负责人 {{sample.ownerName}}</view>
         <view>{{sample.nextAction}}</view>
         <view wx:if="{{sample.settled && sample.historicalGap > 0}}">按实收结清，历史缺件 {{sample.historicalGap}} 件</view>
@@ -410,8 +410,8 @@
           <view class="step-dot">2</view>
           <text>运输中</text>
         </view>
-        <view class="progress-line {{sample.status === 'stored' ? 'done' : ''}}"></view>
-        <view class="progress-step {{sample.status === 'stored' ? 'done' : ''}}">
+        <view class="progress-line {{(sample.inventoryStatus || sample.status) === 'stored' ? 'done' : ''}}"></view>
+        <view class="progress-step {{(sample.inventoryStatus || sample.status) === 'stored' ? 'done' : ''}}">
           <view class="step-dot">3</view>
           <text>签收入库</text>
         </view>

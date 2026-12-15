@@ -9,6 +9,8 @@ const codePattern = /^[A-Za-z0-9_-]{20,128}$/;
 const status: Record<string, number> = {
   INVITE_REQUIRED: 401,
   INVITE_INVALID: 401,
+  INVITE_EXHAUSTED: 409,
+  ACCOUNT_EXISTS: 409,
   INVITE_USED: 409,
   INVITE_REVOKED: 409,
   INVITE_EXPIRED: 410,
@@ -25,6 +27,8 @@ const status: Record<string, number> = {
 const messages: Record<string, string> = {
   INVITE_REQUIRED: '请使用管理员提供的邀请码完成准入',
   INVITE_INVALID: '邀请码无效，请核对后重试',
+  INVITE_EXHAUSTED: '邀请码已用完',
+  ACCOUNT_EXISTS: '账号已存在，请直接登录',
   INVITE_USED: '邀请码已使用，请联系管理员',
   INVITE_REVOKED: '邀请码已撤销，请联系管理员',
   INVITE_EXPIRED: '邀请码已过期，请联系管理员',
@@ -63,6 +67,12 @@ export function nativeIdentityDigest(appId: string, openId: string) {
 export function invitationDigest(code: string) {
   return digest(code);
 }
+export function memberJoinInput(ctx: NativeContext, code: unknown) {
+  if (!validContext(ctx) || typeof code !== 'string' || !/^[2-9A-HJ-NP-Z]{12}$/i.test(code)) return undefined;
+  const identity = nativeIdentityDigest(ctx.appId, ctx.openId);
+  return { client: 'miniprogram', appid: ctx.appId, identity, source: identity,
+    union: ctx.unionId ? digest(ctx.unionId) : null, digest: invitationDigest(code.toUpperCase()) };
+}
 function denied(code: string): Failure {
   return { ok: false, status: status[code] ?? 503, code, message: messages[code] ?? '暂时无法连接仓库，请重试' };
 }
@@ -80,12 +90,15 @@ function validContext(ctx: NativeContext): ctx is NativeContext & { appId: strin
 
 async function callPrincipal(tx: TransactionContext, operation: 'session' | 'redeem' | 'issue', ctx: NativeContext, workspace: string, code?: string): Promise<NativeResult> {
   if (!validContext(ctx)) return denied('UNAUTHORIZED');
-  if (['redeem', 'issue'].includes(operation) && (typeof code !== 'string' || !codePattern.test(code))) return denied('INVALID_INPUT');
+  const join = operation === 'redeem' && memberJoinInput(ctx, code);
+  if (!join && ['redeem', 'issue'].includes(operation) && (typeof code !== 'string' || !codePattern.test(code))) return denied('INVALID_INPUT');
   const identity = nativeIdentityDigest(ctx.appId, ctx.openId);
   const union = ctx.unionId ? digest(ctx.unionId) : null;
   await tx.query('SAVEPOINT native_auth');
   try {
-    const result = operation === 'session'
+    const result = join
+      ? await tx.query<{ payload: unknown }>('SELECT public.senche_member_join_v1($1,$2) AS payload', [workspace, join])
+      : operation === 'session'
       ? await tx.query<{ payload: unknown }>('SELECT senche.native_principal_v1($1,$2,$3,$4) AS payload', [workspace, ctx.appId, identity, union])
       : operation === 'redeem'
         ? await tx.query<{ payload: unknown }>('SELECT senche.redeem_invite_v1($1,$2,$3,$4,$5) AS payload', [workspace, ctx.appId, identity, union, invitationDigest(code!)])

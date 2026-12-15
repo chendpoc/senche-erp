@@ -60,4 +60,11 @@ export const PAGE_NOT_FOUND_ROUTE: RouteRecordRaw = {
   component: () => import('@/views/error/404.vue'),
 };
 
+export const noAccessRoute: RouteRecordRaw = {
+  path: '/no-access',
+  name: 'NoAccess',
+  meta: { title: '暂无权限', hideInMenu: true },
+  component: () => import('@/pages/no-access.ts'),
+};
+
 export default [REDIRECT_ROUTE, PAGE_NOT_FOUND_ROUTE];

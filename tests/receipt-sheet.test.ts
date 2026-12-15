@@ -154,7 +154,7 @@ test('confirm validates in the sheet and sends the latest per-row values once', 
   }
   page.input(fieldEvent(1, 'quantity', '2'));
   page.dialogAction(confirm);
-  assert.match(page.data.error, /请选择入库货架/);
+  assert.match(page.data.error, /填写差异说明/);
   pickShelf(page, 0, 'a');
   pickShelf(page, 1, 'b');
   page.dialogAction(confirm);
@@ -220,4 +220,50 @@ test('new and partially received samples stay eligible while fully received samp
   ]);
   t.after(restore);
   assert.deepEqual(page.data.entries.map(row => row.id), ['new', 'partial']);
+});
+
+test('receipt registration precedes shelf assignment and missing forms block confirmation', async (t) => {
+  const { page, received, restore } = await receiptPage();
+  t.after(restore);
+  page.toggleAll();
+  page.openReceiptSheet();
+  page.fillExpected(tapRow(0));
+  page.fillExpected(tapRow(1));
+  await page.dialogAction(confirm);
+  assert.equal(page.data.phase, 'registered');
+  await page.confirmInbound();
+  assert.match(page.data.error, /选择入库货架/);
+  assert.equal(received.length, 1);
+  page.data.receiptBatches.forEach(row => { row.shelfId = 'a'; });
+  const client = require('../apps/miniprogram/services/warehouse-api');
+  client.inboundPreview = async () => ['产品图片'];
+  await page.confirmInbound();
+  assert.match(page.data.error, /产品图片/);
+  assert.equal(received.length, 1);
+  client.inboundPreview = async () => [];
+  await page.confirmInbound();
+  assert.equal(received.length, 2);
+});
+
+test('reopen a pending batch without registering the same delivery twice', async (t) => {
+  const { page, received, restore } = await receiptPage('admin', [
+    { id: 's', name: 'A', status: 'pending', remainingQuantity: 0, pendingInboundQuantity: 3 },
+  ]);
+  t.after(restore);
+  const client = require('../apps/miniprogram/services/warehouse-api');
+  client.getSample = async () => ({
+    sample: page.data.waiting[0],
+    receipts: [
+      { state: 'confirmed', id: 'old', version: 2, quantity: 1 },
+      { state: 'late', id: 'next', version: 4, quantity: 3 },
+    ],
+  });
+  await page.resumeBatch({ currentTarget: { dataset: { id: 's' } } });
+  assert.equal(page.data.choices.length, 1);
+  page.chooseBatch(tapRow(0));
+  assert.equal(page.data.receiptBatches[0].version, 4);
+  page.data.receiptBatches[0].shelfId = 'b';
+  await page.confirmInbound();
+  assert.equal(received.length, 1);
+  assert.equal(received[0].stage, 'confirmed');
 });

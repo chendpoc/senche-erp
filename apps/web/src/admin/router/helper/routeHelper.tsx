@@ -4,8 +4,8 @@ import IFramePage from '@/components/basic/iframe-page';
 import { warn } from '@/utils/log';
 import { rootRoute } from '@/router/routes';
 import { getRouter } from '@/router/navigation';
-import basic from '@/router/routes/basic';
-import routeModules from '@/router/routes/modules';
+import basic, { noAccessRoute } from '@/router/routes/basic';
+import routeModules, { authorizedRoutes } from '@/router/routes/modules';
 import { uniqueSlash } from '@/utils/urlUtils';
 import { session } from '@/session';
 
@@ -73,11 +73,9 @@ export function visibleMenuRoutes(routes: RouteRecordRaw[]): RouteRecordRaw[] {
 }
 
 export const generateDynamicRoutes = (menus: RouteRecordRaw[]) => {
-  const permitted = routeModules.filter((route) =>
-    session.can(route.meta?.permission as string | string[] | undefined),
-  );
+  const permitted = authorizedRoutes(routeModules, session.can);
   const routes = [...permitted, ...transformMenuToRoutes(menus)];
-  const allRoute = [...routes, ...basic];
+  const allRoute = [...routes, ...basic, noAccessRoute];
   genNamePathForRoutes(allRoute);
   rootRoute.children = allRoute;
   const router = getRouter();

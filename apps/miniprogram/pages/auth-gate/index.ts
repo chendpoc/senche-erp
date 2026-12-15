@@ -3,8 +3,10 @@ const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-cod
 const warehouse = require('../../services/warehouse-api');
 
 const messages: Record<string, string> = {
-  INVITE_REQUIRED: '请输入管理员提供的一次性邀请码。',
+  INVITE_REQUIRED: '请输入管理员提供的新成员邀请码或微信绑定码。',
   INVITE_INVALID: '邀请码无效，请核对后重试。',
+  ACCOUNT_EXISTS: '账号已存在，请直接登录。',
+  INVITE_EXHAUSTED: '邀请码已用完，请联系管理员。',
   INVITE_USED: '邀请码已使用，请联系管理员。',
   INVITE_REVOKED: '邀请码已撤销，请联系管理员。',
   INVITE_EXPIRED: '邀请码已过期，请联系管理员。',

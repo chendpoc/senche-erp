@@ -60,10 +60,13 @@ Page(guardPage({
     result.canDownloadWorkbook = api.hasPerm?.('excel:template:download', result) || api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
     result.receipts = result.receipts || sample.receipts || [];
     const timeline = [];
+    if (sample.pendingInboundQuantity > 0) {
+      timeline.push({ title: '已收样待入库', text: sample.pendingInboundQuantity + ' 件待确认', time: '' });
+    }
     if (sample.receipt && !sample.onsiteProgress) {
       const receipt = sample.receipt;
       const total = sample.settled ? `累计实收 ${sample.receivedQuantity} 件，历史差额 ${sample.historicalGap} 件` : `仍待核收 ${sample.remainingQuantity} 件`;
-      timeline.push({ title: sample.settled ? '核收已结清' : '已部分入库，仍待收齐',
+      timeline.push({ title: sample.settled ? '核收已结清' : sample.remainingQuantity > 0 ? '已部分入库，仍待收齐' : '已确认入库',
         text: `${receipt.receiver} · 实收 ${receipt.quantity} 件 · ${receipt.shelfName || sample.shelfName} · ${total}`, time: receipt.receivedAt });
     }
     if (sample.status !== 'pending' && sample.deliveryMode !== 'onsite') {

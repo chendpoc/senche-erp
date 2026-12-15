@@ -55,8 +55,8 @@ const notes = z.string().trim().max(4000);
 const sample = z
   .strictObject({
     name: shortText,
-    supplierId: id,
-    categoryId: id,
+    supplierId: id.optional(),
+    categoryId: id.optional(),
     deliveryMode: z.enum([deliveryMode.courier, deliveryMode.onsite]),
     carrier: shortText.optional(),
     trackingNumber: shortText.optional(),
@@ -84,6 +84,12 @@ const update = revision
     carrier: shortText.optional(),
     trackingNumber: shortText.optional(),
     shelfId: id.optional(),
+    move: z
+      .strictObject({ fromShelfId: id, shelfId: id, unitIds: z.array(id).min(1).max(10000) })
+      .optional(),
+    shortClose: z
+      .strictObject({ reason: shortText, actualReceivedQuantity: z.number().int().nonnegative() })
+      .optional(),
     status: z.enum(['stored', 'sealed']).optional(),
     tags: z
       .array(z.string().trim().min(1).max(30))
@@ -158,6 +164,13 @@ class SampleController {
   @Get('quick') quick(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.service.run(req, 'samples.quick', parse(z.strictObject({ code: id }), query));
   }
+  @Get(':id/units')
+  units(@Req() req: AuthRequest, @Param('id') target: string, @Query('shelfId') shelf: string) {
+    return this.service.run(req, 'samples.detail', {
+      id: parse(id, target),
+      fromShelfId: parse(id, shelf),
+    });
+  }
   @Get(':id/workspace') workspace(@Req() req: AuthRequest, @Param('id') target: string) {
     return this.service.run(req, 'samples.detail', { id: parse(id, target), workspace: 'true' });
   }
@@ -211,7 +224,7 @@ class SampleController {
   ) {
     return this.service.run(req, 'samples.archive', {
       id: parse(id, target),
-      ...parse(revision, input),
+      ...parse(revision.extend({ reason: shortText.optional() }), input),
     });
   }
   @Post(':id/restart') restart(

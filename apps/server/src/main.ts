@@ -19,6 +19,7 @@ import { SampleModule } from './sample.module.js';
 import { InboundModule } from './inbound.module.js';
 import { QrcodeModule } from './qrcode.module.js';
 import { ExcelModule } from './excel.module.js';
+import { FlowModule } from './flow.module.js';
 import { AuditModule } from './audit.module.js';
 import { OperationModule } from './operation.module.js';
 
@@ -38,7 +39,7 @@ import { OperationModule } from './operation.module.js';
     RbacModule,
     StageTwoModule,
     HealthModule,
-    StageTwoModule,
+    FlowModule,
     UploadModule,
     MasterDataModule,
     SampleModule,

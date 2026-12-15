@@ -73,6 +73,19 @@ test(
           )
         ).rows[0].stock;
       assert.deepEqual(await stock(), []);
+      const projection = async () =>
+        (
+          await client.query(
+            "SELECT stage_sample_projection(s,$1) AS data FROM biz_sample s WHERE id='sample'",
+            [admin],
+          )
+        ).rows[0].data;
+      const pending = await projection();
+      assert.equal(pending.inventoryStatus, 'not_stocked');
+      assert.equal(pending.receivedQuantity, 0);
+      assert.equal(pending.actualReceivedQuantity, 6);
+      assert.equal(pending.pendingInboundQuantity, 3);
+      assert.equal(pending.quarantinedQuantity, 3);
       const base = { receiptBatchId: receipt.id, version: 2, shelfId: 'shelf' };
       await assert.rejects(
         command(admin, 'confirm', {
@@ -88,6 +101,12 @@ test(
         /CONFLICT/,
       );
       await command(admin, 'confirm', base);
+      const stored = await projection();
+      assert.equal(stored.inventoryStatus, 'stored');
+      assert.equal(stored.receivedQuantity, 2);
+      assert.equal(stored.actualReceivedQuantity, 6);
+      assert.equal(stored.stockedQuantity, 2);
+      assert.equal(stored.pendingInboundQuantity, 1);
       const original = (
         await client.query("SELECT product_code,qr_code FROM biz_sample WHERE id='sample'")
       ).rows[0];
@@ -103,9 +122,33 @@ test(
       await client.query(
         "INSERT INTO biz_shelf(id,code,name,warehouse_id) VALUES ('shelf2','S2','Shelf 2','65bfcd63b4754c74')",
       );
-      await client.query("UPDATE biz_sample_unit SET shelf_id='shelf2' WHERE receipt_batch_id=$1", [
-        late.id,
-      ]);
+      const update = async (input: Record<string, unknown>) =>
+        (
+          await client.query('SELECT stage_sample_update_v1($1,$2) data', [
+            admin,
+            { id: 'sample', ...input },
+          ])
+        ).rows[0].data;
+      const units = (
+        await client.query("SELECT stage_samples_v1($1,'samples.detail',$2) data", [
+          admin,
+          { id: 'sample', fromShelfId: 'shelf' },
+        ])
+      ).rows[0].data;
+      assert.equal(units.length, 3);
+      const unitId = (
+        await client.query('SELECT id FROM biz_sample_unit WHERE receipt_batch_id=$1', [late.id])
+      ).rows[0].id;
+      const movement = {
+        version: (await projection()).version,
+        move: { fromShelfId: 'shelf', shelfId: 'shelf2', unitIds: [unitId] },
+      };
+      await assert.rejects(
+        update({ ...movement, move: { ...movement.move, unitIds: [unitId, 'wrong'] } }),
+        /CONFLICT/,
+      );
+      assert.deepEqual((await update(movement)).audit.unitIds, [unitId]);
+      await assert.rejects(update(movement), /CONFLICT/);
       assert.deepEqual(
         (await stock()).map((row: { shelfId: string; quantity: number }) => [
           row.shelfId,
@@ -165,6 +208,81 @@ test(
       await client.query("DELETE FROM biz_sample_unit WHERE id IN ('old','extra','ar')");
       assert.equal((await recon()).stockedQuantity, 2);
       assert.equal((await recon()).needsReview, true);
+      // Rules are rechecked after registration; only a successful confirmation freezes the form.
+      const extra = await command(admin, 'receipts', { sampleId: 'sample', quantity: 1 });
+      const payload = { receiptBatchId: extra.id, version: extra.version, shelfId: 'shelf' };
+      await client.query("SELECT stage_master_v1($1,'master.categories.update',$2)", [
+        admin,
+        { id: 'cat', version: 1, inboundForms: ['spec'] },
+      ]);
+      const preview = await command(admin, 'batches', { sampleId: 'sample' });
+      assert.deepEqual(preview.missingFields, ['产品规格参数']);
+      await assert.rejects(command(admin, 'confirm', payload), /INVALID_ARGUMENT/);
+      const snapshot = async () =>
+        (
+          await client.query('SELECT form_data FROM biz_inbound_snapshot WHERE receipt_id=$1', [
+            extra.id,
+          ])
+        ).rows;
+      assert.equal((await snapshot()).length, 0);
+      await client.query(
+        "UPDATE biz_sample SET extra_data=extra_data||jsonb_build_object('product_parameters','A') WHERE id='sample'",
+      );
+      await command(admin, 'confirm', payload);
+      await assert.rejects(command(admin, 'confirm', payload), /CONFLICT/);
+      await client.query(
+        "UPDATE biz_sample SET extra_data=extra_data||jsonb_build_object('product_parameters','B') WHERE id='sample'",
+      );
+      const frozen = await snapshot();
+      assert.equal(frozen.length, 1);
+      assert.equal(frozen[0].form_data.material.parameters, 'A');
+      assert.equal(frozen[0].form_data.ruleVersion, 2);
+      const edit = await update({ version: (await projection()).version, quantity: 100 });
+      assert.equal(edit.audit.after.quantity, 100);
+      await client.query(`INSERT INTO biz_sample(id,code,status,name,owner_id,category_id,extra_data)
+        VALUES('hundred','S100','pending','Split receipts','owner','cat','{"sample_quantity":100,"product_parameters":"A"}')`);
+      const summary = async () =>
+        (
+          await client.query(
+            "SELECT stage_sample_projection(s,$1) AS data FROM biz_sample s WHERE id='hundred'",
+            [admin],
+          )
+        ).rows[0].data;
+      const receive = async (quantity: number) =>
+        command(admin, 'receipts', { sampleId: 'hundred', quantity });
+      const confirm = async (batch: { id: string; version: number }) =>
+        command(admin, 'confirm', {
+          receiptBatchId: batch.id,
+          version: batch.version,
+          shelfId: 'shelf',
+        });
+      const first = await receive(30),
+        second = await receive(50);
+      const registered = await summary();
+      assert.equal(registered.actualReceivedQuantity, 80);
+      assert.equal(registered.remainingQuantity, 20);
+      assert.equal(registered.receivedQuantity, 0);
+      assert.deepEqual(registered.stockByShelf, []);
+      await confirm(first);
+      assert.equal((await summary()).pendingInboundQuantity, 50);
+      await confirm(second);
+      const before = await summary();
+      const closure = {
+        id: 'hundred',
+        version: before.version,
+        shortClose: { actualReceivedQuantity: 80, reason: '本批结束' },
+      };
+      await update(closure);
+      await assert.rejects(update(closure), /CONFLICT/);
+      const supplement = await receive(5);
+      assert.equal(supplement.state, 'late');
+      assert.equal((await summary()).stockByShelf[0].quantity, 80);
+      await confirm(supplement);
+      const after = await summary();
+      assert.equal(after.shortClose.gap, 20);
+      assert.equal(after.actualReceivedQuantity, 85);
+      assert.equal(after.stockByShelf[0].quantity, 85);
+      assert.equal(after.receivedQuantity, 85);
     } finally {
       client.release();
     }

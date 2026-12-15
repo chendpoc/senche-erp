@@ -90,9 +90,17 @@ export default defineComponent({
         context.fillText(stateLabels[node.state], node.x + 16, node.y + 48);
       }
     }
+    function focusStage() {
+      draw();
+      const node = layout.value.nodes.find((n) => n.state === 'current');
+      if (!node || !viewport.value) return;
+      const box = viewport.value;
+      box.scrollLeft = node.x - (box.clientWidth - node.width) / 2;
+      box.scrollTop = node.y - 24;
+    }
     onMounted(async () => {
       await nextTick();
-      draw();
+      focusStage();
       if (viewport.value) {
         observer = new ResizeObserver(draw);
         observer.observe(viewport.value);
@@ -100,7 +108,7 @@ export default defineComponent({
     });
     watch(
       () => props.flow,
-      () => nextTick(draw),
+      () => nextTick(focusStage),
       { deep: true },
     );
     onBeforeUnmount(() => observer?.disconnect());
@@ -113,7 +121,7 @@ export default defineComponent({
     };
   },
   template: `
-    <div ref="viewport" class="flow-canvas-scroll" tabindex="0" role="region" aria-label="只读状态节点流程图，可横向滚动">
+    <div ref="viewport" class="flow-canvas-scroll" tabindex="0" role="region" aria-label="只读状态节点流程图，可滚动">
       <canvas ref="canvas" role="img" :aria-label="description"></canvas>
     </div>`,
 });

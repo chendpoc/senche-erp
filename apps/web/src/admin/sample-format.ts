@@ -82,6 +82,9 @@ export function sampleEventSummary(event: SampleTimelineEvent) {
   }
   if (event.detail && typeof event.detail === 'object') {
     const detail = event.detail as Record<string, unknown>;
+    if (Array.isArray(detail.unitIds))
+      return `移库 ${detail.quantity} 件 · ${detail.fromShelfId} → ${detail.shelfId}`;
+    if (detail.gap != null) return `短收结案 · 差额 ${detail.gap} 件 · ${detail.reason}`;
     if (Array.isArray(detail.fields)) return '更新字段：' + detail.fields.map(text).join('、');
     const entries = Object.entries(detail);
     if (entries.length)
