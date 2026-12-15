@@ -423,6 +423,9 @@ export async function dispatchFlowDefinition(
       let snapshot;
       if (domain === 'form') {
         snapshot = parseForm(root!.draft);
+        if (['preparation-bom', 'preparation-design', 'preparation-risk'].includes(id) &&
+          snapshot.fields.some(f => ['file','image','reference'].includes(f.type) || f.computed || f.conditional_rules?.length || systemField(f)))
+          fail('FORM_VERSION_INVALID', '准备表单支持文本、数字、日期和选项字段');
         await registry(tx, snapshot);
       } else snapshot = await validateGraph(tx, root!.draft);
       const versionId = randomUUID();

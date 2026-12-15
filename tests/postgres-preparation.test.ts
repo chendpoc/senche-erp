@@ -23,17 +23,22 @@ test('selection preparation gates the newest revision, isolates risk and preserv
        args.action?'prepare-'+(++seq):null,args.action?'a'.repeat(64):null])).rows[0].data;
     assert.equal((await call({})).status,'unselected');
     await call({action:'select'});
+    const definitions = (await call({})).definitions;
+    assert.deepEqual(definitions.map((f:{kind:string})=>f.kind),['bom','design','risk']);
+    await assert.rejects(call({action:'submit',kind:'design',revision:0,formVersionId:'old',values:{}}),/CONFLICT_VERSION_MISMATCH/);
+    await assert.rejects(call({action:'submit',kind:'design',revision:0,formVersionId:'preparation-design/1',values:{unknown:'x'}}),/INVALID_ARGUMENT/);
     for (const kind of ['bom','design','risk']) {
-      await call({action:'submit',revision:0,kind,content:kind},kind==='risk'?admin:'buyer');
+      await call({action:'submit',revision:0,kind,formVersionId:'preparation-'+kind+'/1',values:kind==='design'?{design_spec:'初版'}:{}},kind==='risk'?admin:'buyer');
       if(kind!=='risk') await call({action:'review',revision:1,kind,result:'passed'});
     }
     await assert.rejects(call({action:'ready'}),/INVALID_ARGUMENT/);
     assert.equal((await call({},'buyer')).forms.some((f:{kind:string})=>f.kind==='risk'),false);
     await call({action:'review',kind:'risk',revision:1,result:'passed'});
     for(const action of ['ready','eliminate','reselect']) await assert.rejects(call({action},'buyer'),/FORBIDDEN/);
-    await call({action:'submit',kind:'design',revision:1,content:'新版'},'buyer');
+    await call({action:'submit',kind:'design',revision:1,formVersionId:'preparation-design/1',values:{design_spec:'新版'}},'buyer');
     await assert.rejects(call({action:'ready'}),/INVALID_ARGUMENT/);
     const history=(await call({})).forms;
+    assert.deepEqual(history.filter((f:{kind:string})=>f.kind==='design').map((f:{values:{design_spec:string}})=>f.values.design_spec),['新版','初版']);
     assert.deepEqual(history.filter((f:{kind:string})=>f.kind==='design').map((f:{result:string})=>f.result),['pending','passed']);
     await call({action:'review',kind:'design',revision:2,result:'passed'});
     await call({action:'reselect'});
