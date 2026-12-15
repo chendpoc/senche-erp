@@ -3,7 +3,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
-import { ApiError, request, uploadAttachment } from '../../request/admin-api.ts';
+import { ApiError, download, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import { inboundBlocker } from '../pending-receipts.ts';
 import { samplePages } from '../sample-pages.ts';
@@ -171,6 +171,25 @@ export default defineComponent({
         if (current === revision) loading.value = false;
       }
     }
+    const exportSheets = ref<string[]>([]);
+    async function exportForms(sheet?: string) {
+      try {
+        await download('excel/sample-forms/download', {sampleId: sampleId.value, sheet}, (sheet || '样品表单') + '.xlsx');
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '表单下载失败');
+      }
+    }
+    async function loadExportSheets() {
+      const current = revision;
+      exportSheets.value = [];
+      if (!sampleId.value || !session.can(permissionCode.sampleExportXlsx)) return;
+      try {
+        const names = await request<string[]>('excel/sample-forms/options', {params:{sampleId:sampleId.value}});
+        if (current === revision) exportSheets.value = names;
+      } catch (cause) {
+        if (current === revision) message.error(cause instanceof Error ? cause.message : '导出模板加载失败');
+      }
+    }
     async function loadWorkflow() {
       if (!sampleId.value) return;
       const current = revision;
@@ -189,7 +208,7 @@ export default defineComponent({
       }
     }
     async function refresh() {
-      const results = await Promise.allSettled([loadWorkspace(), loadWorkflow()]);
+      const results = await Promise.allSettled([loadWorkspace(), loadWorkflow(), loadExportSheets()]);
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
@@ -510,6 +529,8 @@ export default defineComponent({
       edit,
       saved,
       downloadAttachment,
+      exportSheets,
+      exportForms,
       statusColor,
       statusLabel,
       batchStateLabels,
@@ -555,6 +576,10 @@ export default defineComponent({
         </a-alert>
         <a-spin v-if="!workspace && loading" class="detail-loading" />
         <template v-if="workspace && sample">
+          <a-card v-if="exportSheets.length" title="原模板表单下载">
+            <a-space wrap><a-button v-for="sheet in exportSheets" :key="sheet" @click="exportForms(sheet)">{{sheet}}</a-button>
+              <a-button type="primary" @click="exportForms()">合并下载</a-button></a-space>
+          </a-card>
           <a-card :bordered="false" class="flow-card">
             <div class="panel-title"><div><h3>状态节点流程</h3><p>只读展示完整流程，当前阶段自动高亮。</p></div>
               <a-space class="flow-legend"><a-tag color="green">已完成</a-tag><a-tag color="blue">当前阶段</a-tag><a-tag>未到达</a-tag></a-space>

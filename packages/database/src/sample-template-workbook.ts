@@ -79,6 +79,21 @@ export async function fillOriginal(bytes: Buffer, mappings: TemplateSheet[], for
   for (const ws of [...book.worksheets]) {
     if (!selected.has(ws.name)) book.removeWorksheet(ws.id);
   }
+  // ExcelJS keeps media at workbook level even after removing its owning sheet.
+  const mediaIds = new Set(book.worksheets.flatMap(ws =>
+    [ws.getBackgroundImageId(), ...ws.getImages().map(pic => pic.imageId)]
+      .filter(id => id != null).map(Number)));
+  const media = book.model.media;
+  media.forEach((_, index) => { if (!mediaIds.has(index)) delete media[index]; });
+  book.definedNames.model = book.definedNames.model.flatMap(name => {
+    const ranges = name.ranges.filter(range => {
+      const split = range.lastIndexOf('!');
+      if (split < 0) return false;
+      const sheet = range.slice(0, split).replace(/^'|'$/g, '').replaceAll("''", "'");
+      return selected.has(sheet);
+    });
+    return ranges.length ? [{name:name.name, ranges}] : [];
+  });
   book.calcProperties.fullCalcOnLoad = true;
   return Buffer.from(await book.xlsx.writeBuffer());
 }
