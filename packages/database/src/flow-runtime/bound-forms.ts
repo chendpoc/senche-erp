@@ -11,7 +11,6 @@ import {
 } from "../rbac-access.ts";
 import {
   evaluateFieldPermissions,
-  fail,
   projectFields,
   validateFlowReferences,
   type NodeConfig,
@@ -35,18 +34,6 @@ async function bindings(tx: Tx, c: Context) {
     const n = c.nodes.get(task.node_id)!;
     return n.form_bindings!.map((b) => ({ taskId: task.id, n, b }));
   });
-}
-
-export async function requireBoundForms(tx: Tx, c: Context) {
-  const required = (await bindings(tx, c)).filter(({ b }) => b.required);
-  if (!required.length) return;
-  const missing = await tx.query(
-    `SELECT FROM unnest($1::text[], $2::text[]) AS b(task_id,form_version_id)
-      WHERE NOT EXISTS (SELECT FROM wf_bound_submission s WHERE s.task_id=b.task_id
-        AND s.form_version_id=b.form_version_id AND action_type='submit') LIMIT 1`,
-    [required.map((r) => r.taskId), required.map((r) => r.b.form_version_id)],
-  );
-  if (missing.rowCount) fail("FIELD_REQUIRED", "请先提交全部必填附表");
 }
 
 function policy(n: NodeConfig, form: FormSchema): NodeConfig {

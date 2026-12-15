@@ -15,7 +15,7 @@ import { validateFlowTopology } from "../packages/database/src/flow-definition.t
 import { warehouseAction } from "../packages/constants/src/index.ts";
 
 test(
-  "independent forms keep submitted snapshots, gate completion and isolate roles",
+  "independent forms keep submitted snapshots, gate inbound and isolate roles",
   { skip: !process.env.PG_TEST_URL },
   async () => {
     await withIsolatedPg(async (db) => {
@@ -139,10 +139,7 @@ test(
       await assert.rejects(send(2, "private"), { code: "FORBIDDEN" });
       await send(2, "a", "9", actor.userId, "update");
       await send(3, "a", "10", actor.userId, "submit", 1);
-      await assert.rejects(send(4), { code: "FIELD_REQUIRED" });
-      // B opened the other form at version 2, before A submitted.
-      await send(2, "b", "30", "second");
-      await send(5);
+      await send(4); // The primary node can finish while another contributor is still working.
       await db.query(`INSERT INTO senche.gateway_workspace(workspace_id) VALUES ('65bfcd63b4754c74');
         INSERT INTO senche.biz_category(id,name,code_prefix) VALUES ('cat','样品','S');
         UPDATE senche.biz_sample SET category_id='cat' WHERE id='s'`);
@@ -150,9 +147,13 @@ test(
         "SELECT senche.stage_material_v1('65bfcd63b4754c74','system-bootstrap','web',$1,$2,$3,$4) AS data",
         ['inbound.' + op, input, op, 'a'.repeat(64)],
       )).rows[0].data;
-      await inbound('submitReview', {sampleId:'s',version:6});
+      await inbound('submitReview', {sampleId:'s',version:5});
       const batch = await inbound('receipts', {sampleId:'s',quantity:1});
       await inbound('inspect', {receiptBatchId:batch.id,version:1,outcome:'passed'});
+      await assert.rejects(inbound('confirm', {receiptBatchId:batch.id,version:2}), /INVALID_ARGUMENT/);
+      assert.equal((await db.query('SELECT count(*)::int AS n FROM senche.biz_sample_unit')).rows[0].n, 0);
+      // B opened the other form at version 2, before A submitted.
+      await send(2, "b", "30", "second");
       await inbound('confirm', {receiptBatchId:batch.id,version:2});
       await send(6, "a", "20", "second", "submit", 2);
       const frozen = await db.query(`SELECT f.values_json->>'quote' AS quote,s.review_status

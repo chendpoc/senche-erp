@@ -1,4 +1,3 @@
-import { requireBoundForms } from './bound-forms.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from '../database.ts';
@@ -157,7 +156,6 @@ export async function activate(tx: Tx, c: Context, keys: string[], values: Value
       );
     }
   }
-  if (c.instance.status === 'completed') await requireBoundForms(tx,c);
   await tx.query(
     'UPDATE wf_instance SET current_node_key=$2,state=$3,status=$4,updated_at=now(),version=version+1 WHERE id=$1',
     [c.instance.id, c.instance.current_node_key, JSON.stringify(c.instance.state), c.instance.status],
