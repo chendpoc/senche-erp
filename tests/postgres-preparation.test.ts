@@ -35,9 +35,18 @@ test('selection preparation gates the newest revision, isolates risk and preserv
     assert.equal((await call({},'buyer')).forms.some((f:{kind:string})=>f.kind==='risk'),false);
     await call({action:'review',kind:'risk',revision:1,result:'passed'});
     for(const action of ['ready','eliminate','reselect']) await assert.rejects(call({action},'buyer'),/FORBIDDEN/);
-    await call({action:'submit',kind:'design',revision:1,formVersionId:'preparation-design/1',values:{design_spec:'新版'}},'buyer');
+    await db.query(`INSERT INTO senche.wf_form_version(id,schema_id,number,snapshot)
+      SELECT 'preparation-design/2',schema_id,2,jsonb_set(snapshot,'{fields,0,label}','"调整后的材质标题"')
+      FROM senche.wf_form_version WHERE id='preparation-design/1';
+      UPDATE senche.wf_form_schema SET active_version_id='preparation-design/2' WHERE id='preparation-design'`);
+    await assert.rejects(call({action:'submit',kind:'design',revision:1,formVersionId:'preparation-design/1',values:{}}),/CONFLICT_VERSION_MISMATCH/);
+    await call({action:'submit',kind:'design',revision:1,formVersionId:'preparation-design/2',values:{design_spec:'新版'}},'buyer');
     await assert.rejects(call({action:'ready'}),/INVALID_ARGUMENT/);
     const history=(await call({})).forms;
+    const designs = history.filter((f:{kind:string})=>f.kind==='design');
+    assert.deepEqual(designs.map((f:{formVersionId:string})=>f.formVersionId),['preparation-design/2','preparation-design/1']);
+    assert.equal(designs[0].fields[0].label,'调整后的材质标题');
+    assert.notEqual(designs[1].fields[0].label,designs[0].fields[0].label);
     assert.deepEqual(history.filter((f:{kind:string})=>f.kind==='design').map((f:{values:{design_spec:string}})=>f.values.design_spec),['新版','初版']);
     assert.deepEqual(history.filter((f:{kind:string})=>f.kind==='design').map((f:{result:string})=>f.result),['pending','passed']);
     await call({action:'review',kind:'design',revision:2,result:'passed'});
