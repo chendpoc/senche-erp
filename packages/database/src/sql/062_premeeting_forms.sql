@@ -18,7 +18,8 @@ BEGIN
   END IF;
   SELECT * INTO s FROM biz_sample x WHERE x.id=input->>'sampleId' AND stage_sample_visible(uid,x,'sample:list:view');
   IF NOT FOUND OR stage_sample_blind(uid) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  manager:=stage_sample_visible(uid,s,'warehouse:supplier:manage');
+  manager:=stage_sample_visible(uid,s,'warehouse:supplier:manage') AND EXISTS(
+    SELECT FROM sys_user_role WHERE user_id=uid AND deleted_at IS NULL AND role_id IN ('super_admin','warehouse_manager'));
   IF NOT manager AND NOT EXISTS(SELECT FROM sys_user_role WHERE user_id=uid AND deleted_at IS NULL AND role_id='internal_buyer')
     THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF operation='inbound.premeeting.list' THEN
