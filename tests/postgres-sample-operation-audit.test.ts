@@ -47,6 +47,7 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     await assert.rejects(act('inbound.confirm', batch, 'unchecked'), /INVALID_ARGUMENT/);
     const failed = await act('inbound.inspect', { ...batch, outcome: 'failed', reason: '破损' }, 'fail');
     await assert.rejects(act('inbound.confirm', { ...batch, version: failed.version }, 'failed'), /INVALID_ARGUMENT/);
+    await assert.rejects(act('inbound.inspect', { ...batch, version: failed.version, outcome: 'passed', evidenceFiles: ['unknown-upload'] }, 'bad-file'), /FORBIDDEN/);
     const passed = await act('inbound.inspect', { ...batch, version: failed.version, outcome: 'passed' }, 'pass');
     const history = (await act('inbound.batches', { sampleId: 'sample' })).rows[0].inspections;
     assert.deepEqual(history.map((row: { outcome: string }) => row.outcome), ['failed', 'passed']);
@@ -65,8 +66,7 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     assert.equal((await queue()).rows[0].id, 'sample');
     assert.equal(pending.sample.currentStockQuantity, 0);
     await db.query(`UPDATE senche.biz_category SET inbound_forms='["price"]' WHERE id='cat'`);
-    await assert.rejects(act('inbound.confirm', { ...batch, version: passed.version }, 'missing'), /INVALID_ARGUMENT/);
-    await db.query(`UPDATE senche.biz_category SET inbound_forms='[]' WHERE id='cat'`);
+    // Even categories previously configured for price can admit an inspected batch without a quote.
     const other = await act('inbound.receipts', input, 'second');
     const confirmed = await act('inbound.confirm', {
       receiptBatchId: received.id,
@@ -110,5 +110,18 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     assert.equal(detail.sample.actualReceivedQuantity, 3);
     assert.equal(detail.sample.currentStockQuantity, 2);
     assert.equal(detail.sample.stockByShelf[0].quantity, 1);
+    const form = 'inbound.premeeting.submit';
+    const list = (actor: string) => act('inbound.premeeting.list', { sampleId: 'sample' }, undefined, actor);
+    const risk = { sampleId: 'sample', kind: 'risk', fields: { qualified: false, risk: true } };
+    await assert.rejects(act(form, risk, 'missing-risk', 'buyer'), /INVALID_ARGUMENT/);
+    const filled = { ...risk, fields: { ...risk.fields, missing: '证照', details: '证照待复核' } };
+    await act(form, filled, 'buyer-risk', 'buyer');
+    await act(form, filled, 'admin-risk');
+    assert.equal((await list('buyer')).rows.length, 1);
+    assert.equal((await list('system-bootstrap')).rows.length, 2);
+    const quote = { sampleId: 'sample', kind: 'quote', fields: { party: '甲', unitPrice: 2, unit: '件' } };
+    await assert.rejects(act(form, quote, 'missing-tax', 'buyer'), /INVALID_ARGUMENT/);
+    await act(form, { ...quote, fields: { ...quote.fields, taxIncluded: false } }, 'quote', 'buyer');
+    assert.equal((await list('buyer')).rows.find((r: { kind: string }) => r.kind === 'quote').fields.currency, 'CNY');
   });
 });

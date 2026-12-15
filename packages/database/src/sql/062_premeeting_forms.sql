@@ -45,8 +45,8 @@ BEGIN
       THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
   ELSE RAISE EXCEPTION 'INVALID_ARGUMENT';
   END IF;
-  INSERT INTO biz_premeeting_submission(sample_id,actor_id,kind,fields) VALUES(s.id,uid,kind,fields)
-    RETURNING jsonb_build_object('id',id,'sampleId',sample_id,'kind',kind) INTO result;
+  INSERT INTO biz_premeeting_submission AS saved(sample_id,actor_id,kind,fields) VALUES(s.id,uid,kind,fields)
+    RETURNING jsonb_build_object('id',id,'sampleId',sample_id,'kind',saved.kind) INTO result;
   RETURN result;
 END $$;
 REVOKE ALL ON FUNCTION stage_inbound_v1(text,text,jsonb) FROM PUBLIC;
