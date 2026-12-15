@@ -10,7 +10,7 @@ test('snapshot counts live pieces separately from records and confirmed receipts
   const server = {
     roleIds: () => ['super_admin'], currentUser: () => ({ id: 'admin' }),
     hasPerm: () => false, permissions: () => [],
-    call: async route => {
+    call: async (route: string) => {
       if (route.startsWith('samples?')) return { rows };
       if (route === 'samples/0') return rows[0];
       if (route.startsWith('inbound/')) return { rows: [{ state: 'confirmed', quantity: 11 }] };
@@ -18,7 +18,7 @@ test('snapshot counts live pieces separately from records and confirmed receipts
       return { rows: [] };
     },
   };
-  require.cache[path] = { id: path, filename: path, loaded: true, exports: server };
+  require.cache[path] = { id: path, filename: path, loaded: true, exports: server } as NodeModule;
   const api = require('../apps/miniprogram/services/warehouse-api.js');
   const state = await api.getSnapshot();
   assert.equal(state.counts.stock, 23);
