@@ -24,6 +24,9 @@ test(
       const form = {
         fields: [
           {
+            field_key: "drawing", type: "file" as const, label: "设计图", storage_target: "extra:drawing", excel_column_key: "Drawing",
+          },
+          {
             field_key: "quote",
             type: "short_text" as const,
             label: "报价",
@@ -116,6 +119,13 @@ test(
         });
       });
       const taskId = await transaction(db, async tx => (await tx.query("SELECT id FROM wf_task WHERE node_id='start'")).rows[0].id);
+      const drawing = await transaction(db, tx => dispatchFlowRuntime(tx, actor,
+        warehouseAction.workflowUploadAttachment, {sampleId:'s',nodeKey:'start',taskId,formVersionId:'a',
+          fieldKey:'drawing',fileName:'drawing.pdf',contentBase64:Buffer.from('%PDF-fixture').toString('base64')},
+        async path => 'cloud://fixture/'+path)) as {fileId:string};
+      await assert.rejects(transaction(db, tx => dispatchFlowRuntime(tx, actor, warehouseAction.workflowExecuteAction,
+        {sampleId:'s',nodeKey:'start',taskId,formVersionId:'b',formRevision:0,expectedVersion:2,
+          actionType:'submit',payload:{quote:'9',drawing:drawing.fileId}})), {code:'FORBIDDEN'});
       const send = (
         v: number,
         id?: string,
@@ -134,7 +144,7 @@ test(
               nodeKey: "start",
               actionType,
               expectedVersion: v,
-              payload: { quote },
+              payload: { quote, ...(id === "a" && formRevision === 0 ? { drawing: drawing.fileId } : {}) },
               ...(id ? { formVersionId: id, taskId, formRevision } : {}),
             },
           ),
