@@ -62,9 +62,3 @@ CloudRun 镜像使用仓库根目录作为 build context。根 Dockerfile 是发
 生产迁移从已评审提交读取。小程序发布清单只包含 AppID、EnvId、函数名、Workspace 和提交 SHA，不包含 API Origin、Access Token 或手机号配置。正式环境只部署 `sencheWarehouse`；`authBridge` 与旧预览服务已从源码和发布链路移除。
 
 发布前必须完成 `release-gate`、真实迁移与 Readiness、Web 全流程、微信真机邀请与撤权、原生存储权限、部署 SHA 和回滚证据。离线构建与测试不能替代这些验收。
-
-### Server 发布流程
-
-1. 在目标 `release/X.Y.Z` 分支运行 `pnpm deploy:server --dry-run`。核对本地 HEAD、GitHub 同名分支和该分支的 release-gate，再检查输出的部署请求。分支应保持冻结直到构建结束，云端按分支拉取，备注中的 SHA 仅作核对。
-2. 首次使用需在 CloudBase 云托管控制台授权 GitHub 读取 `chendpoc/senche-erp`。运行 `pnpm deploy:server` 向现有服务提交全量发布。云端从仓库根目录读取 Dockerfile，端口 9000，最小实例 1，保留最大实例和环境变量。无需上传本地压缩包，授权或构建失败时停止，不回退到本地上传。
-3. 提交请求后在云托管部署记录核对实际拉取的提交、构建日志、新修订流量和最小实例数，再检查 live、ready。若提交不符或就绪检查失败，回滚至发布前记录的正常修订。请求受理不代表上线成功。

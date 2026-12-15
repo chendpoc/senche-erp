@@ -95,10 +95,3 @@ test('GitHub falls back to the logged-in CLI after rate limits or network errors
     return true;
   });
 });
-
-test('Server 发布只接受目标分支的检查，同 SHA 标签和其他分支不能替代', async () => {
-  const refs = branchRef + tagRefs + address('refs/heads/release/1.2.4');
-  const runs = [run(tag), run('release/1.2.4')];
-  await assert.rejects(verifyReleaseCi(head, evidence({ refs, runs }), branch));
-  assert.equal(await verifyReleaseCi(head, evidence({ refs }), branch), branch);
-});
