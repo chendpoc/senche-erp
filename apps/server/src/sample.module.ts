@@ -111,6 +111,7 @@ const update = revision
 const flowAction = z.strictObject({
   sampleId: id,
   nodeKey: id,
+  formVersionId: id.optional(),
   actionType: z.enum(['submit', 'approve', 'reject', 'supplement', 'update']),
   expectedVersion: z.number().int().positive(),
   payload: z.record(z.string(), z.unknown()).default({}),
