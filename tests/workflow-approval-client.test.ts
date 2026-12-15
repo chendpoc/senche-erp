@@ -13,6 +13,7 @@ type DetailPage = {
     sample: Record<string, unknown>; user: { id: string; role: string }; flowRuntime?: typeof active;
     flowProgress?: { business: { detail: string }[]; availability: string }; flowBusy?: boolean; datasetRows?: { details: string }[];
   };
+  assignReceiptShelf(event: { currentTarget: { dataset: { id: string } }; detail: { value: number } }): Promise<void>;
   refresh(): Promise<void>;
   submitReview(): Promise<void>;
   loadFlowProgress(): Promise<void>;
@@ -109,4 +110,22 @@ test('买手送审只提交当前样品版本，重复点击和已送审不再�
   await page.submitReview();
   assert.deepEqual(submissions, [['sample-1', 7]]);
   assert.deepEqual(toasts, ['样品已提交，等待审核']);
+});
+
+test('详情补货位仅对已确认且无货位的寄样提交一次归属变更', async () => {
+  const { page } = fixture(true, async () => null);
+  const assignments: unknown[][] = [];
+  require(apiPath).assignReceiptShelf = async (...args: unknown[]) => { assignments.push(args); };
+  const receipt = {id: 'batch', version: 4, state: 'pending', shelfId: ''};
+  page.setData({ receipts: [receipt], shelves: [{id: 'A'}] });
+  const assign = () => page.assignReceiptShelf({currentTarget:{dataset:{id: 'batch'}},detail:{value:0}});
+  page.refresh = async () => { receipt.shelfId = 'A'; };
+  await assign();
+  page.data.sample.canConfirm = true;
+  await assign();
+  assert.deepEqual(assignments, []);
+  receipt.state = 'confirmed';
+  await assign();
+  await assign();
+  assert.deepEqual(assignments, [['batch',4,'A']]);
 });

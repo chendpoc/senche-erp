@@ -359,6 +359,19 @@ Page(guardPage({
       await this.refresh();
     });
   },
+  assignReceiptShelf(event) {
+    const { sample, receipts, shelves } = this.data;
+    if (this.detailHidden || !sample?.canConfirm || sample.deleted) return;
+    const receipt = receipts.find(row => row.id === event.currentTarget.dataset.id);
+    const shelf = shelves[event.detail.value];
+    if (!shelf || receipt?.state !== 'confirmed' || receipt.shelfId) return;
+    return this.withWrite(async () => {
+      await api.assignReceiptShelf(receipt.id, receipt.version, shelf.id);
+      if (this.unloaded || this.detailHidden || sample !== this.data.sample) return;
+      toast('货位已补充');
+      await this.refresh();
+    });
+  },
   async verifySample() {
     if (!this.data.sample?.canVerify || this.data.sample.verified || this.data.busy) return;
     this.setData({ busy: true });
