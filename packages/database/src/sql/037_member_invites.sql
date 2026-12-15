@@ -53,7 +53,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,senche,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION senche.invite_can_export(text,text[]) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE FUNCTION public.senche_member_admin_v1(workspace text, access_hash text, operation text, input jsonb)
+CREATE OR REPLACE FUNCTION public.senche_member_admin_v1(workspace text, access_hash text, operation text, input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,senche,pg_temp AS $$
 DECLARE
   actor jsonb;
@@ -103,7 +103,7 @@ $$;
 REVOKE ALL ON FUNCTION public.senche_member_admin_v1(text,text,text,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.senche_member_admin_v1(text,text,text,jsonb) TO service_role;
 
-CREATE FUNCTION public.senche_member_join_v1(workspace text, input jsonb)
+CREATE OR REPLACE FUNCTION public.senche_member_join_v1(workspace text, input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,senche,pg_temp AS $$
 DECLARE
   item member_invite%ROWTYPE;
