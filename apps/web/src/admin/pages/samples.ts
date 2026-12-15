@@ -105,7 +105,9 @@ export default defineComponent({
         : [...selectedKeys.value, id];
     }
     async function reassign() {
-      if (selectedRows.value.length > 200) return message.warning('每次最多转派 200 条，请分批选择');
+      if (selectedRows.value.length > 200) {
+        return message.warning('每次最多转派 200 条，请分批选择');
+      }
       if (!selectedRows.value.length) return message.warning('请选择需要转派的样品');
       try {
         await request('samples/reassign', {
