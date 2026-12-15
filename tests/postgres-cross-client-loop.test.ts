@@ -347,9 +347,9 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     );
     assert.ok(preparation.ok, JSON.stringify(preparation));
     type Definition = { kind: string; formVersionId: string; fields: { field_key: string; permission: string }[] };
-    const current = preparation.data as { status: string; definitions: Definition[] };
-    assert.equal(current.status, 'preparing');
-    const design = current.definitions.find(form => form.kind === 'design');
+    const preparationState = preparation.data as { status: string; definitions: Definition[] };
+    assert.equal(preparationState.status, 'preparing');
+    const design = preparationState.definitions.find(form => form.kind === 'design');
     assert.ok(design);
     const values = { design_spec: '杯身磨砂', design_days: 3 };
     for (const key of Object.keys(values)) {
