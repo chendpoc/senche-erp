@@ -246,7 +246,7 @@ test('native Excel validates the member before download and only sends parsed ro
   const downloads: string[] = [];
   const uploads: string[] = [];
   const storage = {
-    bucket, secret,
+    bucket, physicalBucket: 'physical', secret,
     async download(fileId: string) {
       downloads.push(fileId);
       return bytes;
@@ -271,7 +271,7 @@ test('native Excel validates the member before download and only sends parsed ro
   assert.ok(reserved.ok && 'cloudPath' in reserved.data && 'fileId' in reserved.data && 'ticket' in reserved.data);
   const { cloudPath, fileId, ticket } = reserved.data;
   assert.match(cloudPath, /^test-bucket\/excel\/65bfcd63b4754c74\/incoming\/trusted-wx-fixture-admin\/.+\.xlsx$/);
-  assert.equal(fileId, 'cloud://' + env + '.' + cloudPath);
+  assert.equal(fileId, 'cloud://' + env + '.physical/' + cloudPath);
   assert.equal(typeof ticket, 'string');
   const previewArgs = [{ fileId, ticket }, 'preview-123'];
 

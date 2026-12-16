@@ -1,6 +1,6 @@
 import cloudbase from '@cloudbase/node-sdk';
 
-import { errorCode, productionTarget } from '@senche/constants';
+import { errorCode, productionTarget, storageBucket } from '@senche/constants';
 import { AuthError } from '@senche/database/auth';
 
 const succeeded = (code: unknown) => code === 'SUCCESS' || code === 0 || code === '0';
@@ -32,7 +32,7 @@ export function createNativeStorage(runtime: {
     async upload(cloudPath, bytes) {
       if (runtime.nativeStorage) return runtime.nativeStorage.upload(cloudPath, bytes);
       const result = await client().uploadFile({
-        cloudPath: cloudPath.startsWith('excel/') ? 'senche-erp/' + cloudPath : cloudPath,
+        cloudPath: storageBucket + '/' + cloudPath,
         fileContent: bytes,
       });
       if (!result.fileID) throw new AuthError(errorCode.unavailable, '附件上传失败', 503);

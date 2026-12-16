@@ -92,6 +92,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     `);
     await pool.query(await sharedMigration('120_native_excel_import.sql'));
     await pool.query(await sharedMigration('121_native_sample_photos.sql'));
+    await pool.query(await sharedMigration('124_private_staging.sql'));
 
     const admin = 'trusted-cross-client-admin';
     const buyer = 'trusted-cross-client-buyer';
@@ -102,17 +103,19 @@ test('native admission, cross-client warehouse operations, and immediate revocat
         await connection.query('BEGIN');
         await connection.query('SET LOCAL ROLE authenticated');
         await connection.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [identity]);
-        await connection.query('INSERT INTO storage.objects VALUES ($1, $2, $3)', [bucket, path, owner]);
+        await connection.query('INSERT INTO storage.objects VALUES ($1, $2, $3) RETURNING name', [bucket, path, owner]);
         const { rows } = await connection.query('SELECT * FROM storage.objects');
-        assert.equal(rows.length, 0);
+        assert.equal(rows.length, 1);
+        await connection.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [buyer]);
+        assert.equal((await connection.query('SELECT * FROM storage.objects')).rowCount, 0);
       } finally {
         await connection.query('ROLLBACK');
         connection.release();
       }
     };
     const stagedPhoto = (owner: string, folder = 'new') => `photos/${workspace}/incoming/${owner}/${folder}/1770000000000-${randomUUID()}-${'a'.repeat(64)}.upload`;
-    await assert.rejects(tryUpload('senche-demo', incoming(admin), admin), { code: '42501' });
-    await assert.rejects(tryUpload('senche-demo', stagedPhoto(admin), admin), { code: '42501' });
+    await assert.rejects(tryUpload('senche-erp', incoming(admin), admin), { code: '42501' });
+    await assert.rejects(tryUpload('senche-erp', stagedPhoto(admin), admin), { code: '42501' });
     const { phoneHmac, phoneMasked } = phoneNumberFields('13800000001', config.phoneSecret);
     await provisionGatewayAdmin(pool, { identityDigest: hash(admin), phoneHmac, maskedPhone: phoneMasked }, workspace);
     const adminInvite = await transaction(pool, async tx => {
@@ -122,10 +125,12 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     });
     const adminNative = await sharedNativeAuth('auth.inviteRedeem', [adminInvite.code], { client: 'miniprogram', appId: APP_ID, openId: admin }, workspace, config.apiKey, request);
     assert.ok(adminNative.ok, adminNative.code);
-    await tryUpload('senche-demo', incoming(admin), admin);
-    await tryUpload('senche-demo', stagedPhoto(admin), admin);
-    await assert.rejects(tryUpload('senche-demo', incoming(buyer), admin), { code: '42501' });
-    await assert.rejects(tryUpload('senche-demo', incoming(admin), buyer), { code: '42501' });
+    await assert.rejects(tryUpload('senche-demo', stagedPhoto(admin), admin), { code: '42501' });
+    await assert.rejects(tryUpload('senche-erp', 'material/' + workspace + '/test', admin), { code: '42501' });
+    await tryUpload('senche-erp', incoming(admin), admin);
+    await tryUpload('senche-erp', stagedPhoto(admin), admin);
+    await assert.rejects(tryUpload('senche-erp', incoming(buyer), admin), { code: '42501' });
+    await assert.rejects(tryUpload('senche-erp', incoming(admin), buyer), { code: '42501' });
     await assert.rejects(tryUpload('other-bucket', incoming(admin), admin), { code: '42501' });
     const wrongExcelActor = await sharedRpc('senche_native_material_v1', {
       workspace, app_id: APP_ID, identity_hash: nativeIdentityDigest(APP_ID, admin),
@@ -161,13 +166,13 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const mini = { client: 'miniprogram' as const, appId: APP_ID, openId: admin };
     const otherUser = { ...mini, openId: buyer };
     const cloudFiles = new Map<string, Buffer>();
-    const filePrefix = `cloud://${targetEnvironment}.senche-demo/`;
+    const filePrefix = `cloud://${targetEnvironment}.physical/senche-erp/`;
     const storage = {
-      bucket: 'senche-demo', secret: config.phoneSecret,
+      bucket: 'senche-erp', physicalBucket: 'physical', secret: config.phoneSecret,
       async download(fileId: string) { const file = cloudFiles.get(fileId); assert.ok(file); return file; },
       async upload(path: string, bytes: Buffer) {
-        assert.match(path, /^senche-demo\/material\//);
-        const fileId = filePrefix + path.slice('senche-demo/'.length);
+        assert.match(path, /^senche-erp\/material\//);
+        const fileId = filePrefix + path.slice('senche-erp/'.length);
         cloudFiles.set(fileId, bytes);
         return fileId;
       },
@@ -222,8 +227,8 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     }, 'native-photo-create-1'] }, otherUser, workspace, config.apiKey, config.phoneSecret, request);
     assert.ok(newSample.ok, JSON.stringify(newSample));
     const { id: photoSampleId, version: photoSampleVersion } = newSample.data as { id: string; version: number };
-    await tryUpload('senche-demo', stagedPhoto(admin, 'sample-' + photoSampleId), admin);
-    await assert.rejects(tryUpload('senche-demo', stagedPhoto(buyer, 'sample-' + photoSampleId), buyer, buyer), { code: '42501' });
+    await tryUpload('senche-erp', stagedPhoto(admin, 'sample-' + photoSampleId), admin);
+    await assert.rejects(tryUpload('senche-erp', stagedPhoto(buyer, 'sample-' + photoSampleId), buyer, buyer), { code: '42501' });
     const buyerEdit = await photo(otherUser, 'reserveSamplePhoto', ['native-photo-update-1', photoSampleId, buyerScope]);
     assert.equal(!buyerEdit.ok && buyerEdit.code, 'FORBIDDEN');
     const secondPhoto = await attach(mini, adminScope, 'native-photo-update-1', photoSampleId, 'ffd8ff123456');
@@ -415,7 +420,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       (SELECT jsonb_agg(to_jsonb(l) ORDER BY id) FROM senche.sys_audit_log l) audit`)).rows[0];
     await transaction(pool, tx => invitationAdmin(tx, { userId: 'system-bootstrap', clientScope: 'web' }, 'unbind', { user_id: 'buyer-user', version: current.rows[0].version }, workspace));
     assert.equal((await buyerScan()).code, 'INVITE_REQUIRED');
-    await assert.rejects(tryUpload('senche-demo', stagedPhoto(buyer), buyer, buyer), { code: '42501' });
+    await assert.rejects(tryUpload('senche-erp', stagedPhoto(buyer), buyer, buyer), { code: '42501' });
     const before = await facts();
     assert.deepEqual(before.samples.map((sample: { id: string }) => sample.id).sort(), [legacySampleId, sampleId].sort());
     assert.equal(before.instances.length, 2);

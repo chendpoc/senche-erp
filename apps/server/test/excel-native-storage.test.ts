@@ -18,7 +18,7 @@ test('native storage initializes the SDK as a method before uploading', async (t
         return { fileList: [{ fileID, code: 'SUCCESS' }] };
       },
       async downloadFile({ fileID }: { fileID: string }) {
-        assert.equal(fileID, 'cloud://isolated/incoming.xlsx');
+        assert.equal(fileID, 'cloud://isolated/senche-erp/incoming.xlsx');
         return { fileContent: Buffer.from('workbook') };
       },
       async uploadFile({ cloudPath, fileContent }: { cloudPath: string; fileContent: Buffer }) {
@@ -30,9 +30,9 @@ test('native storage initializes the SDK as a method before uploading', async (t
   const storage = createNativeStorage({ shared: { apiKey: 'fixture-key' } });
   assert.equal(
     await storage.upload('incoming.xlsx', Buffer.from('workbook')),
-    'cloud://isolated/incoming.xlsx',
+    'cloud://isolated/senche-erp/incoming.xlsx',
   );
-  assert.equal((await storage.read!('cloud://isolated/incoming.xlsx')).toString(), 'workbook');
+  assert.equal((await storage.read!('cloud://isolated/senche-erp/incoming.xlsx')).toString(), 'workbook');
   const id = await storage.upload('excel/test.xlsx', Buffer.from('workbook'));
   assert.equal(id, 'cloud://isolated/senche-erp/excel/test.xlsx');
   assert.equal(await storage.temporaryUrl(id, 300), 'https://storage.invalid');

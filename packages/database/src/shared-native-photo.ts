@@ -9,6 +9,7 @@ import { writeFingerprint } from './stage-write.ts';
 
 type PhotoStorage = {
   bucket: string;
+  physicalBucket: string;
   secret: string;
   download: (fileId: string) => Promise<Buffer>;
   upload: (path: string, bytes: Buffer) => Promise<string>;
@@ -41,7 +42,7 @@ export async function sharedNativePhoto(
   const { appId, openId } = ctx;
   if (!appId || !openId) return failure('UNAUTHORIZED');
   if (!apiKey) return failure('AUTH_SETUP');
-  if (!storage.bucket || !storage.secret || !phoneSecret) return failure('UNAVAILABLE');
+  if (!storage.physicalBucket || !storage.bucket || !storage.secret || !phoneSecret) return failure('UNAVAILABLE');
   const session = await sharedNativeAuth('auth.mpSession', [], ctx, workspace, apiKey, request);
   if (!session.ok) return session;
   const actor = session.data.user.id;
@@ -50,7 +51,7 @@ export async function sharedNativePhoto(
 
   const identity = nativeIdentityDigest(appId, openId);
   const directory = `photos/${workspace}/incoming/${openId}/${sampleId ? 'sample-' + sampleId : 'new'}/`;
-  const filePrefix = `cloud://${targetEnvironment}.${storage.bucket}/`;
+  const filePrefix = `cloud://${targetEnvironment}.${storage.physicalBucket}/${storage.bucket}/`;
   const sign = (expiry: string, nonce: string) => createHmac('sha256', storage.secret)
     .update(JSON.stringify(['native-photo-v1', filePrefix, workspace, actor, identity, sampleId, requestId, expiry, nonce]))
     .digest();

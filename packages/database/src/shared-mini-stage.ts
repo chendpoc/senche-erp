@@ -18,6 +18,7 @@ const uploadInput = z.strictObject({
 });
 type ImportStorage = {
   bucket: string;
+  physicalBucket: string;
   secret: string;
   download: (fileId: string) => Promise<Buffer>;
   upload: (path: string, bytes: Buffer) => Promise<string>;
@@ -122,13 +123,13 @@ export async function sharedMiniStage(
   }, apiKey, request);
 
   if (event.action === 'excel.reserveImport' || event.action === 'excel.previewImport') {
-    if (!storage?.secret) return failure('EXCEL_SETUP');
+    if (!storage?.physicalBucket || !storage.secret) return failure('EXCEL_SETUP');
     const session = await sharedNativeAuth('auth.mpSession', [], ctx, workspace, apiKey, request);
     if (!session.ok) return session;
     if (!session.data.permissions.includes(permissionCode.sampleImportXlsx)) return failure('FORBIDDEN');
     const actor = session.data.user.id;
     const directory = `excel/${workspace}/incoming/${ctx.openId}/`;
-    const prefix = `cloud://${targetEnvironment}.${storage.bucket}/${directory}`;
+    const prefix = `cloud://${targetEnvironment}.${storage.physicalBucket}/${storage.bucket}/${directory}`;
     const sign = (fileId: string) => createHmac('sha256', storage.secret)
       .update(JSON.stringify(['excel-upload-v1', workspace, actor, identity, fileId])).digest();
     if (event.action === 'excel.reserveImport') {

@@ -1,7 +1,7 @@
 const { cloudSettings, runtimeFunctionName, cloudInitOptions } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
-const { productionTarget } = require('@senche/constants');
+const { productionTarget, storageBucket } = require('@senche/constants');
 const { createHandler, configuredTarget, WORKSPACE_ID } = require('./handler');
 const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
@@ -153,7 +153,8 @@ const uploadAttachment=async(path,bytes)=>(await cloud.uploadFile({cloudPath:pat
 const excelFiles={workspaceId,secret:cloudSettings.warehouseSigningKey||'',upload:uploadAttachment,
   async url(fileId){const r=await cloud.getTempFileURL({fileList:[{fileID:fileId,maxAge:300}]});const f=r.fileList?.[0];if(f?.status!==0||!f.tempFileURL)throw new Error('Excel download unavailable');return f.tempFileURL;}};
 const sharedStorage = {
-  bucket: 'senche-demo',
+  bucket: storageBucket,
+  physicalBucket: process.env.SENCHE_ATTACHMENT_BUCKET,
   get secret() { return cloudSettings.warehouseSigningKey ?? cloudSettings.phoneSecret ?? ''; },
   async download(fileID) {
     const { fileContent } = await cloud.downloadFile({ fileID });

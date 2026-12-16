@@ -11,7 +11,7 @@ const scope = { id: workspace, memberId: actor, accountId: actor };
 const requestId = 'test-photo-request-01';
 const sampleId = '12345678-c349-4e5c-8fa3-564812ded9d3';
 const objectKey = `material/${workspace}/test-photo`;
-const readyId = `cloud://${targetEnvironment}.senche-demo/${objectKey}`;
+const readyId = `cloud://${targetEnvironment}.physical/senche-erp/${objectKey}`;
 const png = Buffer.from('89504e470d0a1a0a123456', 'hex');
 
 type Rpc = { operation: string; input: Record<string, unknown>; request_key: string | null; fingerprint: string | null };
@@ -23,10 +23,10 @@ function fixture() {
   const calls: Rpc[] = [];
   const storageCalls: string[] = [];
   const storage = {
-    bucket: 'senche-demo', secret: 'fixture-photo-signature-key',
+    bucket: 'senche-erp', physicalBucket: 'physical', secret: 'fixture-photo-signature-key',
     download: async (fileId: string) => { storageCalls.push(fileId); return bytes; },
     upload: async (path: string, content: Buffer) => {
-      assert.equal(path, `senche-demo/${objectKey}`);
+      assert.equal(path, `senche-erp/${objectKey}`);
       assert.deepEqual(content, bytes);
       storageCalls.push('saved');
       return readyId;
@@ -63,7 +63,7 @@ test('native photo archives one ready asset after response loss and reselecting 
   const { call, calls, storageCalls } = fixture();
   const first = await call('reserveSamplePhoto', [requestId, sampleId, scope]);
   assert.ok(first.ok && 'cloudPath' in first.data);
-  assert.match(first.data.cloudPath, new RegExp(`^senche-demo/photos/${workspace}/incoming/${ctx.openId}/`));
+  assert.match(first.data.cloudPath, new RegExp(`^senche-erp/photos/${workspace}/incoming/${ctx.openId}/`));
 
   const result = await call('finalizeSamplePhoto', [requestId, sampleId, scope, first.data.fileId]);
   assert.deepEqual(result, { ok: true, data: { fileId: readyId } });
