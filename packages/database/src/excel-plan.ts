@@ -85,7 +85,8 @@ export async function planExcelRow(
   const values = data.valuesById.get(String(r.sampleId))!;
   const owner = creating ? actor.userId : sample!.owner_id;
   const head = creating ? ctx.head : sample!.head_user_id;
-  const start = creating ? resolveAssignment(b.node, values, owner, head) : undefined;
+  const assignment = creating ? resolveAssignment(b.node, values, owner, head) : undefined;
+  const start = assignment?.[0];
   const task = start
     ? {
         id: 'start',
@@ -174,7 +175,10 @@ export async function planExcelRow(
   for (const effect of advanceFlow(c, next, plan.values)) {
     if (effect.kind === 'complete') completed.push(...effect.nodes);
     else if (effect.kind === 'intake') intake = effect.categoryId;
-    else tasks.push([effect.node.node_key, ...resolveAssignment(effect.node, plan.values, owner, head)]);
+    else {
+      for (const [user, role] of resolveAssignment(effect.node, plan.values, owner, head))
+        tasks.push([effect.node.node_key, user, role]);
+    }
   }
   return {
     taskId: task.id,
