@@ -271,10 +271,10 @@
       </view>
     </block>
     <view
-      wx:if="{{tab === 'workbench'}}"
+      wx:if="{{tab === 'workbench' && user.canWorkbench}}"
       class="workbench-tab"
     >
-      <view class="page-title">{{user.role === 'admin' ? '样品间工作台' : '我的工作台'}}</view>
+      <view class="page-title">工作台</view>
       <navigator
         wx:if="{{access.export}}"
         class="panel menu-row link"
@@ -311,8 +311,8 @@
         </view>
       </view>
       <view class="row between section-title">
-        <text>{{user.role === 'admin' ? '待签收入库' : '我的在途样品'}}</text>
-        <text class="badge">{{user.role === 'admin' ? pendingReceive.length : myTransit.length}} 件</text>
+        <text>待签收入库</text>
+        <text class="badge">{{pendingReceive.length}} 件</text>
       </view>
       <view
         wx:if="{{user.role === 'admin' && pendingReceive.length}}"
@@ -329,13 +329,13 @@
         />
       </view>
       <sample-card
-        wx:for="{{user.role === 'admin' ? pendingReceive : myTransit}}"
+        wx:for="{{pendingReceive}}"
         wx:key="id"
         sample="{{item}}"
         bind:open="openSample"
       />
       <view
-        wx:if="{{user.role === 'admin' ? !pendingReceive.length : !myTransit.length}}"
+        wx:if="{{!pendingReceive.length}}"
         class="panel empty"
       >
         <t-icon
@@ -536,6 +536,16 @@
           bind:tap="togglePresentationMode"
         >{{presentationMode ? '关闭演示模式' : '开启演示模式'}}</button>
       </view>
+      <navigator
+        wx:if="{{!user.canWorkbench && access.tasks}}"
+        class="panel menu-row link"
+        url="/pages/my-tasks/index"
+      >我的流程待办</navigator>
+      <navigator
+        wx:if="{{!user.canWorkbench && access.export}}"
+        class="panel menu-row link"
+        url="/pages/sample-export/index"
+      >Excel 模板与台账</navigator>
       <view class="section-title">日常管理</view>
       <view class="panel">
         <view
@@ -614,6 +624,7 @@
     >
       <view
         wx:for="{{tabs}}"
+        wx:if="{{item.value !== 'workbench' || user.canWorkbench}}"
         wx:key="value"
         class="nav-item {{tab === item.value ? 'active' : ''}}"
         data-tab="{{item.value}}"

@@ -48,7 +48,7 @@ Page(guardPage({
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     // Keep the active camera lookup while the native scanner is in the foreground.
     this.setData({ loading: true, scanVisible: false, categoryVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
-      pendingReceive: [], myTransit: [], logs: [], logsVisible: false, archiveVisible: false });
+      pendingReceive: [], logs: [], logsVisible: false, archiveVisible: false });
   },
   async onShow() { this.libraryHidden = false; await this.refresh(); },
   onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; this.cameraLookup = null; },
@@ -65,7 +65,7 @@ Page(guardPage({
     this.pendingCamera = null;
     this.cameraLookup = null;
     this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
-      counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
+      counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], workspace: null,
       scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false, tab: 'library',
       keyword: '', relationIndex: 0, includeArchived: false, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
       categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }],
@@ -81,6 +81,8 @@ Page(guardPage({
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
     try {
+      if (api.isCloud && api.startSession) await api.startSession();
+      if (this.unloaded || revision !== this.refreshRevision) return;
       state = await api.getSnapshot({ thumbnails: true });
     } catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
@@ -98,7 +100,7 @@ Page(guardPage({
     const access = { tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false) || allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true) };
-    const candidates = state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status));
+    const candidates = state.user.canWorkbench ? state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status)) : [];
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
     if (!state.receiptTotalsReady && typeof api.getSample === 'function') {
       try {
@@ -112,7 +114,7 @@ Page(guardPage({
     }
     this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
-      myTransit: pendingReceive.filter(sample => sample.ownerId === state.user.id) });
+      tab: this.data.tab === 'workbench' && !state.user.canWorkbench ? 'library' : this.data.tab });
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);
       this.setData({ shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
@@ -177,6 +179,7 @@ Page(guardPage({
   },
   changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
   setTab(tab: 'library' | 'workbench' | 'profile') {
+    if (tab === 'workbench' && !this.data.user.canWorkbench) return;
     this.setData({ tab });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },

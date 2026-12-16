@@ -10,7 +10,7 @@ const role = (roles, current) => roles.includes('super_admin') || roles.includes
 function currentUser() {
   const user = server.currentUser() || { id: '', name: '' };
   const roles = server.roleIds();
-  return { ...user, role: role(roles, user), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
+  return { ...user, role: role(roles, user), canWorkbench: roles.includes('super_admin') || roles.includes('warehouse_manager'), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
     canReceive: server.hasPerm(permissionCode.inboundReceive), canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canApprove: server.hasPerm(permissionCode.workflowNodeApprove),
     canViewPreparation: roles.some(id => ['internal_buyer', 'super_admin', 'warehouse_manager'].includes(id)),
