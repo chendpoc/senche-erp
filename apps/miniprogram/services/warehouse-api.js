@@ -33,7 +33,7 @@ function mapSample(row) {
     supplierId: row.supplierId, supplier: row.supplier || snapshot?.suppliers?.find(item => item.id === row.supplierId)?.name || '',
     quantity: material.quantity ?? 0, cost: material.referencePrice, spec: material.parameters || '',
     description: material.notes || '', sellingPoints: '', factoryEndorsement: material.factoryEndorsement || '',
-    capacity: material.capacity || '', images, imageUrls, thumbnailUrl: imageUrls[0] || '',
+    capacity: material.capacity || '', images, imageKinds: images.map((_, i) => material.photoKinds?.[i] || ''), imageUrls, thumbnailUrl: imageUrls[0] || '',
     qualifications: material.qualifications || [], shelfId: row.shelfId || '', shelfName: shelf?.name || '',
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
@@ -191,6 +191,7 @@ function createBody(fields) {
       ? { carrier: fields.carrier, trackingNumber: fields.trackingNo } : {}),
     material: {
       quantity: Number(fields.quantity), referencePrice: fields.cost === '' || fields.cost === undefined ? undefined : Number(fields.cost),
+      ...(Array.isArray(fields.photoKinds) ? { photoKinds: fields.photoKinds } : {}),
       productImages: fields.images || [], parameters: fields.spec ?? '',
       factoryEndorsement: fields.factoryEndorsement ?? undefined, qualifications: fields.qualifications || [],
       capacity: fields.capacity ?? undefined, notes: fields.notes ?? fields.description ?? fields.remark,

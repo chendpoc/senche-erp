@@ -40,6 +40,7 @@ export interface Sample {
     quantity?: number;
     referencePrice?: number;
     productImages?: string[];
+    photoKinds?: string[];
     parameters?: string;
     factoryEndorsement?: string;
     qualifications?: string[];

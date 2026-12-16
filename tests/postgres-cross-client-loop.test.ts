@@ -223,17 +223,22 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const { rows: [catalog] } = await pool.query('SELECT category_id FROM senche.biz_sample WHERE id=$1', [legacySampleId]);
     const newSample = await sharedMiniStage({ action: 'samples.create', args: [{
       name: '原生照片验收', categoryId: catalog.category_id, supplierId: photoSupplier, deliveryMode: 'onsite',
-      material: { quantity: 2, notes: '500 ml', productImages: [firstPhoto] },
+      material: { quantity: 2, notes: '500 ml', productImages: [firstPhoto], photoKinds: ['样品实拍'] },
     }, 'native-photo-create-1'] }, otherUser, workspace, config.apiKey, config.phoneSecret, request);
     assert.ok(newSample.ok, JSON.stringify(newSample));
     const { id: photoSampleId, version: photoSampleVersion } = newSample.data as { id: string; version: number };
+    assert.deepEqual((await pool.query("SELECT extra_data->'photo_kinds' AS kinds FROM senche.biz_sample WHERE id=$1", [photoSampleId])).rows[0].kinds, ['样品实拍']);
     await tryUpload('senche-erp', stagedPhoto(admin, 'sample-' + photoSampleId), admin);
     await assert.rejects(tryUpload('senche-erp', stagedPhoto(buyer, 'sample-' + photoSampleId), buyer, buyer), { code: '42501' });
     const buyerEdit = await photo(otherUser, 'reserveSamplePhoto', ['native-photo-update-1', photoSampleId, buyerScope]);
     assert.equal(!buyerEdit.ok && buyerEdit.code, 'FORBIDDEN');
     const secondPhoto = await attach(mini, adminScope, 'native-photo-update-1', photoSampleId, 'ffd8ff123456');
+    const invalidKinds = await sharedMiniStage({ action: 'samples.update', args: [{
+      id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto], photoKinds: [],
+    }, 'native-photo-invalid-1'] }, mini, workspace, config.apiKey, config.phoneSecret, request);
+    assert.equal(!invalidKinds.ok && invalidKinds.code, 'INVALID_ARGUMENT');
     const edited = await sharedMiniStage({ action: 'samples.update', args: [{
-      id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto, secondPhoto],
+      id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto, secondPhoto], photoKinds: ['样品实拍', '标签'],
     }, 'native-photo-update-1'] }, mini, workspace, config.apiKey, config.phoneSecret, request);
     assert.ok(edited.ok, JSON.stringify(edited));
     const { rows: linkedPhotos } = await pool.query('SELECT file_id,mime,status FROM senche.biz_material_upload WHERE sample_id=$1 ORDER BY mime', [photoSampleId]);
@@ -246,6 +251,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       async fileIds => new Map(fileIds.map(id => [id, 'https://fixtures.invalid/' + id.split('/').at(-1)])));
     assert.ok(detailWithPhotos.ok, JSON.stringify(detailWithPhotos));
     assert.deepEqual(Object.keys((detailWithPhotos.data as { photoUrls: object }).photoUrls), [firstPhoto, secondPhoto]);
+    assert.deepEqual((detailWithPhotos.data as { material: { photoKinds: string[] } }).material.photoKinds, ['样品实拍', '标签']);
     const sampleId = photoSampleId;
     await pool.query(`INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES
       ('buyer-workflow','buyer-user','internal_buyer')`);

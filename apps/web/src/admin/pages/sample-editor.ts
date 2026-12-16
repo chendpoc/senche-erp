@@ -1,6 +1,6 @@
 import { computed, defineComponent, reactive, ref, watch } from 'vue';
 import { message, TreeSelect } from 'ant-design-vue';
-import { permissionCode } from '@senche/constants';
+import { permissionCode, samplePhotoKinds } from '@senche/constants';
 import { request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Sample } from '../model.ts';
@@ -18,6 +18,7 @@ export default defineComponent({
   setup(props, { emit }) {
     const busy = ref(false),
       visible = ref(true),
+      photoKinds = ref<string[]>([]),
       images = ref<string[]>([]),
       qualifications = ref<string[]>([]);
     const form = reactive({
@@ -61,6 +62,7 @@ export default defineComponent({
           capacity: sample.material.capacity ?? '',
         });
         images.value = [...(sample.material.productImages ?? [])];
+        photoKinds.value = images.value.map((_, i) => sample.material.photoKinds?.[i] ?? '');
         qualifications.value = [...(sample.material.qualifications ?? [])];
       },
       { immediate: true },
@@ -70,6 +72,7 @@ export default defineComponent({
       try {
         const objectKey = await uploadAttachment(file, props.sample?.id);
         (target === 'images' ? images : qualifications).value.push(objectKey);
+        if (target === 'images') photoKinds.value.push('');
         message.success('附件已上传');
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '附件上传失败');
@@ -99,6 +102,7 @@ export default defineComponent({
                 quantity: form.quantity,
                 referencePrice: form.referencePrice ?? undefined,
                 productImages: images.value,
+                photoKinds: photoKinds.value,
                 parameters: form.parameters || undefined,
                 factoryEndorsement: form.factoryEndorsement || undefined,
                 qualifications: qualifications.value,
@@ -121,6 +125,7 @@ export default defineComponent({
               quantity: form.quantity,
               referencePrice: form.referencePrice,
               productImages: images.value,
+              photoKinds: photoKinds.value,
               factoryEndorsement: form.factoryEndorsement,
               qualifications: qualifications.value,
               capacity: form.capacity,
@@ -152,6 +157,8 @@ export default defineComponent({
       visible,
       creating,
       images,
+      photoKinds,
+      samplePhotoKinds,
       qualifications,
       upload,
       save,
@@ -183,7 +190,14 @@ export default defineComponent({
           <a-form-item label="描述／备注（含规格）" :required="creating"><a-textarea v-model:value="form.notes" :rows="3" :maxlength="4000" /></a-form-item>
           <a-form-item label="工厂背书"><a-textarea v-model:value="form.factoryEndorsement" :rows="2" /></a-form-item>
           <a-form-item label="产能"><a-input v-model:value="form.capacity" /></a-form-item>
-          <a-form-item label="产品图片" :required="creating"><a-upload accept="image/jpeg,image/png,image/webp" multiple :show-upload-list="false" :before-upload="file => upload(file, 'images')"><a-button>上传图片</a-button></a-upload><span class="field-hint">{{ images.length }} 个已上传</span></a-form-item>
+          <a-form-item label="产品图片" :required="creating"><a-upload accept="image/jpeg,image/png,image/webp" multiple :show-upload-list="false" :before-upload="file => upload(file, 'images')"><a-button>上传图片</a-button></a-upload><span class="field-hint">{{ images.length }} 个已上传</span>
+            <div v-for="(_, i) in images" :key="i">图片 {{ i + 1 }}
+              <a-select v-model:value="photoKinds[i]" style="width:140px">
+                <a-select-option value="">未分类图片</a-select-option>
+                <a-select-option v-for="kind in samplePhotoKinds" :key="kind" :value="kind">{{ kind }}</a-select-option>
+              </a-select>
+            </div>
+          </a-form-item>
           <a-form-item label="资质附件"><a-upload accept="image/jpeg,image/png,image/webp,application/pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'qualifications')"><a-button>上传资质</a-button></a-upload><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
           <a-form-item v-if="!creating && !sample?.verified && canVerify" label="人工核实"><a-checkbox v-model:checked="form.verified">保存时标记为“已核实”</a-checkbox></a-form-item>
         </div>

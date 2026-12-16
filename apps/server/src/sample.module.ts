@@ -1,4 +1,4 @@
-import { errorCode, deliveryMode, httpHeader } from '@senche/constants';
+import { errorCode, deliveryMode, httpHeader, samplePhotoKinds } from '@senche/constants';
 import {
   Body,
   Controller,
@@ -53,6 +53,10 @@ const listing = z
       value.minPrice <= value.maxPrice,
   )
   .refine((value) => !value.from || !value.to || value.from <= value.to);
+const photoKinds = z
+  .array(z.enum(['', ...samplePhotoKinds]))
+  .max(20)
+  .optional();
 const files = z.array(z.string().min(1).max(512)).max(20);
 const notes = z.string().trim().max(4000);
 const sample = z
@@ -67,6 +71,7 @@ const sample = z
       quantity: z.number().int().min(1).max(100000).default(1),
       referencePrice: z.number().nonnegative().max(1000000000).optional(),
       productImages: files.min(1),
+      photoKinds,
       parameters: notes.optional(),
       factoryEndorsement: notes.optional(),
       qualifications: files.optional(),
@@ -103,6 +108,7 @@ const update = revision
     quantity: z.number().int().min(1).max(100000).optional(),
     referencePrice: z.number().nonnegative().max(1000000000).nullable().optional(),
     productImages: files.optional(),
+    photoKinds,
     parameters: notes.optional(),
     factoryEndorsement: notes.optional(),
     qualifications: files.optional(),

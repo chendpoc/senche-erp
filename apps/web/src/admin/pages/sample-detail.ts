@@ -435,6 +435,18 @@ export default defineComponent({
       selected,
       workspace,
       sample,
+      attachmentLabels: computed(() => {
+        let position = 0;
+        return workspace.value?.attachments.map((file) => {
+          if (file.kind === 'product')
+            return sample.value?.material?.photoKinds?.[position++] || '未分类图片';
+          return file.kind === 'qualification'
+            ? '资质'
+            : file.kind === 'receipt'
+              ? '收样凭证'
+              : '资料';
+        });
+      }),
       x6Nodes,
       workflow,
       loading,
@@ -636,8 +648,8 @@ export default defineComponent({
               <a-card :bordered="false" class="work-card">
                 <div class="panel-title"><div><h3>附件信息</h3><p>{{ workspace.attachments.length }} 个样品资料附件</p></div></div>
                 <a-empty v-if="!workspace.attachments.length" description="暂无附件" />
-                <div v-for="file in workspace.attachments" :key="file.id" class="attachment-row">
-                  <a-tag>{{ file.kind === 'qualification' ? '资质' : file.kind === 'receipt' ? '收样凭证' : '资料' }}</a-tag><code>{{ file.fileId }}</code>
+                <div v-for="(file, i) in workspace.attachments" :key="file.id" class="attachment-row">
+                  <a-tag>{{ attachmentLabels[i] }}</a-tag><code>{{ file.fileId }}</code>
                   <a-button type="link" @click="downloadAttachment(file.fileId)">查看</a-button>
                 </div>
               </a-card>

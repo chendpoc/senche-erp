@@ -121,7 +121,7 @@ function guardPage(definition) {
 }
 Object.assign(module.exports, { prompt, choose, guardPage });
 
-const PHOTO_KINDS = ['样品实拍', '包装', '标签', '资质', '检测报告'];
+const { samplePhotoKinds: PHOTO_KINDS } = require('../miniprogram_npm/@senche/constants/upload');
 function photoSections(images, imageKinds, previews) {
   const groups = PHOTO_KINDS.map((name) => ({ name, rows: [] }));
   const older = { name: '未分类图片', rows: [] };
