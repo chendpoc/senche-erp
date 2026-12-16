@@ -217,10 +217,10 @@ function call(path, options = {}) {
   return task;
 }
 
-async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend }) {
+async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend, documentName }) {
   if (!requestId || !scope) throw failure('图片提交信息不完整，请重新提交', errorCode.invalidArgument);
   const generation = sessionGeneration;
-  const key = [generation, requestId, sampleId || '', filePath].join(':');
+  const key = [generation, requestId, sampleId || '', filePath, documentName || ''].join(':');
   if (photoPending.has(key)) return photoPending.get(key);
   const task = (async () => {
     const grant = await callAction('reserveSamplePhoto', [requestId, sampleId || '', scope], { beforeSend });
@@ -229,7 +229,7 @@ async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend })
     const staged = uploaded?.fileID;
     if (!staged) throw failure('图片暂存未完成，请重试', errorCode.unavailable);
     if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
-    const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged]);
+    const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged, ...(documentName ? [documentName] : [])]);
     if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
     if (sealed?.fileId) return sealed.fileId;
     throw failure('图片归档未完成，请重试', errorCode.unavailable);

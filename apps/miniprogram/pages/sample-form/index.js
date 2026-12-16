@@ -2,7 +2,7 @@ const { deliveryMode, sampleStatus } = require('../../miniprogram_npm/@senche/co
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const { catalogOptions } = require('../../services/page-utils');
-const defaults = () => ({ deliveryMode: deliveryMode.courier, typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', factoryEndorsement: '', capacity: '', carrier: '顺丰速运', trackingNo: '', images: [], qualifications: [] });
+const defaults = () => ({ deliveryMode: deliveryMode.courier, typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', factoryEndorsement: '', capacity: '', carrier: '顺丰速运', trackingNo: '', images: [], qualifications: [], documents: [] });
 const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, isAdmissionDenied } = require('../../services/page-utils');
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
@@ -757,6 +757,32 @@ Page(guardPage({
       if (!this.unloaded) this.setData({ scanningTracking: false });
     }
   },
+  chooseDocuments() {
+    if (this.data.saving || this.data.selectingSheet) return;
+    const existing = this.data.form.documents || [];
+    if (existing.length >= 10) return;
+    this.setData({ selectingSheet: true });
+    wx.chooseMessageFile({
+      count: 10 - existing.length, type: 'file', extension: ['pdf','doc','docx','xls','xlsx','ppt','pptx'],
+      success: ({ tempFiles }) => {
+        if (this.unloaded || this.formDenied) return;
+        if (tempFiles.some(file => !file.size || file.size > 10485760 || file.name.length > 180 ||
+          !/[.](pdf|docx?|xlsx?|pptx?)$/i.test(file.name))) {
+          pageToast(this, '请选用 10 MB 以内的 Office 或 PDF 文件');
+          return;
+        }
+        this.setData({ 'form.documents': existing.concat(tempFiles.map(file => ({ name: file.name, path: file.path }))) });
+        this.markDirty();
+      },
+      fail: err => { if (!this.unloaded && !/cancel/.test(err.errMsg)) pageToast(this, '请选择微信会话中的文件'); },
+      complete: () => { if (!this.unloaded) this.setData({ selectingSheet: false }); },
+    });
+  },
+  removeDocument(event) {
+    if (this.data.saving || this.data.selectingSheet) return;
+    this.setData({ 'form.documents': this.data.form.documents.filter((_, i) => i !== Number(event.currentTarget.dataset.index)) });
+    this.markDirty();
+  },
   chooseImages(event) {
     const kind = event?.currentTarget?.dataset?.kind || PHOTO_KINDS[0];
     if (!PHOTO_KINDS.includes(kind)) return;
@@ -858,6 +884,21 @@ Page(guardPage({
         }
         delete base.sheet;
         delete base.sheetChange;
+        if (base.documents?.length) {
+          const documents = [];
+          try {
+            for (const file of base.documents) {
+              if (this.unloaded || this.formDenied) return;
+              const fileId = file.fileId || await api.uploadPhoto({ filePath: file.path, documentName: file.name,
+                requestId: this.data.requestId, sampleId: this.data.id, scope: this.data.workspace });
+              documents.push({ fileId, name: file.name });
+            }
+            base.documents = documents;
+          } catch (error) {
+            pageError(this, '附件上传失败。' + (error.message || '请重新选择文件'));
+            return;
+          }
+        }
         if (api.uploadImages) {
           this.uploaded = this.uploaded || new Map();
           try {

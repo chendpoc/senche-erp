@@ -339,6 +339,18 @@
           >暂未添加图片</view>
         </view>
         <view
+          wx:if="{{sample.documents.length}}"
+          class="panel material-card"
+        >
+          <view>办公附件</view>
+          <button
+            wx:for="{{sample.documents}}"
+            wx:key="index"
+            bindtap="previewDocument"
+            data-index="{{index}}"
+          >{{item.name}}</button>
+        </view>
+        <view
           wx:if="{{sample.sheet}}"
           class="panel material-card material-sheet"
         >

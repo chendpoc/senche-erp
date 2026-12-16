@@ -203,6 +203,30 @@
       </view>
     </view>
     <view class="form-card">
+      <view
+        class="form-heading"
+      ><text>办公附件</text><text class="muted small">{{form.documents.length || 0}} / 10</text></view>
+      <view class="muted small">支持 Excel、Word、PowerPoint、PDF，单个文件不超过 10 MB</view>
+      <view
+        wx:for="{{form.documents}}"
+        wx:key="index"
+        class="field"
+      >
+        <text style="flex:1;word-break:break-all">{{item.name}}</text>
+        <button
+          size="mini"
+          bindtap="removeDocument"
+          data-index="{{index}}"
+          disabled="{{saving || selectingSheet}}"
+        >移除</button>
+      </view>
+      <button
+        wx:if="{{!form.documents || form.documents.length < 10}}"
+        bindtap="chooseDocuments"
+        disabled="{{saving || selectingSheet}}"
+      >从微信会话选择文件</button>
+    </view>
+    <view class="form-card">
       <view class="form-heading"><text>规格与供货信息</text></view>
       <view
         wx:if="{{!progressiveIntake}}"

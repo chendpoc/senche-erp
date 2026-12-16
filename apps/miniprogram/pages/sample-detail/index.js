@@ -487,6 +487,19 @@ Page(guardPage({
     if (group && this.data.sample) wx.navigateTo({ url: '/pages/sample-gallery/index?id=' + encodeURIComponent(this.data.sample.id) +
       '&group=' + encodeURIComponent(group.name) + '&index=' + index });
   },
+  async previewDocument(event) {
+    const revision = this.refreshRevision;
+    const active = () => !this.unloaded && revision === this.refreshRevision;
+    const doc = this.data.sample.documents[event.currentTarget.dataset.index];
+    try {
+      const result = await api.getSample(this.id);
+      const url = result.documentUrls?.[doc.fileId];
+      if (!url) throw new Error('附件不可用');
+      if (active()) await openSheetDocument({ name: doc.name, url }, active);
+    } catch {
+      if (active()) wx.showToast({ title: '附件打开失败，请刷新重试', icon: 'none' });
+    }
+  },
   async previewSheet() {
     const revision = this.refreshRevision;
     const file = await api.getSampleSheet(this.id);

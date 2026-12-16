@@ -41,6 +41,7 @@ export interface Sample {
     referencePrice?: number;
     productImages?: string[];
     photoKinds?: string[];
+    documents?: { name: string; fileId: string }[];
     parameters?: string;
     factoryEndorsement?: string;
     qualifications?: string[];

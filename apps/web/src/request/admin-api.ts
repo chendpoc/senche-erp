@@ -90,12 +90,12 @@ export function isSessionRevoked(error: unknown) {
   );
 }
 
-export async function uploadAttachment(file: File, sampleId?: string) {
+export async function uploadAttachment(file: File, sampleId?: string, mime = file.type) {
   const result = await send<{ object_key: string }>('/attachments', {
     method: 'POST',
     data: file,
     params: { sampleId },
-    headers: { 'Content-Type': file.type },
+    headers: { 'Content-Type': mime },
   });
   return result.object_key;
 }

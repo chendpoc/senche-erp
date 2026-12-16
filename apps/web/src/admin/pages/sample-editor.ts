@@ -1,6 +1,6 @@
 import { computed, defineComponent, reactive, ref, watch } from 'vue';
 import { message, TreeSelect } from 'ant-design-vue';
-import { permissionCode, samplePhotoKinds } from '@senche/constants';
+import { officeMime, permissionCode, samplePhotoKinds } from '@senche/constants';
 import { request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Sample } from '../model.ts';
@@ -18,6 +18,8 @@ export default defineComponent({
   setup(props, { emit }) {
     const busy = ref(false),
       visible = ref(true),
+      documents = ref<{ name: string; fileId: string }[]>([]),
+      uploading = ref(0),
       photoKinds = ref<string[]>([]),
       images = ref<string[]>([]),
       qualifications = ref<string[]>([]);
@@ -63,23 +65,47 @@ export default defineComponent({
         });
         images.value = [...(sample.material.productImages ?? [])];
         photoKinds.value = images.value.map((_, i) => sample.material.photoKinds?.[i] ?? '');
+        documents.value = [...(sample.material.documents ?? [])];
         qualifications.value = [...(sample.material.qualifications ?? [])];
       },
       { immediate: true },
     );
     const creating = computed(() => !props.sample);
-    async function upload(file: File, target: 'images' | 'qualifications') {
+    async function upload(file: File, target: 'images' | 'qualifications' | 'documents') {
+      if (busy.value) return false;
+      uploading.value++;
       try {
-        const objectKey = await uploadAttachment(file, props.sample?.id);
-        (target === 'images' ? images : qualifications).value.push(objectKey);
+        if (target === 'documents') {
+          const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+          if (
+            !Object.hasOwn(officeMime, ext) ||
+            file.size > 10485760 ||
+            !file.size ||
+            file.name.length > 180
+          )
+            throw new Error('请选择 10 MB 以内的 Office 或 PDF 文件');
+          if (documents.value.length + uploading.value > 10) throw new Error('最多 10 个办公附件');
+          const fileId = await uploadAttachment(
+            file,
+            props.sample?.id,
+            officeMime[ext as keyof typeof officeMime],
+          );
+          documents.value.push({ fileId, name: file.name });
+        } else {
+          const objectKey = await uploadAttachment(file, props.sample?.id);
+          (target === 'images' ? images : qualifications).value.push(objectKey);
+        }
         if (target === 'images') photoKinds.value.push('');
         message.success('附件已上传');
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '附件上传失败');
+      } finally {
+        uploading.value--;
       }
       return false;
     }
     async function save() {
+      if (uploading.value) return message.warning('请等待附件上传完成');
       if (busy.value) return;
       busy.value = true;
       try {
@@ -105,6 +131,7 @@ export default defineComponent({
                 photoKinds: photoKinds.value,
                 parameters: form.parameters || undefined,
                 factoryEndorsement: form.factoryEndorsement || undefined,
+                documents: documents.value,
                 qualifications: qualifications.value,
                 capacity: form.capacity || undefined,
                 notes: form.notes || undefined,
@@ -127,6 +154,7 @@ export default defineComponent({
               productImages: images.value,
               photoKinds: photoKinds.value,
               factoryEndorsement: form.factoryEndorsement,
+              documents: documents.value,
               qualifications: qualifications.value,
               capacity: form.capacity,
               ...(session.can(permissionCode.sampleLocationUpdate)
@@ -159,6 +187,7 @@ export default defineComponent({
       images,
       photoKinds,
       samplePhotoKinds,
+      documents,
       qualifications,
       upload,
       save,
@@ -197,6 +226,11 @@ export default defineComponent({
                 <a-select-option v-for="kind in samplePhotoKinds" :key="kind" :value="kind">{{ kind }}</a-select-option>
               </a-select>
             </div>
+          </a-form-item>
+          <a-form-item label="办公附件">
+            <a-upload accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'documents')"><a-button>上传文件</a-button></a-upload>
+            <span class="field-hint">Office、PDF，每个不超过 10 MB，最多 10 个</span>
+            <div v-for="(doc,i) in documents" :key="i">{{ doc.name }} <a-button type="link" :disabled="busy" @click="documents.splice(i,1)">移除</a-button></div>
           </a-form-item>
           <a-form-item label="资质附件"><a-upload accept="image/jpeg,image/png,image/webp,application/pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'qualifications')"><a-button>上传资质</a-button></a-upload><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
           <a-form-item v-if="!creating && !sample?.verified && canVerify" label="人工核实"><a-checkbox v-model:checked="form.verified">保存时标记为“已核实”</a-checkbox></a-form-item>

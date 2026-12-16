@@ -436,8 +436,11 @@ export default defineComponent({
       workspace,
       sample,
       attachmentLabels: computed(() => {
-        let position = 0;
+        let position = 0,
+          documentIndex = 0;
         return workspace.value?.attachments.map((file) => {
+          if (file.kind === 'document')
+            return sample.value?.material?.documents?.[documentIndex++]?.name || '办公附件';
           if (file.kind === 'product')
             return sample.value?.material?.photoKinds?.[position++] || '未分类图片';
           return file.kind === 'qualification'
