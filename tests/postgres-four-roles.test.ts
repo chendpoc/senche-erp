@@ -145,7 +145,9 @@ test(
         ).assignee_policy,
         { kind: "user", id: "admin-b" },
       );
-      const [assignee, role] = resolveAssignment(qc, {}, "admin-a", null);
+      const assignments = resolveAssignment(qc, {}, "admin-a", null);
+      assert.deepEqual(assignments, [["admin-a", null]]);
+      const [[assignee, role]] = assignments;
       await pool.query(`INSERT INTO senche.biz_sample(id,code,name,status,owner_id,extra_data)
         VALUES('review','REV1','Review sample','pending','admin-a','{"submitterId":"admin-a"}'),
               ('ordinary','ORD1','Ordinary sample','stored','admin-b','{"submitterId":"admin-b"}');
