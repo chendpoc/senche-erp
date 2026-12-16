@@ -139,6 +139,28 @@ test('cloud call opens the gate on revocation without refreshing or replaying a 
   assert.ok(events.every(event => !('releaseSha' in event) && !('sourceSha' in event)));
 });
 
+test('deleted accounts return to the gate on direct uploads and stay there on retry', async t => {
+  const routes: string[] = [];
+  let deleted = false;
+  const server = loadServer('cloud', {
+    cloud: { callFunction: async () => ({ result: deleted
+      ? { ok: false, status: 401, code: 'ACCOUNT_DISABLED' }
+      : { ok: true, data: sessionData() } }) },
+    reLaunch: ({ url }: { url: string }) => routes.push(url),
+  });
+  Object.assign(globalThis, { getCurrentPages: () => [{ route: routes.length ? 'pages/auth-gate/index' : 'pages/sample-form/index' }] });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  deleted = true;
+  await assert.rejects(server.callAction('reserveSamplePhoto', []), { code: 'ACCOUNT_DISABLED' });
+  await assert.rejects(server.startSession(), { code: 'ACCOUNT_DISABLED' });
+  assert.deepEqual(routes, ['/pages/auth-gate/index']);
+});
+
 test('business reads use cloud actions without an HTTP fallback', async t => {
   const events: { action: string }[] = [];
   const server = loadServer('cloud', {

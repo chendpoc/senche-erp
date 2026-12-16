@@ -144,6 +144,7 @@ async function callAction(action, args = [], options = {}) {
   });
   const result = response?.result;
   if (!result || typeof result !== 'object') throw failure('云仓库返回异常', errorCode.unavailable);
+  if (!result.ok && result.code === errorCode.accountDisabled && generation === sessionGeneration) openGate(result.code);
   if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status);
   return result.data;
 }
@@ -173,6 +174,7 @@ async function redeemInvite(code) {
   if (session?.user.id !== data.user.id) resetPending();
   session = data;
   gateReason = '';
+  gateRedirecting = false;
   return data.user;
 }
 async function executeCall(path, options) {
