@@ -93,6 +93,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     await pool.query(await sharedMigration('120_native_excel_import.sql'));
     await pool.query(await sharedMigration('121_native_sample_photos.sql'));
     await pool.query(await sharedMigration('124_private_staging.sql'));
+    await pool.query(await sharedMigration('125_office_uploads.sql'));
 
     const admin = 'trusted-cross-client-admin';
     const buyer = 'trusted-cross-client-buyer';
@@ -181,13 +182,13 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const adminScope = { id: workspace, memberId: 'web-admin', accountId: 'web-admin' };
     const photo = (identity: typeof mini, action: string, args: unknown[]) =>
       sharedNativePhoto({ action, args }, identity, workspace, config.apiKey, config.phoneSecret, storage, request);
-    const attach = async (identity: typeof mini, currentScope: typeof buyerScope, submission: string, sample: string, content: string) => {
+    const attach = async (identity: typeof mini, currentScope: typeof buyerScope, submission: string, sample: string, content: string, name?: string) => {
       const grant = await photo(identity, 'reserveSamplePhoto', [submission, sample, currentScope]);
       assert.ok(grant.ok && 'cloudPath' in grant.data, JSON.stringify(grant));
       cloudFiles.set(grant.data.fileId, Buffer.from(content, 'hex'));
-      const finalized = await photo(identity, 'finalizeSamplePhoto', [submission, sample, currentScope, grant.data.fileId]);
+      const finalized = await photo(identity, 'finalizeSamplePhoto', [submission, sample, currentScope, grant.data.fileId, ...(name ? [name] : [])]);
       assert.ok(finalized.ok, JSON.stringify(finalized));
-      assert.deepEqual(await photo(identity, 'finalizeSamplePhoto', [submission, sample, currentScope, grant.data.fileId]), finalized);
+      assert.deepEqual(await photo(identity, 'finalizeSamplePhoto', [submission, sample, currentScope, grant.data.fileId, ...(name ? [name] : [])]), finalized);
       return finalized.data.fileId;
     };
     const requestId = 'cross-client-create-001';
@@ -233,16 +234,21 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const buyerEdit = await photo(otherUser, 'reserveSamplePhoto', ['native-photo-update-1', photoSampleId, buyerScope]);
     assert.equal(!buyerEdit.ok && buyerEdit.code, 'FORBIDDEN');
     const secondPhoto = await attach(mini, adminScope, 'native-photo-update-1', photoSampleId, 'ffd8ff123456');
+    const workbook = new (createRequire(new URL('../packages/database/package.json', import.meta.url))('exceljs').Workbook)();
+    workbook.addWorksheet('验收').addRow(['测试']);
+    const document = await attach(mini, adminScope, 'native-document-update-1', photoSampleId, Buffer.from(await workbook.xlsx.writeBuffer()).toString('hex'), '验收.xlsx');
+    const documents = [{ name: '验收.xlsx', fileId: document }];
     const invalidKinds = await sharedMiniStage({ action: 'samples.update', args: [{
       id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto], photoKinds: [],
     }, 'native-photo-invalid-1'] }, mini, workspace, config.apiKey, config.phoneSecret, request);
     assert.equal(!invalidKinds.ok && invalidKinds.code, 'INVALID_ARGUMENT');
     const edited = await sharedMiniStage({ action: 'samples.update', args: [{
-      id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto, secondPhoto], photoKinds: ['样品实拍', '标签'],
+      id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto, secondPhoto], photoKinds: ['样品实拍', '标签'], documents,
     }, 'native-photo-update-1'] }, mini, workspace, config.apiKey, config.phoneSecret, request);
     assert.ok(edited.ok, JSON.stringify(edited));
     const { rows: linkedPhotos } = await pool.query('SELECT file_id,mime,status FROM senche.biz_material_upload WHERE sample_id=$1 ORDER BY mime', [photoSampleId]);
     assert.deepEqual(linkedPhotos, [
+      { file_id: document, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', status: 'ready' },
       { file_id: secondPhoto, mime: 'image/jpeg', status: 'ready' },
       { file_id: firstPhoto, mime: 'image/png', status: 'ready' },
     ]);
@@ -250,7 +256,8 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       mini, workspace, config.apiKey, config.phoneSecret, request, undefined,
       async fileIds => new Map(fileIds.map(id => [id, 'https://fixtures.invalid/' + id.split('/').at(-1)])));
     assert.ok(detailWithPhotos.ok, JSON.stringify(detailWithPhotos));
-    assert.deepEqual(Object.keys((detailWithPhotos.data as { photoUrls: object }).photoUrls), [firstPhoto, secondPhoto]);
+    assert.deepEqual(Object.keys((detailWithPhotos.data as { photoUrls: object }).photoUrls), [firstPhoto, secondPhoto, document]);
+    assert.deepEqual((detailWithPhotos.data as { material: { documents: unknown } }).material.documents, documents);
     assert.deepEqual((detailWithPhotos.data as { material: { photoKinds: string[] } }).material.photoKinds, ['样品实拍', '标签']);
     const sampleId = photoSampleId;
     await pool.query(`INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES

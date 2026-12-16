@@ -1,3 +1,4 @@
+import { officeMime } from '@senche/constants';
 import 'reflect-metadata';
 import { ApiErrors } from '@/errors.js';
 import { Module } from '@nestjs/common';
@@ -63,7 +64,7 @@ export async function createApp() {
   });
   app.useBodyParser('json', { limit: '16mb' });
   app.useBodyParser('raw', {
-    type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    type: ['image/jpeg', 'image/png', 'image/webp', ...Object.values(officeMime)],
     limit: attachmentLimit,
     inflate: false,
   });

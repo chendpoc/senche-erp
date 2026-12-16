@@ -74,3 +74,7 @@ CloudRun 镜像使用仓库根目录作为 build context。根 Dockerfile 是发
 Web 和小程序新增附件使用私有桶 `senche-erp`。云函数的 `SENCHE_ATTACHMENT_BUCKET` 保留 SDK 返回的物理桶名。小程序凭签名上传本人暂存文件，RLS 仅允许有对应业务权限的上传者写入和回读，正式 `material/` 目录由服务端归档并鉴权签发临时链接。旧文件按原 fileID 读取。
 
 `material.photoKinds` 与 `productImages` 按位置对应，空字符串代表未分类。编辑请求同时传两项，旧客户端缺少分类时按文件及出现顺序保留原分类。
+
+### 办公附件（1.0.18）
+
+样品的 `material.documents` 是有序的 `{name,fileId}` 列表。每个样品最多 10 个，每个不超过 10 MiB，支持 DOC/DOCX、XLS/XLSX、PPT/PPTX 和 PDF。原件沿用暂存、格式检查和私有归档，独立于图片、资质和 Excel 导入。移除只解除关联，不删除云存储原件。

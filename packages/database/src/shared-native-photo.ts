@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { uploadLimit } from '@senche/constants';
+import { officeMime, uploadLimit } from '@senche/constants';
 import { z } from 'zod';
-import { imageFormat } from './image-format.ts';
+import { documentFormat, imageFormat } from './image-format.ts';
 import { nativeIdentityDigest, type NativeContext } from './native-auth.ts';
 import { sharedNativeAuth } from './shared-native-auth.ts';
 import { failure, sharedRpc, targetEnvironment } from './shared-rpc.ts';
@@ -21,7 +21,7 @@ const requestIdSchema = z.string().regex(/^[A-Za-z0-9-]{16,96}$/);
 const sampleIdSchema = z.string().regex(/^[A-Za-z0-9_-]{0,160}$/);
 const scopeSchema = z.object({ id: z.string(), memberId: z.string(), accountId: z.string() });
 const reserveArgs = z.tuple([requestIdSchema, sampleIdSchema, scopeSchema]);
-const finalizeArgs = z.tuple([requestIdSchema, sampleIdSchema, scopeSchema, z.string().max(512)]);
+const finalizeArgs = z.tuple([requestIdSchema, sampleIdSchema, scopeSchema, z.string().max(512), z.string().max(180).optional()]);
 const allocation = z.object({ id: z.string().min(1), status: z.enum(['pending', 'ready']), object_key: z.string().optional() });
 
 export async function sharedNativePhoto(
@@ -37,7 +37,7 @@ export async function sharedNativePhoto(
   if (!reserve && event.action !== 'finalizeSamplePhoto') return failure('INVALID_ARGUMENT');
   const parsed = (reserve ? reserveArgs : finalizeArgs).safeParse(event.args);
   if (!parsed.success) return failure('INVALID_ARGUMENT');
-  const [requestId, sampleId, scope, stagedId] = parsed.data;
+  const [requestId, sampleId, scope, stagedId, documentName] = parsed.data;
 
   const { appId, openId } = ctx;
   if (!appId || !openId) return failure('UNAUTHORIZED');
@@ -81,16 +81,25 @@ export async function sharedNativePhoto(
 
   try {
     const bytes = await storage.download(stagedId);
-    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > uploadLimit.samplePhotoBytes)
-      return { ...failure('INVALID_ARGUMENT'), message: '照片文件无效或超出大小限制' };
-    const format = imageFormat(bytes);
-    if (format !== 'jpg' && format !== 'png')
-      return { ...failure('INVALID_ARGUMENT'), message: '请选择 JPG 或 PNG 照片' };
+    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > (documentName ? 10485760 : uploadLimit.samplePhotoBytes))
+      return { ...failure('INVALID_ARGUMENT'), message: '文件无效或超出大小限制' };
+    let mime: string;
+    if (documentName) {
+      const format = documentFormat(bytes);
+      if (!format || !documentName.toLowerCase().endsWith('.' + format))
+        return { ...failure('INVALID_ARGUMENT'), message: '文件内容与办公附件格式不匹配' };
+      mime = officeMime[format];
+    } else {
+      const format = imageFormat(bytes);
+      if (format !== 'jpg' && format !== 'png')
+        return { ...failure('INVALID_ARGUMENT'), message: '请选择 JPG 或 PNG 照片' };
+      mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+    }
 
     const contentDigest = createHash('sha256').update(bytes).digest('hex');
     const attemptKey = 'photo-' + createHash('sha256').update(JSON.stringify([requestId, sampleId, contentDigest])).digest('hex');
     const allocated = await send('uploads.allocate', {
-      mime: format === 'jpg' ? 'image/jpeg' : 'image/png', bytes: bytes.length,
+      mime, bytes: bytes.length,
       sample_id: sampleId || null, content_digest: contentDigest,
     }, attemptKey);
     if (!allocated.ok) return allocated;

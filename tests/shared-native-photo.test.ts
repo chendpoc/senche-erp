@@ -118,3 +118,14 @@ test('native photo rejects a non-image before allocating a business asset', asyn
   assert.deepEqual(calls.map(item => item.operation), ['uploads.photoContext', 'uploads.photoContext']);
   assert.equal(calls[1].input.sample_id, null);
 });
+
+test('office uploads reject a renamed file before allocation', async () => {
+  const { call, calls, useBytes } = fixture();
+  const grant = await call('reserveSamplePhoto', [requestId, '', scope]);
+  assert.ok(grant.ok);
+  useBytes(Buffer.from('%PDF-1.7'));
+  const result = await call('finalizeSamplePhoto', [requestId, '', scope, grant.data.fileId, 'fake.docx']);
+  assert.ok(!result.ok);
+  assert.equal(result.code, 'INVALID_ARGUMENT');
+  assert.equal(calls.some(item => item.operation === 'uploads.allocate'), false);
+});

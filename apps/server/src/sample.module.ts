@@ -53,6 +53,10 @@ const listing = z
       value.minPrice <= value.maxPrice,
   )
   .refine((value) => !value.from || !value.to || value.from <= value.to);
+const documents = z
+  .array(z.strictObject({ name: z.string().min(5).max(180), fileId: z.string().max(512) }))
+  .max(10)
+  .optional();
 const photoKinds = z
   .array(z.enum(['', ...samplePhotoKinds]))
   .max(20)
@@ -71,6 +75,7 @@ const sample = z
       quantity: z.number().int().min(1).max(100000).default(1),
       referencePrice: z.number().nonnegative().max(1000000000).optional(),
       productImages: files.min(1),
+      documents,
       photoKinds,
       parameters: notes.optional(),
       factoryEndorsement: notes.optional(),
@@ -108,6 +113,7 @@ const update = revision
     quantity: z.number().int().min(1).max(100000).optional(),
     referencePrice: z.number().nonnegative().max(1000000000).nullable().optional(),
     productImages: files.optional(),
+    documents,
     photoKinds,
     parameters: notes.optional(),
     factoryEndorsement: notes.optional(),

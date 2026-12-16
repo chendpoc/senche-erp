@@ -25,7 +25,7 @@ type ImportStorage = {
   url: (fileId: string) => Promise<string>;
 };
 type SignPhotoUrls = (fileIds: string[]) => Promise<ReadonlyMap<string, string>>;
-const photoMaterial = z.object({ material: z.object({ productImages: z.array(z.string()).optional() }) });
+const photoMaterial = z.object({ material: z.object({ productImages: z.array(z.string()).optional(), documents: z.array(z.object({ fileId: z.string() })).optional() }) });
 const samplePage = z.looseObject({ rows: z.array(z.unknown()) });
 const ledgerRows = z.array(z.record(z.string(), z.unknown()));
 const ledgerQuery = z.record(z.string(), z.unknown());
@@ -43,7 +43,8 @@ const photoUrlBatchSize = 50;
 function photoIds(row: unknown, thumbnailOnly: boolean) {
   const parsed = photoMaterial.safeParse(row);
   const images = parsed.success ? parsed.data.material.productImages ?? [] : [];
-  return (thumbnailOnly ? images.slice(0, 1) : images).filter(fileId => fileId.startsWith(`cloud://${targetEnvironment}.`));
+  const documents = parsed.success ? parsed.data.material.documents ?? [] : [];
+  return (thumbnailOnly ? images.slice(0, 1) : images.concat(documents.map(doc => doc.fileId))).filter(fileId => fileId.startsWith(`cloud://${targetEnvironment}.`));
 }
 
 async function presentSamplePhotos(action: string, body: object, signPhotoUrls: SignPhotoUrls) {
