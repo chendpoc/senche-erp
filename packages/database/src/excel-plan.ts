@@ -85,7 +85,8 @@ export async function planExcelRow(
   const values = data.valuesById.get(String(r.sampleId))!;
   const owner = creating ? actor.userId : sample!.owner_id;
   const head = creating ? ctx.head : sample!.head_user_id;
-  const start = creating ? resolveAssignment(b.node, values, owner, head) : undefined;
+  const assignment = creating ? resolveAssignment(b.node, values, owner, head) : undefined;
+  const start = assignment?.[0];
   const task = start
     ? {
         id: 'start',

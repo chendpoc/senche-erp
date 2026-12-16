@@ -19,7 +19,7 @@ import type {
 import { statusColor, statusLabel } from '../model.ts';
 import { displaySampleStatus, formatSampleTime, workflowActionLabels } from '../sample-format.ts';
 import PageHeader from '../components/page-header.ts';
-import SampleFlowCanvas from '../components/sample-flow-canvas.ts';
+import X6FlowCanvas, { type X6Node } from '../components/x6-flow-canvas.ts';
 import SampleTimeline from '../components/sample-timeline.ts';
 import SampleWorkflowForm from '../components/sample-workflow-form.ts';
 import SampleEditor from './sample-editor.ts';
@@ -33,7 +33,7 @@ const batchStateLabels: Record<SampleBatch['state'], string> = {
 };
 
 export default defineComponent({
-  components: { PageHeader, SampleFlowCanvas, SampleTimeline, SampleWorkflowForm, SampleEditor },
+  components: { PageHeader, X6FlowCanvas, SampleTimeline, SampleWorkflowForm, SampleEditor },
   setup() {
     const route = useRoute(),
       router = useRouter();
@@ -77,6 +77,17 @@ export default defineComponent({
     });
     const sampleId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''));
     const sample = computed(() => workspace.value?.sample);
+    const x6Nodes = computed<X6Node[]>(
+      () =>
+        workspace.value?.flow.nodes.map((node) => ({
+          ...node,
+          node_key: node.key,
+          stage_code: node.key,
+          assignee_policy: node.assigneePolicy ?? { kind: 'owner' },
+          allowed_actions: node.allowedActions ?? [],
+          field_permissions: {},
+        })) ?? [],
+    );
     const pendingBatches = computed(
       () =>
         workspace.value?.batches.filter((batch) => ['pending', 'late'].includes(batch.state)) ?? [],
@@ -416,6 +427,7 @@ export default defineComponent({
       selected,
       workspace,
       sample,
+      x6Nodes,
       workflow,
       loading,
       workflowLoading,
@@ -505,7 +517,7 @@ export default defineComponent({
             <div class="panel-title"><div><h3>状态节点流程</h3><p>只读展示完整流程，当前阶段自动高亮。</p></div>
               <a-space class="flow-legend"><a-tag color="green">已完成</a-tag><a-tag color="blue">当前阶段</a-tag><a-tag>未到达</a-tag></a-space>
             </div>
-            <sample-flow-canvas :flow="workspace.flow" />
+            <x6-flow-canvas readonly :nodes="x6Nodes" :transitions="workspace.flow.transitions" />
           </a-card>
           <div class="sample-detail-grid">
             <a-card :bordered="false" class="timeline-card">
@@ -545,7 +557,7 @@ export default defineComponent({
               <a-card :bordered="false" class="work-card" :loading="workflowLoading && !workflow">
                 <a-alert v-if="workflowError" type="warning" show-icon :message="workflowError" />
                 <sample-workflow-form v-else-if="workflow" :sample-id="sampleId" :workflow="workflow"
-                  :categories="categories" :shelves="shelves" :users="workflowUsers" :busy="busy === 'workflow'" @run="runWorkflow" />
+                  :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="busy === 'workflow'" @run="runWorkflow" />
                 <a-empty v-else description="此样品尚未绑定可办理流程，当前展示仓储状态。" />
               </a-card>
               <a-card :bordered="false" class="work-card">

@@ -174,10 +174,10 @@ export async function executeFlowAction(
     } else {
       if (!state.completedNodes.includes(n.node_key)) state.completedNodes.push(n.node_key);
       const parallel = next.some((k) => node(c, k).kind === 'parallel_join');
-      await tx.query('UPDATE wf_task SET status=$2,updated_at=now(),version=version+1 WHERE id=$1', [
-        task.id,
-        parallel ? 'ready' : 'completed',
-      ]);
+      await tx.query(
+        'UPDATE wf_task SET status=$3,updated_at=now(),version=version+1 WHERE instance_id=$1 AND node_id=$2 AND status IN ' + live,
+        [c.instance.id, n.node_key, parallel ? 'ready' : 'completed'],
+      );
       if (!parallel) state.activeNodes = state.activeNodes.filter((k) => k !== n.node_key);
     }
     await activate(tx, c, next, values, p.actionType === 'reject');

@@ -10,6 +10,7 @@ export default defineComponent({
     workflow: { type: Object as () => WorkflowView, required: true },
     categories: { type: Array as () => Option[], required: true },
     shelves: { type: Array as () => Option[], required: true },
+    suppliers: { type: Array as () => Option[], required: true },
     users: { type: Array as () => Option[], required: true },
     busy: { type: Boolean, default: false },
   },
@@ -45,9 +46,11 @@ export default defineComponent({
           ? props.categories
           : field.reference === 'biz_shelf'
             ? props.shelves
-            : field.reference === 'sys_user'
-              ? props.users
-              : undefined;
+            : field.reference === 'biz_supplier'
+              ? props.suppliers
+              : field.reference === 'sys_user'
+                ? props.users
+                : undefined;
       if (source) return source.map((row) => ({ value: row.id, label: row.name }));
       return (field.options ?? field.validation?.options ?? []).map((value) => ({
         value,

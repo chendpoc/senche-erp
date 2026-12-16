@@ -182,14 +182,14 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
     )
       errors('分支或汇合节点连接不完整');
     if (
-      (n.kind === 'approval' && n.allowed_actions.includes('reject') !== Boolean(rework.length)) ||
+      (['approval', 'decision'].includes(n.kind) && n.allowed_actions.includes('reject') !== Boolean(rework.length)) ||
       rework.length > 1 ||
-      (rework.length && n.kind !== 'approval')
+      (rework.length && !['approval', 'decision'].includes(n.kind))
     )
       errors('退回动作与退回线不一致');
     if (rework.some((e) => !reachable(n.node_key, prior).has(e.to))) errors('退回仅能流向前置节点');
     if (new Set(n.allowed_actions).size !== n.allowed_actions.length) errors('节点动作重复');
-    if (n.allowed_actions.some((a) => ['approve', 'reject'].includes(a) && n.kind !== 'approval'))
+    if (n.allowed_actions.some((a) => ['approve', 'reject'].includes(a) && !['approval', 'decision'].includes(n.kind)))
       errors('审核动作仅用于审核节点');
     if (['end', 'parallel_fork', 'parallel_join'].includes(n.kind) && n.allowed_actions.length)
       errors('自动节点不可配置人工动作');
