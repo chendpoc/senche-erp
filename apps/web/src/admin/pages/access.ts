@@ -46,6 +46,13 @@ export default defineComponent({
       loading = ref(false),
       visible = ref(false),
       editing = ref<Row>();
+    const fixedRoleIds = ['external_buyer', 'internal_buyer', 'warehouse_manager', 'super_admin'];
+    const fixedRoles = computed(
+      () =>
+        tab.value === 'roles' &&
+        rows.value.length === fixedRoleIds.length &&
+        rows.value.every((row) => fixedRoleIds.includes(row.id)),
+    );
     const roles = ref<Row[]>([]),
       departments = ref<Row[]>([]),
       menus = ref<Row[]>([]);
@@ -118,7 +125,14 @@ export default defineComponent({
       try {
         const items = await allRows(selected);
         if (selected !== tab.value) return;
-        rows.value = items;
+        rows.value =
+          selected === 'roles'
+            ? [...items].sort(
+                (a, b) =>
+                  (fixedRoleIds.includes(a.id) ? fixedRoleIds.indexOf(a.id) : 4) -
+                  (fixedRoleIds.includes(b.id) ? fixedRoleIds.indexOf(b.id) : 4),
+              )
+            : items;
         if (selected === 'departments') departments.value = items;
         if (selected === 'menus') menus.value = items;
         if (selected === 'roles') roles.value = items;
@@ -345,6 +359,7 @@ export default defineComponent({
       unbindWechat,
       can: session.can,
       resourcePermissions,
+      fixedRoles,
       roleOptions: computed(() => roles.value.map((row) => ({ value: row.id, label: row.name }))),
       deptOptions: computed(() =>
         departments.value.map((row) => ({ value: row.id, label: row.name })),
@@ -354,8 +369,8 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <page-header kicker="ACCESS CONTROL"  :title="rolePage ? '角色与权限' : '成员与邀请'">
-        <a-button v-if="can(resourcePermissions[tab])" type="primary" @click="edit()">+ 新增{{ tab === 'users' ? '用户' : tab === 'roles' ? '角色' : tab === 'menus' ? '菜单' : '部门' }}</a-button>
+      <page-header :title="rolePage ? '角色与权限' : '成员与邀请'">
+        <a-button v-if="can(resourcePermissions[tab]) && !fixedRoles" type="primary" @click="edit()">+ 新增{{ tab === 'users' ? '用户' : tab === 'roles' ? '角色' : tab === 'menus' ? '菜单' : '部门' }}</a-button>
         <member-invites v-if="tab==='users' && can(permissionCode.sysUserManage)" :departments="deptOptions"/>
         <a-button @click="load">刷新</a-button>
       </page-header>
@@ -380,7 +395,7 @@ export default defineComponent({
               <a-button type="link" @click="openInvites(record)">绑定微信</a-button>
               <a-button type="link" @click="unbindWechat(record)">解绑微信</a-button>
             </template>
-            <a-button v-if="can(resourcePermissions[tab])" type="link" danger @click="remove(record)">删除</a-button>
+            <a-button v-if="can(resourcePermissions[tab]) && !fixedRoles" type="link" danger @click="remove(record)">删除</a-button>
           </template>
         </template>
       </data-table>
