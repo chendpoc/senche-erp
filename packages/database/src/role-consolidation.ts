@@ -39,6 +39,18 @@ const presetResponsibilities: Record<string, string[]> = {
   N9_QC_SEAL: ["quality_control"],
   N9_OA_SYNC: ["warehouse_operator"],
 };
+const sensitiveSteps = {
+  N6B_PRICING_BOM: {
+    key: "pricingReviewer",
+    permission: "workflow:node:submit",
+  },
+  N6C_QC_AUDIT: { key: "qualityReviewer", permission: "workflow:node:submit" },
+  N8_CEO_APPROVE: { key: "orderApprover", permission: "workflow:node:approve" },
+} as const;
+export type ConfirmedAssignees = Record<
+  (typeof sensitiveSteps)[keyof typeof sensitiveSteps]["key"],
+  string
+>;
 type JsonRecord = Record<string, unknown>;
 function record(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -62,7 +74,53 @@ function graphRoleRefs(value: unknown): string[] {
     ].filter((id): id is string => typeof id === "string");
   });
 }
-function remapStandardPreset(input: unknown): FlowDefinition {
+function sharedCriticalQueue(graph: unknown) {
+  const nodes = record(graph).nodes;
+  if (!Array.isArray(nodes)) return false;
+  return nodes.some((item) => {
+    const n = record(item),
+      policy = record(n.assignee_policy);
+    return (
+      typeof n.node_key === "string" &&
+      Object.hasOwn(sensitiveSteps, n.node_key) &&
+      (policy.kind === "role" || policy.kind === "category_role") &&
+      [policy.id, ...Object.values(record(policy.routes))].includes(
+        "warehouse_manager",
+      )
+    );
+  });
+}
+async function confirmedAssignees(tx: TransactionContext, input: unknown) {
+  const values = record(input);
+  const specs = Object.values(sensitiveSteps);
+  if (
+    Object.keys(values).length !== specs.length ||
+    specs.some(
+      ({ key }) =>
+        typeof values[key] !== "string" ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,159}$/.test(values[key] as string),
+    )
+  )
+    return;
+  for (const { key, permission } of specs) {
+    const r = await tx.query(
+      `SELECT 1 FROM sys_user u
+      JOIN sys_user_role ur ON ur.user_id=u.id AND ur.role_id='warehouse_manager' AND ur.deleted_at IS NULL
+      JOIN sys_role role ON role.id=ur.role_id AND role.deleted_at IS NULL
+      JOIN sys_role_menu rm ON rm.role_id=role.id AND rm.menu_id=$2 AND rm.deleted_at IS NULL
+      JOIN sys_menu m ON m.id=rm.menu_id AND m.deleted_at IS NULL AND m.client_scope IN ('both','web')
+      WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL`,
+      [values[key], permission],
+    );
+    if (!r.rowCount) return;
+  }
+  return values as ConfirmedAssignees;
+}
+
+function remapStandardPreset(
+  input: unknown,
+  assignees: ConfirmedAssignees,
+): FlowDefinition {
   const parsed = graphObject.parse(input);
   for (const node of parsed.nodes) {
     const known = presetResponsibilities[node.node_key] ?? [];
@@ -74,7 +132,10 @@ function remapStandardPreset(input: unknown): FlowDefinition {
           )
         : [];
     if (references.length && references.every((id) => known.includes(id))) {
-      node.assignee_policy = { kind: "role", id: "warehouse_manager" };
+      const step = sensitiveSteps[node.node_key as keyof typeof sensitiveSteps];
+      node.assignee_policy = step
+        ? { kind: "user", id: assignees[step.key] }
+        : { kind: "role", id: "warehouse_manager" };
     }
     // Preserve the seed's blind-review masks; do not combine custom write grants.
     for (const key of known) {
@@ -91,7 +152,10 @@ function remapStandardPreset(input: unknown): FlowDefinition {
       if (known.includes(f.role_id)) f.role_id = "warehouse_manager";
     }
   }
-  if (graphRoleRefs(parsed).some((id) => !roleIds.includes(id))) {
+  if (
+    graphRoleRefs(parsed).some((id) => !roleIds.includes(id)) ||
+    sharedCriticalQueue(parsed)
+  ) {
     throw new Error("ROLE_CONSOLIDATION_CUSTOM_PRESET_REQUIRES_REVIEW");
   }
   return parsed;
@@ -137,7 +201,7 @@ async function validatePreset(tx: TransactionContext, graph: FlowDefinition) {
 
 export function consolidateRoles(
   pool: Pool,
-  options: { workspace: string; apply?: boolean },
+  options: { workspace: string; apply?: boolean; assignees?: unknown },
 ): Promise<Report> {
   return transaction(pool, async (tx) => {
     if (options.apply) {
@@ -241,29 +305,40 @@ export function consolidateRoles(
     let replacement:
       { published: FlowDefinition; draft: FlowDefinition } | undefined;
     if (preset) {
-      try {
-        replacement = {
-          published: remapStandardPreset(preset.snapshot),
-          draft: remapStandardPreset(preset.draft),
-        };
-        await validatePreset(tx, replacement.published);
-        report.republishStandardPreset = true;
-      } catch (e) {
-        if (
-          !(e instanceof Error) ||
-          (!(e instanceof FlowError) &&
-            !e.message.startsWith("ROLE_CONSOLIDATION_") &&
-            e.name !== "ZodError")
-        )
-          throw e;
-        replacement = undefined;
-        add("standardPresetNeedsReview", 1);
-      }
+      const confirmed = await confirmedAssignees(tx, options.assignees);
+      if (!confirmed) add("missingOrInvalidNamedAssignees", 1);
+      else
+        try {
+          replacement = {
+            published: remapStandardPreset(preset.snapshot, confirmed),
+            draft: remapStandardPreset(preset.draft, confirmed),
+          };
+          await validatePreset(tx, replacement.published);
+          report.republishStandardPreset = true;
+        } catch (e) {
+          if (
+            !(e instanceof Error) ||
+            (!(e instanceof FlowError) &&
+              !e.message.startsWith("ROLE_CONSOLIDATION_") &&
+              e.name !== "ZodError")
+          )
+            throw e;
+          replacement = undefined;
+          add("standardPresetNeedsReview", 1);
+        }
     }
     add(
       "customWorkflowsWithLegacyRole",
       workflows.filter(
         (w) => w !== preset && (obsolete(w.draft) || obsolete(w.snapshot)),
+      ).length,
+    );
+    add(
+      "workflowsWithSharedCriticalQueue",
+      workflows.filter(
+        (w) =>
+          w !== preset &&
+          (sharedCriticalQueue(w.draft) || sharedCriticalQueue(w.snapshot)),
       ).length,
     );
     // Never rewrite the frozen definition of a sample already being processed.
@@ -300,7 +375,7 @@ export function consolidateRoles(
         .filter(
           (t) =>
             obsolete(t.snapshot) &&
-            !(replacement && t.version_id === legacyPresetVersion),
+            !(preset && t.version_id === legacyPresetVersion),
         )
         .reduce((sum, x) => sum + x.n, 0),
     );
