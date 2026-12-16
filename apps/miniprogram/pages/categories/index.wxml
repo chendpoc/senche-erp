@@ -94,7 +94,7 @@
           wx:for="{{tree}}"
           wx:key="id"
           class="tree-row {{menu.id === item.id ? 'active-row' : ''}}"
-          style="padding-left:{{24 + (item.path.length - 1) * 32}}rpx"
+          style="padding-left:{{12 + (item.path.length - 1) * 16}}px"
         >
           <button
             class="tree-name"
@@ -120,7 +120,6 @@
           </button>
         </view>
       </view>
-      <view class="manage-hint">点击分类右侧按钮可进行新增子级、重命名或删除维护</view>
     </block>
     <view
       wx:else

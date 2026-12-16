@@ -22,7 +22,6 @@
     class="empty"
   >
     <view class="empty-title">当前样品不可编辑</view>
-    <view class="muted">买手可编辑当前由自己负责的样品</view>
     <t-button bind:tap="goBack">返回</t-button>
   </view>
   <view
@@ -206,7 +205,7 @@
       <view
         class="form-heading"
       ><text>办公附件</text><text class="muted small">{{form.documents.length || 0}} / 10</text></view>
-      <view class="muted small">支持 Excel、Word、PowerPoint、PDF，单个文件不超过 10 MB</view>
+      <view class="muted small">Excel、Word、PPT、PDF · 每个文件最多 10 MB</view>
       <view
         wx:for="{{form.documents}}"
         wx:key="index"

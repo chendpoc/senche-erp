@@ -1,22 +1,22 @@
 @import "../../styles/warehouse-maintenance.wxss";
 page { background: #f3f4f6; color: #171717; }
-.catalog { padding: 28rpx 24rpx 164rpx; }
-.path { display: flex; flex-wrap: wrap; align-items: center; gap: 4rpx; margin-bottom: 20rpx; color: #777; }
+.catalog { padding: 16px 12px 84px; }
+.path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 12px; color: #777; }
 .crumb, .node, .more { margin: 0; border: 0; border-radius: 0; background: transparent; font-size: 28rpx; }
 .crumb::after, .node::after, .more::after { border: 0; }
-.crumb { padding: 0 6rpx; color: #0052d9; }
+.crumb { padding: 0 4px; color: #0052d9; }
 .rows, .editor, .footer { background: #fff; }
 .rows { border-radius: 12rpx; overflow: hidden; }
 .category-row { display: flex; align-items: center; border-bottom: 1rpx solid #eee; }
-.node { flex: 1; display: flex; align-items: center; justify-content: space-between; padding: 20rpx 24rpx; text-align: left; overflow-wrap: anywhere; }
-.more { padding: 0 22rpx; min-height: 88rpx; color: #0052d9; }
+.node { flex: 1; display: flex; align-items: center; justify-content: space-between; padding: 12px 12px; text-align: left; overflow-wrap: anywhere; }
+.more { padding: 0 12px; min-height: 88rpx; color: #0052d9; }
 .empty, .muted { color: #666; font-size: 26rpx; }
-.empty { padding: 32rpx 24rpx; }
-.footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 22rpx 28rpx calc(22rpx + env(safe-area-inset-bottom)); }
-.editor { padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); }
-.heading { font-size: 34rpx; font-weight: 600; margin-bottom: 22rpx; }
-.name-input { border-bottom: 1rpx solid #ccc; padding: 20rpx 0; margin: 16rpx 0 28rpx; }
-.buttons { display: flex; justify-content: flex-end; gap: 16rpx; }
-.warning { color: #ba3023; margin: 12rpx 0; }
+.empty { padding: 16px 12px; }
+.footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+.editor { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.heading { font-size: 34rpx; font-weight: 600; margin-bottom: 12px; }
+.name-input { border-bottom: 1rpx solid #ccc; padding: 12px 0; margin: 8px 0 16px; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.warning { color: #ba3023; margin: 8px 0; }
 
-.catalog { padding:0 0 140rpx; }
+.catalog { padding:0 0 72px; }

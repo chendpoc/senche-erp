@@ -44,7 +44,6 @@
         />
         <view class="grow">
           <view class="heading">货架名称：{{shelf.name}}</view>
-          <text class="muted">扫码查询该货架样品</text>
         </view>
         <button
           class="action code-action"
@@ -350,7 +349,6 @@
           exportable="{{codeVisible}}"
           size="178"
         >
-          <view class="tag-hint">用于小程序内扫描查询</view>
         </sample-qr>
       </view>
       <button
