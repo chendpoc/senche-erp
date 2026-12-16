@@ -79,6 +79,7 @@ export async function sharedNativePhoto(
   if (!stagedId || !match || Number(match[1]) < Date.now() || !timingSafeEqual(sign(match[1], match[2]), Buffer.from(match[3], 'hex')))
     return { ...failure('FORBIDDEN'), message: '照片上传凭据无效或已过期，请重新选取' };
 
+  let stage = 'download';
   try {
     const bytes = await storage.download(stagedId);
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > (documentName ? 10485760 : uploadLimit.samplePhotoBytes))
@@ -98,6 +99,7 @@ export async function sharedNativePhoto(
 
     const contentDigest = createHash('sha256').update(bytes).digest('hex');
     const attemptKey = 'photo-' + createHash('sha256').update(JSON.stringify([requestId, sampleId, contentDigest])).digest('hex');
+    stage = 'allocate';
     const allocated = await send('uploads.allocate', {
       mime, bytes: bytes.length,
       sample_id: sampleId || null, content_digest: contentDigest,
@@ -108,14 +110,18 @@ export async function sharedNativePhoto(
     const { id, status, object_key: objectKey } = attempt.data;
     if (status === 'ready') return { ok: true as const, data: { fileId: objectKey } };
 
+    stage = 'archive';
     const fileId = await storage.upload(`${storage.bucket}/${objectKey}`, bytes);
     if (fileId !== filePrefix + objectKey) return failure('UNAVAILABLE');
+    stage = 'complete';
     const completion = { object_key: objectKey, file_id: fileId };
     let completed = await send('uploads.complete', completion, id);
     if (!completed.ok && completed.status >= 500) completed = await send('uploads.complete', completion, id);
     if (!completed.ok) return completed;
     return { ok: true as const, data: { fileId } };
-  } catch {
-    return failure('UNAVAILABLE');
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+    console.error('sample.storage.failure', stage, /^[A-Z0-9_-]{1,40}$/.test(code) ? code : 'UNKNOWN');
+    return { ...failure('UNAVAILABLE'), message: stage === 'download' ? '暂存文件读取失败，请重试' : '文件归档失败，请重试' };
   }
 }
