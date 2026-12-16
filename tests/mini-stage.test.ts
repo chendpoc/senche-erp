@@ -13,6 +13,7 @@ const actor = { userId: 'admin', clientScope: 'miniprogram' as const };
 test('mini stage only accepts the explicitly mapped operations and argument shapes', () => {
   for (const action of [
     'samples.list', 'samples.pool', 'samples.detail', 'samples.create', 'samples.update', 'samples.archive', 'samples.reassign',
+    'inbound.inspect', 'inbound.assignShelf', 'inbound.submitReview',
     'inbound.batches', 'inbound.receipts', 'inbound.confirm', 'inbound.claim',
     'master.categories.lookup', 'master.categories.get', 'master.categories.create', 'master.categories.update', 'master.categories.delete',
     'master.shelves.lookup', 'master.shelves.get', 'master.shelves.create', 'master.shelves.update', 'master.shelves.delete',

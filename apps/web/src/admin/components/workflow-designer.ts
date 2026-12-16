@@ -189,6 +189,21 @@ export default defineComponent({
       current.value.field_permissions = {};
       update();
     }
+    function addBoundForm() {
+      if (!current.value) return;
+      (current.value.form_bindings ??= []).push({
+        scope: 'sample',
+        title: '',
+        role_id: '',
+        required: false,
+        form_version_id: props.forms[0]?.id ?? '',
+      });
+      update();
+    }
+    function removeBoundForm(index: number) {
+      current.value?.form_bindings?.splice(index, 1);
+      update();
+    }
     function blind(checked: boolean) {
       const node = current.value;
       if (!node) return;
@@ -289,6 +304,8 @@ export default defineComponent({
       assignee,
       roles,
       attachForm,
+      addBoundForm,
+      removeBoundForm,
       blind,
       setFieldMode,
       rework,
@@ -329,6 +346,16 @@ export default defineComponent({
             <a-form-item label="挂载表单">
               <a-space><a-select v-model:value="current.form_version_id" allow-clear :options="formOptions" placeholder="选择已发布表单" @update:value="attachForm" />
                 <a-button :disabled="!currentForm" @click="previewOpen=true">预览</a-button></a-space>
+            </a-form-item>
+            <a-form-item v-if="current.allowed_actions.length" label="样品附表（独立提交，按角色共享）">
+              <div v-for="(binding,index) in current.form_bindings" :key="index" class="workflow-bound-form">
+                <a-input v-model:value="binding.title" placeholder="附表名称" @update:value="update" />
+                <a-select v-model:value="binding.form_version_id" :options="formOptions" placeholder="选择已发布表单" @update:value="update" />
+                <a-select v-model:value="binding.role_id" :options="roleOptions.filter(option=>!['owner','department_head','external_buyer'].includes(option.value))" placeholder="负责角色" @update:value="update" />
+                <a-space><a-checkbox v-model:checked="binding.required" @update:checked="update">必填</a-checkbox><a-button type="link" danger @click="removeBoundForm(index)">移除</a-button></a-space>
+              </div>
+              <a-button type="link" @click="addBoundForm">+ 添加样品附表</a-button>
+              <div class="config-help">仅用于共享样品字段，角色内可见。供应商风控请在供应商档案办理。</div>
             </a-form-item>
             <template v-if="previewForm.length">
               <a-form-item label="字段权限"><div v-for="field in previewForm" :key="field.field_key" class="workflow-permission-row">

@@ -32,8 +32,11 @@ const listing = z
     minPrice: z.coerce.number().nonnegative().optional(),
     maxPrice: z.coerce.number().nonnegative().optional(),
     keyword: z.string().trim().max(128).optional(),
-    status: z.enum(['pending', 'transit', 'stored', 'sealed', 'onsite']).optional(),
+    status: z
+      .enum(['pending', 'review_pending', 'transit', 'stored', 'sealed', 'onsite'])
+      .optional(),
     ownerId: id.optional(),
+    submitterId: id.optional(),
     from: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -56,19 +59,19 @@ const sample = z
   .strictObject({
     name: shortText,
     supplierId: id.optional(),
-    categoryId: id.optional(),
+    categoryId: id,
     deliveryMode: z.enum([deliveryMode.courier, deliveryMode.onsite]),
     carrier: shortText.optional(),
     trackingNumber: shortText.optional(),
     material: z.strictObject({
-      quantity: z.number().int().min(1).max(100000),
+      quantity: z.number().int().min(1).max(100000).default(1),
       referencePrice: z.number().nonnegative().max(1000000000).optional(),
-      productImages: files.optional(),
+      productImages: files.min(1),
       parameters: notes.optional(),
       factoryEndorsement: notes.optional(),
       qualifications: files.optional(),
       capacity: notes.optional(),
-      notes: notes.optional(),
+      notes: notes.min(1),
     }),
   })
   .refine(
@@ -111,6 +114,9 @@ const update = revision
 const flowAction = z.strictObject({
   sampleId: id,
   nodeKey: id,
+  formVersionId: id.optional(),
+  taskId: id.optional(),
+  formRevision: z.number().int().nonnegative().optional(),
   actionType: z.enum(['submit', 'approve', 'reject', 'supplement', 'update']),
   expectedVersion: z.number().int().positive(),
   payload: z.record(z.string(), z.unknown()).default({}),

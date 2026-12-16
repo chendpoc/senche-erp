@@ -148,9 +148,16 @@ export async function context(tx: Tx, id: string) {
 export type Context = Awaited<ReturnType<typeof contexts>>[number];
 
 export function form(c: Context, n: NodeConfig) {
-  return n.form_version_id
+  const schema = n.form_version_id
     ? (c.forms.get(n.form_version_id) ?? fail('FORM_VERSION_MISSING', '流程表单版本缺失'))
     : emptyForm;
+  if (c.instance.definition_id !== standardDefinitionId) return schema;
+  const optionalField = n.node_key === 'N1_SUBMIT' ? 'buyer_quoted_price'
+    : n.node_key === 'N2_WAREHOUSE_IN' ? 'shelf_id' : undefined;
+  if (!optionalField) return schema;
+  // Stock location belongs to the receipt and can be assigned after confirmation.
+  return { ...schema, fields: schema.fields.map(field => field.field_key === optionalField
+    ? { ...field, validation: { ...field.validation, required: false } } : field) };
 }
 
 export function node(c: Context, k: string) {

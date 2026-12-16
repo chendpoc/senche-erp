@@ -1,0 +1,122 @@
+<view
+  class="panel"
+  wx:if="{{state}}"
+>
+  <view>选品准备 · {{statusLabel}}</view>
+  <button
+    wx:if="{{state.canSelect}}"
+    data-action="select"
+    bindtap="save"
+    disabled="{{saving}}"
+  >确认选品</button>
+  <block wx:if="{{state.canDecide}}">
+    <button
+      data-action="ready"
+      bindtap="save"
+      disabled="{{saving || !state.canReady}}"
+    >准备通过</button>
+    <button
+      data-action="reselect"
+      bindtap="save"
+      disabled="{{saving}}"
+    >重新选品</button>
+    <button
+      data-action="eliminate"
+      bindtap="save"
+      disabled="{{saving}}"
+    >淘汰</button>
+  </block>
+  <block wx:if="{{state.status !== 'unselected'}}">
+    <picker
+      range="{{labels}}"
+      value="{{index}}"
+      bindchange="choose"
+    ><view>{{labels[index]}} ›</view></picker>
+    <block wx:if="{{state.canEdit && formVersionId}}">
+      <view
+        wx:for="{{fields}}"
+        wx:key="field_key"
+        wx:for-index="fieldIndex"
+      >
+        <text>{{item.label}}{{item.required ? ' *' : ''}}</text>
+        <text wx:if="{{!item.writable}}">{{item.display || '—'}}</text>
+        <textarea
+          wx:elif="{{item.type === 'long_text'}}"
+          value="{{item.value}}"
+          data-field-index="{{fieldIndex}}"
+          bindinput="input"
+          maxlength="-1"
+        />
+        <picker
+          wx:elif="{{item.type === 'date'}}"
+          mode="date"
+          value="{{item.value}}"
+          data-field-index="{{fieldIndex}}"
+          bindchange="input"
+        ><view>{{item.display || '选择日期'}}</view></picker>
+        <picker
+          wx:elif="{{item.type === 'select'}}"
+          range="{{item.options}}"
+          range-key="label"
+          data-field-index="{{fieldIndex}}"
+          bindchange="input"
+        ><view>{{item.display || '请选择'}}</view></picker>
+        <checkbox-group
+          wx:elif="{{item.type === 'multi_select'}}"
+          data-field-index="{{fieldIndex}}"
+          bindchange="input"
+        >
+          <label
+            wx:for="{{item.options}}"
+            wx:for-item="option"
+            wx:key="value"
+          ><checkbox
+              value="{{option.value}}"
+              checked="{{option.checked}}"
+            />{{option.label}}</label>
+        </checkbox-group>
+        <input
+          wx:else
+          type="{{item.type === 'number' || item.type === 'decimal' ? 'digit' : 'text'}}"
+          value="{{item.value}}"
+          data-field-index="{{fieldIndex}}"
+          bindinput="input"
+        />
+      </view>
+      <button
+        data-action="submit"
+        bindtap="save"
+        disabled="{{saving}}"
+      >提交本表</button>
+    </block>
+    <view
+      wx:for="{{history}}"
+      wx:key="revision"
+    >
+      <view>版本 {{item.revision}} · {{item.label}} · {{item.actorId}} · {{item.at}}</view>
+      <view wx:if="{{item.formVersionId}}">
+        <view
+          wx:for="{{item.viewFields}}"
+          wx:for-item="field"
+          wx:key="field_key"
+        >{{field.label}} · {{field.display || '—'}}</view>
+      </view>
+      <text wx:else>{{item.content}}</text>
+      <block wx:if="{{index === 0 && state.canReview && item.result === 'pending'}}">
+        <button
+          data-action="review"
+          data-result="passed"
+          bindtap="save"
+          disabled="{{saving}}"
+        >审核通过</button>
+        <button
+          data-action="review"
+          data-result="rejected"
+          bindtap="save"
+          disabled="{{saving}}"
+        >审核不通过</button>
+      </block>
+    </view>
+  </block>
+</view>
+<view wx:if="{{error}}">{{error}}<button bindtap="load">重试</button></view>

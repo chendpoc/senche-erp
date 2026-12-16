@@ -43,6 +43,13 @@ export interface ConfigNode {
     routes?: Record<string, string>;
   };
   form_version_id?: string | null;
+  form_bindings?: {
+    scope: 'sample';
+    title: string;
+    role_id: string;
+    required: boolean;
+    form_version_id: string;
+  }[];
   allowed_actions: ('submit' | 'approve' | 'reject' | 'supplement' | 'update')[];
   field_permissions: Record<
     string,

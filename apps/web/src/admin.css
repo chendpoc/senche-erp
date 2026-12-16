@@ -522,6 +522,16 @@ code {
   max-height: 70vh;
   overflow-y: auto;
 }
+.workflow-bound-form {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #f0f0f0;
+}
+.config-help {
+  color: #8c8c8c;
+  font-size: 12px;
+}
 .workflow-canvas-drop {
   min-width: 0;
   height: 620px;

@@ -25,7 +25,7 @@ const canChange = (field, action) => {
   );
 };
 Component({
-  properties: { sampleId: String, nodeKey: String, editable: Boolean },
+  properties: { sampleId: String, nodeKey: String, taskId: String, formVersionId: String, editable: Boolean },
   data: {
     runtime: null,
     fields: [],
@@ -38,7 +38,7 @@ Component({
     loaded: false,
   },
   observers: {
-    "sampleId,nodeKey"(sampleId) {
+    "sampleId,nodeKey,taskId,formVersionId"(sampleId) {
       if (sampleId) this.load();
     },
   },
@@ -63,11 +63,15 @@ Component({
         comment: "",
       });
       try {
-        const runtime = await api.flowRequest(warehouseAction.workflowCurrentNode, {
+        const view = await api.flowRequest(warehouseAction.workflowCurrentNode, {
           sampleId: this.data.sampleId,
-          ...(this.data.nodeKey ? { nodeKey: this.data.nodeKey } : {}),
+          ...(this.data.nodeKey && !this.data.formVersionId ? { nodeKey: this.data.nodeKey } : {}),
         });
         if (request !== this.request) return;
+        const binding = this.data.formVersionId && view?.boundForms?.find((form) =>
+          form.taskId === this.data.taskId && form.formVersionId === this.data.formVersionId && form.nodeKey === this.data.nodeKey);
+        if (this.data.formVersionId && !binding) throw new Error("此附表当前不可查看");
+        const runtime = binding ? { ...binding, expectedVersion: view.expectedVersion, instanceId: view.instanceId } : view;
         if (!runtime) {
           this.setData({ loaded: true });
           return;
@@ -77,7 +81,7 @@ Component({
         );
         const actions = runtime.allowedActions.map((id) => ({
           id,
-          label: labels[id] || id,
+          label: binding && id === "submit" ? "提交附表" : labels[id] || id,
         }));
         const action = actions[0]?.id || "";
         this.slot =
@@ -89,15 +93,18 @@ Component({
             runtime.nodeKey,
             runtime.expectedVersion,
           ]);
-        if (this.data.editable && api.draftOwner()) {
+        if (!binding && this.data.editable && api.draftOwner()) {
           const draft = wx.getStorageSync(this.slot);
           if (draft && typeof draft === "object") this.changes = draft;
         }
         const history = runtime.history.map((row) => ({
           ...row,
+          id: binding ? row.revision : row.id,
+          actor: row.actorName || row.actorId,
+          values: binding ? runtime.fields.map((f) => ({ key: f.field_key, label: f.label, value: String(row.values[f.field_key] ?? "—") })) : [],
           actionLabel: labels[row.actionType] || row.actionType,
           sourceLabel:({excel_import:"Excel 导入",web:"Web 后台",miniprogram:"微信小程序"})[row.sourceClient] || "",
-          changes: (row.field_diffs || []).map((diff) => ({
+          changes: (row.changes || row.field_diffs || []).map((diff) => ({
             key: diff.field_key,
             text:
               String(diff.old_value ?? "空") +
@@ -138,7 +145,7 @@ Component({
         });
       this.setData({
         fields,
-        actionLabel: labels[this.data.action] || this.data.action,
+        actionLabel: this.data.actions.find((a) => a.id === this.data.action)?.label || this.data.action,
       });
     },
     edit(event) {
@@ -148,7 +155,8 @@ Component({
           "/pages/sample-form/index?id=" +
           encodeURIComponent(this.data.sampleId) +
           "&nodeKey=" +
-          encodeURIComponent(node),
+          encodeURIComponent(node) + (event.currentTarget.dataset.form ? "&formVersionId=" +
+            encodeURIComponent(event.currentTarget.dataset.form) + "&taskId=" + encodeURIComponent(event.currentTarget.dataset.task) : ""),
       });
     },
     choose(event) {
@@ -177,7 +185,7 @@ Component({
       const epoch = (this.projectionEpoch = {});
       const request = this.request;
       const { runtime, action } = this.data;
-      if (!action || !runtime || !this.data.editable) return;
+      if (!action || !runtime || !this.data.editable || this.data.formVersionId) return;
       this.projectionTimer = setTimeout(async () => {
         if (request !== this.request || epoch !== this.projectionEpoch) return;
         try {
@@ -253,6 +261,7 @@ Component({
         const { fileId } = await api.flowRequest(warehouseAction.workflowUploadAttachment, {
           sampleId: this.data.sampleId,
           nodeKey: this.data.runtime.nodeKey,
+          ...(this.data.formVersionId ? { formVersionId: this.data.formVersionId, taskId: this.data.taskId } : {}),
           fieldKey: field.field_key,
           expectedVersion: this.data.runtime.expectedVersion,
           payload: Object.fromEntries(
@@ -299,12 +308,13 @@ Component({
           sampleId: this.data.sampleId,
           nodeKey: runtime.nodeKey,
           actionType: action,
+          ...(this.data.formVersionId ? { formVersionId: runtime.formVersionId, taskId: runtime.taskId, formRevision: runtime.formRevision } : {}),
           expectedVersion: runtime.expectedVersion,
           payload,
           comment,
         });
         if (this.request !== request) return;
-        wx.removeStorageSync(this.slot);
+        if (!this.data.formVersionId) wx.removeStorageSync(this.slot);
         wx.showToast({ title: "已保存", icon: "success" });
         await this.load();
       } catch (e) {

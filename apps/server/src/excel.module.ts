@@ -17,6 +17,7 @@ import type { Response } from 'express';
 import { AuthError } from '@senche/database/auth';
 import type { AuthRequest } from './auth.guard.js';
 import { ExcelWorkflowService } from './excel-workflow.service.js';
+import { SampleTemplateService } from './sample-template.service.js';
 import { ExcelService } from './excel.service.js';
 import { UploadModule } from './upload.module.js';
 
@@ -54,6 +55,7 @@ function download(res: Response, name: string, bytes: Buffer) {
 @Controller('excel')
 class ExcelController {
   constructor(
+    @Inject(SampleTemplateService) private readonly sampleForms: SampleTemplateService,
     @Inject(ExcelService) private readonly service: ExcelService,
     @Inject(ExcelWorkflowService) private readonly workflow: ExcelWorkflowService,
   ) {}
@@ -85,6 +87,30 @@ class ExcelController {
     const { kind, ...input } = parse(ledger.extend({ kind: z.enum(['ledger', 'template']) }), body);
     if (kind === 'template') parse(ids, input.sampleIds);
     return this.service.cloudExport(req, kind, input);
+  }
+  @Post('sample-forms/source')
+  async saveSource(@Req() req: AuthRequest, @Body() body: unknown) {
+    return { ok: true, data: await this.sampleForms.register(req, body) };
+  }
+  @Get('sample-forms/options')
+  async sampleFormOptions(@Req() req: AuthRequest, @Query('sampleId') sampleId: string) {
+    return {
+      ok: true,
+      data: await this.sampleForms.options(req, parse(z.string().min(1), sampleId)),
+    };
+  }
+  @Get('sample-forms/download')
+  async sampleFormDownload(
+    @Req() req: AuthRequest,
+    @Query('sampleId') sampleId: string,
+    @Query('sheet') sheet: string | undefined,
+    @Res() res: Response,
+  ) {
+    download(
+      res,
+      sheet || '样品表单',
+      await this.sampleForms.download(req, parse(z.string().min(1), sampleId), sheet),
+    );
   }
   @Get('history')
   history(@Req() req: AuthRequest) {
@@ -118,7 +144,7 @@ class ExcelController {
 @Module({
   imports: [UploadModule],
   controllers: [ExcelController],
-  providers: [ExcelService, ExcelWorkflowService],
+  providers: [SampleTemplateService, ExcelService, ExcelWorkflowService],
   exports: [ExcelService],
 })
 export class ExcelModule {}

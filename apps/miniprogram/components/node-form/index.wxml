@@ -2,6 +2,16 @@
   <view wx:if="{{!loaded}}">正在读取节点表单…</view>
   <view wx:elif="{{runtime}}">
     <view class="heading">{{runtime.title || '流程已完成'}}</view>
+    <button
+      wx:for="{{runtime.boundForms}}"
+      wx:key="formVersionId"
+      data-node="{{item.nodeKey}}"
+      data-task="{{item.taskId}}"
+      data-form="{{item.formVersionId}}"
+      bindtap="edit"
+    >
+      {{item.required ? '必填附表' : '选填附表'}} · {{item.title}}
+    </button>
     <block wx:if="{{!editable}}">
       <button
         wx:for="{{runtime.activeNodes}}"
@@ -79,7 +89,10 @@
         value="{{comment}}"
         bindinput="comment"
       />
-      <button bindtap="saveDraft">保存本地草稿</button>
+      <button
+        wx:if="{{!formVersionId}}"
+        bindtap="saveDraft"
+      >保存本地草稿</button>
       <button
         type="primary"
         disabled="{{busy}}"
@@ -92,6 +105,12 @@
       class="history"
     >
       <view>{{item.at}} · {{item.nodeKey}} · {{item.actionLabel}} {{item.sourceLabel}}</view>
+      <view wx:if="{{formVersionId}}">版本 {{item.revision}} · {{item.actor}}</view>
+      <view
+        wx:for="{{item.values}}"
+        wx:for-item="field"
+        wx:key="key"
+      >{{field.label}} · {{field.value}}</view>
       <text wx:if="{{item.comment}}">{{item.comment}}</text>
       <view
         wx:for="{{item.changes}}"

@@ -11,6 +11,9 @@ function currentUser() {
   const user = server.currentUser() || { id: '', name: '' };
   const roles = server.roleIds();
   return { ...user, role: role(roles, user), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
+    canReceive: server.hasPerm(permissionCode.inboundReceive), canConfirm: server.hasPerm(permissionCode.inboundConfirm),
+    canApprove: server.hasPerm(permissionCode.workflowNodeApprove),
+    canViewPreparation: roles.some(id => ['internal_buyer', 'super_admin', 'warehouse_manager'].includes(id)),
     sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
@@ -35,6 +38,8 @@ function mapSample(row) {
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
     canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
+    reviewStatus: row.reviewStatus, canSubmitReview: row.reviewStatus === 'draft' && server.hasPerm(permissionCode.sampleRecordCreate) && server.hasPerm(permissionCode.workflowNodeSubmit),
+    canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canLocation: server.hasPerm(permissionCode.sampleLocationUpdate),
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
     canVerify: server.hasPerm(permissionCode.sampleVerify) && ['stored', 'sealed'].includes(row.status),
@@ -44,7 +49,7 @@ function mapSample(row) {
     quarantinedQuantity: row.quarantinedQuantity,
     receivedQuantity, stockByShelf,
     remainingQuantity: row.remainingQuantity ?? Math.max(0, Number(material.quantity || 0) - (receivedQuantity ?? 0)),
-    stockQuantity: stockByShelf.reduce((sum, item) => sum + item.quantity, 0),
+    stockQuantity: row.currentStockQuantity ?? stockByShelf.reduce((sum, item) => sum + item.quantity, 0),
     logisticsVisible: false, shortCloseSnapshot: row.shortClose, settled: Boolean(row.shortClose), historicalGap: row.shortClose?.gap, units: [], receipts: [],
   };
 }
@@ -77,8 +82,8 @@ async function receiptRows(sampleId) {
     seen.add(after);
   }
   return rows.map(row => ({
-    ...row, shelfId: row.original_shelf_id || '',
-    shelfName: snapshot?.shelves?.find(shelf => shelf.id === row.original_shelf_id)?.name || '',
+    ...row, shelfId: row.original_shelf_id || row.assigned_shelf_id || '',
+    shelfName: snapshot?.shelves?.find(shelf => shelf.id === (row.original_shelf_id || row.assigned_shelf_id))?.name || '',
     receivedAt: row.confirmed_at || row.received_at,
     receiver: row.confirmed_by || row.received_by || '',
   }));
@@ -174,7 +179,7 @@ async function getSample(sampleId) {
     logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action,
       time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
-  const shelves = snapshot?.shelves ?? (row.stockByShelf?.length
+  const shelves = snapshot?.shelves ?? (row.stockByShelf?.length || (sample.canLocation && receipts.some(item => item.state === 'confirmed' && !item.shelfId))
     ? (await server.call('master/shelves/lookup')).rows : []);
   return { ...sample, sample, user, logs, shelves, units: [], receipts };
 }
@@ -229,7 +234,7 @@ async function confirmReceipts(rows, commandId) {
   const result = [];
   for (const row of rows) {
     await server.call('inbound/confirm', { method: 'POST', key: commandId + ':' + row.id + ':confirm',
-      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId,
+      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId || undefined,
         manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn } });
     result.push({ id: row.id,
       remainingQuantity: Math.max(0, Number(row.expectedQuantity ?? row.quantity) - Number(row.quantity)),
@@ -337,7 +342,16 @@ async function operationResult(requestId) {
   return server.call('operations/' + encodeURIComponent(requestId));
 }
 const api = {
+  workflowReady: () => server.sessionReady(),
+  draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
   ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
+  savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
+  submitReview: (sampleId, version) => server.call('inbound/submit-review', { method: 'POST', body: { sampleId, version } }),
+  inspectReceipt: (receiptBatchId, version, outcome, reason) =>
+    server.call('inbound/inspect', { method: 'POST', body: { receiptBatchId, version, outcome, reason: reason || undefined } }),
+  assignReceiptShelf: (receiptBatchId, version, shelfId) =>
+    server.call('inbound/assign-shelf', { method: 'POST', body: { receiptBatchId, version, shelfId } }),
   logout: () => server.logout(),
   redeemInvite: code => server.redeemInvite(code),
   receiptResult: async (commandId, rows = []) => {
@@ -371,6 +385,8 @@ const api = {
   getOnsiteActionResult: async () => null,
   flowRequest: async (action, input) => {
     if (action === 'qrcode.resolve') return resolveCode(input.code, input.mode === 'presentation').then(result => result.resolved);
+    if (['workflow.currentNode', 'workflow.executeAction', 'workflow.previewFields', 'workflow.uploadAttachment'].includes(action))
+      return server.callAction(action, [input]);
     return unsupported();
   },
   scanWarehouseCode: (code, presentation) => resolveCode(code, presentation),

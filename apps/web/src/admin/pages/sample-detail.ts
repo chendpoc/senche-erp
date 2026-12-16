@@ -33,7 +33,15 @@ const batchStateLabels: Record<SampleBatch['state'], string> = {
 };
 
 export default defineComponent({
-  components: { PageHeader, X6FlowCanvas, SampleTimeline, SampleWorkflowForm, SampleEditor },
+  components: {
+    SamplePreparation,
+    PremeetingForms,
+    PageHeader,
+    X6FlowCanvas,
+    SampleTimeline,
+    SampleWorkflowForm,
+    SampleEditor,
+  },
   setup() {
     const route = useRoute(),
       router = useRouter();

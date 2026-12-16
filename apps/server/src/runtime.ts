@@ -15,6 +15,7 @@ export function createRuntime(env?: NodeJS.ProcessEnv) {
       return connection;
     },
     shared,
+    ...(cfg.storageApiKey ? { storageApiKey: cfg.storageApiKey } : {}),
     port: cfg.PORT,
     workspace: cfg.SENCHE_WORKSPACE_ID,
     origin: cfg.SENCHE_PUBLIC_ORIGIN,

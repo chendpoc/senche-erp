@@ -175,7 +175,10 @@ export async function planExcelRow(
   for (const effect of advanceFlow(c, next, plan.values)) {
     if (effect.kind === 'complete') completed.push(...effect.nodes);
     else if (effect.kind === 'intake') intake = effect.categoryId;
-    else tasks.push([effect.node.node_key, ...resolveAssignment(effect.node, plan.values, owner, head)]);
+    else {
+      for (const [user, role] of resolveAssignment(effect.node, plan.values, owner, head))
+        tasks.push([effect.node.node_key, user, role]);
+    }
   }
   return {
     taskId: task.id,

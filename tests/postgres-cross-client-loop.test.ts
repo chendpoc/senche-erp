@@ -1,3 +1,5 @@
+import { attach as attachWorkflowFile } from '../packages/database/src/flow-runtime/attachments.ts';
+import { executeFlowAction, startFlowInstance } from '../packages/database/src/flow-runtime.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -156,35 +158,8 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const login = await sharedNativeAuth('auth.inviteRedeem', [invite.data!.code], { client: 'miniprogram', appId: APP_ID, openId: buyer }, workspace, config.apiKey, request);
     assert.ok(login.ok, login.code);
     const scope = { id: WORKSPACE_ID, memberId: login.data!.user.id, accountId: nativeIdentityDigest(APP_ID, buyer) };
-    const fields = {
-      name: '跨端验收杯', category: ['家居生活', '杯壶器皿'], spec: '350 mL', quantity: 2,
-      supplier: '厂家', carrier: '顺丰速运', trackingNo: 'MP-WEB-001', images: [],
-    };
-    const handler = createHandler({
-      read: assert.fail,
-      commit: assert.fail,
-      warehousePayloadLimit: Infinity,
-      env: { SENCHE_WAREHOUSE_SIGNING_KEY: randomBytes(32).toString('hex') },
-    });
-    const save = (requestId: string) => {
-      const event = { action: 'saveSample', args: [fields, '', requestId, { intent: 'createNew', scope }] };
-      return sharedCreate(event, { client: 'miniprogram', appId: APP_ID, openId: buyer }, workspace, config.apiKey,
-        (read, commit) => handler(event, { APPID: APP_ID, OPENID: buyer, ENV: 'fixture' }, undefined, undefined, { read, commit }), request);
-    };
-    const requestId = 'cross-client-create-001';
-    const created = await save(requestId);
-    assert.ok(created.ok, created.code);
-    const snapshot = await sharedWebSnapshot([], web, workspace, config.apiKey, request);
-    assert.ok(snapshot.ok, snapshot.code);
-    assert.ok(snapshot.data.samples.some((sample: { id: string; name: string }) => sample.id === created.data.id && sample.name === fields.name));
     const mini = { client: 'miniprogram' as const, appId: APP_ID, openId: admin };
     const otherUser = { ...mini, openId: buyer };
-    const gateway = createGateway(() => pool, workspace);
-    for (const action of ['excel.previewImport', 'excel.commitImport']) {
-      const unavailable = await handleBusinessRequest(gateway, { action, args: [{}] }, mini, assert.fail);
-      assert.equal(unavailable.code, 'ACTION');
-    }
-    const sampleId = created.data.id;
     const cloudFiles = new Map<string, Buffer>();
     const filePrefix = `cloud://${targetEnvironment}.senche-demo/`;
     const storage = {
@@ -210,13 +185,40 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       assert.deepEqual(await photo(identity, 'finalizeSamplePhoto', [submission, sample, currentScope, grant.data.fileId]), finalized);
       return finalized.data.fileId;
     };
+    const requestId = 'cross-client-create-001';
+    const fields = {
+      name: '跨端验收杯', category: ['家居生活', '杯壶器皿'], spec: '350 mL', quantity: 2,
+      supplier: '厂家', carrier: '顺丰速运', trackingNo: 'MP-WEB-001', images: [],
+    };
+    const handler = createHandler({
+      read: assert.fail,
+      commit: assert.fail,
+      warehousePayloadLimit: Infinity,
+      env: { SENCHE_WAREHOUSE_SIGNING_KEY: randomBytes(32).toString('hex') },
+    });
+    const save = (requestId: string) => {
+      const event = { action: 'saveSample', args: [fields, '', requestId, { intent: 'createNew', scope }] };
+      return sharedCreate(event, { client: 'miniprogram', appId: APP_ID, openId: buyer }, workspace, config.apiKey,
+        (read, commit) => handler(event, { APPID: APP_ID, OPENID: buyer, ENV: 'fixture' }, undefined, undefined, { read, commit }), request);
+    };
+    const created = await save(requestId);
+    assert.ok(created.ok, created.code);
+    const snapshot = await sharedWebSnapshot([], web, workspace, config.apiKey, request);
+    assert.ok(snapshot.ok, snapshot.code);
+    assert.ok(snapshot.data.samples.some((sample: { id: string; name: string }) => sample.id === created.data.id && sample.name === fields.name));
+    const gateway = createGateway(() => pool, workspace);
+    for (const action of ['excel.previewImport', 'excel.commitImport']) {
+      const unavailable = await handleBusinessRequest(gateway, { action, args: [{}] }, mini, assert.fail);
+      assert.equal(unavailable.code, 'ACTION');
+    }
+    const legacySampleId = created.data.id;
     const firstPhoto = await attach(otherUser, buyerScope, 'native-photo-create-1', '', '89504e470d0a1a0a123456');
     const photoSupplier = 'native-photo-supplier';
     await pool.query('INSERT INTO senche.biz_supplier(id,name) VALUES($1,$2)', [photoSupplier, '原生照片测试供应商']);
-    const { rows: [catalog] } = await pool.query('SELECT category_id FROM senche.biz_sample WHERE id=$1', [sampleId]);
+    const { rows: [catalog] } = await pool.query('SELECT category_id FROM senche.biz_sample WHERE id=$1', [legacySampleId]);
     const newSample = await sharedMiniStage({ action: 'samples.create', args: [{
       name: '原生照片验收', categoryId: catalog.category_id, supplierId: photoSupplier, deliveryMode: 'onsite',
-      material: { quantity: 1, productImages: [firstPhoto] },
+      material: { quantity: 2, notes: '500 ml', productImages: [firstPhoto] },
     }, 'native-photo-create-1'] }, otherUser, workspace, config.apiKey, config.phoneSecret, request);
     assert.ok(newSample.ok, JSON.stringify(newSample));
     const { id: photoSampleId, version: photoSampleVersion } = newSample.data as { id: string; version: number };
@@ -239,6 +241,11 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       async fileIds => new Map(fileIds.map(id => [id, 'https://fixtures.invalid/' + id.split('/').at(-1)])));
     assert.ok(detailWithPhotos.ok, JSON.stringify(detailWithPhotos));
     assert.deepEqual(Object.keys((detailWithPhotos.data as { photoUrls: object }).photoUrls), [firstPhoto, secondPhoto]);
+    const sampleId = photoSampleId;
+    await pool.query(`INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES
+      ('buyer-workflow','buyer-user','internal_buyer')`);
+    await transaction(pool, tx => startFlowInstance(tx, { userId: 'buyer-user', clientScope: 'miniprogram' },
+      { sampleId, definitionId: 'standard-sample-v1' }));
     const shelfId = 'cross-client-shelf';
     await pool.query("INSERT INTO senche.biz_shelf(id,code,name,warehouse_id) VALUES($1,'CROSS-1','跨端验收货位',$2)", [shelfId, workspace]);
     await pool.query("UPDATE senche.biz_category SET code_prefix='CROSS' WHERE id=(SELECT category_id FROM senche.biz_sample WHERE id=$1)", [sampleId]);
@@ -249,6 +256,16 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     assert.ok(receipt.ok, JSON.stringify(receipt));
     const batch = receipt.data as { receiptBatchId: string; state: string; version: number };
     assert.equal(batch.state, 'pending');
+    const { rows: [review] } = await pool.query('SELECT version FROM senche.biz_sample WHERE id=$1', [sampleId]);
+    const submitted = await sharedMiniStage(
+      { action: 'inbound.submitReview', args: [{ sampleId, version: review.version }, 'mini-review'] },
+      mini, workspace, config.apiKey, config.phoneSecret, request);
+    assert.ok(submitted.ok, JSON.stringify(submitted));
+    const inspection = await sharedMiniStage(
+      { action: 'inbound.inspect', args: [{ receiptBatchId: batch.receiptBatchId, version: batch.version, outcome: 'passed' }, 'mini-inspect'] },
+      mini, workspace, config.apiKey, config.phoneSecret, request);
+    assert.ok(inspection.ok, JSON.stringify(inspection));
+    batch.version = (inspection.data as { version: number }).version;
     const confirm = { receiptBatchId: batch.receiptBatchId, shelfId, version: batch.version };
     const denied = await sharedMiniStage(
       { action: 'inbound.confirm', args: [confirm, 'buyer-confirm'] },
@@ -259,6 +276,33 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       workspace, access_hash: hash(web.accessToken), client: 'web', operation: 'inbound.confirm',
       input: confirm, request_key: key, fingerprint: writeFingerprint(confirm, config.phoneSecret),
     }, config.apiKey, request);
+    assert.equal((await webConfirm('before-audit')).code, 'INVALID_ARGUMENT');
+    // Set up the warehouse handoff after buyer material collection, then use real node commands.
+    await pool.query(`INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES
+      ('operator','web-admin','warehouse_operator'),('reviewer','web-admin','sample_manager')`);
+    const handleNode = async (nodeKey: string, actionType: string, payload: object, actor = 'web-admin') => {
+      const { rows: [sample] } = await pool.query('SELECT version FROM senche.biz_sample WHERE id=$1', [sampleId]);
+      await transaction(pool, tx => executeFlowAction(tx, { userId: actor, clientScope: actor === 'buyer-user' ? 'miniprogram' : 'web' },
+        { sampleId, nodeKey, actionType, payload, expectedVersion: sample.version }));
+    };
+    const bindFile = (fieldKey: string, fileName: string, bytes: Buffer) => transaction(pool, tx =>
+      attachWorkflowFile(tx, { userId: 'buyer-user', clientScope: 'miniprogram' }, {
+        sampleId, nodeKey: 'N1_SUBMIT', fieldKey, fileName, contentBase64: bytes.toString('base64'),
+      }, async (path, contents) => {
+        const fileId = filePrefix + path;
+        cloudFiles.set(fileId, contents);
+        return fileId;
+      }));
+    const productPhoto = await bindFile('product_images', 'cup.png', cloudFiles.get(firstPhoto)!);
+    const credentials = await bindFile('factory_credentials', 'credentials.pdf', Buffer.from('%PDF-1.4 synthetic'));
+    await handleNode('N1_SUBMIT', 'submit', {
+      name: '原生照片验收', supplier: '原生照片测试供应商', category_id: catalog.category_id,
+      product_images: [productPhoto.fileId], product_parameters: '500 ml', sample_quantity: 2,
+      factory_credentials: [credentials.fileId], organization_code: 'SYNTHETIC-CUP', factory_capacity: '100',
+      buyer_channel: 'internal',
+    }, 'buyer-user');
+    await handleNode('N2_WAREHOUSE_IN', 'submit', { inbound_at: '2026-12-15' });
+    await handleNode('N3_SAMPLE_AUDIT', 'approve', { supplier_risk_free: 'yes', credentials_complete: 'yes' });
     const confirmed = await webConfirm('web-confirm');
     assert.ok(confirmed.ok, JSON.stringify(confirmed));
     assert.equal((confirmed.body as { state: string }).state, 'confirmed');
@@ -289,6 +333,41 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       workspace, access_hash: hash(web.accessToken), client: 'web', operation,
       input, request_key: null, fingerprint: null,
     }, config.apiKey, request);
+    const initialPreparation = await webRead('inbound.preparation.list', { sampleId });
+    assert.ok(initialPreparation.ok, JSON.stringify(initialPreparation));
+    assert.equal((initialPreparation.body as { status: string }).status, 'unselected');
+    const select = { sampleId, action: 'select' };
+    const selected = await sharedRpc('senche_material_v1', {
+      workspace, access_hash: hash(web.accessToken), client: 'web', operation: 'inbound.preparation.save',
+      input: select, request_key: 'select-after-receipt', fingerprint: writeFingerprint(select, config.phoneSecret),
+    }, config.apiKey, request);
+    assert.ok(selected.ok, JSON.stringify(selected));
+    const preparation = await sharedMiniStage(
+      { action: 'inbound.preparation.list', args: [{ sampleId }] }, otherUser, workspace, config.apiKey, config.phoneSecret, request,
+    );
+    assert.ok(preparation.ok, JSON.stringify(preparation));
+    type Definition = { kind: string; formVersionId: string; fields: { field_key: string; permission: string }[] };
+    const preparationState = preparation.data as { status: string; definitions: Definition[] };
+    assert.equal(preparationState.status, 'preparing');
+    const design = preparationState.definitions.find(form => form.kind === 'design');
+    assert.ok(design);
+    const values = { design_spec: '杯身磨砂', design_days: 3 };
+    for (const key of Object.keys(values)) {
+      assert.ok(design.fields.some(field => field.field_key === key && field.permission === 'editable'));
+    }
+    const savedDesign = await sharedMiniStage({ action: 'inbound.preparation.save', args: [{
+      sampleId, action: 'submit', kind: 'design', revision: 0, formVersionId: design.formVersionId, values,
+    }, 'buyer-design-submit'] }, otherUser, workspace, config.apiKey, config.phoneSecret, request);
+    assert.ok(savedDesign.ok, JSON.stringify(savedDesign));
+    const readBack = await webRead('inbound.preparation.list', { sampleId });
+    assert.ok(readBack.ok, JSON.stringify(readBack));
+    type Submission = { kind: string; revision: number; actorId: string; formVersionId: string; values: unknown };
+    const submission = (readBack.body as { forms: Submission[] }).forms.find(form => form.kind === 'design');
+    assert.ok(submission);
+    assert.equal(submission.revision, 1);
+    assert.equal(submission.actorId, 'buyer-user');
+    assert.equal(submission.formVersionId, design.formVersionId);
+    assert.deepEqual(submission.values, values);
     const { rows: [sampleLabel] } = await pool.query('SELECT qr_code FROM senche.biz_sample WHERE id=$1', [sampleId]);
     assert.match(sampleLabel.qr_code, /^SENCHE:SQ1:[0-9a-f]{32}$/);
     const scan = { code: sampleLabel.qr_code };
@@ -338,9 +417,9 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     assert.equal((await buyerScan()).code, 'INVITE_REQUIRED');
     await assert.rejects(tryUpload('senche-demo', stagedPhoto(buyer), buyer, buyer), { code: '42501' });
     const before = await facts();
-    assert.deepEqual(before.samples.map((sample: { id: string }) => sample.id).sort(), [sampleId, photoSampleId].sort());
-    assert.equal(before.instances.length, 1);
-    assert.equal(before.tasks.length, 1);
+    assert.deepEqual(before.samples.map((sample: { id: string }) => sample.id).sort(), [legacySampleId, sampleId].sort());
+    assert.equal(before.instances.length, 2);
+    assert.equal(before.tasks.length, 5);
     for (const id of [requestId, 'cross-client-create-002']) {
       const denied = await save(id);
       assert.equal(denied.status, 401);

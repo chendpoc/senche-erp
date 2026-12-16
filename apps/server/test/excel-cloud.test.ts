@@ -49,6 +49,17 @@ test(
       "INSERT INTO senche.sys_user_access_token(id,user_id,client_scope,token_digest,expires_at) VALUES('web','system-bootstrap','web',$1,now()+interval '1 hour')",
       [createHash('sha256').update(token).digest('hex')],
     );
+    await pool.query(`WITH updated(snapshot) AS (
+      SELECT jsonb_set(v.snapshot,'{nodes}',jsonb_agg(CASE WHEN node->>'node_key'='N2_WAREHOUSE_IN'
+        THEN jsonb_set(node,'{assignee_policy}','{"kind":"role","id":"warehouse_operator","routes":{"warehouse_operator":"warehouse_operator","quality_control":"quality_control"}}'::jsonb)
+        ELSE node END ORDER BY position))
+      FROM senche.wf_definition_version v,jsonb_array_elements(v.snapshot->'nodes') WITH ORDINALITY AS item(node,position)
+      WHERE id='standard-sample-v1/1' GROUP BY v.snapshot
+    )
+    INSERT INTO senche.wf_definition_version(id,definition_id,number,snapshot)
+    SELECT 'standard-sample-v1/2','standard-sample-v1',2,updated.snapshot FROM updated;
+    UPDATE senche.wf_definition SET active_version_id='standard-sample-v1/2' WHERE id='standard-sample-v1';
+    UPDATE senche.biz_excel_template SET workflow_version_id='standard-sample-v1/2' WHERE workflow_version_id='standard-sample-v1/1'`);
     const objects = new Map<string, Buffer>();
     const storage = {
       async upload(path: string, b: Buffer) {
@@ -232,6 +243,14 @@ test(
       assert.equal(created.rowCount, 1);
       assert.equal(created.rows[0].status, 'N2_WAREHOUSE_IN');
       assert.match(created.rows[0].extra_data.qr_code, /^SENCHE:SQ1:/);
+      const roles = await pool.query(`SELECT t.assignee_role_id FROM senche.wf_task t
+        JOIN senche.wf_instance i ON i.id=t.instance_id
+        JOIN senche.biz_sample s ON s.id=i.sample_id
+        WHERE s.name='实物 A' AND t.node_id='N2_WAREHOUSE_IN' ORDER BY t.assignee_role_id`);
+      assert.deepEqual(
+        roles.rows.map((row) => row.assignee_role_id),
+        ['quality_control', 'warehouse_operator'],
+      );
       assert.ok((await call('getJob', { jobId: preview.jobId })).receiptUrl);
       const basic = await files.cloudExport(req, 'template', { sampleIds: ['one'] });
       const ledger = await inspectWorkbook(await storage.read(basic.data.url), secret);

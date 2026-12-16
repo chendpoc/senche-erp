@@ -40,6 +40,26 @@ test('native storage initializes the SDK as a method before uploading', async (t
   assert.equal(init.mock.callCount(), 1);
 });
 
+test('direct PostgreSQL runtime can read original workbooks from private CloudBase storage', async (t) => {
+  const source = Buffer.from('original');
+  const init = t.mock.method(
+    cloudbase,
+    'init',
+    (config: NonNullable<Parameters<typeof cloudbase.init>[0]>) => {
+      assert.equal(config.accessKey, 'fixture-storage-only');
+      return {
+        async downloadFile({ fileID }: { fileID: string }) {
+          assert.equal(fileID, 'cloud://fixture/original');
+          return { fileContent: source };
+        },
+      } as ReturnType<typeof cloudbase.init>;
+    },
+  );
+  const storage = createNativeStorage({ storageApiKey: 'fixture-storage-only' });
+  assert.deepEqual(await storage.read!('cloud://fixture/original'), source);
+  assert.equal(init.mock.callCount(), 1);
+});
+
 test('Excel receipts use native cloud file ids and short-lived download urls', async () => {
   const uploads: { path: string; bytes: Buffer }[] = [];
   const downloads: { fileId: string; maxAge: number }[] = [];
