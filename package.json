@@ -20,6 +20,7 @@
     "build:function": "pnpm --filter senche-erp-quality run build:tracking",
     "upload:function": "node scripts/upload-function.ts",
     "test:server": "pnpm --filter @senche/server test",
+    "deploy:server": "node scripts/deploy/server.ts",
     "build:server": "pnpm --filter @senche/server build",
     "build:release": "pnpm build:web && pnpm build:server",
     "build:web": "pnpm --filter @senche/web run build",
