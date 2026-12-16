@@ -34,8 +34,6 @@ const batchStateLabels: Record<SampleBatch['state'], string> = {
 
 export default defineComponent({
   components: {
-    SamplePreparation,
-    PremeetingForms,
     PageHeader,
     X6FlowCanvas,
     SampleTimeline,
