@@ -92,9 +92,10 @@ const field = z.strictObject({
       min: z.number().optional(),
       max: z.number().optional(),
       options: z.array(z.string().min(1).max(128)).min(1).max(256).optional(),
+      placeholder: z.string().max(256).optional(),
     })
     .optional(),
-  reference: z.enum(['biz_category', 'biz_shelf', 'sys_user']).optional(),
+  reference: z.enum(['biz_category', 'biz_shelf', 'biz_supplier', 'sys_user']).optional(),
   conditional_rules: z
     .array(
       z
@@ -148,6 +149,7 @@ export const graphObject = z.strictObject({
       z.strictObject({
         from: key,
         to: key,
+        label: z.string().trim().max(128).optional(),
         when: condition.optional(),
         fallback: z.boolean().optional(),
         rework: z.boolean().optional(),
@@ -524,7 +526,7 @@ export async function validateFlowReferences(tx: TransactionContext, form: FormS
       Object.hasOwn(changed, f.field_key) &&
       !isEmpty(changed[f.field_key]),
   )) {
-    const table = z.enum(['sys_user', 'biz_category', 'biz_shelf']).parse(f.reference);
+    const table = z.enum(['sys_user', 'biz_category', 'biz_shelf', 'biz_supplier']).parse(f.reference);
     const result = await tx.query(
       'SELECT id FROM ' +
         table +

@@ -70,6 +70,13 @@ export interface SampleFlowNode {
   title: string;
   kind: string;
   state: 'completed' | 'current' | 'pending';
+  layout?: { x: number; y: number };
+  formName?: string;
+  assigneePolicy?: {
+    kind: 'owner' | 'role' | 'department_head' | 'user' | 'category_role';
+    id?: string;
+  };
+  allowedActions?: WorkflowAction[];
 }
 export interface SampleFlow {
   instanceId?: string;
@@ -144,7 +151,7 @@ export interface WorkflowField {
   required?: boolean;
   options?: string[];
   validation?: { required?: boolean; min?: number; max?: number; options?: string[] };
-  reference?: 'biz_category' | 'biz_shelf' | 'sys_user';
+  reference?: 'biz_category' | 'biz_shelf' | 'biz_supplier' | 'sys_user';
 }
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'supplement' | 'update';
 export interface WorkflowView {
