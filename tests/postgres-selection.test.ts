@@ -139,6 +139,10 @@ test(
       });
       assert.equal((await readSample()).selectionMeetingReady, false);
       await send('END_KEEP', 'submit', { product_decision: 'selected' });
+      const scoped = await query(`SELECT stage_sample_blind('system-bootstrap','sample') AS here,
+        stage_sample_blind('system-bootstrap','unrelated') AS elsewhere`);
+      assert.deepEqual(scoped.rows[0], { here: true, elsewhere: false });
+      assert.equal((await readSample()).ownerId, undefined);
       await assert.rejects(send(specialistKeys[0], 'submit', {}, { skip: true }));
       await send('N6C_QC_AUDIT', 'update', { qc_passed: 'no' });
       await assert.rejects(send('N6C_QC_AUDIT', 'submit', {}, { skip: true, comment: '不合格不得跳过' }));
@@ -172,6 +176,16 @@ test(
       );
       assert.equal(records.rowCount, 1);
       assert.equal(records.rows[0].values_json.snapshot.order_quantity, 5);
+      await query("INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('ext','system-bootstrap','external_buyer')");
+      const history = (await query(
+        `SELECT stage_sample_workspace_v1('system-bootstrap','{"workspace":true,"id":"sample"}')->'timeline' AS events`
+      )).rows[0].events;
+      assert.ok(history.length > 0);
+      for (const event of history) {
+        assert.deepEqual(event.detail, {});
+        assert.equal(event.comment, undefined);
+        assert.equal(event.actorId, undefined);
+      }
     });
   },
 );
