@@ -137,7 +137,7 @@ export async function sharedMiniStage(
       if (event.action === 'workflow.previewFields') return { ok: true as const, data: { fields: data?.fields ?? [] } };
       return { ok: true as const, data: !writing && data && typeof data==='object' ? {...data, shared:true} : data };
     } catch (error) {
-      if (error instanceof AppError)
+      if (error instanceof AppError || error instanceof FlowError)
         return { ok: false as const, status: error.status, code: error.code, message: error.message };
       return failure('UNAVAILABLE');
     }
