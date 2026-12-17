@@ -8,7 +8,7 @@ global.Component = (options) => {
 require("../apps/miniprogram/components/node-form/index.ts");
 delete global.Component;
 
-async function setup(t, view) {
+async function setup(t, view, preview) {
   const calls = [];
   global.wx = { showToast() {}, removeStorageSync() {}, navigateBack() {} };
   t.after(() => {
@@ -26,6 +26,7 @@ async function setup(t, view) {
         allowedActions: ["submit"],
         ...view,
       };
+    if (action === "workflow.previewFields" && preview) return preview(input);
     assert.equal(action, "workflow.executeAction");
     calls.push(input);
   });
@@ -95,4 +96,26 @@ test("declining order requires a reason and transmits an approval decision", asy
   await form.submit();
   assert.deepEqual(calls[0].payload, { order_decision: "decline" });
   assert.equal(calls[0].actionType, "approve");
+});
+
+test("shared logistics previews required fields and drops hidden branch changes", async (t) => {
+  const mode = {
+    field_key: "picked_fulfilment", type: "select", affectsFields: true, permission: "editable",
+    validation: { options: ["direct", "destination"] },
+  };
+  const view = { nodeKey: "N6E_LOGISTICS", shared: true, fields: [mode] };
+  const { form, calls } = await setup(t, view, ({payload}) => ({
+    fields: [mode, { field_key: payload.picked_fulfilment + "_address", permission: "editable", type: "short_text", required: true }],
+  }));
+  const change = (index, value) => form.change({ currentTarget: { dataset: { index } }, detail: { value } });
+  change(0, 0);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(form.data.fields[1].field_key, "direct_address");
+  change(1, "工厂");
+  change(0, 1);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(form.data.fields[1].field_key, "destination_address");
+  change(1, "目的仓");
+  await form.submit();
+  assert.deepEqual(calls[0].payload, { picked_fulfilment: "destination", destination_address: "目的仓" });
 });

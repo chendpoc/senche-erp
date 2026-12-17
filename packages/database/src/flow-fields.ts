@@ -446,6 +446,7 @@ export function computeFieldPatches(forms: FormSchema[], current: Values) {
 }
 export function projectFields(n: NodeConfig, form: FormSchema, values: Values, roles: string[] = []) {
   const current = computeFieldPatches([form], values).values;
+  const triggers = new Set(form.fields.flatMap(f => f.conditional_rules?.map(r => r.when.field) ?? []));
   return form.fields.flatMap((f) => {
     const p = policy(n, f, current, roles);
     return p.permission === 'hidden'
@@ -456,6 +457,7 @@ export function projectFields(n: NodeConfig, form: FormSchema, values: Values, r
             label: f.label,
             type: f.type,
             ...p,
+            ...(triggers.has(f.field_key) ? { affectsFields: true } : {}),
             value: current[f.field_key] ?? null,
             validation: f.validation,
             reference: f.reference,
@@ -502,10 +504,14 @@ export function evaluateFieldPermissions(
     addPatch(out, f, old, next);
   }
   let complete = true;
+  const missing: string[] = [];
   for (const f of form.fields) {
     const p = policy(n, f, values, roles);
     if (p.permission === 'hidden') continue;
-    if (p.required && isEmpty(values[f.field_key])) complete = false;
+    if (p.required && isEmpty(values[f.field_key])) {
+      complete = false;
+      missing.push(f.label);
+    }
     if (p.permission !== 'readonly') {
       try {
         validate(f, values[f.field_key]);
@@ -516,7 +522,7 @@ export function evaluateFieldPermissions(
     }
   }
   if ((act === 'submit' || act === 'approve') && !complete && !options.partial)
-    fail('FIELD_REQUIRED', '请填写全部必填项');
+    fail('FIELD_REQUIRED', '请填写' + missing.join('、'));
   return { ...out, values, complete };
 }
 export async function validateFlowReferences(tx: TransactionContext, form: FormSchema, changed: Values) {

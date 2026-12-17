@@ -1,6 +1,6 @@
 const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const api = require("../../services/warehouse-api");
-const choiceLabels = { selected:'定品', eliminated:'淘汰', keep_sample:'留样', order:'批准下单', decline:'不批准', yes:'是', no:'否' };
+const choiceLabels = { direct:'工厂直发', destination:'目的仓', jd:'京东物流', third_party:'三方物流', text:'文本', file:'附件', selected:'定品', eliminated:'淘汰', keep_sample:'留样', order:'批准下单', decline:'不批准', yes:'是', no:'否' };
 const labels = {
   supplement: "补录空项",
   update: "更新信息",
@@ -197,21 +197,21 @@ Component({
             ? Number(v)
             : v;
       this.renderFields();
-      this.scheduleProjection();
+      if (!this.data.runtime.shared || f.affectsFields) this.scheduleProjection();
     },
     scheduleProjection() {
       clearTimeout(this.projectionTimer);
       const epoch = (this.projectionEpoch = {});
       const request = this.request;
       const { runtime, action } = this.data;
-      if (!action || runtime?.shared || action === "reject" || this.data.skip || !runtime || !this.data.editable || this.data.formVersionId) return;
+      if (!action || action === "reject" || this.data.skip || !runtime || !this.data.editable || this.data.formVersionId) return;
       this.projectionTimer = setTimeout(async () => {
         if (request !== this.request || epoch !== this.projectionEpoch) return;
         try {
           const payload = Object.fromEntries(
             this.data.fields
               .filter(
-                (f) => f.writable && Object.hasOwn(this.changes, f.field_key),
+                (f) => (!runtime.shared || f.affectsFields) && f.writable && Object.hasOwn(this.changes, f.field_key),
               )
               .map((f) => [f.field_key, this.changes[f.field_key]]),
           );

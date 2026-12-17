@@ -178,3 +178,34 @@ test('audit diffs compare before and after snapshots without changing field orde
     { field_key: 'added', old_value: null, new_value: 2 },
   ]);
 });
+
+test('warehouse and both BOM forms expose required branch fields without accepting hidden values', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const sql = await readFile(new URL('../packages/database/src/sql/011_flow_preset.sql', import.meta.url), 'utf8');
+  const frozen = parseForm(JSON.parse(sql.split('$json$')[1]));
+  function preset(key: string): NodeConfig {
+    const line = sql.split('\n').find(line => line.trim().startsWith(`{"node_key":"${key}"`));
+    assert.ok(line);
+    return JSON.parse(line.trim().replace(/,$/, ''));
+  }
+  const logistic = preset('N6E_LOGISTICS');
+  const fields = (values: Record<string, unknown>) => projectFields(logistic, frozen, values);
+  assert.equal(fields({}).find(f => f.field_key === 'picked_fulfilment')?.affectsFields, true);
+  const draft = { picked_fulfilment: 'destination', courier_material_weight_kg: 1, courier_material_fee: 0 };
+  const branch = fields(draft).filter(f => f.required && !Object.hasOwn(draft, f.field_key));
+  assert.deepEqual(branch.map(f => f.field_key), [
+    'destination_address', 'destination_linehaul_fee', 'unloading_fee', 'inbound_fee', 'storage_fee', 'outbound_fee',
+  ]);
+  const submit = (values: Record<string, unknown>) =>
+    evaluateFieldPermissions(logistic, frozen, {}, values, 'submit');
+  assert.throws(() => submit(draft), /目的仓地址/);
+  const full = { ...draft, ...Object.fromEntries(branch.map(f => [f.field_key, f.type === 'decimal' ? 0 : '测试仓'])) };
+  assert.ok(submit(full).complete);
+  assert.throws(() => submit({ ...full, picked_fulfilment: 'direct' }), { code: 'FIELD_HIDDEN' });
+  assert.ok(submit({ ...draft, picked_fulfilment: 'direct', direct_address: '测试工厂' }).complete);
+  for (const [key, prefix] of [['N6A_BUYER_DETAIL', 'buyer'], ['N6B_PRICING_BOM', 'pricing']]) {
+    const text = projectFields(preset(key), frozen, { [prefix + '_bom_format']: 'text' });
+    assert.ok(text.some(f => f.field_key === prefix + '_bom_lines' && f.required));
+    assert.ok(!text.some(f => f.field_key === prefix + '_bom_file'));
+  }
+});

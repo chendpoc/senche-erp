@@ -201,6 +201,13 @@ class SampleController {
   ) {
     return this.workflow.current(req, parse(id, target), parse(id.optional(), nodeKey));
   }
+  @Post(':id/workflow/preview')
+  previewWorkflow(@Req() req: AuthRequest, @Param('id') target: string, @Body() input: unknown) {
+    const action = parse(flowAction, input);
+    if (action.sampleId !== target)
+      throw new AuthError(errorCode.invalidArgument, '样品标识不匹配', 400);
+    return this.workflow.current(req, target, action.nodeKey, action);
+  }
   @Post(':id/workflow/attachments')
   @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
   uploadWorkflow(@Req() req: AuthRequest, @Param('id') target: string, @Body() input: unknown) {

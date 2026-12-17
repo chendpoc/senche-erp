@@ -17,6 +17,10 @@ export default defineComponent({
   },
   emits: ['run'],
   setup(props, { emit }) {
+    const projected = ref<WorkflowField[]>();
+    const fields = computed(() => projected.value ?? props.workflow.fields);
+    const previewing = ref(false);
+    let generation = 0;
     const action = ref<WorkflowAction>('submit'),
       comment = ref(''),
       uploading = ref('');
@@ -41,6 +45,12 @@ export default defineComponent({
       keep_sample: '留样',
       order: '批准下单',
       decline: '不批准',
+      direct: '工厂直发',
+      destination: '目的仓',
+      jd: '京东物流',
+      third_party: '三方物流',
+      file: '附件',
+      text: '文本',
       yes: '是',
       no: '否',
     };
@@ -59,6 +69,9 @@ export default defineComponent({
           workflow.allowedActions.join() === previous?.allowedActions.join()
         )
           return;
+        generation++;
+        previewing.value = false;
+        projected.value = undefined;
         skip.value = false;
         returnNodeKeys.value = [];
         action.value = workflow.allowedActions[0] ?? 'submit';
@@ -75,7 +88,46 @@ export default defineComponent({
       return !skip.value && canWriteWorkflowField(field, action.value);
     }
     function mark(field: WorkflowField) {
-      if (writable(field)) changes[field.field_key] = draft[field.field_key];
+      if (!writable(field)) return;
+      changes[field.field_key] = draft[field.field_key];
+      if (field.affectsFields && !props.workflow.formVersionId) void preview();
+    }
+    async function preview() {
+      const token = ++generation;
+      previewing.value = true;
+      const { sampleId, workflow } = props;
+      try {
+        const result = await request<{ fields: WorkflowField[] }>(
+          `samples/${sampleId}/workflow/preview`,
+          {
+            method: 'POST',
+            body: {
+              sampleId,
+              nodeKey: workflow.nodeKey,
+              expectedVersion: workflow.expectedVersion,
+              actionType: action.value,
+              payload: Object.fromEntries(
+                fields.value
+                  .filter(
+                    (f) => f.affectsFields && writable(f) && Object.hasOwn(changes, f.field_key),
+                  )
+                  .map((f) => [f.field_key, changes[f.field_key]]),
+              ),
+            },
+          },
+        );
+        if (token !== generation) return;
+        projected.value = result.fields;
+        for (const f of result.fields) {
+          if (!Object.hasOwn(draft, f.field_key) || f.permission === 'readonly')
+            draft[f.field_key] = f.value;
+        }
+      } catch (error) {
+        if (token === generation)
+          message.error(error instanceof Error ? error.message : '刷新表单失败');
+      } finally {
+        if (token === generation) previewing.value = false;
+      }
     }
     function options(field: WorkflowField) {
       const source =
@@ -108,13 +160,19 @@ export default defineComponent({
     }
     function payload() {
       return Object.fromEntries(
-        props.workflow.fields
+        fields.value
           .filter((field) => writable(field) && Object.hasOwn(changes, field.field_key))
           .map((field) => [field.field_key, changes[field.field_key]]),
       );
     }
     function run() {
-      if (props.busy || uploading.value || !props.workflow.allowedActions.length) return;
+      if (
+        props.busy ||
+        previewing.value ||
+        uploading.value ||
+        !props.workflow.allowedActions.length
+      )
+        return;
       if (needsReason.value && !comment.value.trim()) return message.warning('请填写原因');
       if (targeted.value && !returnNodeKeys.value.length) return message.warning('请选择退回专项');
       if (approval.value && action.value === 'approve' && !draft.order_decision)
@@ -181,6 +239,8 @@ export default defineComponent({
       approval,
       comment,
       uploading,
+      fields,
+      previewing,
       draft,
       writable,
       mark,
@@ -216,7 +276,7 @@ export default defineComponent({
           <a-checkbox-group v-model:value="returnNodeKeys" :options="workflow.returnOptions"/>
         </a-form-item>
         <div v-if="!skip" class="form-grid">
-          <a-form-item v-for="field in workflow.fields" :key="field.field_key" :label="field.label" :required="field.required">
+          <a-form-item v-for="field in fields" :key="field.field_key" :label="field.label" :required="field.required">
             <span v-if="!writable(field)" class="readonly-field">{{ display(field) }}</span>
             <a-select v-else-if="field.type === 'select' || field.type === 'reference'" v-model:value="draft[field.field_key]"
               :options="options(field)" show-search option-filter-prop="label" placeholder="请选择" @change="mark(field)" />
@@ -237,7 +297,7 @@ export default defineComponent({
           </a-form-item>
         </div>
         <a-form-item v-if="needsReason" label="操作原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
-        <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading)">
+        <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading) || previewing">
           {{ skip ? '确认跳过' : actionLabel(action) }}
         </a-button>
         <a-alert v-else type="info" show-icon message="当前节点由其他角色办理，表单为只读。" />

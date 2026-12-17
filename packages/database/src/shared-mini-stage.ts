@@ -94,7 +94,7 @@ async function presentSamplePhotos(action: string, body: object, signPhotoUrls: 
 
 export function supportsSharedMiniStage(env: string, action: unknown): action is string {
   return env === targetEnvironment && typeof action === 'string' &&
-    !action.startsWith('rbac.') && (supportsMiniStage(action) || action === 'workflow.currentNode' || action === 'workflow.executeAction');
+    !action.startsWith('rbac.') && (supportsMiniStage(action) || action === 'workflow.currentNode' || action === 'workflow.previewFields' || action === 'workflow.executeAction');
 }
 
 export async function sharedMiniStage(
@@ -119,7 +119,7 @@ export async function sharedMiniStage(
   if (!supportsSharedMiniStage(targetEnvironment, event.action) || !Array.isArray(event.args))
     return failure('INVALID_ARGUMENT');
 
-  if (event.action === 'workflow.currentNode' || event.action === 'workflow.executeAction') {
+  if (event.action === 'workflow.currentNode' || event.action === 'workflow.previewFields' || event.action === 'workflow.executeAction') {
     const writing = event.action === 'workflow.executeAction';
     const payload = z.looseObject({
       sampleId: z.string().trim().min(1).max(160),
@@ -132,7 +132,9 @@ export async function sharedMiniStage(
     try {
       const data = await selectionRpc(apiKey, workspace, hash(ctx.appId,ctx.openId), 'miniprogram',
         payload.data.sampleId, writing ? payload.data : undefined, writing ? key : undefined,
-        writing ? undefined : payload.data.nodeKey, request, ctx.appId);
+        writing ? undefined : payload.data.nodeKey, request, ctx.appId,
+        event.action === 'workflow.previewFields' ? payload.data : undefined);
+      if (event.action === 'workflow.previewFields') return { ok: true as const, data: { fields: data?.fields ?? [] } };
       return { ok: true as const, data: !writing && data && typeof data==='object' ? {...data, shared:true} : data };
     } catch (error) {
       if (error instanceof AppError)
