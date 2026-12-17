@@ -1,3 +1,4 @@
+import { receiptQr } from '../packages/constants/src/sample-status.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withIsolatedPg, createTestActor } from './helpers/postgres.ts';
@@ -16,8 +17,8 @@ test(
       await migrate(db);
       const actor = createTestActor();
       const query = (sql: string, args: unknown[] = []) => transaction(db, (tx) => tx.query(sql, args));
-      const scan = async (mode: string) => (await query(
-        "SELECT stage_qrcode_v1('system-bootstrap',jsonb_build_object('code','V21','mode',$1::text)) AS data", [mode]
+      const scan = async (mode: string, code = 'V21') => (await query(
+        "SELECT stage_qrcode_v1('system-bootstrap',jsonb_build_object('code',$2::text,'mode',$1::text)) AS data", [mode, code]
       )).rows[0].data;
       const readSample = async () => (await query(
         "SELECT stage_sample_workspace_v1('system-bootstrap','{\"workspace\":true,\"id\":\"sample\"}')->'sample' AS data"
@@ -69,6 +70,8 @@ test(
         quantity: 1,
         state: 'pending',
       });
+      const label = receiptQr(receipt.id);
+      assert.equal((await scan('normal', label)).available, false);
       const batch = { receiptBatchId: receipt.id, version: receipt.version };
       await assert.rejects(inbound('inbound.confirm', batch));
       const inspected = await inbound('inbound.inspect', { ...batch, outcome: 'passed' });
@@ -92,6 +95,18 @@ test(
       await send('N4_PRE_PRICING', 'approve', { quote_market_match: 'yes' });
       assert.equal((await current()).current_node_key, 'N4_CONFIRM_MEETING');
       assert.equal((await scan('normal')).available, true);
+      const scanned = await scan('normal', label);
+      assert.equal(scanned.receiptBatchId, receipt.id);
+      assert.equal(scanned.sample.id, 'sample');
+      assert.equal(scanned.quantity, 1);
+      const second = await inbound('inbound.receipts', { sampleId: 'sample', quantity: 1, state: 'pending' });
+      assert.notEqual(receiptQr(second.id), label);
+      assert.equal((await scan('normal', receiptQr(second.id))).receiptBatchId, second.id);
+      assert.equal((await scan('normal', label)).receiptBatchId, receipt.id);
+      await query("UPDATE biz_receipt_batch SET state='voided' WHERE id=$1", [second.id]);
+      await assert.rejects(scan('normal', receiptQr(second.id)), /QR_NOT_FOUND/);
+      await assert.rejects(scan('presentation', label), /FORBIDDEN/);
+      await assert.rejects(scan('normal', receiptQr('missing')), /QR_NOT_FOUND/);
       await assert.rejects(scan('presentation'), /FORBIDDEN/);
       assert.equal((await readSample()).selectionMeetingReady, false);
       await assert.rejects(inbound('inbound.preparation.save', { sampleId: 'sample', action: 'ready' }), /FORBIDDEN/);

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.meetingDecisionLabels = exports.preparationLabels = exports.sampleReviewLabels = exports.onsitePhaseLabels = exports.onsitePhase = exports.sampleStatusLabels = exports.sampleStatus = exports.deliveryMode = void 0;
+exports.receiptQr = exports.meetingDecisionLabels = exports.preparationLabels = exports.sampleReviewLabels = exports.onsitePhaseLabels = exports.onsitePhase = exports.sampleStatusLabels = exports.sampleStatus = exports.deliveryMode = void 0;
 exports.preparationLabel = preparationLabel;
 exports.receiptLabel = receiptLabel;
 exports.deliveryMode = {
@@ -66,3 +66,6 @@ function receiptLabel(state, outcome) {
         : outcome === '' ? '待质检' : '已收样';
     return state === 'late' ? label + ' · 补到' : label;
 }
+// The receipt UUID is the permanent label identity, including before inspection.
+const receiptQr = (id) => 'senche://receipt/' + id;
+exports.receiptQr = receiptQr;

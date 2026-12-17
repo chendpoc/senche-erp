@@ -48,3 +48,4 @@ export declare const meetingDecisionLabels: {
     readonly eliminated: "产品会淘汰";
 };
 export declare function receiptLabel(state: string, outcome?: string | null): string;
+export declare const receiptQr: (id: string) => string;

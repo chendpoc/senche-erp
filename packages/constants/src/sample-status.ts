@@ -71,3 +71,6 @@ export function receiptLabel(state: string, outcome?: string | null) {
     : outcome === '' ? '待质检' : '已收样';
   return state === 'late' ? label + ' · 补到' : label;
 }
+
+// The receipt UUID is the permanent label identity, including before inspection.
+export const receiptQr = (id: string) => 'senche://receipt/' + id;
