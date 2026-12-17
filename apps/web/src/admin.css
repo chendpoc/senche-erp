@@ -373,12 +373,6 @@ code {
   height: 38px;
   object-fit: cover;
 }
-.login-note {
-  margin: 18px 0 0;
-  font-size: 12px;
-  line-height: 1.7;
-  text-align: center;
-}
 .scan-panel .ant-card-body,
 .scan-result .ant-card-body {
   padding: 24px;
