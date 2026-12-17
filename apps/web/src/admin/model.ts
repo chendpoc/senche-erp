@@ -1,4 +1,7 @@
+import type { preparationLabels } from '@senche/constants';
+
 export interface Sample {
+  preparationStatus?: keyof typeof preparationLabels;
   id: string;
   name: string;
   code: string;

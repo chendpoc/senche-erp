@@ -311,3 +311,17 @@ test('native Excel validates the member before download and only sends parsed ro
   assert.equal(operations[1].input.expectedActor, actor);
   assert.ok(!('ticket' in operations[1].input) && !('fileId' in operations[1].input));
 });
+
+test('meeting thumbnails include the first product shot after a label, without signing extra photos for other rows', async () => {
+  const ids = ['label', 'shot', 'other'].map(name => `cloud://${env}.photo-bucket/material/${workspace}/${name}`);
+  const material = { productImages: ids, photoKinds: ['标签', '样品实拍', '样品实拍'] };
+  const rows = [{ material, preparationStatus: 'ready' }, { material, preparationStatus: 'preparing' }, { material }];
+  const result = await sharedMiniStage(
+    { action: 'samples.list', args: [{}] }, ctx, workspace, 'service-key', secret,
+    async () => Response.json({ rows }), undefined,
+    async files => new Map(files.map(id => [id, 'signed-' + id])),
+  );
+  assert.deepEqual(result, { ok: true, data: { rows: rows.map((row, index) => ({
+    ...row, photoUrls: Object.fromEntries(ids.slice(0, index === 2 ? 1 : 2).map(id => [id, 'signed-' + id])),
+  })) } });
+});

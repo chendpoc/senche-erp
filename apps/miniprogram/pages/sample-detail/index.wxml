@@ -163,7 +163,7 @@
       bind:tap="receive"
     >查看寄样批次</view>
     <sample-preparation
-      wx:if="{{tab === 'archive' && user.canViewPreparation && sample.id && !presentationMode}}"
+      wx:if="{{tab === 'archive' && user.canViewPreparation && sample.reviewStatus === 'approved' && sample.id && !sample.deleted && !presentationMode}}"
       sample-id="{{sample.id}}"
     />
     <navigator
@@ -175,7 +175,7 @@
       wx:if="{{tab === 'archive' && sample.reviewStatus && !sample.deleted}}"
       class="panel menu-row"
     >
-      <text>样品审核 · {{sample.reviewStatus === 'approved' ? '已通过' : sample.reviewStatus === 'pending' ? '待审核' : '未送审'}}</text>
+      <text>样品审核 · {{sample.reviewLabel}}</text>
       <t-button
         wx:if="{{sample.canSubmitReview && sample.reviewStatus === 'draft'}}"
         size="small"

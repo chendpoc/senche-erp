@@ -21,7 +21,18 @@ test('selection preparation gates the newest revision, isolates risk and preserv
       'SELECT senche.stage_material_v1($1,$2,$3,$4,$5,$6,$7) AS data',
       ['65bfcd63b4754c74',actor,'web','inbound.preparation.'+(args.action?'save':'list'),{sampleId:'s',...args},
        args.action?'prepare-'+(++seq):null,args.action?'a'.repeat(64):null])).rows[0].data;
+    const projected = async (user=admin) => (await db.query(
+      "SELECT senche.stage_sample_projection(s,$1)->>'preparationStatus' AS status FROM senche.biz_sample s WHERE s.id='s'", [user])).rows[0].status;
+    await db.query("UPDATE senche.biz_sample SET review_status='pending' WHERE id='s'");
+    assert.equal(await projected(),null);
+    await db.query("UPDATE senche.biz_sample SET review_status='approved' WHERE id='s'");
+    assert.equal(await projected(),'unselected');
     assert.equal((await call({})).status,'unselected');
+    await call({action:'select'});
+    assert.equal(await projected(),'preparing');
+    assert.equal(await projected('buyer'),null);
+    await call({action:'reselect'});
+    assert.equal(await projected(),'reselect');
     await call({action:'select'});
     const definitions = (await call({})).definitions;
     assert.deepEqual(definitions.map((f:{kind:string})=>f.kind),['bom','design','risk']);
@@ -42,6 +53,7 @@ test('selection preparation gates the newest revision, isolates risk and preserv
     await assert.rejects(call({action:'submit',kind:'design',revision:1,formVersionId:'preparation-design/1',values:{}}),/CONFLICT_VERSION_MISMATCH/);
     await call({action:'submit',kind:'design',revision:1,formVersionId:'preparation-design/2',values:{design_spec:'新版'}},'buyer');
     await assert.rejects(call({action:'ready'}),/INVALID_ARGUMENT/);
+    assert.equal((await call({})).canReady,false);
     const history=(await call({})).forms;
     const designs = history.filter((f:{kind:string})=>f.kind==='design');
     assert.deepEqual(designs.map((f:{formVersionId:string})=>f.formVersionId),['preparation-design/2','preparation-design/1']);
@@ -53,8 +65,11 @@ test('selection preparation gates the newest revision, isolates risk and preserv
     await call({action:'reselect'});
     assert.equal((await call({})).status,'reselect');
     await call({action:'select'});
+    assert.equal((await call({})).canReady,true);
+    assert.equal((await call({},'buyer')).canReady,false);
     await call({action:'ready'});
     assert.equal((await call({})).status,'ready');
+    assert.equal(await projected(),'ready');
     await db.query(`INSERT INTO senche.biz_sample(id,code,name,status,owner_id,review_status) VALUES('s2','S2','乙','stored','buyer','approved');
       INSERT INTO senche.biz_receipt_batch(id,sample_id,quantity,state,received_by,confirmed_by,confirmed_at)
         VALUES('b2','s2',1,'confirmed','system-bootstrap','system-bootstrap',now());

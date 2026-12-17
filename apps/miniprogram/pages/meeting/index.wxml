@@ -1,0 +1,71 @@
+<view class="meeting">
+  <view
+    wx:if="{{loading}}"
+    class="empty"
+  >加载中…</view>
+  <view
+    wx:elif="{{error}}"
+    class="empty"
+  >{{error}}<button bindtap="refresh">重试</button></view>
+  <view
+    wx:elif="{{sample}}"
+    class="sheet"
+  >
+    <swiper
+      wx:if="{{sample.photos.length}}"
+      indicator-dots="{{sample.photos.length > 1}}"
+    >
+      <swiper-item
+        wx:for="{{sample.photos}}"
+        wx:key="index"
+      ><image
+          src="{{item}}"
+          mode="aspectFit"
+        /></swiper-item>
+    </swiper>
+    <view class="name">{{sample.name}}</view>
+    <view class="fact"><text>产品编码</text>{{sample.code}}</view>
+    <view class="fact"><text>分类</text>{{sample.category || '—'}}</view>
+    <view class="fact"><text>规格参数</text>{{sample.spec || '—'}}</view>
+  </view>
+  <block wx:else>
+    <view class="tabs">
+      <view
+        class="{{status === 'ready' ? 'selected' : ''}}"
+        bindtap="select"
+        data-status="ready"
+      >{{readyLabel}}</view>
+      <view
+        class="{{status === 'preparing' ? 'selected' : ''}}"
+        bindtap="select"
+        data-status="preparing"
+      >准备中</view>
+    </view>
+    <view
+      wx:if="{{!cards.length}}"
+      class="empty"
+    >暂无样品</view>
+    <view
+      wx:for="{{cards}}"
+      wx:key="id"
+      class="card"
+      bindtap="open"
+      data-id="{{item.id}}"
+    >
+      <image
+        wx:if="{{item.photos.length}}"
+        src="{{item.photos[0]}}"
+        mode="aspectFill"
+        lazy-load
+      />
+      <view class="grow">
+        <view class="name">{{item.name}}</view>
+        <view class="muted">{{item.code}}{{item.category ? ' · ' + item.category : ''}}</view>
+      </view>
+      <t-icon
+        name="chevron-right"
+        size="20"
+      />
+    </view>
+  </block>
+</view>

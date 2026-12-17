@@ -29,7 +29,7 @@ Page(guardPage({
   data: {
     access: { categories: false, shelves: false, members: false, export: false, create: false },
     accessDenied: false, error: '',
-    presentationMode: false, savingPresentationMode: false,
+    presentationMode: false, typesVisible: false, shelvesVisible: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
     keyword: '', status: '', relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], includeArchived: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
@@ -97,7 +97,7 @@ Page(guardPage({
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
     const allowed = withAuthGuard(api, state);
     const admin = state.user.role === 'admin';
-    const access = { tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
+    const access = { meeting: state.user.canWorkbench && allowed(permissionCode.samplePresentationView, false), tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false) || allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true) };
     const candidates = state.user.canWorkbench ? state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status)) : [];
@@ -231,6 +231,7 @@ Page(guardPage({
       const privateVisible = this.data.user.sensitiveView === true && user.sensitiveView === true && sample.sensitiveVisible === true;
       this.setData({ quickSample: {
         name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.statusLabel,
+        reviewLabel: sample.reviewLabel, preparationLabel: sample.preparationLabel,
         image: (sample.imageUrls || [])[0] || sample.thumbnailUrl || '',
         tracking: sample.logisticsVisible && sample.trackingNo ? [sample.carrier, sample.trackingNo].filter(Boolean).join(' · ') : '',
         category: (sample.category || []).join(' / '), quantity: sample.quantity,
@@ -330,18 +331,8 @@ Page(guardPage({
   showLogs() { this.setData({ logsVisible: true }); },
   closeLogs() { this.setData({ logsVisible: false }); },
   toggleArchive() { this.setData({ archiveVisible: !this.data.archiveVisible }); },
-  async togglePresentationMode() {
-    if (this.data.loading || this.data.user.role !== 'admin' || this.data.savingPresentationMode) return;
-    this.setData({ savingPresentationMode: true });
-    try {
-      await api.setPresentationMode(!this.data.presentationMode);
-    } finally {
-      if (!this.unloaded) {
-        await this.refresh();
-        if (!this.unloaded) this.setData({ savingPresentationMode: false });
-      }
-    }
-  },
+  toggleTypes() { this.setData({ typesVisible: !this.data.typesVisible }); },
+  toggleShelves() { this.setData({ shelvesVisible: !this.data.shelvesVisible }); },
   async toggleSensitiveLock() {
     const policy = this.data.sensitivePolicy;
     if (this.data.user.role !== 'admin' || this.changingPrivacy || !policy) return;

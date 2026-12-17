@@ -29,3 +29,22 @@ export declare const onsitePhaseLabels: {
     readonly stocked: "现场已入库";
 };
 export type SampleStatus = keyof typeof sampleStatus;
+export declare const sampleReviewLabels: {
+    readonly draft: "草稿";
+    readonly pending: "待审核";
+    readonly approved: "审核通过";
+};
+export declare const preparationLabels: {
+    readonly unselected: "待初筛";
+    readonly preparing: "初筛通过 · 准备中";
+    readonly ready: "待上会";
+    readonly reselect: "待重新初筛";
+    readonly eliminated: "选品淘汰";
+};
+export declare function preparationLabel(status: keyof typeof preparationLabels, canReady?: boolean): "待初筛" | "初筛通过 · 准备中" | "待上会" | "待重新初筛" | "选品淘汰" | "待确认上会" | "";
+export declare const meetingDecisionLabels: {
+    readonly keep_sample: "留样";
+    readonly selected: "定品";
+    readonly eliminated: "产品会淘汰";
+};
+export declare function receiptLabel(state: string, outcome?: string | null): string;

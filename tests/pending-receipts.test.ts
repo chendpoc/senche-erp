@@ -33,3 +33,14 @@ test('first inbound requires approval and each receipt requires its own latest p
   assert.match(inboundBlocker('approved', { inspections: [passed, failed] }, true), /质检/);
   assert.equal(inboundBlocker('approved', { inspections: [failed, { ...passed, revision: 3 }] }, false), '');
 });
+
+test('batch labels distinguish a hidden inspection history, a new receipt, reinspection and closure', () => {
+  const row = batch('a', 'pending');
+  const failed = { revision: 1, outcome: 'failed' as const, actorId: 'one', recordedAt: '', reason: '破损' };
+  assert.match(batchLabel(row), /^已收样/);
+  assert.match(batchLabel({ ...row, inspections: [] }), /^待质检/);
+  assert.match(batchLabel({ ...row, inspections: [failed] }), /^质检不合格/);
+  assert.match(batchLabel({ ...row, inspections: [failed, { ...failed, revision: 2, outcome: 'passed' }] }), /^待入库/);
+  assert.match(batchLabel({ ...row, state: 'voided', inspections: [failed, { ...failed, revision: 2, outcome: 'closed' }] }), /^已关单/);
+  assert.match(batchLabel({ ...row, state: 'confirmed' }), /^已入库/);
+});

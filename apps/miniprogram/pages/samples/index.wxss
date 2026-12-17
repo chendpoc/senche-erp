@@ -1,14 +1,7 @@
 @import '../../styles/sample.wxss';
 @import './admin-preview.wxss';
-.overview { display: flex; gap: 20px; border-top: 1rpx solid #e1e7f0; border-bottom: 1rpx solid #e1e7f0; margin: 16px 0; padding: 16px 0; }
-.overview-main { display: flex; align-items: baseline; gap: 8px; flex: 1; }.overview-number { font-size: 76rpx; line-height: 1.1; font-weight: 600; color: #173c71; }
-.overview-side { display: flex; flex-direction: column; justify-content: center; gap: 12px; font-size: 24rpx; min-width: 230rpx; }.overview-side > view { display: flex; align-items: center; gap: 4px; }.count { margin-left: auto; font-weight: 600; }
-.dot { width: 10rpx; height: 10rpx; border-radius: 50%; }.blue-dot { background: #0052d9; }.green-dot { background: #008858; }
 .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; border-top: 1rpx solid #e2e7ee; background: #fff; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); z-index: 20; }.nav-item { display: flex; align-items: center; justify-content: center; flex: 1; flex-direction: column; gap: 4px; font-size: 22rpx; color: #7c8798; }.nav-item.active { color: #0052d9; font-weight: 600; }
-.work-actions { display: flex; gap: 12px; margin-top: 16px; }.action-tile { flex: 1; background: #fff; border: 1rpx solid #e3e9f1; padding: 12px; border-radius: 18rpx; color: #0052d9; }.tile-title { font-size: 28rpx; font-weight: 600; margin: 8px 0 4px; color: #1f2329; }
-.receive-banner { background: #e9f1fe; display: flex; align-items: center; gap: 12px; padding: 0 12px 12px; border-radius: 18rpx; margin-bottom: 12px; color: #0052d9; }
 .shelf-symbol { background: #f0f3f8; color: #64809d; width: 72rpx; height: 72rpx; display: flex; align-items: center; justify-content: center; border-radius: 12rpx; }
-.profile { display: flex; gap: 12px; align-items: center; margin-top: 16px; }.avatar { width: 96rpx; height: 96rpx; background: #edf4ff; color: #0052d9; border-radius: 20rpx; display: flex; align-items: center; justify-content: center; font-weight: 600; }.profile-name { font-size: 34rpx; margin-bottom: 8px; }.my-count { background: #e9eff8; border-radius: 18rpx; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; }
 .demo-note { text-align: center; margin-top: 20px; }.scan-action { margin-top: 16px; }
 
 .samples-navbar {
@@ -269,3 +262,17 @@
   margin-top: 4px;
 }
 .membership-entry-content button::after { border: 0; }
+
+.summary, .meeting-entry { display:flex; align-items:center; background:#153a68; color:#fff; padding:16px; border-radius:12px; margin:12px 0; gap:12px; }
+.summary > view { flex:1; min-width:0; font-size:12px; color:#dbeafe; }
+.metric { font-weight:600; color:#fff; font-size:40rpx; margin-top:8px; overflow-wrap:anywhere; }
+.shortcuts { display:flex; justify-content:space-around; padding:16px 4px; }
+.shortcuts > view, .shortcuts > navigator { display:flex; flex-direction:column; align-items:center; gap:8px; font-size:12px; }
+.shortcuts t-icon { color:#0052d9; }
+.action-list { padding:4px 16px; }
+.action-list .menu-row { min-height:48px; color:#212e43; }
+.action-list .muted { color:#667085; }
+.profile { display:flex; gap:12px; align-items:center; }
+.profile-name { font-size:18px; font-weight:600; overflow-wrap:anywhere; }
+.avatar { width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:#edf4ff; color:#0052d9; }
+.my-count { display:flex; align-items:center; gap:8px; padding-top:16px; margin-top:16px; border-top:1rpx solid #edf0f5; }

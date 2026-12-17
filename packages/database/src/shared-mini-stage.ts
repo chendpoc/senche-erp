@@ -25,7 +25,14 @@ type ImportStorage = {
   url: (fileId: string) => Promise<string>;
 };
 type SignPhotoUrls = (fileIds: string[]) => Promise<ReadonlyMap<string, string>>;
-const photoMaterial = z.object({ material: z.object({ productImages: z.array(z.string()).optional(), documents: z.array(z.object({ fileId: z.string() })).optional() }) });
+const photoMaterial = z.object({
+  preparationStatus: z.string().nullish(),
+  material: z.object({
+    photoKinds: z.array(z.string()).nullish(),
+    productImages: z.array(z.string()).optional(),
+    documents: z.array(z.object({ fileId: z.string() })).optional(),
+  }),
+});
 const samplePage = z.looseObject({ rows: z.array(z.unknown()) });
 const ledgerRows = z.array(z.record(z.string(), z.unknown()));
 const ledgerQuery = z.record(z.string(), z.unknown());
@@ -44,7 +51,13 @@ function photoIds(row: unknown, thumbnailOnly: boolean) {
   const parsed = photoMaterial.safeParse(row);
   const images = parsed.success ? parsed.data.material.productImages ?? [] : [];
   const documents = parsed.success ? parsed.data.material.documents ?? [] : [];
-  return (thumbnailOnly ? images.slice(0, 1) : images.concat(documents.map(doc => doc.fileId))).filter(fileId => fileId.startsWith(`cloud://${targetEnvironment}.`));
+  const refs = thumbnailOnly ? images.slice(0, 1) : images.concat(documents.map(doc => doc.fileId));
+  // Keep the library cover. A meeting card can only show a product shot.
+  if (thumbnailOnly && parsed.success && ['ready', 'preparing'].includes(parsed.data.preparationStatus ?? '')) {
+    const index = parsed.data.material.photoKinds?.indexOf('样品实拍') ?? -1;
+    if (index > 0 && images[index]) refs.push(images[index]);
+  }
+  return refs.filter(fileId => fileId.startsWith(`cloud://${targetEnvironment}.`));
 }
 
 async function presentSamplePhotos(action: string, body: object, signPhotoUrls: SignPhotoUrls) {

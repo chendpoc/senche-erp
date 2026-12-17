@@ -250,11 +250,14 @@ test('receipt registration precedes shelf assignment and missing forms block con
   assert.equal(received.length, 1);
   await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'failed' } } });
   assert.match(page.data.error, /原因/);
+  assert.equal(page.data.receiptBatches[0].batchLabel, '待质检');
   page.data.receiptBatches[0].reason = '破损';
   await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'failed' } } });
+  assert.equal(page.data.receiptBatches[0].batchLabel, '质检不合格');
   await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 1);
   await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
+  assert.equal(page.data.receiptBatches[0].batchLabel, '待入库');
   const client = require('../apps/miniprogram/services/warehouse-api');
   client.inboundPreview = async () => ['产品图片'];
   await page.confirmInbound(tapRow(0));
@@ -263,6 +266,7 @@ test('receipt registration precedes shelf assignment and missing forms block con
   client.inboundPreview = async () => [];
   await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 2);
+  assert.equal(page.data.receiptBatches[0].batchLabel, '已入库');
 });
 
 test('reopen a pending batch without registering the same delivery twice', async (t) => {
@@ -299,4 +303,20 @@ test('sample detail can register another receipt after the original quantity was
   assert.equal(received.length, 1);
   assert.equal(received[0].stage, 'registered');
   assert.equal(received[0].rows[0].quantity, 1);
+});
+
+test('registration and retry retain the server decision that a batch arrived after short closure', async t => {
+  const api = require('../apps/miniprogram/services/warehouse-api.js');
+  const server = require('../apps/miniprogram/services/server-api.ts');
+  const batch = { id: 'batch', state: 'late', quantity: 1, version: 1 };
+  t.mock.method(server, 'call', async path => {
+    if (path === 'inbound/receipts') return batch;
+    if (path.endsWith('%3Aconfirm')) return { status: 'absent' };
+    return { status: 'found', result: batch };
+  });
+  const rows = [{ id: 'sample', quantity: 1 }];
+  assert.equal((await api.registerReceipts(rows, 'test'))[0].state, 'late');
+  const retry = await api.receiptResult('test', rows);
+  assert.equal(retry.phase, 'registered');
+  assert.equal(retry.result[0].state, 'late');
 });

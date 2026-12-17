@@ -11,7 +11,7 @@ interface Revision {
   values?: Values; formVersionId?: string; content?: string;
 }
 interface Preparation {
-  status: keyof typeof statuses; forms: Revision[];
+  status: Parameters<typeof preparationLabel>[0]; canReady?: boolean; forms: Revision[];
   definitions?: {kind: Kind; fields: Field[]; formVersionId: string}[];
 }
 interface Data {
@@ -33,7 +33,7 @@ const api: {
   savePreparation(id: string, action: string, fields: object): Promise<unknown>;
 } = require('../../services/warehouse-api');
 const kinds: Kind[] = ['bom', 'design', 'risk'];
-const statuses = { unselected: '待选品', preparing: '准备中', ready: '已就绪', reselect: '待重新选品', eliminated: '已淘汰' };
+const { preparationLabel }: typeof import('../../miniprogram_npm/@senche/constants/sample-status') = require('../../miniprogram_npm/@senche/constants/sample-status');
 const results = { pending: '待审核', passed: '已通过', rejected: '未通过' };
 const inputTypes = new Set(['short_text', 'long_text', 'number', 'decimal', 'date', 'select', 'multi_select']);
 function project(fields: Field[] | undefined, values: Values) {
@@ -63,7 +63,7 @@ Component({
       try {
         const state = await api.getPreparation(id);
         if (!this.active || id !== this.properties.sampleId) return;
-        this.setData({ state, statusLabel: statuses[state.status] });
+        this.setData({ state, statusLabel: preparationLabel(state.status, state.canReady) });
         this.showKind(this.data.index);
       } catch (e) { if (this.active && id === this.properties.sampleId) this.setData({error:e instanceof Error ? e.message : '读取准备状态失败'}); }
     },

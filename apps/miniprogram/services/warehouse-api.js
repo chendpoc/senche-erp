@@ -1,7 +1,7 @@
 const server = require('./server-api');
 const config = require('../config/cloudbase');
 const { permissionCode } = require('../miniprogram_npm/@senche/constants/permissions');
-const { deliveryMode } = require('../miniprogram_npm/@senche/constants/sample-status');
+const { deliveryMode, sampleReviewLabels, preparationLabels } = require('../miniprogram_npm/@senche/constants/sample-status');
 
 let snapshot;
 const unsupported = () => { throw Object.assign(new Error('该操作已移出当前样品台账范围'), { code: 'ACTION_UNKNOWN', status: 400 }); }
@@ -39,6 +39,8 @@ function mapSample(row) {
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
     canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
+    reviewLabel: sampleReviewLabels[row.reviewStatus] || '',
+    preparationLabel: preparationLabels[row.preparationStatus] || '',
     reviewStatus: row.reviewStatus, canSubmitReview: row.reviewStatus === 'draft' && server.hasPerm(permissionCode.sampleRecordCreate) && server.hasPerm(permissionCode.workflowNodeSubmit),
     canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canLocation: server.hasPerm(permissionCode.sampleLocationUpdate),
@@ -228,7 +230,7 @@ async function registerReceipts(rows, commandId) {
   for (const row of rows) {
     const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + ':' + row.id,
       body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending' } });
-    result.push({ id: row.id, receiptBatchId: receipt.id, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
+    result.push({ id: row.id, receiptBatchId: receipt.id, state: receipt.state, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
       expectedQuantity: row.expectedQuantity, manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn });
   }
   return result;
@@ -344,7 +346,35 @@ function pendingEntry(scope) {
 async function operationResult(requestId) {
   return server.call('operations/' + encodeURIComponent(requestId));
 }
+async function meetingSamples(id) {
+  await server.startSession();
+  const actor = currentUser();
+  if (!actor.canWorkbench || !server.hasPerm(permissionCode.samplePresentationView))
+    throw new Error('无产品会演示权限');
+  const [rows, categories] = await Promise.all([
+    id ? server.call('samples/' + encodeURIComponent(id)).then(row => [row]) : samplePages('samples').then(page => page.rows),
+    server.call('master/categories/lookup'),
+  ]);
+  if (actor.id !== server.currentUser()?.id) throw new Error('会话已变化，请重新加载');
+  const names = new Map(categories.rows.map(item => [item.id, item.name]));
+  const cards = [];
+  for (const row of rows) {
+    if (row.archivedAt || row.reviewStatus !== 'approved' ||
+        !['ready', 'preparing'].includes(row.preparationStatus)) continue;
+    const material = row.material || {};
+    const photos = (material.productImages || []).map((key, i) =>
+      material.photoKinds?.[i] === '样品实拍' ? row.photoUrls?.[key] : null).filter(Boolean);
+    cards.push({
+      id: row.id, name: row.name, code: row.productCode || row.code,
+      category: names.get(row.categoryId) || '', spec: material.parameters || '',
+      photos: id ? photos : photos.slice(0, 1), status: row.preparationStatus,
+    });
+  }
+  if (id && !cards.length) throw new Error('样品不在演示范围内');
+  return cards;
+}
 const api = {
+  meetingSamples,
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
   ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
@@ -364,7 +394,7 @@ const api = {
     if (!found.length) return { status: 'absent' };
     if (found.length !== rows.length) return { status: 'inconsistent' };
     const batches = registered.map((reply, index) => ({
-      id: rows[index].id, receiptBatchId: reply.result.id, version: reply.result.version,
+      id: rows[index].id, receiptBatchId: reply.result.id, state: reply.result.state, version: reply.result.version,
       shelfId: rows[index].shelfId, quantity: reply.result.quantity, expectedQuantity: rows[index].expectedQuantity,
       manufacturedOn: rows[index].manufacturedOn, expiresOn: rows[index].expiresOn,
     }));

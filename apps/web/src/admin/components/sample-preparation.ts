@@ -1,15 +1,9 @@
+import { preparationLabel } from '@senche/constants';
 import { computed, defineComponent, onMounted, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { request } from '../../request/admin-api.ts';
 
 const kinds = { bom: 'BOM 报价', design: '设计', risk: '风控审核' } as const;
-const states = {
-  unselected: '待选品',
-  preparing: '准备中',
-  ready: '已就绪',
-  reselect: '待重新选品',
-  eliminated: '已淘汰',
-};
 const results = { pending: '待审核', passed: '已通过', rejected: '未通过' };
 type Kind = keyof typeof kinds;
 interface PreparationField {
@@ -37,7 +31,7 @@ interface Revision {
   result: keyof typeof results;
 }
 interface Preparation {
-  status: keyof typeof states;
+  status: Parameters<typeof preparationLabel>[0];
   canSelect: boolean;
   canDecide: boolean;
   canEdit: boolean;
@@ -48,9 +42,9 @@ interface Preparation {
   events: { action: string; actorId: string; at: string }[];
 }
 const actions: Record<string, string> = {
-  select: '确认选品',
-  ready: '准备通过',
-  reselect: '重新选品',
+  select: '初筛通过',
+  ready: '确认上会',
+  reselect: '退回初筛',
   eliminate: '淘汰',
   submit: '提交表单',
   review: '审核表单',
@@ -113,7 +107,7 @@ export default defineComponent({
     onMounted(refresh);
     return {
       state,
-      states,
+      preparationLabel,
       kinds,
       results,
       actions,
@@ -128,14 +122,14 @@ export default defineComponent({
       refresh,
     };
   },
-  template: `<a-card title="选品准备">
+  template: `<a-card title="选品进度">
     <a-alert v-if="error" type="error" :message="error"><template #action><a-button @click="refresh">重试</a-button></template></a-alert>
     <template v-else-if="state">
-      <a-space wrap><a-tag>{{states[state.status]}}</a-tag>
-        <a-button v-if="state.canSelect" :disabled="busy" @click="write('select')">确认选品</a-button>
+      <a-space wrap><a-tag>{{preparationLabel(state.status, state.canReady)}}</a-tag>
+        <a-button v-if="state.canSelect" :disabled="busy" @click="write('select')">初筛通过</a-button>
         <template v-if="state.canDecide && state.status==='preparing'">
-          <a-button type="primary" :disabled="busy || !state.canReady" @click="write('ready')">准备通过</a-button>
-          <a-button :disabled="busy" @click="write('reselect')">重新选品</a-button>
+          <a-button type="primary" :disabled="busy || !state.canReady" @click="write('ready')">确认上会</a-button>
+          <a-button :disabled="busy" @click="write('reselect')">退回初筛</a-button>
           <a-popconfirm title="确认淘汰此样品？" @confirm="write('eliminate')"><a-button danger :disabled="busy">淘汰</a-button></a-popconfirm>
         </template>
       </a-space>

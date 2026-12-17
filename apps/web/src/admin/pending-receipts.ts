@@ -1,3 +1,4 @@
+import { receiptLabel } from '@senche/constants';
 import type { Receipt } from './model.ts';
 
 export type Batch = Receipt & { sample_id: string; received_at: string };
@@ -23,9 +24,13 @@ export async function pendingReceipts(
   }
 }
 
+export function batchStatus(row: Pick<Receipt, 'state' | 'inspections'>) {
+  return receiptLabel(row.state, row.inspections ? (row.inspections.at(-1)?.outcome ?? '') : null);
+}
+
 export function batchLabel(row: Batch) {
   const when = new Date(row.received_at).toLocaleString('zh-CN', { hour12: false });
-  const state = row.state === 'late' ? '补到' : '待入库';
+  const state = batchStatus(row);
   return `${state} · ${row.quantity} 件 · ${when} · ${row.id.slice(-8)}`;
 }
 
@@ -36,7 +41,10 @@ export function inboundBlocker(
 ) {
   if (status === 'pending' && !canApprove) return '首次入库需由有审核权的管理员办理';
   if (status !== 'pending' && status !== 'approved') return '请先提交样品审核';
-  if (batch && batch.inspections?.at(-1)?.outcome !== 'passed')
-    return '请在批次详情完成质检并确保合格';
+  if (batch && !batch.inspections) return '无法核对本批质检记录';
+  const outcome = batch?.inspections?.at(-1)?.outcome;
+  if (outcome === 'failed') return '本批质检不合格，请复检或关单';
+  if (outcome === 'closed') return '本批已关单';
+  if (batch && outcome !== 'passed') return '请先完成本批质检';
   return '';
 }
