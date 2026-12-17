@@ -315,7 +315,7 @@ test('native Excel validates the member before download and only sends parsed ro
 test('meeting thumbnails include the first product shot after a label, without signing extra photos for other rows', async () => {
   const ids = ['label', 'shot', 'other'].map(name => `cloud://${env}.photo-bucket/material/${workspace}/${name}`);
   const material = { productImages: ids, photoKinds: ['标签', '样品实拍', '样品实拍'] };
-  const rows = [{ material, preparationStatus: 'ready' }, { material, preparationStatus: 'preparing' }, { material }];
+  const rows = [{ material, preparationStatus: 'ready' }, { material, preparationStatus: 'preparing', selectionMeetingReady: true }, { material, preparationStatus:'preparing', selectionMeetingReady:false }];
   const result = await sharedMiniStage(
     { action: 'samples.list', args: [{}] }, ctx, workspace, 'service-key', secret,
     async () => Response.json({ rows }), undefined,
@@ -324,4 +324,27 @@ test('meeting thumbnails include the first product shot after a label, without s
   assert.deepEqual(result, { ok: true, data: { rows: rows.map((row, index) => ({
     ...row, photoUrls: Object.fromEntries(ids.slice(0, index === 2 ? 1 : 2).map(id => [id, 'signed-' + id])),
   })) } });
+});
+
+test('selection gateway restricts workflow writes and verifies the native identity route', async () => {
+  assert.equal(supportsSharedMiniStage(env, 'workflow.currentNode'), true);
+  assert.equal(supportsSharedMiniStage('other-environment', 'workflow.executeAction'), false);
+  const input = { sampleId: 'sample', nodeKey: 'N4_CONFIRM_MEETING', actionType: 'submit', expectedVersion: 1 };
+  let calls = 0;
+  const request: typeof fetch = async (url, options) => {
+    calls++;
+    assert.match(String(url), /\/rpc\/senche_selection_v1$/);
+    const body = JSON.parse(String(options?.body));
+    assert.ok(Object.values(body).includes(hash(appId + ':' + openId)));
+    assert.ok(Object.values(body).includes(appId));
+    assert.ok(!JSON.stringify(body).includes(openId));
+    return Response.json({ code: 'P0001', message: 'FORBIDDEN' }, {status: 400});
+  };
+  const run = (args: unknown[]) => sharedMiniStage(
+    {action:'workflow.executeAction',args}, ctx, workspace, 'service-key', secret, request,
+  );
+  assert.equal((await run([input,''])).ok,false);
+  assert.equal(calls,0);
+  assert.equal((await run([input,'workflow-1'])).ok,false);
+  assert.equal(calls,1);
 });

@@ -124,6 +124,8 @@ const update = revision
   .refine((value) => Object.keys(value).some((key) => key !== 'version'))
   .refine((value) => (value.carrier === undefined) === (value.trackingNumber === undefined));
 const flowAction = z.strictObject({
+  skip: z.literal(true).optional(),
+  returnNodeKeys: z.array(id).min(1).max(5).optional(),
   sampleId: id,
   nodeKey: id,
   formVersionId: id.optional(),
@@ -192,8 +194,12 @@ class SampleController {
   @Get(':id/workspace') workspace(@Req() req: AuthRequest, @Param('id') target: string) {
     return this.service.run(req, 'samples.detail', { id: parse(id, target), workspace: 'true' });
   }
-  @Get(':id/workflow') currentWorkflow(@Req() req: AuthRequest, @Param('id') target: string) {
-    return this.workflow.current(req, parse(id, target));
+  @Get(':id/workflow') currentWorkflow(
+    @Req() req: AuthRequest,
+    @Param('id') target: string,
+    @Query('nodeKey') nodeKey?: string,
+  ) {
+    return this.workflow.current(req, parse(id, target), parse(id.optional(), nodeKey));
   }
   @Post(':id/workflow/attachments')
   @ApiHeader({ name: httpHeader.idempotencyKey, required: true })

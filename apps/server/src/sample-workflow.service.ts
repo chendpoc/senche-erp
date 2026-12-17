@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { selectionRpc } from '@senche/database/selection-rpc';
 import { errorCode, httpHeader, warehouseAction } from '@senche/constants';
 import { Inject, Injectable } from '@nestjs/common';
 import { AuthError } from '@senche/database/auth';
@@ -16,23 +18,55 @@ export class SampleWorkflowService {
     @Inject('SENCHE_STORAGE') private readonly storage: NativeStorage,
   ) {}
 
-  async current(req: AuthRequest, sampleId: string) {
-    if (this.rt.shared) return { ok: true, data: null };
+  async current(req: AuthRequest, sampleId: string, nodeKey?: string) {
+    if (this.rt.shared) {
+      const hash = createHash('sha256').update(req.auth.accessToken).digest('hex');
+      const data = await selectionRpc(
+        this.rt.shared.apiKey,
+        this.rt.workspace,
+        hash,
+        'web',
+        sampleId,
+        undefined,
+        undefined,
+        nodeKey,
+        this.rt.shared.request,
+      );
+      return {
+        ok: true,
+        data: data && typeof data === 'object' ? { ...data, shared: true } : data,
+      };
+    }
     const data = await transaction(this.rt.pool, async (tx) => {
       await assertDatabaseWorkspace(tx, this.rt.workspace);
       const actor = await validatePrincipal(tx, req);
-      return dispatchFlowRuntime(tx, actor, warehouseAction.workflowCurrentNode, { sampleId });
+      return dispatchFlowRuntime(tx, actor, warehouseAction.workflowCurrentNode, {
+        sampleId,
+        nodeKey,
+      });
     });
     return { ok: true, data };
   }
 
   async execute(req: AuthRequest, input: Record<string, unknown>) {
-    if (this.rt.shared) {
-      throw new AuthError(errorCode.unavailable, '当前部署暂不支持流程表单操作', 503);
-    }
     const key = req.get(httpHeader.idempotencyKey);
     if (!key || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)) {
       throw new AuthError('INVALID_IDEMPOTENCY_KEY', '请提供有效的幂等键', 400);
+    }
+    if (this.rt.shared) {
+      const hash = createHash('sha256').update(req.auth.accessToken).digest('hex');
+      const data = await selectionRpc(
+        this.rt.shared.apiKey,
+        this.rt.workspace,
+        hash,
+        'web',
+        String(input.sampleId),
+        input,
+        key,
+        undefined,
+        this.rt.shared.request,
+      );
+      return { ok: true, data };
     }
     const data = await transaction(this.rt.pool, async (tx) => {
       await assertDatabaseWorkspace(tx, this.rt.workspace);
