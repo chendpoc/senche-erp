@@ -1,3 +1,4 @@
+const { receiptQr } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const { shelfStock } = require('../../services/shelf-stock');
 const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
@@ -13,6 +14,7 @@ Page(guardPage({
   onUnload() { this.unloaded = true; },
   onLoad(options) {
     this.id = options.id;
+    this.receiptId = options.receiptId;
     this.unitId = options.unitId || '';
     this.showCreatedQr = options.saved === 'created';
     if (options.saved) toast('样品资料已保存');
@@ -58,7 +60,10 @@ Page(guardPage({
     }
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
     result.canDownloadWorkbook = api.hasPerm?.('excel:template:download', result) || api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
-    result.receipts = result.receipts || sample.receipts || [];
+    result.receipts = (result.receipts || sample.receipts || []).map(row => ({
+      ...row, batchNumber: row.id.slice(-8), scanned: row.id === this.receiptId,
+    }));
+    if (this.receiptId) result.receipts.sort((a,b) => Number(b.scanned) - Number(a.scanned));
     const timeline = [];
     if (sample.pendingInboundQuantity > 0) {
       timeline.push({ title: '已收样待入库', text: sample.pendingInboundQuantity + ' 件待确认', time: '' });
@@ -86,6 +91,10 @@ Page(guardPage({
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
     this.setData({ ...result, nodeFlow: Boolean(api.workflowReady?.()), presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}, {value:'progress',label:'流程进度'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    if (this.receiptId && result.receipts[0]?.scanned) {
+      wx.nextTick(() => wx.pageScrollTo({ selector: '#scanned-receipt', duration: 0 }));
+      this.receiptId = '';
+    }
     if (sample.onsiteProgress) await this.loadOnsiteRuntime();
     else if (this.data.tab === 'progress') void this.loadFlowProgress();
     if (this.unloaded || this.detailHidden || revision !== this.refreshRevision) return;
@@ -509,9 +518,19 @@ Page(guardPage({
   openCard() { this.setData({ cardVisible: true }); },
   closeCard() { this.setData({ cardVisible: false }); },
   copyCard() { const s = this.data.sample; wx.setClipboardData({ data: `${s.name}\n${s.brand}\n${s.code}\n${this.data.sellingPoints.map((p, i) => `${i + 1}. ${p}`).join('\n')}` }); },
+  openReceiptCode(event) {
+    const row = this.data.receipts.find(r => r.id === event.currentTarget.dataset.id);
+    if (!row || row.state === 'voided') return;
+    this.qrRevision = (this.qrRevision || 0) + 1;
+    this.setData({ codeVisible: true, batchNumber: row.batchNumber, qrPayload: receiptQr(row.id), qrPending: false, qrError: '' });
+  },
   openCode() {
+    if (this.data.batchNumber) this.clearCode();
+    if (this.data.sample?.qrCode) {
+      this.setData({ codeVisible: true, qrPayload: this.data.sample.qrCode, qrPending: false, qrError: '' });
+      return;
+    }
     this.setData({ codeVisible: true });
-    // 弹层打开时才取码：历史样品因此按需补一次，没打开过的记录不写库
     if (this.data.qrPayload || this.data.qrPending) return undefined;
     return this.loadSampleQr();
   },
@@ -519,7 +538,7 @@ Page(guardPage({
   clearCode() {
     this.showCreatedQr = false;
     this.qrRevision = (this.qrRevision || 0) + 1;
-    this.setData({ codeVisible: false, qrPayload: '', qrPending: false, qrError: '' });
+    this.setData({ codeVisible: false, batchNumber: '', qrPayload: '', qrPending: false, qrError: '' });
   },
   retryCode() { return this.loadSampleQr(); },
   async loadSampleQr() {

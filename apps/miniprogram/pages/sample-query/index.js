@@ -352,6 +352,9 @@ Page({
   destinationFor(result, isSampleQr) {
     const scope = this._scope;
     if (!scope || !result) return false;
+    if (result.resolved?.kind === 'receipt' && result.resolved.receiptBatchId && result.sampleId) {
+      return () => this.openDetail(result.sampleId, '', result.resolved.receiptBatchId);
+    }
     if (isSampleQr) {
       const { kind, sampleId } = result;
       if (kind !== 'sample' || typeof sampleId !== 'string' || !sampleId.trim()) return false;
@@ -379,9 +382,10 @@ Page({
     if (this._scope && this.data.cards.some((card) => card.id === id)) this.openDetail(id);
   },
 
-  openDetail(id, unitId) {
+  openDetail(id, unitId, receiptId) {
+    const receipt = receiptId ? '&receiptId=' + encodeURIComponent(receiptId) : '';
     const unit = unitId ? `&unitId=${encodeURIComponent(unitId)}` : '';
-    wx.navigateTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}${unit}`,
+    wx.navigateTo({ url: `/pages/sample-detail/index?id=${encodeURIComponent(id)}${unit}${receipt}`,
       fail: () => { wx.showToast({ title: '打开详情失败，请重试', icon: 'none' }); } });
   },
 });

@@ -9,6 +9,7 @@ export interface Sample {
   name: string;
   code: string;
   productCode?: string;
+  qrCode?: string;
   status: string;
   reviewStatus?: 'draft' | 'pending' | 'approved';
   inventoryStatus?: 'not_stocked' | 'stored';
