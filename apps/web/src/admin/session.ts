@@ -12,6 +12,7 @@ export interface Profile {
   user?: { id: string; name: string };
 }
 interface LoginData {
+  roleIds?: string[];
   user: { id: string; name: string };
   permissions: string[];
   menus: Record<string, unknown>[];
@@ -49,7 +50,12 @@ export const session = {
       retry: false,
     });
     clearRequestSession();
-    state.profile = { ...data, userId: data.user.id, roleIds: [], clientScope: 'web' };
+    state.profile = {
+      ...data,
+      userId: data.user.id,
+      roleIds: data.roleIds ?? [],
+      clientScope: 'web',
+    };
     state.ready = true;
   },
   async join({ account, password, code }: { account: string; password: string; code: string }) {
@@ -69,7 +75,12 @@ export const session = {
       retry: false,
     });
     clearRequestSession();
-    state.profile = { ...data, userId: data.user.id, roleIds: [], clientScope: 'web' };
+    state.profile = {
+      ...data,
+      userId: data.user.id,
+      roleIds: data.roleIds ?? [],
+      clientScope: 'web',
+    };
     state.ready = true;
   },
   async captcha() {

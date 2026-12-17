@@ -65,6 +65,13 @@ test('sample edit sends location fields only when they actually change', () => {
   );
 });
 
+test('selection stage does not replace the separate stock label', () => {
+  assert.equal(displaySampleStatus({
+    deliveryMode: 'onsite', status: 'END', selectionStage: 'END', inventoryStatus: 'stored',
+  }), 'stored');
+  assert.equal(sampleActionLabel('workflow.skip'), '本品跳过');
+});
+
 test('onsite display status agrees with filtering until stored or sealed', () => {
   assert.equal(displaySampleStatus({ deliveryMode: 'onsite', status: 'pending' }), 'onsite');
   assert.equal(displaySampleStatus({ deliveryMode: 'onsite', status: 'stored' }), 'stored');

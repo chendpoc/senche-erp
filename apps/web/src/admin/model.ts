@@ -1,6 +1,9 @@
 import type { preparationLabels } from '@senche/constants';
 
 export interface Sample {
+  selectionStage?: string;
+  selectionVersion?: number;
+  selectionLabel?: string;
   preparationStatus?: keyof typeof preparationLabels;
   id: string;
   name: string;
@@ -160,6 +163,10 @@ export interface WorkflowField {
 }
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'supplement' | 'update';
 export interface WorkflowView {
+  shared?: boolean;
+  definitionId?: string;
+  canSkip?: boolean;
+  returnOptions?: { label: string; value: string }[];
   formVersionId?: string;
   taskId?: string;
   formRevision?: number;

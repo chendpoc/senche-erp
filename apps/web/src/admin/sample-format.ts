@@ -42,6 +42,7 @@ const actionLabels: Record<string, string> = {
   'workflow.submit': workflowActionLabels.submit,
   'workflow.approve': workflowActionLabels.approve,
   'workflow.reject': workflowActionLabels.reject,
+  'workflow.skip': '本品跳过',
   'workflow.supplement': workflowActionLabels.supplement,
   'workflow.update': workflowActionLabels.update,
 };
@@ -55,7 +56,10 @@ export function sampleLocationPatch(
   };
 }
 
-export function displaySampleStatus(sample: Pick<Sample, 'status' | 'deliveryMode'>) {
+export function displaySampleStatus(
+  sample: Pick<Sample, 'status' | 'deliveryMode' | 'selectionStage' | 'inventoryStatus'>,
+) {
+  if (sample.selectionStage) return sample.inventoryStatus ?? 'pending';
   return sample.deliveryMode === 'onsite' && !['stored', 'sealed'].includes(sample.status)
     ? 'onsite'
     : sample.status;

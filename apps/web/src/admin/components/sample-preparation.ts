@@ -51,7 +51,7 @@ const actions: Record<string, string> = {
 };
 
 export default defineComponent({
-  props: { sampleId: { type: String, required: true } },
+  props: { selectionStage: String, sampleId: { type: String, required: true } },
   setup(props) {
     const state = ref<Preparation>(),
       busy = ref(false),
@@ -125,7 +125,8 @@ export default defineComponent({
   template: `<a-card title="选品进度">
     <a-alert v-if="error" type="error" :message="error"><template #action><a-button @click="refresh">重试</a-button></template></a-alert>
     <template v-else-if="state">
-      <a-space wrap><a-tag>{{preparationLabel(state.status, state.canReady)}}</a-tag>
+      <a-alert v-if="selectionStage==='N4_CONFIRM_MEETING' && !state.canReady" type="warning" message="会前资料尚未齐全，仍可确认上会" />
+      <a-space v-if="!selectionStage" wrap><a-tag>{{preparationLabel(state.status, state.canReady)}}</a-tag>
         <a-button v-if="state.canSelect" :disabled="busy" @click="write('select')">初筛通过</a-button>
         <template v-if="state.canDecide && state.status==='preparing'">
           <a-button type="primary" :disabled="busy || !state.canReady" @click="write('ready')">确认上会</a-button>
