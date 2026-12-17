@@ -49,3 +49,37 @@ export declare const meetingDecisionLabels: {
 };
 export declare function receiptLabel(state: string, outcome?: string | null): string;
 export declare const receiptQr: (id: string) => string;
+export interface IntakeProgress {
+    label: string;
+    ready: boolean;
+    missing?: string[] | null;
+    categoryRequired: boolean;
+    waitingForOthers: boolean;
+    edit: boolean;
+    submit: boolean;
+    receive: boolean;
+    confirm: boolean;
+    forms: {
+        title: string;
+        done: boolean;
+        required: boolean;
+        nodeKey: string;
+        taskId: string;
+        formVersionId?: string;
+    }[];
+    batches: {
+        id: string;
+        quantity: number;
+        outcome: string;
+    }[];
+}
+export interface IntakeRow {
+    title: string;
+    status: string;
+    done: boolean;
+    action?: 'edit' | 'submit' | 'form' | 'receive' | 'inspect' | 'confirm';
+    button?: string;
+    batchId?: string;
+    form?: IntakeProgress['forms'][number];
+}
+export declare function intakeRows(p: IntakeProgress, review?: string): IntakeRow[];

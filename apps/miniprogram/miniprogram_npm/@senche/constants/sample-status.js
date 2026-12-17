@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.receiptQr = exports.meetingDecisionLabels = exports.preparationLabels = exports.sampleReviewLabels = exports.onsitePhaseLabels = exports.onsitePhase = exports.sampleStatusLabels = exports.sampleStatus = exports.deliveryMode = void 0;
 exports.preparationLabel = preparationLabel;
 exports.receiptLabel = receiptLabel;
+exports.intakeRows = intakeRows;
 exports.deliveryMode = {
     courier: 'courier',
     onsite: 'onsite',
@@ -69,3 +70,40 @@ function receiptLabel(state, outcome) {
 // The receipt UUID is the permanent label identity, including before inspection.
 const receiptQr = (id) => 'senche://receipt/' + id;
 exports.receiptQr = receiptQr;
+// Both clients render the same actor-scoped checklist. Never infer a pass from a missing inspection.
+function intakeRows(p, review) {
+    const rows = [];
+    const draft = review === 'draft';
+    const missing = p.missing || [];
+    rows.push({ title: '样品建档', status: draft ? '待送审' : '已送审', done: !draft,
+        action: p.submit && p.ready ? 'submit' : undefined, button: '提交审核' });
+    if (p.categoryRequired) {
+        const canEdit = p.edit && missing.some(name => name !== '品类编码前缀');
+        rows.push({ title: '品类资料', done: !missing.length,
+            status: missing.length ? '缺少' + missing.join('、') : '已齐全',
+            action: canEdit ? 'edit' : undefined, button: '去补充' });
+    }
+    for (const form of p.forms) {
+        rows.push({ title: form.title + (form.required ? '' : '（选填）'), form, done: form.done,
+            status: form.done ? '已提交' : '未填写', action: 'form', button: form.done ? '查看' : '去填写' });
+    }
+    if (p.waitingForOthers)
+        rows.push({ title: '其他必填表单', status: '待负责人提交', done: false });
+    if (!p.batches.length) {
+        if (p.receive || p.confirm)
+            rows.push({ title: '收样登记', status: '待收样', done: false,
+                action: p.receive ? 'receive' : undefined, button: '登记收样' });
+        return rows;
+    }
+    for (const batch of p.batches) {
+        const passed = batch.outcome === 'passed', failed = batch.outcome === 'failed';
+        const confirm = passed && p.ready && p.confirm && !draft;
+        rows.push({ title: '批次 ' + batch.id.slice(-8) + ' · ' + batch.quantity + ' 件',
+            batchId: batch.id, done: passed,
+            status: failed ? '质检不合格' : !passed ? '待质检' : !p.ready || draft ? '质检合格' :
+                review === 'pending' ? '质检合格 · 待入库审核' : '质检合格 · 待入库',
+            action: confirm ? 'confirm' : !passed && p.receive ? 'inspect' : undefined,
+            button: confirm ? (review === 'pending' ? '去审核' : '去入库') : failed ? '复检或关单' : '去质检' });
+    }
+    return rows;
+}

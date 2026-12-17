@@ -44,3 +44,23 @@ test('batch labels distinguish a hidden inspection history, a new receipt, reins
   assert.match(batchLabel({ ...row, state: 'voided', inspections: [failed, { ...failed, revision: 2, outcome: 'closed' }] }), /^已关单/);
   assert.match(batchLabel({ ...row, state: 'confirmed' }), /^已入库/);
 });
+
+import { intakeRows, type IntakeProgress } from '../packages/constants/src/sample-status.ts';
+
+test('入库前准备按表单、批次和权限给出下一步，关单不会成为入库操作', () => {
+  const p: IntakeProgress = {
+    label:'待完善资料', ready:false, edit:true, receive:true, confirm:true, submit:false,
+    categoryRequired:true, missing:['产品图片'], waitingForOthers:true,
+    forms:[{title:'包装',required:true,done:false,nodeKey:'N2_WAREHOUSE_IN',taskId:'t',formVersionId:'f'}],
+    batches:[{id:'one',quantity:1,outcome:'failed'},{id:'two',quantity:2,outcome:'passed'}],
+  };
+  const rows = intakeRows(p,'pending');
+  assert.equal(rows.find(r=>r.action==='edit')?.status,'缺少产品图片');
+  assert.equal(rows.find(r=>r.action==='form')?.form?.taskId,'t');
+  assert.equal(rows.find(r=>r.batchId==='one')?.button,'复检或关单');
+  assert.ok(!rows.some(r=>r.action==='confirm'));
+  const ready={...p,ready:true,waitingForOthers:false,missing:[],forms:[]};
+  assert.equal(intakeRows(ready,'pending').find(r=>r.action==='confirm')?.batchId,'two');
+  assert.equal(intakeRows(ready,'approved').find(r=>r.action==='confirm')?.button,'去入库');
+  assert.ok(!intakeRows({...ready,confirm:false,receive:false},'pending').some(r=>r.action));
+});
