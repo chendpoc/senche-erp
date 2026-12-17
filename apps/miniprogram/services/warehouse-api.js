@@ -1,7 +1,7 @@
 const server = require('./server-api');
 const config = require('../config/cloudbase');
 const { permissionCode } = require('../miniprogram_npm/@senche/constants/permissions');
-const { deliveryMode } = require('../miniprogram_npm/@senche/constants/sample-status');
+const { deliveryMode, sampleReviewLabels, preparationLabels } = require('../miniprogram_npm/@senche/constants/sample-status');
 
 let snapshot;
 const unsupported = () => { throw Object.assign(new Error('该操作已移出当前样品台账范围'), { code: 'ACTION_UNKNOWN', status: 400 }); }
@@ -10,7 +10,10 @@ const role = (roles, current) => roles.includes('super_admin') || roles.includes
 function currentUser() {
   const user = server.currentUser() || { id: '', name: '' };
   const roles = server.roleIds();
-  return { ...user, role: role(roles, user), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
+  return { ...user, role: role(roles, user), canWorkbench: roles.includes('super_admin') || roles.includes('warehouse_manager'), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
+    canReceive: server.hasPerm(permissionCode.inboundReceive), canConfirm: server.hasPerm(permissionCode.inboundConfirm),
+    canApprove: server.hasPerm(permissionCode.workflowNodeApprove),
+    canViewPreparation: roles.some(id => ['internal_buyer', 'super_admin', 'warehouse_manager'].includes(id)),
     sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
@@ -30,11 +33,17 @@ function mapSample(row) {
     supplierId: row.supplierId, supplier: row.supplier || snapshot?.suppliers?.find(item => item.id === row.supplierId)?.name || '',
     quantity: material.quantity ?? 0, cost: material.referencePrice, spec: material.parameters || '',
     description: material.notes || '', sellingPoints: '', factoryEndorsement: material.factoryEndorsement || '',
-    capacity: material.capacity || '', images, imageUrls, thumbnailUrl: imageUrls[0] || '',
+    capacity: material.capacity || '', images, imageKinds: images.map((_, i) => material.photoKinds?.[i] || ''), imageUrls, thumbnailUrl: imageUrls[0] || '',
+    documents: material.documents || [],
     qualifications: material.qualifications || [], shelfId: row.shelfId || '', shelfName: shelf?.name || '',
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
     canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
+    reviewLabel: sampleReviewLabels[row.reviewStatus] || '',
+    selectionVersion: row.selectionVersion, selectionStage: row.selectionStage, selectionLabel: row.selectionLabel,
+    preparationLabel: preparationLabels[row.preparationStatus] || '',
+    reviewStatus: row.reviewStatus, canSubmitReview: row.reviewStatus === 'draft' && server.hasPerm(permissionCode.sampleRecordCreate) && server.hasPerm(permissionCode.workflowNodeSubmit),
+    canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canLocation: server.hasPerm(permissionCode.sampleLocationUpdate),
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
     canVerify: server.hasPerm(permissionCode.sampleVerify) && ['stored', 'sealed'].includes(row.status),
@@ -44,7 +53,7 @@ function mapSample(row) {
     quarantinedQuantity: row.quarantinedQuantity,
     receivedQuantity, stockByShelf,
     remainingQuantity: row.remainingQuantity ?? Math.max(0, Number(material.quantity || 0) - (receivedQuantity ?? 0)),
-    stockQuantity: stockByShelf.reduce((sum, item) => sum + item.quantity, 0),
+    stockQuantity: row.currentStockQuantity ?? stockByShelf.reduce((sum, item) => sum + item.quantity, 0),
     logisticsVisible: false, shortCloseSnapshot: row.shortClose, settled: Boolean(row.shortClose), historicalGap: row.shortClose?.gap, units: [], receipts: [],
   };
 }
@@ -77,8 +86,8 @@ async function receiptRows(sampleId) {
     seen.add(after);
   }
   return rows.map(row => ({
-    ...row, shelfId: row.original_shelf_id || '',
-    shelfName: snapshot?.shelves?.find(shelf => shelf.id === row.original_shelf_id)?.name || '',
+    ...row, shelfId: row.original_shelf_id || row.assigned_shelf_id || '',
+    shelfName: snapshot?.shelves?.find(shelf => shelf.id === (row.original_shelf_id || row.assigned_shelf_id))?.name || '',
     receivedAt: row.confirmed_at || row.received_at,
     receiver: row.confirmed_by || row.received_by || '',
   }));
@@ -174,9 +183,9 @@ async function getSample(sampleId) {
     logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action,
       time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
-  const shelves = snapshot?.shelves ?? (row.stockByShelf?.length
+  const shelves = snapshot?.shelves ?? (row.stockByShelf?.length || (sample.canLocation && receipts.some(item => item.state === 'confirmed' && !item.shelfId))
     ? (await server.call('master/shelves/lookup')).rows : []);
-  return { ...sample, sample, user, logs, shelves, units: [], receipts };
+  return { ...sample, sample, documentUrls: row.photoUrls || {}, user, logs, shelves, units: [], receipts };
 }
 function createBody(fields) {
   return {
@@ -186,6 +195,8 @@ function createBody(fields) {
       ? { carrier: fields.carrier, trackingNumber: fields.trackingNo } : {}),
     material: {
       quantity: Number(fields.quantity), referencePrice: fields.cost === '' || fields.cost === undefined ? undefined : Number(fields.cost),
+      ...(Array.isArray(fields.documents) ? { documents: fields.documents.map(({ name, fileId }) => ({ name, fileId })) } : {}),
+      ...(Array.isArray(fields.photoKinds) ? { photoKinds: fields.photoKinds } : {}),
       productImages: fields.images || [], parameters: fields.spec ?? '',
       factoryEndorsement: fields.factoryEndorsement ?? undefined, qualifications: fields.qualifications || [],
       capacity: fields.capacity ?? undefined, notes: fields.notes ?? fields.description ?? fields.remark,
@@ -220,7 +231,7 @@ async function registerReceipts(rows, commandId) {
   for (const row of rows) {
     const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + ':' + row.id,
       body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending' } });
-    result.push({ id: row.id, receiptBatchId: receipt.id, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
+    result.push({ id: row.id, receiptBatchId: receipt.id, state: receipt.state, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
       expectedQuantity: row.expectedQuantity, manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn });
   }
   return result;
@@ -229,7 +240,7 @@ async function confirmReceipts(rows, commandId) {
   const result = [];
   for (const row of rows) {
     await server.call('inbound/confirm', { method: 'POST', key: commandId + ':' + row.id + ':confirm',
-      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId,
+      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId || undefined,
         manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn } });
     result.push({ id: row.id,
       remainingQuantity: Math.max(0, Number(row.expectedQuantity ?? row.quantity) - Number(row.quantity)),
@@ -253,6 +264,7 @@ async function maintainShelf(command) {
 }
 async function resolveCode(code, presentation = false) {
   const result = await server.call('qrcode/resolve?code=' + encodeURIComponent(code) + '&mode=' + (presentation ? 'presentation' : 'normal'));
+  if (result?.available === false) throw new Error(result.message || '当前暂不可扫码');
   return { kind: 'sample', sampleId: result.sample.id, presentation: Boolean(presentation), resolved: result };
 }
 function exportSamplesXlsx(query, previewToken) {
@@ -336,8 +348,45 @@ function pendingEntry(scope) {
 async function operationResult(requestId) {
   return server.call('operations/' + encodeURIComponent(requestId));
 }
+async function meetingSamples(id) {
+  await server.startSession();
+  const actor = currentUser();
+  if (!actor.canWorkbench || !server.hasPerm(permissionCode.samplePresentationView))
+    throw new Error('无产品会演示权限');
+  const [rows, categories] = await Promise.all([
+    id ? server.call('samples/' + encodeURIComponent(id)).then(row => [row]) : samplePages('samples').then(page => page.rows),
+    server.call('master/categories/lookup'),
+  ]);
+  if (actor.id !== server.currentUser()?.id) throw new Error('会话已变化，请重新加载');
+  const names = new Map(categories.rows.map(item => [item.id, item.name]));
+  const cards = [];
+  for (const row of rows) {
+    if (row.archivedAt || row.reviewStatus !== 'approved' ||
+        (row.selectionStage ? row.selectionMeetingReady !== true : row.preparationStatus !== 'ready')) continue;
+    const material = row.material || {};
+    const photos = (material.productImages || []).map((key, i) =>
+      material.photoKinds?.[i] === '样品实拍' ? row.photoUrls?.[key] : null).filter(Boolean);
+    cards.push({
+      id: row.id, name: row.name, code: row.productCode || row.code,
+      category: names.get(row.categoryId) || '', spec: material.parameters || '',
+      photos: id ? photos : photos.slice(0, 1), status: 'ready',
+    });
+  }
+  if (id && !cards.length) throw new Error('样品不在演示范围内');
+  return cards;
+}
 const api = {
+  meetingSamples,
+  workflowReady: () => server.sessionReady(),
+  draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
   ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
+  savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
+  submitReview: (sampleId, version) => server.call('inbound/submit-review', { method: 'POST', body: { sampleId, version } }),
+  inspectReceipt: (receiptBatchId, version, outcome, reason) =>
+    server.call('inbound/inspect', { method: 'POST', body: { receiptBatchId, version, outcome, reason: reason || undefined } }),
+  assignReceiptShelf: (receiptBatchId, version, shelfId) =>
+    server.call('inbound/assign-shelf', { method: 'POST', body: { receiptBatchId, version, shelfId } }),
   logout: () => server.logout(),
   redeemInvite: code => server.redeemInvite(code),
   receiptResult: async (commandId, rows = []) => {
@@ -347,7 +396,7 @@ const api = {
     if (!found.length) return { status: 'absent' };
     if (found.length !== rows.length) return { status: 'inconsistent' };
     const batches = registered.map((reply, index) => ({
-      id: rows[index].id, receiptBatchId: reply.result.id, version: reply.result.version,
+      id: rows[index].id, receiptBatchId: reply.result.id, state: reply.result.state, version: reply.result.version,
       shelfId: rows[index].shelfId, quantity: reply.result.quantity, expectedQuantity: rows[index].expectedQuantity,
       manufacturedOn: rows[index].manufacturedOn, expiresOn: rows[index].expiresOn,
     }));
@@ -369,8 +418,18 @@ const api = {
   getWorkflowProgress: async () => null,
   getOnsiteRuntime: async () => null,
   getOnsiteActionResult: async () => null,
+  uploadFlowFile: async (file, sampleId) => {
+    const memberId = server.currentUser()?.id;
+    if (!memberId) throw new Error('请重新登录');
+    const scope = { id: config.workspaceId, memberId, accountId: memberId };
+    const documentName = /\.(jpg|jpeg|png)$/i.test(file.name) ? undefined : file.name;
+    return server.uploadPhoto({filePath:file.path, sampleId, scope, documentName});
+  },
   flowRequest: async (action, input) => {
     if (action === 'qrcode.resolve') return resolveCode(input.code, input.mode === 'presentation').then(result => result.resolved);
+    if (action === 'workflow.executeAction') return server.call('workflow/execute', {method:'POST', body:input});
+    if (['workflow.currentNode', 'workflow.previewFields', 'workflow.uploadAttachment'].includes(action))
+      return server.callAction(action, [input]);
     return unsupported();
   },
   scanWarehouseCode: (code, presentation) => resolveCode(code, presentation),

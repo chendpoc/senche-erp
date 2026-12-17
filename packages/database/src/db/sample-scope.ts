@@ -2,7 +2,7 @@
 export const effective = `FROM sys_user u JOIN sys_user_role ur ON ur.user_id=u.id AND ur.deleted_at IS NULL
  JOIN sys_role r ON r.id=ur.role_id AND r.deleted_at IS NULL
  JOIN sys_role_menu rm ON rm.role_id=r.id AND rm.deleted_at IS NULL
- JOIN sys_menu m ON m.id=rm.menu_id AND m.deleted_at IS NULL
+ JOIN sys_menu m ON (m.id=rm.menu_id OR buyer_inbound_menu(r.id,ur.inbound_confirm,rm.menu_id,m.id)) AND m.deleted_at IS NULL
  WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL AND m.client_scope IN ('both',$2)
  AND (m.id <> 'sample:export:xlsx' OR u.service_fields #> '{attributes,sampleExport}' = 'true'::jsonb)`;
 

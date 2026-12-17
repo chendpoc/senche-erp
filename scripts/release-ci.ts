@@ -82,9 +82,9 @@ async function jobSucceeded(github: Evidence['github'], run: Run, workflow: Work
     job.status === 'completed' && job.conclusion === 'success';
 }
 
-export async function verifyReleaseCi(sha: string, evidence: Evidence): Promise<string> {
+export async function verifyReleaseCi(sha: string, evidence: Evidence, branch?: string): Promise<string> {
   if (!shaPattern.test(sha)) throw new Error('正式上传须使用完整的提交 SHA。');
-  const refs = matchingRefs(evidence.readRefs(), sha);
+  const refs = matchingRefs(evidence.readRefs(), sha).filter(item => !branch || item.ref === `refs/heads/${branch}`);
   if (!refs.length) throw new Error('当前提交不在远端 release/X.Y.Z 分支或 vX.Y.Z 标签上，正式上传已停止。');
   const runs = await Promise.all(workflows.map(workflow => listAll(evidence.github,
     `actions/workflows/${workflow.file}/runs?event=push&head_sha=${sha}`, 'workflow_runs')));
@@ -152,8 +152,8 @@ export function createGithubActionReader(request: typeof fetch, explicitToken: s
   };
 }
 
-export function verifyProductionReleaseCi(root: string, sha: string) {
+export function verifyProductionReleaseCi(root: string, sha: string, branch?: string) {
   const github = createGithubActionReader(fetch, process.env.GH_TOKEN?.trim() || process.env.GITHUB_TOKEN?.trim(),
     (path) => githubCli(root, path));
-  return verifyReleaseCi(sha, { readRefs: () => remoteRefs(root), github });
+  return verifyReleaseCi(sha, { readRefs: () => remoteRefs(root), github }, branch);
 }

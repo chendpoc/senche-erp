@@ -152,7 +152,7 @@ export async function sharedCreate<T>(
     access_hash: 'native:' + ctx.appId,
     request_id: requestId,
     operation: seal ? 'seal' : 'create',
-    definition_id: typeof definition === 'string' ? definition : 'standard-sample-v1',
+    definition_id: typeof definition === 'string' ? definition : 'standard-sample-v21',
   };
   let latest: { doc: Document; stamp: string; flow: unknown } | undefined;
   let failed: { ok: false; code: string; status: number; message: string } | undefined;

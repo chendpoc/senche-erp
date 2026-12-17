@@ -258,6 +258,7 @@ export async function buildWorkbook(
   spec: WorkbookSpec,
   rows: WorkbookRow[],
   secret: string,
+  widths?: Record<string, number>,
 ): Promise<Buffer> {
   const known = checkedColumns(spec);
   if (
@@ -338,7 +339,7 @@ export async function buildWorkbook(
     if (cols.length * capacity > 220000) bad("数据单元格过多");
     for (const [i, c] of cols.entries()) {
       const column = ws.getColumn(i + 1);
-      column.width = Math.min(42, Math.max(14, c.header_label.length * 2 + 4));
+      column.width = widths?.[c.column_key] ?? Math.min(42, Math.max(14, c.header_label.length * 2 + 4));
       const h = ws.getCell(1, i + 1);
       h.value = title(c);
       header(
@@ -404,6 +405,10 @@ export async function buildWorkbook(
       }
     }
   }
+  if (widths && spec.layout_type === "structured_form")
+    ws.columns.forEach((column, i) => {
+      if (widths[String(i)]) column.width = widths[String(i)];
+    });
   const protection = {
     selectLockedCells: true,
     selectUnlockedCells: true,

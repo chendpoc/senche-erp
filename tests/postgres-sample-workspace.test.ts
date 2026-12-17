@@ -78,6 +78,13 @@ test('sample workspace filters, flow, timeline and blind projection share server
     assert.equal((await read('buyer', 'samples.list', {})).rows.length, 1);
     await assert.rejects(read('reviewer', 'samples.list', { ownerId: 'buyer' }), /FORBIDDEN/);
 
+    await db.query("UPDATE senche.biz_sample SET owner_id='system-bootstrap' WHERE id='sample-one'");
+    const bySubmitter = await read('system-bootstrap', 'samples.list', { submitterId: 'buyer' });
+    assert.deepEqual(bySubmitter.rows.map((row: { id: string }) => row.id), ['sample-one']);
+    assert.equal((await read('system-bootstrap', 'samples.list', { submitterId: 'system-bootstrap' })).rows.length, 0);
+    await assert.rejects(read('reviewer', 'samples.list', { submitterId: 'buyer' }), /FORBIDDEN/);
+    await db.query("UPDATE senche.biz_sample SET owner_id='buyer' WHERE id='sample-one'");
+
     const workspaceData = await read('system-bootstrap', 'samples.detail', {
       id: 'sample-one',
       workspace: 'true',

@@ -246,7 +246,7 @@ test('native Excel validates the member before download and only sends parsed ro
   const downloads: string[] = [];
   const uploads: string[] = [];
   const storage = {
-    bucket, secret,
+    bucket, physicalBucket: 'physical', secret,
     async download(fileId: string) {
       downloads.push(fileId);
       return bytes;
@@ -271,7 +271,7 @@ test('native Excel validates the member before download and only sends parsed ro
   assert.ok(reserved.ok && 'cloudPath' in reserved.data && 'fileId' in reserved.data && 'ticket' in reserved.data);
   const { cloudPath, fileId, ticket } = reserved.data;
   assert.match(cloudPath, /^test-bucket\/excel\/65bfcd63b4754c74\/incoming\/trusted-wx-fixture-admin\/.+\.xlsx$/);
-  assert.equal(fileId, 'cloud://' + env + '.' + cloudPath);
+  assert.equal(fileId, 'cloud://' + env + '.physical/' + cloudPath);
   assert.equal(typeof ticket, 'string');
   const previewArgs = [{ fileId, ticket }, 'preview-123'];
 
@@ -310,4 +310,41 @@ test('native Excel validates the member before download and only sends parsed ro
   assert.equal(operations[1].input.fileHash, createHash('sha256').update(bytes).digest('hex'));
   assert.equal(operations[1].input.expectedActor, actor);
   assert.ok(!('ticket' in operations[1].input) && !('fileId' in operations[1].input));
+});
+
+test('meeting thumbnails include the first product shot after a label, without signing extra photos for other rows', async () => {
+  const ids = ['label', 'shot', 'other'].map(name => `cloud://${env}.photo-bucket/material/${workspace}/${name}`);
+  const material = { productImages: ids, photoKinds: ['标签', '样品实拍', '样品实拍'] };
+  const rows = [{ material, preparationStatus: 'ready' }, { material, preparationStatus: 'preparing', selectionMeetingReady: true }, { material, preparationStatus:'preparing', selectionMeetingReady:false }];
+  const result = await sharedMiniStage(
+    { action: 'samples.list', args: [{}] }, ctx, workspace, 'service-key', secret,
+    async () => Response.json({ rows }), undefined,
+    async files => new Map(files.map(id => [id, 'signed-' + id])),
+  );
+  assert.deepEqual(result, { ok: true, data: { rows: rows.map((row, index) => ({
+    ...row, photoUrls: Object.fromEntries(ids.slice(0, index === 2 ? 1 : 2).map(id => [id, 'signed-' + id])),
+  })) } });
+});
+
+test('selection gateway restricts workflow writes and verifies the native identity route', async () => {
+  assert.equal(supportsSharedMiniStage(env, 'workflow.currentNode'), true);
+  assert.equal(supportsSharedMiniStage('other-environment', 'workflow.executeAction'), false);
+  const input = { sampleId: 'sample', nodeKey: 'N4_CONFIRM_MEETING', actionType: 'submit', expectedVersion: 1 };
+  let calls = 0;
+  const request: typeof fetch = async (url, options) => {
+    calls++;
+    assert.match(String(url), /\/rpc\/senche_selection_v1$/);
+    const body = JSON.parse(String(options?.body));
+    assert.ok(Object.values(body).includes(hash(appId + ':' + openId)));
+    assert.ok(Object.values(body).includes(appId));
+    assert.ok(!JSON.stringify(body).includes(openId));
+    return Response.json({ code: 'P0001', message: 'FORBIDDEN' }, {status: 400});
+  };
+  const run = (args: unknown[]) => sharedMiniStage(
+    {action:'workflow.executeAction',args}, ctx, workspace, 'service-key', secret, request,
+  );
+  assert.equal((await run([input,''])).ok,false);
+  assert.equal(calls,0);
+  assert.equal((await run([input,'workflow-1'])).ok,false);
+  assert.equal(calls,1);
 });

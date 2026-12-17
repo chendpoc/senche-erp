@@ -363,7 +363,11 @@ for (const gateway of [false, true])
             categoryId: 'http-cat',
             supplierId: 'http-factory',
             deliveryMode: 'onsite',
-            material: { quantity: 2, productImages: [upload.body.data.object_key] },
+            material: {
+              quantity: 2,
+              notes: '500 ml',
+              productImages: [upload.body.data.object_key],
+            },
           },
           { ...bearer, 'x-idempotency-key': randomUUID() },
         );
@@ -389,11 +393,32 @@ for (const gateway of [false, true])
         assert.equal((await otherActor.json()).data.status, 'absent');
         const detail = async () =>
           (await (await fetch(base + '/api/samples/' + sampleId, { headers: bearer })).json()).data;
-        assert.equal((await detail()).status, 'pending');
+        assert.equal((await detail()).status, 'N2_WAREHOUSE_IN');
+        assert.equal((await detail()).inventoryStatus, 'not_stocked');
         assert.equal((await detail()).reconciliation, undefined);
         assert.equal((await detail()).shelfId, null);
         assert.equal((await detail()).verified, false);
-        const confirm = { receiptBatchId: receipt.body.data.id, version: 1, shelfId: 'http-shelf' };
+        const review = await post(
+          'inbound/submit-review',
+          { sampleId, version: (await detail()).version },
+          { cookie, 'x-idempotency-key': randomUUID() },
+        );
+        assert.ok(review.body.ok, review.body.code);
+        const inspection = await post(
+          'inbound/inspect',
+          {
+            receiptBatchId: receipt.body.data.id,
+            version: receipt.body.data.version,
+            outcome: 'passed',
+          },
+          { cookie, 'x-idempotency-key': randomUUID() },
+        );
+        assert.ok(inspection.body.ok, inspection.body.code);
+        const confirm = {
+          receiptBatchId: receipt.body.data.id,
+          version: inspection.body.data.version,
+          shelfId: 'http-shelf',
+        };
         const confirmHeaders = { cookie, 'x-idempotency-key': randomUUID() };
         const confirmed = await post('inbound/confirm', confirm, confirmHeaders);
         assert.ok(confirmed.body.ok, confirmed.body.code);
@@ -401,7 +426,8 @@ for (const gateway of [false, true])
           (await post('inbound/confirm', confirm, confirmHeaders)).body,
           confirmed.body,
         );
-        assert.equal((await detail()).status, 'stored');
+        assert.equal((await detail()).status, 'N3_SAMPLE_AUDIT');
+        assert.equal((await detail()).inventoryStatus, 'stored');
         assert.equal((await detail()).shelfId, 'http-shelf');
         const updated = await fetch(base + '/api/samples/' + sampleId, {
           method: 'PATCH',
@@ -430,7 +456,10 @@ for (const gateway of [false, true])
           },
         );
         assert.equal(scanned.status, 200);
-        assert.equal((await scanned.json()).data.sample.verified, true);
+        assert.equal(sealed.selectionStage, 'N3_SAMPLE_AUDIT');
+        const resolution = (await scanned.json()).data;
+        assert.equal(resolution.available, false);
+        assert.equal(resolution.sample, undefined);
         const audited = await fetch(
           base + '/api/audit?action=samples.update&objectId=' + sampleId,
           {

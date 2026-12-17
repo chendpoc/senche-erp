@@ -16,31 +16,54 @@ export async function template(tx: Tx, id: string, enabled = true) {
   return t;
 }
 export async function schema(tx: Tx, t: Template, nodeKey = t.target_node_key, history = false) {
-  if (![t.target_node_key, ...(t.fields?.node_keys ?? [])].includes(nodeKey)) denied();
   const row = (
     await tx.query<{ graph: FlowDefinition; active: string; state: string; definition_id: string }>(
       'SELECT v.snapshot AS graph,d.active_version_id AS active,d.state,d.id AS definition_id FROM wf_definition_version v JOIN wf_definition d ON d.id=v.definition_id WHERE v.id=$1 AND v.deleted_at IS NULL AND d.deleted_at IS NULL',
       [t.workflow_version_id],
     )
   ).rows[0];
-  const n = row?.graph.nodes.find((n) => n.node_key === nodeKey);
-  if (!n || !n.form_version_id) fail('NODE_MISMATCH', '模板绑定的流程节点不存在');
-  if (
-    !history && t.mode === 'batch_create' &&
-    (n.kind !== 'start' || row.active !== t.workflow_version_id || row.state !== 'active')
-  )
-    fail('TEMPLATE_INACTIVE_VERSION', '建档模板必须绑定当前生效版本的起始节点', 409);
-  if(t.id==='warehouse_inbound_list' && nodeKey!==t.target_node_key && !n.allowed_actions.includes('supplement') && n.allowed_actions.includes('update'))t.mode='batch_update';
-  if(!n.allowed_actions.includes(actionFor(t.mode)))fail('ACTION_NOT_ALLOWED','模板模式与节点动作不匹配');
   const forms = (
     await tx.query<{ id: string; snapshot: FormSchema }>(
       'SELECT id,snapshot FROM wf_form_version WHERE id=ANY($1::text[])',
-      [[...new Set(row.graph.nodes.map((n) => n.form_version_id).filter(Boolean))]],
+      [[...new Set(row?.graph.nodes.map((n) => n.form_version_id).filter(Boolean) ?? [])]],
     )
   ).rows;
+  return bindTemplate(t, nodeKey, row, forms, history);
+}
+export function bindTemplate(
+  t: Template,
+  nodeKey: string,
+  row: { graph: FlowDefinition; active: string; state: string; definition_id: string },
+  forms: { id: string; snapshot: FormSchema }[],
+  history = false,
+) {
+  if (![t.target_node_key, ...(t.fields?.node_keys ?? [])].includes(nodeKey)) denied();
+  const n = row?.graph.nodes.find((n) => n.node_key === nodeKey);
+  if (!n || !n.form_version_id) fail('NODE_MISMATCH', '模板绑定的流程节点不存在');
+  if (
+    !history &&
+    t.mode === 'batch_create' &&
+    (n.kind !== 'start' || row.active !== t.workflow_version_id || row.state !== 'active')
+  )
+    fail('TEMPLATE_INACTIVE_VERSION', '建档模板必须绑定当前生效版本的起始节点', 409);
+  if (
+    t.id === 'warehouse_inbound_list' &&
+    nodeKey !== t.target_node_key &&
+    !n.allowed_actions.includes('supplement') &&
+    n.allowed_actions.includes('update')
+  )
+    t.mode = 'batch_update';
+  if (!n.allowed_actions.includes(actionFor(t.mode))) fail('ACTION_NOT_ALLOWED', '模板模式与节点动作不匹配');
   const f = forms.find((f) => f.id === n.form_version_id)?.snapshot;
   if (!f) fail('FORM_VERSION_MISSING', '表单版本缺失');
-  return { node: n, form: f, forms: forms.map((f) => f.snapshot), definitionId: row.definition_id, nodes: new Map(row.graph.nodes.map(n=>[n.node_key,n])), formsById:new Map(forms.map(f=>[f.id,f.snapshot])) };
+  return {
+    node: n,
+    form: f,
+    forms: forms.map((f) => f.snapshot),
+    definitionId: row.definition_id,
+    nodes: new Map(row.graph.nodes.map((n) => [n.node_key, n])),
+    formsById: new Map(forms.map((f) => [f.id, f.snapshot])),
+  };
 }
 export async function manage(tx: Tx, actor: Actor, action: string, input: unknown) {
   await requirePermissions(tx, actor, ['workflow:def:manage']);
@@ -56,6 +79,36 @@ export async function manage(tx: Tx, actor: Actor, action: string, input: unknow
     if (!r.rowCount) conflict();
     return r.rows[0];
   }
+  const p = await validateTemplate(
+    input,
+    async (t) => schema(tx, t),
+    async (id) => template(tx, id, false),
+  );
+  const id = p.id;
+  const args = [
+    id,
+    p.name,
+    p.template_code,
+    p.workflow_version_id,
+    p.target_node_key,
+    p.mode,
+    JSON.stringify(p.columns_json),
+    p.tamper_policy,
+    p.layout_type,
+  ];
+  const sql =
+    p.expectedVersion === 0
+      ? "INSERT INTO biz_excel_template(id,name,template_code,workflow_version_id,target_node_key,mode,columns_json,tamper_policy,layout,fields) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'{}') ON CONFLICT DO NOTHING RETURNING *"
+      : 'UPDATE biz_excel_template SET name=$2,template_code=$3,workflow_version_id=$4,target_node_key=$5,mode=$6,columns_json=$7,tamper_policy=$8,layout=$9,version=version+1,updated_at=now() WHERE id=$1 AND version=$10 AND deleted_at IS NULL RETURNING *';
+  const r = await tx.query(sql, p.expectedVersion ? [...args, p.expectedVersion] : args);
+  if (!r.rowCount) conflict();
+  return r.rows[0];
+}
+export async function validateTemplate(
+  input: unknown,
+  bind: (t: Template) => Promise<Binding>,
+  load: (id: string) => Promise<Template>,
+) {
   const p = parse(
     z.object({
       id: versionKey.optional(),
@@ -72,7 +125,8 @@ export async function manage(tx: Tx, actor: Actor, action: string, input: unknow
     input,
   );
   const id = p.id ?? p.template_code;
-  const old = p.expectedVersion ? await template(tx, id, false) : null;
+
+  const old = p.expectedVersion ? await load(id) : null;
   if (p.layout_type === 'structured_form' && (!old || old.layout !== 'structured_form'))
     fail('LAYOUT_REQUIRED', '结构化模板需要已配置的 BOM 骨架');
   const t: Template = {
@@ -83,7 +137,7 @@ export async function manage(tx: Tx, actor: Actor, action: string, input: unknow
     version: p.expectedVersion,
     enabled: true,
   };
-  const { node, form } = await schema(tx, t);
+  const { node, form } = await bind(t);
   const keys = new Set<string>(),
     titles = new Set<string>(),
     fields = new Set<string>();
@@ -113,24 +167,7 @@ export async function manage(tx: Tx, actor: Actor, action: string, input: unknow
   }
   if (t.mode !== 'batch_create' && !p.columns_json.some((c) => c.is_key_column))
     fail('KEY_COLUMN_REQUIRED', '更新模板需要只读样品编码');
-  const args = [
-    id,
-    p.name,
-    p.template_code,
-    p.workflow_version_id,
-    p.target_node_key,
-    p.mode,
-    JSON.stringify(p.columns_json),
-    p.tamper_policy,
-    p.layout_type,
-  ];
-  const sql =
-    p.expectedVersion === 0
-      ? "INSERT INTO biz_excel_template(id,name,template_code,workflow_version_id,target_node_key,mode,columns_json,tamper_policy,layout,fields) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'{}') ON CONFLICT DO NOTHING RETURNING *"
-      : 'UPDATE biz_excel_template SET name=$2,template_code=$3,workflow_version_id=$4,target_node_key=$5,mode=$6,columns_json=$7,tamper_policy=$8,layout=$9,version=version+1,updated_at=now() WHERE id=$1 AND version=$10 AND deleted_at IS NULL RETURNING *';
-  const r = await tx.query(sql, p.expectedVersion ? [...args, p.expectedVersion] : args);
-  if (!r.rowCount) conflict();
-  return r.rows[0];
+  return { ...p, id };
 }
 export type Binding = Awaited<ReturnType<typeof schema>>;
 export async function nodeFor(tx: Tx, t: Template, actor: Actor, ids: string[], given?: string) {

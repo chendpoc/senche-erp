@@ -2,19 +2,19 @@
 
 page { background: #f3f3f3; }
 
-.receive-page { padding: 20rpx 30rpx calc(128rpx + env(safe-area-inset-bottom)); }
+.receive-page { padding: 12px 16px calc(64px + env(safe-area-inset-bottom)); }
 
 .receive-page .panel {
   border-color: #e5e5e5;
   border-radius: 10rpx;
-  margin-bottom: 16rpx;
-  padding: 20rpx 24rpx;
+  margin-bottom: 8px;
+  padding: 12px 12px;
 }
 
 .parcel-search {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 8px;
   color: #595f69;
 }
 
@@ -38,11 +38,11 @@ page { background: #f3f3f3; }
 .parcel-code { overflow-wrap: anywhere; }
 .due-count { flex-shrink: 0; }
 
-.success-state { padding-top: 90rpx; text-align: center; }
-.success-symbol { color: #008858; margin-bottom: 24rpx; }
-.return-button { margin: 24rpx 0; }
+.success-state { padding-top: 44px; text-align: center; }
+.success-symbol { color: #008858; margin-bottom: 12px; }
+.return-button { margin: 12px 0; }
 .pending-panel { border-color: #f0b6ae; }
-.pending-actions { margin-top: 20rpx; flex-wrap: wrap; }
+.pending-actions { margin-top: 12px; flex-wrap: wrap; }
 
 .receipt-sheet {
   --receipt-inset: env(safe-area-inset-bottom);
@@ -55,7 +55,7 @@ page { background: #f3f3f3; }
 .receipt-handle {
   width: 76rpx;
   height: 8rpx;
-  margin: 24rpx auto 0;
+  margin: 12px auto 0;
   border-radius: 8rpx;
   background: #e8e8e8;
 }
@@ -64,7 +64,7 @@ page { background: #f3f3f3; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 30rpx;
+  padding: 0 16px;
   min-height: 84rpx;
   border-bottom: 1rpx solid #e5e5e5;
 }
@@ -82,11 +82,11 @@ page { background: #f3f3f3; }
   max-height: max(70rpx, calc(100vh - 245rpx - var(--receipt-keyboard-height) - var(--receipt-inset)));
 }
 
-.receipt-item { margin: 24rpx 30rpx; }
+.receipt-item { margin: 12px 16px; }
 .receipt-sheet-batch .receipt-item {
-  margin-top: 18rpx;
-  margin-bottom: 18rpx;
-  padding: 18rpx;
+  margin-top: 8px;
+  margin-bottom: 8px;
+  padding: 8px;
   border: 1rpx solid #e5e5e5;
   border-radius: 14rpx;
 }
@@ -95,38 +95,38 @@ page { background: #f3f3f3; }
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4rpx 12rpx;
-  margin-bottom: 16rpx;
+  gap: 4px 8px;
+  margin-bottom: 8px;
   overflow-wrap: anywhere;
 }
 
 .receipt-code { color: #0052d9; font-size: 24rpx; }
-.receipt-grid { display: grid; gap: 18rpx; }
+.receipt-grid { display: grid; gap: 8px; }
 .receipt-sheet-batch .receipt-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 
 .receipt-quantity {
-  padding: 12rpx 16rpx 4rpx;
+  padding: 8px 8px 4px;
   border: 1rpx solid #ededed;
   border-radius: 8rpx;
   background: #f7f7f7;
 }
 
-.receipt-due { border-bottom: 1rpx solid #ededed; padding-bottom: 10rpx; }
+.receipt-due { border-bottom: 1rpx solid #ededed; padding-bottom: 4px; }
 .receipt-count { font-weight: 600; white-space: nowrap; }
-.receipt-actual { margin-top: 12rpx; }
+.receipt-actual { margin-top: 8px; }
 
 .receipt-sheet-batch .receipt-quantity {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 4rpx;
-  padding: 10rpx;
+  column-gap: 4px;
+  padding: 4px;
 }
 
 .receipt-sheet-batch .receipt-due {
   grid-column: 1 / -1;
   border-bottom: 0;
-  padding-bottom: 8rpx;
+  padding-bottom: 4px;
   font-size: 24rpx;
 }
 
@@ -156,11 +156,11 @@ page { background: #f3f3f3; }
 
 .receipt-sheet-batch .receipt-number { left: 48rpx; width: 92rpx; height: 44rpx; }
 
-.receipt-label { display: block; margin-bottom: 8rpx; font-size: 24rpx; color: #414856; }
+.receipt-label { display: block; margin-bottom: 4px; font-size: 24rpx; color: #414856; }
 .receipt-shelf-value {
   box-sizing: border-box;
-  gap: 6rpx;
-  padding: 12rpx 16rpx;
+  gap: 4px;
+  padding: 8px 8px;
   min-height: 74rpx;
   border: 1rpx solid #b8bfd0;
   border-radius: 8rpx;
@@ -170,17 +170,17 @@ page { background: #f3f3f3; }
 .receipt-shelf-value t-icon { flex-shrink: 0; color: #667085; }
 
 .receipt-note {
-  margin-top: 18rpx;
+  margin-top: 8px;
   --td-textarea-border-color: #b8bfd0;
 }
 
-.receipt-textarea { padding: 12rpx 16rpx; }
+.receipt-textarea { padding: 8px 8px; }
 .receipt-textarea-input { min-height: 64rpx; height: 64rpx; }
 .receipt-textarea-input-batch { min-height: 44rpx; height: 44rpx; line-height: 44rpx; font-size: 24rpx; }
 
 .receipt-operator {
-  margin: 0 30rpx 16rpx;
-  padding: 14rpx 16rpx;
+  margin: 0 16px 8px;
+  padding: 8px 8px;
   border-radius: 8rpx;
   background: #f7f7f7;
   color: #595f69;
@@ -189,40 +189,40 @@ page { background: #f3f3f3; }
 .receipt-operator text { color: #1f2329; font-weight: 600; }
 
 .receipt-footer {
-  padding: 16rpx 30rpx;
+  padding: 8px 16px;
   border-top: 1rpx solid #e5e5e5;
   background: #fff;
 }
 
-.receipt-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 20rpx; }
+.receipt-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .receipt-sheet-batch .receipt-buttons { grid-template-columns: 1fr 2fr; }
-.receipt-error { margin-bottom: 12rpx; font-size: 24rpx; overflow-wrap: anywhere; }
+.receipt-error { margin-bottom: 8px; font-size: 24rpx; overflow-wrap: anywhere; }
 
-.shelf-panel { padding: 24rpx 30rpx; }
-.shelf-options { max-height: 50vh; margin-top: 16rpx; }
+.shelf-panel { padding: 12px 16px; }
+.shelf-options { max-height: 50vh; margin-top: 8px; }
 
-.shelf-manage { padding: 16rpx 0; }
-.shelf-buttons { display: flex; justify-content: flex-end; gap: 18rpx; }
+.shelf-manage { padding: 8px 0; }
+.shelf-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 
 .receipt-sheet-batch .receipt-item-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
 .receipt-sheet-batch .receipt-code { grid-column: 1; grid-row: 2; }
 .receipt-submitter { grid-column: 2; grid-row: 1; font-size: 22rpx; color: #65676b; text-align: right; overflow-wrap: anywhere; }
 
-.receipt-exception { display: inline-block; padding: 14rpx 0 4rpx; color: #ad5815; font-size: 25rpx; }
+.receipt-exception { display: inline-block; padding: 8px 0 4px; color: #ad5815; font-size: 25rpx; }
 
-.receipt-ordinal { display: inline-block; margin-right: 8rpx; padding: 0 8rpx; border-radius: 6rpx; background: #e8f0ff; color: #0052d9; font-size: 23rpx; }
+.receipt-ordinal { display: inline-block; margin-right: 4px; padding: 0 4px; border-radius: 6rpx; background: #e8f0ff; color: #0052d9; font-size: 23rpx; }
 
-.shelf-panel { padding: 0 32rpx calc(20rpx + env(safe-area-inset-bottom)); border-radius: 26rpx 26rpx 0 0; }
-.shelf-handle { width: 64rpx; height: 8rpx; margin: 16rpx auto 8rpx; background: #ddd; border-radius: 4rpx; }
-.shelf-head { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 52rpx 18rpx 0; border-bottom: 1rpx solid #eee; }
+.shelf-panel { padding: 0 16px calc(12px + env(safe-area-inset-bottom)); border-radius: 26rpx 26rpx 0 0; }
+.shelf-handle { width: 64rpx; height: 8rpx; margin: 8px auto 4px; background: #ddd; border-radius: 4rpx; }
+.shelf-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 28px 8px 0; border-bottom: 1rpx solid #eee; }
 .shelf-head .popup-title { margin: 0; font-size: 32rpx; font-weight: 600; }
 .shelf-head .shelf-manage { padding: 0; font-size: 26rpx; color: #0052d9; }
 .shelf-options { max-height: 45vh; }
-.shelf-option { margin: 14rpx 1rpx; border: 2rpx solid #eee; border-radius: 14rpx; --td-radio-bg-color: #f7f7f7; }
+.shelf-option { margin: 8px 4px; border: 2rpx solid #eee; border-radius: 14rpx; --td-radio-bg-color: #f7f7f7; }
 .shelf-selected { border-color: #0052d9; --td-radio-bg-color: #f0f4ff; }
-.shelf-label { display: flex; align-items: center; gap: 10rpx; font-size: 28rpx; font-weight: 600; }
-.selection-badge,.empty-badge { border-radius: 4rpx; padding: 2rpx 6rpx; font-size: 20rpx; }
+.shelf-label { display: flex; align-items: center; gap: 4px; font-size: 28rpx; font-weight: 600; }
+.selection-badge,.empty-badge { border-radius: 4rpx; padding: 4px 4px; font-size: 20rpx; }
 .selection-badge { color: white; background: #0052d9; }
 .empty-badge { color: #666; background: #eee; }
-.shelf-hint { color: #777; font-size: 22rpx; text-align: center; padding: 14rpx 0; }
-.shelf-buttons { display: grid; grid-template-columns: 1fr 1fr; border-top: 1rpx solid #eee; padding-top: 16rpx; }
+.shelf-hint { color: #777; font-size: 22rpx; text-align: center; padding: 8px 0; }
+.shelf-buttons { display: grid; grid-template-columns: 1fr 1fr; border-top: 1rpx solid #eee; padding-top: 8px; }

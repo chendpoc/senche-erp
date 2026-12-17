@@ -92,9 +92,10 @@ const field = z.strictObject({
       min: z.number().optional(),
       max: z.number().optional(),
       options: z.array(z.string().min(1).max(128)).min(1).max(256).optional(),
+      placeholder: z.string().max(256).optional(),
     })
     .optional(),
-  reference: z.enum(['biz_category', 'biz_shelf', 'sys_user']).optional(),
+  reference: z.enum(['biz_category', 'biz_shelf', 'biz_supplier', 'sys_user']).optional(),
   conditional_rules: z
     .array(
       z
@@ -128,6 +129,14 @@ export const nodeObject = z.strictObject({
     routes: z.record(versionKey, versionKey).optional(),
   }),
   form_version_id: versionKey.nullish(),
+  category_forms: z.record(versionKey,versionKey).optional(),
+  form_bindings: z.array(z.strictObject({
+    form_version_id: versionKey,
+    title: z.string().trim().min(1).max(128),
+    scope: z.literal('sample'),
+    role_id: versionKey,
+    required: z.boolean(),
+  })).max(32).optional(),
   allowed_actions: z.array(action).max(5),
   field_permissions: z.record(key, mode),
   role_permissions: z.record(versionKey, z.record(key, mode)).optional(),
@@ -141,6 +150,7 @@ export const graphObject = z.strictObject({
       z.strictObject({
         from: key,
         to: key,
+        label: z.string().trim().max(128).optional(),
         when: condition.optional(),
         fallback: z.boolean().optional(),
         rework: z.boolean().optional(),
@@ -148,6 +158,9 @@ export const graphObject = z.strictObject({
     )
     .max(512),
 });
+export function formVersionIds(n: NodeConfig) {
+  return [...new Set(Object.values(n.category_forms ?? {}).filter(id => id !== n.form_version_id)), ...(n.form_version_id ? [n.form_version_id] : []), ...(n.form_bindings ?? []).map(b => b.form_version_id)];
+}
 export type NodeConfig = z.infer<typeof nodeObject>;
 export type FlowDefinition = z.infer<typeof graphObject>;
 export type { FieldDiff } from './audit/index.ts';
@@ -272,13 +285,13 @@ const blindNames = new Set([
   'submittername',
   'submitterphone',
 ]);
-export function blindField(nodeKey: string, f: Field) {
-  return (
-    isBlindReviewNode(nodeKey) &&
-    [f.field_key, f.storage_target.split(':')[1]].some((v) =>
-      blindNames.has(v.replaceAll('_', '').toLowerCase()),
-    )
+export function buyerIdentityField(f: Field) {
+  return [f.field_key, f.storage_target.split(':')[1]].some((v) =>
+    blindNames.has(v.replaceAll('_', '').toLowerCase()),
   );
+}
+export function blindField(nodeKey: string, f: Field) {
+  return isBlindReviewNode(nodeKey) && buyerIdentityField(f);
 }
 function policy(n: NodeConfig, f: Field, values: Values, roles: string[]) {
   let permission = n.field_permissions[f.field_key] ?? 'hidden';
@@ -514,7 +527,7 @@ export async function validateFlowReferences(tx: TransactionContext, form: FormS
       Object.hasOwn(changed, f.field_key) &&
       !isEmpty(changed[f.field_key]),
   )) {
-    const table = z.enum(['sys_user', 'biz_category', 'biz_shelf']).parse(f.reference);
+    const table = z.enum(['sys_user', 'biz_category', 'biz_shelf', 'biz_supplier']).parse(f.reference);
     const result = await tx.query(
       'SELECT id FROM ' +
         table +

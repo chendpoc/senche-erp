@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { TransactionContext as Tx } from '../database.ts';
 import { assertSampleAccess, conflict, type Actor } from '../rbac-access.ts';
 import { evaluateCondition, fail, versionKey, type Values, type NodeConfig } from '../flow-fields.ts';
-import { standardDefinitionId, standardJoinReady } from '../flow-preset.ts';
+import { selectionDefinitionId, standardDefinitionId, standardJoinReady } from '../flow-preset.ts';
 import { live, parse } from './policy.ts';
 import { decodeFlowContexts, context, type Context, node } from './context.ts';
 import { view } from './queries.ts';
@@ -29,17 +29,21 @@ async function assignment(tx: Tx, n: NodeConfig, c: Context) {
   return resolveAssignment(n, c.values, c.sample.owner_id, head);
 }
 
-function resolveAssignment(n: NodeConfig, values: Values, owner: string | null, head: string | null) {
+export function resolveAssignment(n: NodeConfig, values: Values, owner: string | null, head: string | null): [string | null, string | null][] {
   const policy = n.assignee_policy;
-  if (policy.kind === 'role') return [null, policy.id];
-  if (policy.kind === 'category_role') return [null, policy.routes?.[String(values.category_family)] ?? policy.id];
-  if (policy.kind === 'user') return [policy.id, null];
+  if (policy.kind === 'role') {
+    const roles = Object.keys(policy.routes ?? {});
+    return (roles.length ? roles : [policy.id]).map((role) => [null, role ?? null]);
+  }
+  if (policy.kind === 'category_role')
+    return [[null, policy.routes?.[String(values.category_family)] ?? policy.id ?? null]];
+  if (policy.kind === 'user') return [[policy.id ?? null, null]];
   if (policy.kind === 'department_head') {
     if (!head) fail('ASSIGNEE_MISSING', '所属部门尚未指定负责人');
-    return [head, null];
+    return [[head, null]];
   }
   if (!owner) fail('ASSIGNEE_MISSING', '样品缺少负责人');
-  return [owner, null];
+  return [[owner, null]];
 }
 
 export async function assignIntakeIdentifiers(tx: Tx, sampleId: string, categoryId: string) {
@@ -100,7 +104,7 @@ type ActivationEffect =
   | { kind: 'intake'; categoryId: string }
   | { kind: 'task'; node: NodeConfig };
 
-function* advanceFlow(c: Context, keys: string[], values: Values): Generator<ActivationEffect> {
+export function* advanceFlow(c: Context, keys: string[], values: Values): Generator<ActivationEffect> {
   const state = c.instance.state;
   const queue = [...keys];
   let count = 0;
@@ -123,6 +127,11 @@ function* advanceFlow(c: Context, keys: string[], values: Values): Generator<Act
       c.instance.current_node_key = n.node_key;
       c.instance.status = 'completed';
       state.completedNodes.push(n.node_key);
+      continue;
+    }
+    if (c.instance.definition_id === selectionDefinitionId && n.kind === 'start' && !state.completedNodes.length) {
+      state.completedNodes.push(n.node_key);
+      queue.push(...outgoing(c,n,values));
       continue;
     }
     if (n.allowed_actions.length) {
@@ -149,11 +158,13 @@ export async function activate(tx: Tx, c: Context, keys: string[], values: Value
     } else if (effect.kind === 'intake') {
       await assignIntakeIdentifiers(tx, c.sample.id, effect.categoryId);
     } else {
-      const [user, role] = await assignment(tx, effect.node, c);
-      await tx.query(
-        'INSERT INTO wf_task(id,instance_id,node_id,assignee_user_id,assignee_role_id,status) VALUES($1,$2,$3,$4,$5,$6)',
-        [randomUUID(), c.instance.id, effect.node.node_key, user, role, rework ? 'needs_rework' : 'active'],
-      );
+      const assignments = await assignment(tx, effect.node, c);
+      for (const [user, role] of assignments) {
+        await tx.query(
+          'INSERT INTO wf_task(id,instance_id,node_id,assignee_user_id,assignee_role_id,status) VALUES($1,$2,$3,$4,$5,$6)',
+          [randomUUID(), c.instance.id, effect.node.node_key, user, role, rework ? 'needs_rework' : 'active'],
+        );
+      }
     }
   }
   await tx.query(
@@ -170,8 +181,9 @@ export function planInitialFlow(data: Parameters<typeof decodeFlowContexts>[0], 
   let intakeCategory: string | undefined;
   for (const effect of advanceFlow(c, [start.node_key], c.values)) {
     if (effect.kind === 'task') {
-      const [user, role] = resolveAssignment(effect.node, c.values, c.sample.owner_id, head);
-      tasks.push({ node: effect.node.node_key, user, role, status: 'active' });
+      const assignments = resolveAssignment(effect.node, c.values, c.sample.owner_id, head);
+      for (const [user, role] of assignments)
+        tasks.push({ node: effect.node.node_key, user, role, status: 'active' });
     } else if (effect.kind === 'complete') {
       for (const task of tasks) if (effect.nodes.includes(task.node)) task.status = 'completed';
     } else intakeCategory = effect.categoryId;

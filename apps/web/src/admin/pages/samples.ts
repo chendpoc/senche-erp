@@ -3,7 +3,7 @@ import { computed, defineComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
-import { permissionCode } from '@senche/constants';
+import { permissionCode, preparationLabels, sampleReviewLabels } from '@senche/constants';
 import { request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page, Receipt, Sample } from '../model.ts';
@@ -14,6 +14,7 @@ import DataTable from '../components/data-table.ts';
 import { displaySampleStatus, formatSampleTime } from '../sample-format.ts';
 
 const statusOptions = [
+  { value: 'review_pending', label: '待审核' },
   { value: 'pending', label: '待收样' },
   { value: 'transit', label: '运输中' },
   { value: 'stored', label: '已入库' },
@@ -45,6 +46,7 @@ export default defineComponent({
       status: undefined as string | undefined,
       categoryId: undefined as string | undefined,
       supplierId: undefined as string | undefined,
+      submitterId: undefined as string | undefined,
       ownerId: undefined as string | undefined,
       from: '',
       to: '',
@@ -99,6 +101,7 @@ export default defineComponent({
         filters.status,
         filters.categoryId,
         filters.supplierId,
+        filters.submitterId,
         filters.ownerId,
         filters.from,
         filters.to,
@@ -122,10 +125,21 @@ export default defineComponent({
       queryError.value = '';
       try {
         const path = pool.value ? 'samples/pool' : 'samples';
-        const { categoryId, supplierId, keyword, status, ownerId, from, to } = filters;
+        const { categoryId, supplierId, keyword, status, ownerId, submitterId, from, to } = filters;
         const data = await samplePages((page, pageSize) =>
           request<Page<Sample>>(path, {
-            params: { categoryId, supplierId, keyword, status, ownerId, from, to, page, pageSize },
+            params: {
+              categoryId,
+              supplierId,
+              keyword,
+              status,
+              ownerId,
+              submitterId,
+              from,
+              to,
+              page,
+              pageSize,
+            },
           }).then((result) => {
             if (page === 1 && current === revision) serverBlind.value = Boolean(result.blind);
             return result;
@@ -157,6 +171,7 @@ export default defineComponent({
         status: undefined,
         categoryId: undefined,
         supplierId: undefined,
+        submitterId: undefined,
         ownerId: undefined,
         from: '',
         to: '',
@@ -286,6 +301,8 @@ export default defineComponent({
       selectedRows,
       can,
       blind,
+      preparationLabels,
+      sampleReviewLabels,
       statusColor,
       statusLabel,
       statusOptions,
@@ -318,6 +335,7 @@ export default defineComponent({
           <a-form-item label="关键字"><a-input v-model:value="filters.keyword" name="keyword" allow-clear placeholder="样品名 / 产品编码" /></a-form-item>
           <a-form-item label="当前阶段"><a-select v-model:value="filters.status" name="status" allow-clear placeholder="全部状态" :options="statusOptions" /></a-form-item>
           <a-form-item label="品类"><a-select v-model:value="filters.categoryId" name="categoryId" allow-clear placeholder="全部品类" :options="categories.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
+          <a-form-item v-if="!blind && can(permissionCode.sysUserManage)" label="原提报人"><a-select v-model:value="filters.submitterId" allow-clear show-search option-filter-prop="label" placeholder="全部提报人" :options="ownerOptions" /></a-form-item>
           <a-form-item v-if="!blind" label="负责人"><a-select v-model:value="filters.ownerId" name="ownerId" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" :options="ownerOptions" /></a-form-item>
           <a-form-item v-if="!blind" label="供应商"><a-select v-model:value="filters.supplierId" name="supplierId" allow-clear placeholder="全部供应商" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
           <a-form-item label="更新时间"><a-input v-model:value="filters.from" name="from" type="date" aria-label="更新开始日期" /></a-form-item>
@@ -335,9 +353,9 @@ export default defineComponent({
           <template v-else-if="column.key === 'sample'"><a-button type="link" class="sample-name-link" @click="open(record)">{{ record.name }}</a-button><code>{{ record.code }}</code></template>
           <template v-else-if="column.key === 'productCode'"><code>{{ record.productCode || record.code }}</code></template>
           <template v-else-if="column.key === 'category'">{{ record.categoryName || record.categoryId || '—' }}</template>
-          <template v-else-if="column.key === 'status'"><a-tag :color="statusColor[displaySampleStatus(record)]">{{ statusLabel[displaySampleStatus(record)] || displaySampleStatus(record) }}</a-tag></template>
+          <template v-else-if="column.key === 'status'"><a-tag v-if="record.reviewStatus" :color="record.reviewStatus==='pending' ? 'orange' : undefined">{{sampleReviewLabels[record.reviewStatus]}}</a-tag><a-tag v-if="record.selectionLabel" color="blue">{{record.selectionLabel}}</a-tag><a-tag v-else-if="record.preparationStatus" color="blue">{{preparationLabels[record.preparationStatus]}}</a-tag><a-tag :color="statusColor[displaySampleStatus(record)]">{{ statusLabel[displaySampleStatus(record)] || displaySampleStatus(record) }}</a-tag></template>
           <template v-else-if="column.key === 'progress'"><div v-if="record.actualReceivedQuantity != null" class="batch-progress"><a-progress :percent="progressPercent(record)" :show-info="false" size="small" /><span>{{ record.actualReceivedQuantity }} / {{ record.expectedQuantity ?? record.material?.quantity ?? '—' }}</span></div><span v-else>—</span></template>
-          <template v-else-if="column.key === 'stock'">{{record.pendingInboundQuantity ?? '—'}} / {{record.stockByShelf?.reduce((sum,row)=>sum+row.quantity,0) ?? '—'}}</template>
+          <template v-else-if="column.key === 'stock'">{{record.pendingInboundQuantity ?? '—'}} / {{record.currentStockQuantity ?? '—'}}</template>
           <template v-else-if="column.key === 'owner'">{{ record.ownerName || record.ownerId || '—' }}</template>
           <template v-else-if="column.key === 'updatedAt'">{{ formatSampleTime(record.updatedAt) }}</template>
           <template v-else-if="column.key === 'actions'"><div class="table-actions">

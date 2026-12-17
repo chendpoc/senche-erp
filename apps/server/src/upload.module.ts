@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto';
-import { permissionCode, errorCode } from '@senche/constants';
+import { permissionCode, errorCode, officeMime } from '@senche/constants';
 import { Body, Controller, Get, Inject, Module, Post, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthError } from '@senche/database/auth';
-import { imageFormat } from '@senche/database/image-format';
+import { documentFormat, imageFormat } from '@senche/database/image-format';
 import type { AuthRequest } from './auth.guard.js';
 import { StageTwoService } from './stage-two.service.js';
 import { createNativeStorage, type NativeStorage } from './native-storage.js';
 import type { Runtime } from './runtime.js';
 
 const fileMetadata = z.object({
-  mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
+  mime: z.enum(['image/jpeg', 'image/png', 'image/webp', ...Object.values(officeMime)]),
   sampleId: z.string().min(1).max(128).optional(),
 });
 export const attachmentLimit = 10 * 1024 * 1024;
@@ -23,10 +23,9 @@ const downloadKey = z
 function validateBytes(bytes: Buffer, mime: string) {
   const format = imageFormat(bytes);
   const imageMime = format === 'jpg' ? 'image/jpeg' : format ? `image/${format}` : '';
-  if (
-    mime !== imageMime &&
-    !(mime === 'application/pdf' && bytes.toString('ascii', 0, 5) === '%PDF-')
-  )
+  if (mime === imageMime) return;
+  const document = documentFormat(bytes);
+  if (!document || mime !== officeMime[document])
     throw new AuthError(errorCode.invalidArgument, '文件内容与类型不匹配', 400);
 }
 

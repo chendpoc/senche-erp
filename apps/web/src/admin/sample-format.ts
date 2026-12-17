@@ -34,11 +34,15 @@ const actionLabels: Record<string, string> = {
   'samples.restart': '重新启用',
   'samples.reassign': '转派负责人',
   'inbound.receipts': '收样登记',
+  'inbound.submitReview': '提交审核',
+  'inbound.inspect': '寄样质检',
+  'inbound.assignShelf': '补货位',
   'inbound.confirm': '确认入库',
   'inbound.claim': '认领包裹',
   'workflow.submit': workflowActionLabels.submit,
   'workflow.approve': workflowActionLabels.approve,
   'workflow.reject': workflowActionLabels.reject,
+  'workflow.skip': '本品跳过',
   'workflow.supplement': workflowActionLabels.supplement,
   'workflow.update': workflowActionLabels.update,
 };
@@ -52,7 +56,10 @@ export function sampleLocationPatch(
   };
 }
 
-export function displaySampleStatus(sample: Pick<Sample, 'status' | 'deliveryMode'>) {
+export function displaySampleStatus(
+  sample: Pick<Sample, 'status' | 'deliveryMode' | 'selectionStage' | 'inventoryStatus'>,
+) {
+  if (sample.selectionStage) return sample.inventoryStatus ?? 'pending';
   return sample.deliveryMode === 'onsite' && !['stored', 'sealed'].includes(sample.status)
     ? 'onsite'
     : sample.status;

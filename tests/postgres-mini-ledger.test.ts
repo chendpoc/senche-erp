@@ -82,6 +82,10 @@ test('native ledger uses bounded preview, shared XLSX projection, and live autho
       INSERT INTO senche.wf_task(id,instance_id,node_id,assignee_user_id,status)
         VALUES('ledger-blind','ledger-instance','N6B_PRICING_BOM','system-bootstrap','active');
     `);
+    await pool.query(`INSERT INTO senche.wf_instance(id,sample_id,definition_version_id,status,state,configured_flow,current_node_key)
+      VALUES('selection-ledger','ledger-3','standard-sample-v21/1','completed','{}',true,'END')`);
+    const approved = await ledger({ scope: 'single', sampleId: 'ledger-3' }, false);
+    assert.equal(approved.rows[0].selectionLabel, '已批准下单');
     const blindOptions = await options();
     assert.equal(blindOptions.blind,true);
     assert.deepEqual(blindOptions.owners,[]);

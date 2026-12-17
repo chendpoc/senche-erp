@@ -1,9 +1,16 @@
+import type { preparationLabels } from '@senche/constants';
+
 export interface Sample {
+  selectionStage?: string;
+  selectionVersion?: number;
+  selectionLabel?: string;
+  preparationStatus?: keyof typeof preparationLabels;
   id: string;
   name: string;
   code: string;
   productCode?: string;
   status: string;
+  reviewStatus?: 'draft' | 'pending' | 'approved';
   inventoryStatus?: 'not_stocked' | 'stored';
   categoryId?: string;
   supplierId?: string;
@@ -28,6 +35,7 @@ export interface Sample {
   pendingInboundQuantity?: number;
   quarantinedQuantity?: number;
   stockedQuantity?: number;
+  currentStockQuantity?: number;
   stockByShelf?: { shelfId: string; quantity: number }[];
   shortClose?: { gap: number; reason: string; closedAt: string };
   createdAt?: string;
@@ -38,6 +46,8 @@ export interface Sample {
     quantity?: number;
     referencePrice?: number;
     productImages?: string[];
+    photoKinds?: string[];
+    documents?: { name: string; fileId: string }[];
     parameters?: string;
     factoryEndorsement?: string;
     qualifications?: string[];
@@ -68,6 +78,13 @@ export interface SampleFlowNode {
   title: string;
   kind: string;
   state: 'completed' | 'current' | 'pending';
+  layout?: { x: number; y: number };
+  formName?: string;
+  assigneePolicy?: {
+    kind: 'owner' | 'role' | 'department_head' | 'user' | 'category_role';
+    id?: string;
+  };
+  allowedActions?: WorkflowAction[];
 }
 export interface SampleFlow {
   instanceId?: string;
@@ -90,7 +107,15 @@ export interface SampleTimelineEvent {
   detail: unknown;
   comment?: string;
 }
+export interface Inspection {
+  revision: number;
+  outcome: 'passed' | 'failed' | 'closed';
+  reason: string;
+  recordedAt: string;
+  actorId: string;
+}
 export interface SampleBatch {
+  inspections?: Inspection[];
   id: string;
   sampleId: string;
   quantity: number;
@@ -98,6 +123,7 @@ export interface SampleBatch {
   version: number;
   receivedAt: string;
   confirmedAt?: string;
+  assignedShelfId?: string;
   shelfId?: string;
   trackingNumber?: string;
   note?: string;
@@ -133,10 +159,38 @@ export interface WorkflowField {
   required?: boolean;
   options?: string[];
   validation?: { required?: boolean; min?: number; max?: number; options?: string[] };
-  reference?: 'biz_category' | 'biz_shelf' | 'sys_user';
+  reference?: 'biz_category' | 'biz_shelf' | 'biz_supplier' | 'sys_user';
 }
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'supplement' | 'update';
 export interface WorkflowView {
+  shared?: boolean;
+  definitionId?: string;
+  canSkip?: boolean;
+  returnOptions?: { label: string; value: string }[];
+  formVersionId?: string;
+  taskId?: string;
+  formRevision?: number;
+  required?: boolean;
+  boundForms?: Pick<
+    WorkflowView,
+    | 'nodeKey'
+    | 'title'
+    | 'fields'
+    | 'allowedActions'
+    | 'formVersionId'
+    | 'taskId'
+    | 'formRevision'
+    | 'required'
+    | 'history'
+  >[];
+  history?: {
+    revision: number;
+    actorId: string;
+    actorName: string;
+    at: string;
+    values: Record<string, unknown>;
+    changes: unknown[];
+  }[];
   sampleId: string;
   instanceId: string;
   expectedVersion: number;
@@ -149,6 +203,7 @@ export interface WorkflowView {
   allowedActions: WorkflowAction[];
 }
 export interface Receipt {
+  inspections?: Inspection[];
   id: string;
   receiptBatchId?: string;
   sampleId?: string;

@@ -1,4 +1,4 @@
-import { errorCode, deliveryMode, httpHeader } from '@senche/constants';
+import { errorCode, deliveryMode, httpHeader, samplePhotoKinds } from '@senche/constants';
 import {
   Body,
   Controller,
@@ -32,8 +32,11 @@ const listing = z
     minPrice: z.coerce.number().nonnegative().optional(),
     maxPrice: z.coerce.number().nonnegative().optional(),
     keyword: z.string().trim().max(128).optional(),
-    status: z.enum(['pending', 'transit', 'stored', 'sealed', 'onsite']).optional(),
+    status: z
+      .enum(['pending', 'review_pending', 'transit', 'stored', 'sealed', 'onsite'])
+      .optional(),
     ownerId: id.optional(),
+    submitterId: id.optional(),
     from: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -50,25 +53,35 @@ const listing = z
       value.minPrice <= value.maxPrice,
   )
   .refine((value) => !value.from || !value.to || value.from <= value.to);
+const documents = z
+  .array(z.strictObject({ name: z.string().min(5).max(180), fileId: z.string().max(512) }))
+  .max(10)
+  .optional();
+const photoKinds = z
+  .array(z.enum(['', ...samplePhotoKinds]))
+  .max(20)
+  .optional();
 const files = z.array(z.string().min(1).max(512)).max(20);
 const notes = z.string().trim().max(4000);
 const sample = z
   .strictObject({
     name: shortText,
     supplierId: id.optional(),
-    categoryId: id.optional(),
+    categoryId: id,
     deliveryMode: z.enum([deliveryMode.courier, deliveryMode.onsite]),
     carrier: shortText.optional(),
     trackingNumber: shortText.optional(),
     material: z.strictObject({
-      quantity: z.number().int().min(1).max(100000),
+      quantity: z.number().int().min(1).max(100000).default(1),
       referencePrice: z.number().nonnegative().max(1000000000).optional(),
-      productImages: files.optional(),
+      productImages: files.min(1),
+      documents,
+      photoKinds,
       parameters: notes.optional(),
       factoryEndorsement: notes.optional(),
       qualifications: files.optional(),
       capacity: notes.optional(),
-      notes: notes.optional(),
+      notes: notes.min(1),
     }),
   })
   .refine(
@@ -100,6 +113,8 @@ const update = revision
     quantity: z.number().int().min(1).max(100000).optional(),
     referencePrice: z.number().nonnegative().max(1000000000).nullable().optional(),
     productImages: files.optional(),
+    documents,
+    photoKinds,
     parameters: notes.optional(),
     factoryEndorsement: notes.optional(),
     qualifications: files.optional(),
@@ -109,8 +124,13 @@ const update = revision
   .refine((value) => Object.keys(value).some((key) => key !== 'version'))
   .refine((value) => (value.carrier === undefined) === (value.trackingNumber === undefined));
 const flowAction = z.strictObject({
+  skip: z.literal(true).optional(),
+  returnNodeKeys: z.array(id).min(1).max(5).optional(),
   sampleId: id,
   nodeKey: id,
+  formVersionId: id.optional(),
+  taskId: id.optional(),
+  formRevision: z.number().int().nonnegative().optional(),
   actionType: z.enum(['submit', 'approve', 'reject', 'supplement', 'update']),
   expectedVersion: z.number().int().positive(),
   payload: z.record(z.string(), z.unknown()).default({}),
@@ -174,8 +194,12 @@ class SampleController {
   @Get(':id/workspace') workspace(@Req() req: AuthRequest, @Param('id') target: string) {
     return this.service.run(req, 'samples.detail', { id: parse(id, target), workspace: 'true' });
   }
-  @Get(':id/workflow') currentWorkflow(@Req() req: AuthRequest, @Param('id') target: string) {
-    return this.workflow.current(req, parse(id, target));
+  @Get(':id/workflow') currentWorkflow(
+    @Req() req: AuthRequest,
+    @Param('id') target: string,
+    @Query('nodeKey') nodeKey?: string,
+  ) {
+    return this.workflow.current(req, parse(id, target), parse(id.optional(), nodeKey));
   }
   @Post(':id/workflow/attachments')
   @ApiHeader({ name: httpHeader.idempotencyKey, required: true })

@@ -1,15 +1,17 @@
-import { defineComponent, reactive, ref, watch } from 'vue';
+import { computed, defineComponent, reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
-import { fileBase64, request } from '../../request/admin-api.ts';
+import { fileBase64, request, uploadAttachment } from '../../request/admin-api.ts';
 import type { Option, WorkflowAction, WorkflowField, WorkflowView } from '../model.ts';
 import { canWriteWorkflowField, workflowActionLabels } from '../sample-format.ts';
 
 export default defineComponent({
+  name: 'SampleWorkflowForm',
   props: {
     sampleId: { type: String, required: true },
     workflow: { type: Object as () => WorkflowView, required: true },
     categories: { type: Array as () => Option[], required: true },
     shelves: { type: Array as () => Option[], required: true },
+    suppliers: { type: Array as () => Option[], required: true },
     users: { type: Array as () => Option[], required: true },
     busy: { type: Boolean, default: false },
   },
@@ -18,11 +20,47 @@ export default defineComponent({
     const action = ref<WorkflowAction>('submit'),
       comment = ref(''),
       uploading = ref('');
+    const skip = ref(false),
+      returnNodeKeys = ref<string[]>([]);
+    const v21 = computed(() => props.workflow.definitionId === 'standard-sample-v21');
+    const approval = computed(() => v21.value && props.workflow.nodeKey === 'N8_CEO_APPROVE');
     const draft = reactive<Record<string, unknown>>({}),
       changes = reactive<Record<string, unknown>>({});
+    const needsReason = computed(
+      () =>
+        skip.value ||
+        action.value === 'reject' ||
+        (approval.value && action.value === 'approve' && draft.order_decision === 'decline'),
+    );
+    const targeted = computed(
+      () => v21.value && action.value === 'reject' && props.workflow.nodeKey === 'N7_EXEC_OFFICE',
+    );
+    const choices: Record<string, string> = {
+      selected: '定品',
+      eliminated: '淘汰',
+      keep_sample: '留样',
+      order: '批准下单',
+      decline: '不批准',
+      yes: '是',
+      no: '否',
+    };
+    watch(action, () => {
+      skip.value = false;
+      comment.value = '';
+      returnNodeKeys.value = [];
+    });
     watch(
       () => props.workflow,
-      (workflow) => {
+      (workflow, previous) => {
+        if (
+          workflow.formVersionId &&
+          workflow.taskId === previous?.taskId &&
+          workflow.formRevision === previous?.formRevision &&
+          workflow.allowedActions.join() === previous?.allowedActions.join()
+        )
+          return;
+        skip.value = false;
+        returnNodeKeys.value = [];
         action.value = workflow.allowedActions[0] ?? 'submit';
         comment.value = '';
         for (const key of Object.keys(draft)) delete draft[key];
@@ -34,7 +72,7 @@ export default defineComponent({
       { immediate: true },
     );
     function writable(field: WorkflowField) {
-      return canWriteWorkflowField(field, action.value);
+      return !skip.value && canWriteWorkflowField(field, action.value);
     }
     function mark(field: WorkflowField) {
       if (writable(field)) changes[field.field_key] = draft[field.field_key];
@@ -45,14 +83,20 @@ export default defineComponent({
           ? props.categories
           : field.reference === 'biz_shelf'
             ? props.shelves
-            : field.reference === 'sys_user'
-              ? props.users
-              : undefined;
+            : field.reference === 'biz_supplier'
+              ? props.suppliers
+              : field.reference === 'sys_user'
+                ? props.users
+                : undefined;
       if (source) return source.map((row) => ({ value: row.id, label: row.name }));
-      return (field.options ?? field.validation?.options ?? []).map((value) => ({
-        value,
-        label: value,
-      }));
+      return (field.options ?? field.validation?.options ?? [])
+        .filter(
+          (value) => !v21.value || props.workflow.nodeKey !== 'END_KEEP' || value !== 'keep_sample',
+        )
+        .map((value) => ({
+          value,
+          label: choices[value] ?? value,
+        }));
     }
     function display(field: WorkflowField) {
       const value = draft[field.field_key];
@@ -71,11 +115,26 @@ export default defineComponent({
     }
     function run() {
       if (props.busy || uploading.value || !props.workflow.allowedActions.length) return;
-      if (action.value === 'reject' && !comment.value.trim())
-        return message.warning('退回必须填写原因');
+      if (needsReason.value && !comment.value.trim()) return message.warning('请填写原因');
+      if (targeted.value && !returnNodeKeys.value.length) return message.warning('请选择退回专项');
+      if (approval.value && action.value === 'approve' && !draft.order_decision)
+        return message.warning('请选择审批结果');
       emit('run', {
+        ...(props.workflow.formVersionId
+          ? {
+              nodeKey: props.workflow.nodeKey,
+              formVersionId: props.workflow.formVersionId,
+              taskId: props.workflow.taskId,
+              formRevision: props.workflow.formRevision,
+            }
+          : {}),
         actionType: action.value,
-        payload: payload(),
+        ...(skip.value ? { skip: true } : {}),
+        ...(targeted.value ? { returnNodeKeys: returnNodeKeys.value } : {}),
+        payload:
+          approval.value && action.value === 'approve'
+            ? { ...payload(), order_decision: draft.order_decision }
+            : payload(),
         comment: comment.value.trim() || undefined,
       });
     }
@@ -87,21 +146,22 @@ export default defineComponent({
       }
       uploading.value = field.field_key;
       try {
-        const result = await request<{ fileId: string }>(
-          `samples/${props.sampleId}/workflow/attachments`,
-          {
-            method: 'POST',
-            body: {
-              sampleId: props.sampleId,
-              nodeKey: props.workflow.nodeKey,
-              fieldKey: field.field_key,
-              expectedVersion: props.workflow.expectedVersion,
-              payload: payload(),
-              fileName: file.name,
-              contentBase64: await fileBase64(file),
-            },
-          },
-        );
+        const result = props.workflow.shared
+          ? { fileId: await uploadAttachment(file, props.sampleId) }
+          : await request<{ fileId: string }>(`samples/${props.sampleId}/workflow/attachments`, {
+              method: 'POST',
+              body: {
+                sampleId: props.sampleId,
+                nodeKey: props.workflow.nodeKey,
+                formVersionId: props.workflow.formVersionId,
+                taskId: props.workflow.taskId,
+                fieldKey: field.field_key,
+                expectedVersion: props.workflow.expectedVersion,
+                payload: payload(),
+                fileName: file.name,
+                contentBase64: await fileBase64(file),
+              },
+            });
         draft[field.field_key] = result.fileId;
         changes[field.field_key] = result.fileId;
         message.success('附件已上传，提交表单后生效');
@@ -114,6 +174,11 @@ export default defineComponent({
     }
     return {
       action,
+      skip,
+      returnNodeKeys,
+      needsReason,
+      targeted,
+      approval,
       comment,
       uploading,
       draft,
@@ -123,19 +188,34 @@ export default defineComponent({
       display,
       run,
       upload,
-      workflowActionLabels,
+      actionLabel: (a: WorkflowAction) =>
+        props.workflow.formVersionId
+          ? a === 'update'
+            ? '保存草稿'
+            : '提交附表'
+          : approval.value && a === 'approve'
+            ? '提交审批结果'
+            : v21.value && props.workflow.nodeKey === 'N4_CONFIRM_MEETING' && a === 'submit'
+              ? '确认上会'
+              : workflowActionLabels[a],
     };
   },
   template: `
     <div class="workflow-form">
-      <div class="workflow-node-heading"><div><span class="section-kicker">CURRENT NODE</span><h3>{{ workflow.title }}</h3></div><a-tag color="blue">{{ workflow.nodeKey }}</a-tag></div>
+      <div class="workflow-node-heading"><div><span class="section-kicker">{{workflow.formVersionId ? (workflow.required ? '必填附表' : '选填附表') : '当前节点'}}</span><h3>{{ workflow.title }}</h3></div></div>
       <a-form layout="vertical" aria-label="当前节点表单" @submit.prevent="run">
         <a-form-item v-if="workflow.allowedActions.length" label="办理动作">
           <a-radio-group v-model:value="action" :disabled="busy || Boolean(uploading)">
-            <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ workflowActionLabels[item] }}</a-radio-button>
+            <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ actionLabel(item) }}</a-radio-button>
           </a-radio-group>
         </a-form-item>
-        <div class="form-grid">
+        <a-form-item v-if="workflow.canSkip && action==='submit'">
+          <a-checkbox v-model:checked="skip">本品跳过</a-checkbox>
+        </a-form-item>
+        <a-form-item v-if="targeted" label="退回专项" required>
+          <a-checkbox-group v-model:value="returnNodeKeys" :options="workflow.returnOptions"/>
+        </a-form-item>
+        <div v-if="!skip" class="form-grid">
           <a-form-item v-for="field in workflow.fields" :key="field.field_key" :label="field.label" :required="field.required">
             <span v-if="!writable(field)" class="readonly-field">{{ display(field) }}</span>
             <a-select v-else-if="field.type === 'select' || field.type === 'reference'" v-model:value="draft[field.field_key]"
@@ -156,11 +236,21 @@ export default defineComponent({
             <a-input v-else v-model:value="draft[field.field_key]" @input="mark(field)" />
           </a-form-item>
         </div>
-        <a-form-item v-if="action === 'reject'" label="退回原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
+        <a-form-item v-if="needsReason" label="操作原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
         <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading)">
-          {{ workflowActionLabels[action] }}
+          {{ skip ? '确认跳过' : actionLabel(action) }}
         </a-button>
         <a-alert v-else type="info" show-icon message="当前节点由其他角色办理，表单为只读。" />
       </a-form>
+      <template v-if="workflow.formVersionId">
+        <details v-for="r in workflow.history" :key="r.revision">
+          <summary>版本 {{r.revision}} · {{r.actorName || r.actorId}} · {{new Date(r.at).toLocaleString()}}</summary>
+          <div v-for="f in workflow.fields" :key="f.field_key">{{f.label}}　{{r.values[f.field_key] ?? '—'}}</div>
+          <div v-for="d in r.changes" :key="d.field_key">{{d.field_key}}　{{d.old_value ?? '—'}} → {{d.new_value ?? '—'}}</div>
+        </details>
+      </template>
+      <sample-workflow-form v-for="b in workflow.boundForms" :key="b.nodeKey + ':' + b.formVersionId"
+        :sample-id="sampleId" :workflow="b" :categories="categories" :shelves="shelves"
+        :users="users" :busy="busy" @run="$emit('run',$event)"/>
     </div>`,
 });

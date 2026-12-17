@@ -1,3 +1,6 @@
+import { canSkip } from './selection.ts';
+import { selectionDefinitionId, specialistKeys } from '../flow-preset.ts';
+import { boundViews } from './bound-forms.ts';
 import { permissionCode } from '@senche/constants';
 import { isBlindReviewNode } from '../projection/blind-review.ts';
 import { pageWindow } from '../db/query.ts';
@@ -10,8 +13,25 @@ import { live, permission, parse } from './policy.ts';
 import { ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
 
 export async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
-  const access = await loadAccess(tx, actor.userId, actor.clientScope),
-    n = selectNode(c, actor, access.roleIds, key);
+  const access = await loadAccess(tx, actor.userId, actor.clientScope);
+  const history = await tx.query(
+    'SELECT s.id,s.action_type,s.source_client,s.created_at,s.field_diffs,s.comment,t.node_id FROM wf_form_submission s JOIN wf_task t ON s.task_id=t.id WHERE t.instance_id=$1 ORDER BY s.sample_version,s.id',
+    [c.instance.id],
+  );
+  return {
+    ...projectFlow(c, actor, access, history.rows, key),
+    boundForms: await boundViews(tx, c, actor, access),
+  };
+}
+
+export function projectFlow(
+  c: Context,
+  actor: Actor,
+  access: { roleIds: string[]; permissions: string[] },
+  history: Record<string, unknown>[],
+  key?: string,
+) {
+  const n = selectNode(c, actor, access.roleIds, key);
   const fields = projectFields(
     n,
     form(c, n),
@@ -19,14 +39,33 @@ export async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
     access.roleIds,
   );
   const visible = new Set(fields.map((f) => f.field_key));
-  const history = await tx.query(
-    'SELECT s.id,s.action_type,s.source_client,s.created_at,s.field_diffs,s.comment,t.node_id FROM wf_form_submission s JOIN wf_task t ON s.task_id=t.id WHERE t.instance_id=$1 ORDER BY s.sample_version,s.id',
-    [c.instance.id],
-  );
   const assigned = c.tasks.find((t) => t.node_id === n.node_key && ownerTask(t, actor, access.roleIds));
-  const blind = isBlindReviewNode(n.node_key);
+  const v21 = c.instance.definition_id === selectionDefinitionId;
+  const blind = isBlindReviewNode(n.node_key) || (v21 && access.roleIds.includes('external_buyer'));
+  const skippedNodes = c.instance.state.skippedNodes ?? [];
+  const restricted =
+    v21 &&
+    ((n.node_key === 'N2_WAREHOUSE_IN' && n.form_version_id === 'standard-sample-form/1') ||
+      skippedNodes.includes(n.node_key) ||
+      (['N8_CEO_APPROVE', 'END_KEEP', 'N4_CONFIRM_MEETING'].includes(n.node_key) &&
+        !access.roleIds.includes('warehouse_manager')));
   return {
     sampleId: c.sample.id,
+    ...(v21
+      ? {
+          v21,
+          definitionId: c.instance.definition_id,
+          skippedNodes,
+          canSkip:
+            !!assigned &&
+            access.permissions.includes(permission.submit) &&
+            canSkip(c, n.node_key, access.roleIds),
+          returnOptions:
+            assigned && n.node_key === 'N7_EXEC_OFFICE'
+              ? specialistKeys.map((value) => ({ value, label: node(c, value).title }))
+              : [],
+        }
+      : {}),
     instanceId: c.instance.id,
     expectedVersion: c.sample.version,
     currentNodeKey: c.instance.current_node_key,
@@ -38,18 +77,22 @@ export async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
       title: node(c, t.node_id).title,
       status: t.status,
     })),
-    fields,
-    allowedActions: assigned
-      ? n.allowed_actions.filter((a) => access.permissions.includes(permission[a]))
-      : [],
-    history: history.rows.map((r) => ({
+    fields: v21 && !assigned && access.roleIds.includes('external_buyer') ? [] : fields,
+    allowedActions:
+      assigned && !restricted
+        ? n.allowed_actions.filter((a) => access.permissions.includes(permission[a]))
+        : [],
+    history: history.map((r) => ({
       id: r.id,
       nodeKey: r.node_id,
       actionType: r.action_type,
       sourceClient: r.source_client,
       at: r.created_at,
       comment: blind ? null : r.comment,
-      field_diffs: (r.field_diffs as FieldDiff[]).filter((d) => visible.has(d.field_key)),
+      field_diffs:
+        v21 && !assigned && access.roleIds.includes('external_buyer')
+          ? []
+          : (r.field_diffs as FieldDiff[]).filter((d) => visible.has(d.field_key)),
     })),
   };
 }
@@ -115,10 +158,15 @@ export async function listTasks(tx: Tx, actor: Actor, input: unknown) {
 
 // Legacy warehouse readers and export jobs must see the same form projection as the workflow page.
 export async function legacyFlowProjection(tx: Tx, actor: Actor, roles: string[], sampleIds: string[]) {
-  return projectLegacyContexts(await contexts(tx,sampleIds),actor,roles,sampleIds);
+  return projectLegacyContexts(await contexts(tx, sampleIds), actor, roles, sampleIds);
 }
 
-export function projectLegacyContexts(managed:Context[],actor:Actor,roles:string[],sampleIds:string[]) {
+export function projectLegacyContexts(
+  managed: Context[],
+  actor: Actor,
+  roles: string[],
+  sampleIds: string[],
+) {
   const projections = new Map<string, Values>();
   const privateTypes = new Set<string>(),
     privateParcels = new Set<string>();
@@ -127,9 +175,15 @@ export function projectLegacyContexts(managed:Context[],actor:Actor,roles:string
       f = form(c, n);
     if (c.sample.extra_data.typeId) privateTypes.add(c.sample.extra_data.typeId);
     if (c.sample.extra_data.parcelId) privateParcels.add(c.sample.extra_data.parcelId);
-    projections.set(c.sample.id, projectSampleForActor(c.sample, {
-      node: n, form: f, roleIds: roles, values: computeFieldPatches([...c.forms.values()], c.values).values,
-    }));
+    projections.set(
+      c.sample.id,
+      projectSampleForActor(c.sample, {
+        node: n,
+        form: f,
+        roleIds: roles,
+        values: computeFieldPatches([...c.forms.values()], c.values).values,
+      }),
+    );
   }
   return (out: Values, kind: string) => {
     if (!projections.size || !out) return out;
@@ -164,9 +218,7 @@ export function projectLegacyContexts(managed:Context[],actor:Actor,roles:string
     if (
       Array.isArray(out.users) &&
       ((!roles.includes('super_admin') && !roles.includes('warehouse_manager')) ||
-        managed.some((c) =>
-          isBlindReviewNode(selectNode(c, actor, roles).node_key),
-        ))
+        managed.some((c) => isBlindReviewNode(selectNode(c, actor, roles).node_key)))
     )
       result.users = out.users.filter((u) => u.id === actor.userId);
     return result;

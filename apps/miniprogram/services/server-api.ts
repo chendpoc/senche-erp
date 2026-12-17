@@ -77,6 +77,7 @@ function actionRequest(path, options) {
     args: method === 'GET' ? [fields] : [fields, options._operationId],
   });
   if (pathname === 'auth/web-code' && method === 'POST') return { action: 'issueWebLogin', args: [] };
+  if (pathname === 'workflow/execute' && method === 'POST') return result('workflow.executeAction');
   if (pathname === 'samples' && method === 'GET') return result('samples.list');
   if (pathname === 'samples' && method === 'POST') return result('samples.create');
   if (pathname === 'samples/pool' && method === 'GET') return result('samples.pool');
@@ -88,8 +89,13 @@ function actionRequest(path, options) {
     if (method === 'GET') return result('samples.detail', { id });
     if (method === 'PATCH') return result('samples.update', { ...body, id });
   }
+  if (pathname === 'inbound/preparation' && method === 'GET') return result('inbound.preparation.list');
+  if (pathname === 'inbound/preparation' && method === 'POST') return result('inbound.preparation.save');
   if (pathname === 'inbound/receipts' && method === 'GET') return result('inbound.batches');
   if (pathname === 'inbound/receipts' && method === 'POST') return result('inbound.receipts');
+  if (pathname === 'inbound/submit-review' && method === 'POST') return result('inbound.submitReview');
+  if (pathname === 'inbound/inspect' && method === 'POST') return result('inbound.inspect');
+  if (pathname === 'inbound/assign-shelf' && method === 'POST') return result('inbound.assignShelf');
   if (pathname === 'inbound/confirm' && method === 'POST') return result('inbound.confirm');
   if (pathname === 'inbound/claim' && method === 'POST') return result('inbound.claim');
   if (parts[0] === 'master' && ['categories', 'suppliers', 'shelves'].includes(parts[1])) {
@@ -139,6 +145,7 @@ async function callAction(action, args = [], options = {}) {
   });
   const result = response?.result;
   if (!result || typeof result !== 'object') throw failure('云仓库返回异常', errorCode.unavailable);
+  if (!result.ok && result.code === errorCode.accountDisabled && generation === sessionGeneration) openGate(result.code);
   if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status);
   return result.data;
 }
@@ -168,6 +175,7 @@ async function redeemInvite(code) {
   if (session?.user.id !== data.user.id) resetPending();
   session = data;
   gateReason = '';
+  gateRedirecting = false;
   return data.user;
 }
 async function executeCall(path, options) {
@@ -212,10 +220,10 @@ function call(path, options = {}) {
   return task;
 }
 
-async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend }) {
+async function uploadPhoto({ filePath, requestId = idempotency(), sampleId, scope, beforeSend, documentName }) {
   if (!requestId || !scope) throw failure('图片提交信息不完整，请重新提交', errorCode.invalidArgument);
   const generation = sessionGeneration;
-  const key = [generation, requestId, sampleId || '', filePath].join(':');
+  const key = [generation, requestId, sampleId || '', filePath, documentName || ''].join(':');
   if (photoPending.has(key)) return photoPending.get(key);
   const task = (async () => {
     const grant = await callAction('reserveSamplePhoto', [requestId, sampleId || '', scope], { beforeSend });
@@ -224,7 +232,7 @@ async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend })
     const staged = uploaded?.fileID;
     if (!staged) throw failure('图片暂存未完成，请重试', errorCode.unavailable);
     if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
-    const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged]);
+    const sealed = await callAction('finalizeSamplePhoto', [requestId, sampleId || '', scope, staged, ...(documentName ? [documentName] : [])]);
     if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
     if (sealed?.fileId) return sealed.fileId;
     throw failure('图片归档未完成，请重试', errorCode.unavailable);

@@ -62,3 +62,19 @@ CloudRun 镜像使用仓库根目录作为 build context。根 Dockerfile 是发
 生产迁移从已评审提交读取。小程序发布清单只包含 AppID、EnvId、函数名、Workspace 和提交 SHA，不包含 API Origin、Access Token 或手机号配置。正式环境只部署 `sencheWarehouse`；`authBridge` 与旧预览服务已从源码和发布链路移除。
 
 发布前必须完成 `release-gate`、真实迁移与 Readiness、Web 全流程、微信真机邀请与撤权、原生存储权限、部署 SHA 和回滚证据。离线构建与测试不能替代这些验收。
+
+### Server 发布流程
+
+1. 在目标 `release/X.Y.Z` 分支运行 `pnpm deploy:server --dry-run`。核对本地 HEAD、GitHub 同名分支和该分支的 release-gate，再检查输出的部署请求。分支应保持冻结直到构建结束，云端按分支拉取，备注中的 SHA 仅作核对。
+2. 首次使用需在 CloudBase 云托管控制台授权 GitHub 读取 `chendpoc/senche-erp`。运行 `pnpm deploy:server` 向现有服务提交全量发布。云端从仓库根目录读取 Dockerfile，端口 9000，最小实例 1，保留最大实例和环境变量。无需上传本地压缩包，授权或构建失败时停止，不回退到本地上传。
+3. 提交请求后在云托管部署记录核对实际拉取的提交、构建日志、新修订流量和最小实例数，再检查 live、ready。若提交不符或就绪检查失败，回滚至发布前记录的正常修订。请求受理不代表上线成功。
+
+### 样品图片存储（1.0.17）
+
+Web 和小程序新增附件使用私有桶 `senche-erp`。云函数的 `SENCHE_ATTACHMENT_BUCKET` 保留 SDK 返回的物理桶名。小程序凭签名上传本人暂存文件，RLS 仅允许有对应业务权限的上传者写入和回读，正式 `material/` 目录由服务端归档并鉴权签发临时链接。旧文件按原 fileID 读取。
+
+`material.photoKinds` 与 `productImages` 按位置对应，空字符串代表未分类。编辑请求同时传两项，旧客户端缺少分类时按文件及出现顺序保留原分类。
+
+### 办公附件（1.0.18）
+
+样品的 `material.documents` 是有序的 `{name,fileId}` 列表。每个样品最多 10 个，每个不超过 10 MiB，支持 DOC/DOCX、XLS/XLSX、PPT/PPTX 和 PDF。原件沿用暂存、格式检查和私有归档，独立于图片、资质和 Excel 导入。移除只解除关联，不删除云存储原件。

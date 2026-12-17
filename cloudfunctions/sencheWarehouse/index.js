@@ -1,7 +1,7 @@
 const { cloudSettings, runtimeFunctionName, cloudInitOptions } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
-const { productionTarget } = require('@senche/constants');
+const { productionTarget, storageBucket } = require('@senche/constants');
 const { createHandler, configuredTarget, WORKSPACE_ID } = require('./handler');
 const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
@@ -152,20 +152,37 @@ const publishOnsite = async (event) => {
 const uploadAttachment=async(path,bytes)=>(await cloud.uploadFile({cloudPath:path,fileContent:bytes})).fileID;
 const excelFiles={workspaceId,secret:cloudSettings.warehouseSigningKey||'',upload:uploadAttachment,
   async url(fileId){const r=await cloud.getTempFileURL({fileList:[{fileID:fileId,maxAge:300}]});const f=r.fileList?.[0];if(f?.status!==0||!f.tempFileURL)throw new Error('Excel download unavailable');return f.tempFileURL;}};
+// wx-server-sdk supplies the caller identity. Private PG storage uses the
+// same server-side CloudBase client and credential as the Web gateway.
+let privateStorage;
+function storageClient() {
+  if (!cloudSettings.cloudBaseApiKey) throw new Error('Cloud storage unavailable');
+  privateStorage ??= require('@cloudbase/node-sdk').init({
+    env: productionTarget.envId, region: 'ap-shanghai', accessKey: cloudSettings.cloudBaseApiKey,
+  });
+  return privateStorage;
+}
 const sharedStorage = {
-  bucket: 'senche-demo',
+  bucket: storageBucket,
+  physicalBucket: process.env.SENCHE_ATTACHMENT_BUCKET,
   get secret() { return cloudSettings.warehouseSigningKey ?? cloudSettings.phoneSecret ?? ''; },
   async download(fileID) {
-    const { fileContent } = await cloud.downloadFile({ fileID });
+    const { fileContent } = await storageClient().downloadFile({ fileID });
     if (!Buffer.isBuffer(fileContent)) throw new Error('Cloud file unavailable');
     return fileContent;
   },
-  upload: uploadAttachment,
-  url: excelFiles.url,
+  async upload(cloudPath, fileContent) {
+    return (await storageClient().uploadFile({ cloudPath, fileContent })).fileID;
+  },
+  async url(fileId) {
+    const url = (await signPhotoUrls([fileId])).get(fileId);
+    if (!url) throw new Error('Excel download unavailable');
+    return url;
+  },
 };
 async function signPhotoUrls(fileIds) {
-  const reply = await cloud.getTempFileURL({ fileList: fileIds.map(fileID => ({ fileID, maxAge: 300 })) });
-  return new Map(reply.fileList.filter(file => file.status === 0 && file.tempFileURL).map(file => [file.fileID, file.tempFileURL]));
+  const reply = await storageClient().getTempFileURL({ fileList: fileIds.map(fileID => ({ fileID, maxAge: 300 })) });
+  return new Map(reply.fileList.filter(file => ['SUCCESS', 0, '0'].includes(file.code) && file.tempFileURL).map(file => [file.fileID, file.tempFileURL]));
 }
 const main = (event) => {
   if (runningFunction === 'sencheOnsitePublisher') return publishOnsite(event);

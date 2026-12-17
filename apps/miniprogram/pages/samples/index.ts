@@ -29,7 +29,7 @@ Page(guardPage({
   data: {
     access: { categories: false, shelves: false, members: false, export: false, create: false },
     accessDenied: false, error: '',
-    presentationMode: false, savingPresentationMode: false,
+    presentationMode: false, typesVisible: false, shelvesVisible: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
     keyword: '', status: '', relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], includeArchived: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
     categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
@@ -48,7 +48,7 @@ Page(guardPage({
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     // Keep the active camera lookup while the native scanner is in the foreground.
     this.setData({ loading: true, scanVisible: false, categoryVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
-      pendingReceive: [], myTransit: [], logs: [], logsVisible: false, archiveVisible: false });
+      pendingReceive: [], logs: [], logsVisible: false, archiveVisible: false });
   },
   async onShow() { this.libraryHidden = false; await this.refresh(); },
   onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; this.cameraLookup = null; },
@@ -65,7 +65,7 @@ Page(guardPage({
     this.pendingCamera = null;
     this.cameraLookup = null;
     this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
-      counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], myTransit: [], workspace: null,
+      counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], workspace: null,
       scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false, tab: 'library',
       keyword: '', relationIndex: 0, includeArchived: false, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
       categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }],
@@ -81,6 +81,8 @@ Page(guardPage({
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
     try {
+      if (api.isCloud && api.startSession) await api.startSession();
+      if (this.unloaded || revision !== this.refreshRevision) return;
       state = await api.getSnapshot({ thumbnails: true });
     } catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
@@ -95,10 +97,10 @@ Page(guardPage({
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
     const allowed = withAuthGuard(api, state);
     const admin = state.user.role === 'admin';
-    const access = { tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
+    const access = { meeting: state.user.canWorkbench && allowed(permissionCode.samplePresentationView, false), tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false) || allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true) };
-    const candidates = state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status));
+    const candidates = state.user.canWorkbench ? state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status)) : [];
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
     if (!state.receiptTotalsReady && typeof api.getSample === 'function') {
       try {
@@ -112,7 +114,7 @@ Page(guardPage({
     }
     this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
-      myTransit: pendingReceive.filter(sample => sample.ownerId === state.user.id) });
+      tab: this.data.tab === 'workbench' && !state.user.canWorkbench ? 'library' : this.data.tab });
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);
       this.setData({ shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
@@ -177,6 +179,7 @@ Page(guardPage({
   },
   changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
   setTab(tab: 'library' | 'workbench' | 'profile') {
+    if (tab === 'workbench' && !this.data.user.canWorkbench) return;
     this.setData({ tab });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
@@ -228,6 +231,7 @@ Page(guardPage({
       const privateVisible = this.data.user.sensitiveView === true && user.sensitiveView === true && sample.sensitiveVisible === true;
       this.setData({ quickSample: {
         name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.statusLabel,
+        reviewLabel: sample.reviewLabel, preparationLabel: sample.preparationLabel,
         image: (sample.imageUrls || [])[0] || sample.thumbnailUrl || '',
         tracking: sample.logisticsVisible && sample.trackingNo ? [sample.carrier, sample.trackingNo].filter(Boolean).join(' · ') : '',
         category: (sample.category || []).join(' / '), quantity: sample.quantity,
@@ -327,18 +331,8 @@ Page(guardPage({
   showLogs() { this.setData({ logsVisible: true }); },
   closeLogs() { this.setData({ logsVisible: false }); },
   toggleArchive() { this.setData({ archiveVisible: !this.data.archiveVisible }); },
-  async togglePresentationMode() {
-    if (this.data.loading || this.data.user.role !== 'admin' || this.data.savingPresentationMode) return;
-    this.setData({ savingPresentationMode: true });
-    try {
-      await api.setPresentationMode(!this.data.presentationMode);
-    } finally {
-      if (!this.unloaded) {
-        await this.refresh();
-        if (!this.unloaded) this.setData({ savingPresentationMode: false });
-      }
-    }
-  },
+  toggleTypes() { this.setData({ typesVisible: !this.data.typesVisible }); },
+  toggleShelves() { this.setData({ shelvesVisible: !this.data.shelvesVisible }); },
   async toggleSensitiveLock() {
     const policy = this.data.sensitivePolicy;
     if (this.data.user.role !== 'admin' || this.changingPrivacy || !policy) return;

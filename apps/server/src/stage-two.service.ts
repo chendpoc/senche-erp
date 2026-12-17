@@ -17,9 +17,17 @@ export class StageTwoService {
     operation: string,
     input: Record<string, unknown>,
     attemptKey?: string,
+    intent: unknown = input,
   ) {
     const read =
       req.method === 'GET' ||
+      [
+        'excel.books.get',
+        'excel.books.list',
+        'excel.books.download',
+        'excel.books.ledger',
+        'excel.books.export',
+      ].includes(operation) ||
       operation === 'excel.templateContext' ||
       operation === 'excel.workflow.options';
     const key = read ? null : (attemptKey ?? req.get(httpHeader.idempotencyKey));
@@ -32,7 +40,7 @@ export class StageTwoService {
       operation,
       input,
       request_key: key ?? null,
-      fingerprint: read ? null : writeFingerprint(input, this.rt.phoneSecret),
+      fingerprint: read ? null : writeFingerprint(intent, this.rt.phoneSecret),
     };
     if (this.rt.shared) {
       const reply = await sharedRpc(

@@ -2,6 +2,16 @@
   <view wx:if="{{!loaded}}">正在读取节点表单…</view>
   <view wx:elif="{{runtime}}">
     <view class="heading">{{runtime.title || '流程已完成'}}</view>
+    <button
+      wx:for="{{runtime.boundForms}}"
+      wx:key="formVersionId"
+      data-node="{{item.nodeKey}}"
+      data-task="{{item.taskId}}"
+      data-form="{{item.formVersionId}}"
+      bindtap="edit"
+    >
+      {{item.required ? '必填附表' : '选填附表'}} · {{item.title}}
+    </button>
     <block wx:if="{{!editable}}">
       <button
         wx:for="{{runtime.activeNodes}}"
@@ -16,7 +26,27 @@
       range-key="label"
       bindchange="choose"
     >办理动作 · {{actionLabel}}</picker>
+    <view wx:if="{{editable && runtime.canSkip && action === 'submit'}}">
+      本品跳过
+      <switch
+        checked="{{skip}}"
+        bindchange="toggleSkip"
+      />
+    </view>
+    <checkbox-group
+      wx:if="{{editable && targeted}}"
+      bindchange="target"
+    >
+      <view>退回专项</view>
+      <label
+        wx:for="{{runtime.returnOptions}}"
+        wx:key="value"
+      >
+        <checkbox value="{{item.value}}" />{{item.label}}
+      </label>
+    </checkbox-group>
     <view
+      wx:if="{{!skip}}"
       wx:for="{{fields}}"
       wx:key="field_key"
       class="field"
@@ -74,24 +104,33 @@
     </view>
     <block wx:if="{{editable && actions.length}}">
       <textarea
-        wx:if="{{action === 'reject'}}"
-        placeholder="填写退回原因"
+        wx:if="{{needsReason}}"
+        placeholder="填写操作原因"
         value="{{comment}}"
         bindinput="comment"
       />
-      <button bindtap="saveDraft">保存本地草稿</button>
+      <button
+        wx:if="{{!formVersionId}}"
+        bindtap="saveDraft"
+      >保存本地草稿</button>
       <button
         type="primary"
         disabled="{{busy}}"
         bindtap="submit"
-      >{{actionLabel}}</button>
+      >{{skip ? '确认跳过' : actionLabel}}</button>
     </block>
     <view
       wx:for="{{history}}"
       wx:key="id"
       class="history"
     >
-      <view>{{item.at}} · {{item.nodeKey}} · {{item.actionLabel}} {{item.sourceLabel}}</view>
+      <view>{{item.at}} · {{item.actionLabel}} {{item.sourceLabel}}</view>
+      <view wx:if="{{formVersionId}}">版本 {{item.revision}} · {{item.actor}}</view>
+      <view
+        wx:for="{{item.values}}"
+        wx:for-item="field"
+        wx:key="key"
+      >{{field.label}} · {{field.value}}</view>
       <text wx:if="{{item.comment}}">{{item.comment}}</text>
       <view
         wx:for="{{item.changes}}"

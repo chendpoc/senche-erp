@@ -1,4 +1,7 @@
 export declare const actionName: {
+    readonly inboundAssignShelf: "inbound.assignShelf";
+    readonly inboundSubmitReview: "inbound.submitReview";
+    readonly inboundInspect: "inbound.inspect";
     readonly inboundBatches: "inbound.batches";
     readonly inboundClaim: "inbound.claim";
     readonly inboundConfirm: "inbound.confirm";

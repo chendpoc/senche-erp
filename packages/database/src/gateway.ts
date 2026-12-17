@@ -24,7 +24,7 @@ const object = (value: unknown) => (value ?? {}) as Fields;
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 type Scope = { sampleId: string; identity: string; webKey?: string };
 import { legacyFlowProjection, startFlowInstance } from './flow-runtime.ts';
-import { standardDefinitionId } from './flow-preset.ts';
+import { selectionDefinitionId } from './flow-preset.ts';
 export type GatewayAccess = {
   clientScope: 'web' | 'miniprogram';
   userId: string;
@@ -449,7 +449,7 @@ export function createGateway(source: Pool | (() => Pool), workspaceId: string) 
               },
               {
                 sampleId: sample.id,
-                definitionId: state.definitionId ?? standardDefinitionId,
+                definitionId: state.definitionId ?? selectionDefinitionId,
               },
               true,
             );

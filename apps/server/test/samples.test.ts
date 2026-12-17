@@ -44,13 +44,15 @@ test(
         INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('first-role','first','external_buyer'),('next-role','next','external_buyer'),
           ('internal-role','internal','internal_buyer'),('warehouse-grant','internal','warehouse_sample_reader');
         INSERT INTO senche.biz_category(id,name,code_prefix) VALUES ('food','Food','FOD');
+        INSERT INTO senche.biz_material_upload(id,actor_id,object_key,mime,bytes) VALUES
+          ('p1','first','p1.jpg','image/jpeg',20), ('p2','first','p2.jpg','image/jpeg',20);
         INSERT INTO senche.biz_supplier(id,name) VALUES ('supplier','Supplier');`);
       const input = {
         name: 'Sample',
         categoryId: 'food',
         supplierId: 'supplier',
         deliveryMode: 'courier',
-        material: { quantity: 2, referencePrice: 9 },
+        material: { quantity: 2, referencePrice: 9, notes: '350 ml', productImages: ['p1.jpg'] },
       };
       const key = randomUUID();
       const [sample, replay] = await Promise.all([
@@ -65,7 +67,7 @@ test(
       await assert.rejects(
         act('first', 'create', {
           ...input,
-          material: { quantity: 1, productImages: ['foreign-file'] },
+          material: { ...input.material, productImages: ['foreign-file'] },
         }),
         /FORBIDDEN/,
       );
@@ -115,12 +117,17 @@ test(
       assert.equal((await act('first', 'pool', { minPrice: 10 })).rows.length, 0);
       assert.equal((await act('first', 'pool', { maxPrice: 10 })).rows.length, 1);
       await act('system-bootstrap', 'restart', { id: sample.id, version: 3 });
-      const minimal = { name: 'Quick', deliveryMode: 'onsite', material: { quantity: 1 } };
+      const minimal = {
+        name: 'Quick',
+        categoryId: 'food',
+        deliveryMode: 'onsite',
+        material: { quantity: 1, notes: '500 ml', productImages: ['p2.jpg'] },
+      };
       const requestId = randomUUID();
       const quick = await act('first', 'create', minimal, requestId);
       assert.deepEqual(await act('first', 'create', minimal, requestId), quick);
       const saved = await act('first', 'detail', { id: quick.id });
-      assert.equal(saved.categoryId, null);
+      assert.equal(saved.categoryId, 'food');
       assert.equal(saved.supplierId, null);
       assert.deepEqual(saved.stockByShelf, []);
       await assert.rejects(

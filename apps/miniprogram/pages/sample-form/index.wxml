@@ -3,6 +3,8 @@
     wx:if="{{nodeVisible}}"
     sample-id="{{nodeSample}}"
     node-key="{{nodeKey}}"
+    task-id="{{taskId}}"
+    form-version-id="{{formVersionId}}"
     editable="{{true}}"
     bind:picker="nodePicker"
   />
@@ -20,7 +22,6 @@
     class="empty"
   >
     <view class="empty-title">当前样品不可编辑</view>
-    <view class="muted">买手可编辑当前由自己负责的样品</view>
     <t-button bind:tap="goBack">返回</t-button>
   </view>
   <view
@@ -98,7 +99,7 @@
         />
       </view>
       <view class="field">
-        <text class="field-label">样品分类{{progressiveIntake ? '（入库前补齐）' : '*'}}</text>
+        <text class="field-label">样品分类{{!id ? '*' : ''}}</text>
         <view
           class="picker-value"
           role="button"
@@ -112,7 +113,8 @@
         </view>
       </view>
       <view class="field">
-        <text class="field-label">寄样数量<text class="required">*</text></text>
+        <view wx:if="{{!id && progressiveIntake}}">负责人：{{user.name}}</view>
+        <text class="field-label">寄样数量</text>
         <view class="quantity-control">
           <button
             class="quantity-step"
@@ -142,7 +144,7 @@
       </view>
     </view>
     <view class="form-card">
-      <view class="form-heading"><text>实物及合规图像凭证</text><text class="muted small">{{form.images.length}} / 9</text></view>
+      <view class="form-heading"><text>实物及合规图像凭证{{!id ? '*' : ''}}</text><text class="muted small">{{form.images.length}} / 9</text></view>
       <view
         wx:for="{{photoSections}}"
         wx:for-item="section"
@@ -200,6 +202,30 @@
       </view>
     </view>
     <view class="form-card">
+      <view
+        class="form-heading"
+      ><text>办公附件</text><text class="muted small">{{form.documents.length || 0}} / 10</text></view>
+      <view class="muted small">Excel、Word、PPT、PDF · 每个文件最多 10 MB</view>
+      <view
+        wx:for="{{form.documents}}"
+        wx:key="index"
+        class="field"
+      >
+        <text style="flex:1;word-break:break-all">{{item.name}}</text>
+        <button
+          size="mini"
+          bindtap="removeDocument"
+          data-index="{{index}}"
+          disabled="{{saving || selectingSheet}}"
+        >移除</button>
+      </view>
+      <button
+        wx:if="{{!form.documents || form.documents.length < 10}}"
+        bindtap="chooseDocuments"
+        disabled="{{saving || selectingSheet}}"
+      >从微信会话选择文件</button>
+    </view>
+    <view class="form-card">
       <view class="form-heading"><text>规格与供货信息</text></view>
       <view
         wx:if="{{!progressiveIntake}}"
@@ -220,7 +246,10 @@
         </picker>
         <view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次沿用款号和规格，提交后生成独立批号和二维码。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
       </view>
-      <view class="field">
+      <view
+        wx:if="{{!progressiveIntake || id}}"
+        class="field"
+      >
         <text class="field-label">可辨认规格{{!progressiveIntake && intent === 'createNew' ? '（新建必填）' : ''}}</text>
         <input
           disabled="{{!!draftTypeId}}"
@@ -283,7 +312,7 @@
     <view class="form-card">
       <view class="form-heading"><text>产品参数与补充说明</text></view>
       <view class="field notes">
-        <text class="field-label">样品说明</text>
+        <text class="field-label">描述／备注（含规格）{{!id ? '*' : ''}}</text>
         <textarea
           data-field="description"
           value="{{form.description}}"

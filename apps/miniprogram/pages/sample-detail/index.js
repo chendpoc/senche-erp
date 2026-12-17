@@ -85,7 +85,7 @@ Page(guardPage({
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, nodeFlow: Boolean(api.usesRbac?.()), presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}, {value:'progress',label:'流程进度'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    this.setData({ ...result, nodeFlow: Boolean(api.workflowReady?.()), presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}, {value:'progress',label:'流程进度'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
     if (sample.onsiteProgress) await this.loadOnsiteRuntime();
     else if (this.data.tab === 'progress') void this.loadFlowProgress();
     if (this.unloaded || this.detailHidden || revision !== this.refreshRevision) return;
@@ -349,6 +349,29 @@ Page(guardPage({
       if (active()) this.setData({ onsiteBusy: false });
     }
   },
+  submitReview() {
+    const sample = this.data.sample;
+    if (this.detailHidden || !sample?.canSubmitReview || sample.deleted || sample.reviewStatus !== 'draft') return;
+    return this.withWrite(async () => {
+      await api.submitReview(sample.id, sample.version);
+      if (this.unloaded || this.detailHidden || sample !== this.data.sample) return;
+      toast('样品已提交，等待审核');
+      await this.refresh();
+    });
+  },
+  assignReceiptShelf(event) {
+    const { sample, receipts, shelves } = this.data;
+    if (this.detailHidden || !sample?.canLocation || sample.deleted) return;
+    const receipt = receipts.find(row => row.id === event.currentTarget.dataset.id);
+    const shelf = shelves[event.detail.value];
+    if (!shelf || receipt?.state !== 'confirmed' || receipt.shelfId) return;
+    return this.withWrite(async () => {
+      await api.assignReceiptShelf(receipt.id, receipt.version, shelf.id);
+      if (this.unloaded || this.detailHidden || sample !== this.data.sample) return;
+      toast('货位已补充');
+      await this.refresh();
+    });
+  },
   async verifySample() {
     if (!this.data.sample?.canVerify || this.data.sample.verified || this.data.busy) return;
     this.setData({ busy: true });
@@ -463,6 +486,19 @@ Page(guardPage({
     const group = this.data.photoSections.find(item => item.rows.some(row => row.index === index && row.src));
     if (group && this.data.sample) wx.navigateTo({ url: '/pages/sample-gallery/index?id=' + encodeURIComponent(this.data.sample.id) +
       '&group=' + encodeURIComponent(group.name) + '&index=' + index });
+  },
+  async previewDocument(event) {
+    const revision = this.refreshRevision;
+    const active = () => !this.unloaded && revision === this.refreshRevision;
+    const doc = this.data.sample.documents[event.currentTarget.dataset.index];
+    try {
+      const result = await api.getSample(this.id);
+      const url = result.documentUrls?.[doc.fileId];
+      if (!url) throw new Error('附件不可用');
+      if (active()) await openSheetDocument({ name: doc.name, url }, active);
+    } catch {
+      if (active()) wx.showToast({ title: '附件打开失败，请刷新重试', icon: 'none' });
+    }
   },
   async previewSheet() {
     const revision = this.refreshRevision;

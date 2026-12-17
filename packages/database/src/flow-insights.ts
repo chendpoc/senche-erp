@@ -27,8 +27,9 @@ async function lookup(tx: TransactionContext, actor: Actor, input: unknown) {
   if (opaque && !token) throw new RbacError(404, 'QR_NOT_FOUND');
   const rows = await tx.query(
     `SELECT s.id,s.owner_id,s.name,s.code,s.status,s.extra_data,
- i.current_node_key,i.state FROM biz_sample s LEFT JOIN LATERAL (
- SELECT current_node_key,state FROM wf_instance WHERE configured_flow AND sample_id=s.id AND deleted_at IS NULL
+ i.current_node_key,i.state,i.selection FROM biz_sample s LEFT JOIN LATERAL (
+ SELECT current_node_key,state,EXISTS(SELECT FROM wf_definition_version v WHERE v.id=w.definition_version_id
+ AND v.definition_id='standard-sample-v21') AS selection FROM wf_instance w WHERE configured_flow AND sample_id=s.id AND deleted_at IS NULL
  ORDER BY created_at DESC,id DESC LIMIT 1) i ON true WHERE s.deleted_at IS NULL AND ` +
       (opaque
         ? `EXISTS(SELECT 1 FROM gateway_warehouse_fragment f WHERE f.path='["root","sampleQrTokens"]'
@@ -48,7 +49,10 @@ async function lookup(tx: TransactionContext, actor: Actor, input: unknown) {
     active: string[] = s.state?.activeNodes ?? [];
   if (mode === 'normal' && !['N3_SAMPLE_AUDIT', 'N4_PRE_PRICING'].every((key) => completed.includes(key)))
     return { available: false, message: '未完成初审，暂不展示产品信息' };
+  if (mode === 'presentation' && s.selection &&
+      (s.current_node_key !== 'N5_PRODUCT_MEETING' || !completed.includes('N4_CONFIRM_MEETING'))) denied();
   const pricing = standardPricing(v);
+  const external = (await loadAccess(tx, actor.userId, actor.clientScope)).roleIds.includes('external_buyer');
   const parameters = Object.fromEntries(
     ['product_parameters', 'length_mm', 'width_mm', 'height_mm', 'product_volume_m3', 'gross_weight_kg']
       .filter((k) => v[k] != null)
@@ -65,10 +69,10 @@ async function lookup(tx: TransactionContext, actor: Actor, input: unknown) {
       stage_code: s.current_node_key ?? s.status,
       progress: { activeNodes: active, completedNodes: completed },
       parameters,
-      pricing_complete: pricing.pricingComplete,
+      pricing_complete: !external && pricing.pricingComplete,
       buyer_quoted_price: v.buyer_quoted_price ?? null,
-      pricing_guidance_price: v.pricing_guidance_price ?? null,
-      final_price: pricing.final_price,
+      pricing_guidance_price: external ? null : v.pricing_guidance_price ?? null,
+      final_price: external ? null : pricing.final_price,
     },
   };
 }

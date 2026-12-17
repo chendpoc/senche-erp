@@ -9,6 +9,7 @@ import {
   blindField,
   fail,
   formObject,
+  formVersionIds,
   graphObject,
   nodeObject,
   parseForm,
@@ -182,14 +183,14 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
     )
       errors('分支或汇合节点连接不完整');
     if (
-      (n.kind === 'approval' && n.allowed_actions.includes('reject') !== Boolean(rework.length)) ||
+      (['approval', 'decision'].includes(n.kind) && n.allowed_actions.includes('reject') !== Boolean(rework.length)) ||
       rework.length > 1 ||
-      (rework.length && n.kind !== 'approval')
+      (rework.length && !['approval', 'decision'].includes(n.kind))
     )
       errors('退回动作与退回线不一致');
     if (rework.some((e) => !reachable(n.node_key, prior).has(e.to))) errors('退回仅能流向前置节点');
     if (new Set(n.allowed_actions).size !== n.allowed_actions.length) errors('节点动作重复');
-    if (n.allowed_actions.some((a) => ['approve', 'reject'].includes(a) && n.kind !== 'approval'))
+    if (n.allowed_actions.some((a) => ['approve', 'reject'].includes(a) && !['approval', 'decision'].includes(n.kind)))
       errors('审核动作仅用于审核节点');
     if (['end', 'parallel_fork', 'parallel_join'].includes(n.kind) && n.allowed_actions.length)
       errors('自动节点不可配置人工动作');
@@ -204,7 +205,20 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
     const form = n.form_version_id ? forms.get(n.form_version_id) : undefined;
     if ((n.form_version_id && !form) || (n.allowed_actions.length && !form))
       fail('FORM_VERSION_INVALID', '节点需要有效的已发布表单版本');
-    const own = new Map(form?.fields.map((f) => [f.field_key, f]));
+    const categoryIds = Object.values(n.category_forms ?? {});
+    if (categoryIds.some(id => !forms.has(id)) || (categoryIds.length && !form))
+      fail('FORM_VERSION_INVALID', '请检查类别表单与其他类别通用表单');
+    const ids = formVersionIds(n);
+    if (new Set(ids).size !== ids.length) errors('同一节点不可重复挂载表单版本');
+    for (const binding of n.form_bindings ?? []) {
+      if (!n.allowed_actions.length || isBlindReviewNode(n.node_key)) errors('附表仅支持非盲审人工节点');
+      if (binding.role_id === 'external_buyer') errors('外部买手不能办理内部附表');
+      const bound = forms.get(binding.form_version_id);
+      if (!bound) fail('FORM_VERSION_INVALID', '附表版本不存在');
+      if (bound.fields.some(f => systemField(f) || f.computed || f.conditional_rules?.length)) errors('独立样品附表暂不支持系统字段、计算或条件联动');
+    }
+    const own = new Map([...(form?.fields ?? []), ...categoryIds.flatMap(id => forms.get(id)!.fields)]
+      .map((f) => [f.field_key, f]));
     for (const row of [n.field_permissions, ...Object.values(n.role_permissions ?? {})])
       for (const [field, mode] of Object.entries(row)) {
         const f = own.get(field);
@@ -259,7 +273,7 @@ function check(root: Root | undefined, expected: number) {
 async function validateGraph(tx: TransactionContext, input: unknown) {
   const preliminary = parse(graphObject, input);
   const ids = [
-    ...new Set(preliminary.nodes.map((n) => n.form_version_id).filter((v): v is string => Boolean(v))),
+    ...new Set(preliminary.nodes.flatMap(formVersionIds)),
   ];
   const forms = await tx.query<{ id: string; snapshot: unknown }>(
     'SELECT id,snapshot FROM wf_form_version WHERE id=ANY($1::text[]) AND deleted_at IS NULL FOR SHARE',
@@ -270,6 +284,7 @@ async function validateGraph(tx: TransactionContext, input: unknown) {
     users = new Set<string>(),
     depts = new Set<string>();
   for (const n of flow.nodes) {
+    for (const binding of n.form_bindings ?? []) roleIds.add(binding.role_id);
     for (const role of Object.keys(n.role_permissions ?? {})) roleIds.add(role);
     const a = n.assignee_policy;
     if (a.kind === 'role' && a.id) roleIds.add(a.id);
@@ -412,6 +427,9 @@ export async function dispatchFlowDefinition(
       let snapshot;
       if (domain === 'form') {
         snapshot = parseForm(root!.draft);
+        if (['preparation-bom', 'preparation-design', 'preparation-risk'].includes(id) &&
+          snapshot.fields.some(f => ['file','image','reference'].includes(f.type) || f.computed || f.conditional_rules?.length || systemField(f)))
+          fail('FORM_VERSION_INVALID', '准备表单支持文本、数字、日期和选项字段');
         await registry(tx, snapshot);
       } else snapshot = await validateGraph(tx, root!.draft);
       const versionId = randomUUID();

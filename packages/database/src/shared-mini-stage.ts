@@ -1,3 +1,4 @@
+import { selectionRpc } from './selection-rpc.ts';
 import { z } from 'zod';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { permissionCode, sampleStatusLabels } from '@senche/constants';
@@ -18,13 +19,22 @@ const uploadInput = z.strictObject({
 });
 type ImportStorage = {
   bucket: string;
+  physicalBucket: string;
   secret: string;
   download: (fileId: string) => Promise<Buffer>;
   upload: (path: string, bytes: Buffer) => Promise<string>;
   url: (fileId: string) => Promise<string>;
 };
 type SignPhotoUrls = (fileIds: string[]) => Promise<ReadonlyMap<string, string>>;
-const photoMaterial = z.object({ material: z.object({ productImages: z.array(z.string()).optional() }) });
+const photoMaterial = z.object({
+  preparationStatus: z.string().nullish(),
+  selectionMeetingReady: z.boolean().nullish(),
+  material: z.object({
+    photoKinds: z.array(z.string()).nullish(),
+    productImages: z.array(z.string()).optional(),
+    documents: z.array(z.object({ fileId: z.string() })).optional(),
+  }),
+});
 const samplePage = z.looseObject({ rows: z.array(z.unknown()) });
 const ledgerRows = z.array(z.record(z.string(), z.unknown()));
 const ledgerQuery = z.record(z.string(), z.unknown());
@@ -42,7 +52,14 @@ const photoUrlBatchSize = 50;
 function photoIds(row: unknown, thumbnailOnly: boolean) {
   const parsed = photoMaterial.safeParse(row);
   const images = parsed.success ? parsed.data.material.productImages ?? [] : [];
-  return (thumbnailOnly ? images.slice(0, 1) : images).filter(fileId => fileId.startsWith(`cloud://${targetEnvironment}.`));
+  const documents = parsed.success ? parsed.data.material.documents ?? [] : [];
+  const refs = thumbnailOnly ? images.slice(0, 1) : images.concat(documents.map(doc => doc.fileId));
+  // Keep the library cover. A meeting card can only show a product shot.
+  if (thumbnailOnly && parsed.success && (parsed.data.selectionMeetingReady ?? parsed.data.preparationStatus === 'ready')) {
+    const index = parsed.data.material.photoKinds?.indexOf('样品实拍') ?? -1;
+    if (index > 0 && images[index]) refs.push(images[index]);
+  }
+  return refs.filter(fileId => fileId.startsWith(`cloud://${targetEnvironment}.`));
 }
 
 async function presentSamplePhotos(action: string, body: object, signPhotoUrls: SignPhotoUrls) {
@@ -77,7 +94,7 @@ async function presentSamplePhotos(action: string, body: object, signPhotoUrls: 
 
 export function supportsSharedMiniStage(env: string, action: unknown): action is string {
   return env === targetEnvironment && typeof action === 'string' &&
-    !action.startsWith('rbac.') && supportsMiniStage(action);
+    !action.startsWith('rbac.') && (supportsMiniStage(action) || action === 'workflow.currentNode' || action === 'workflow.executeAction');
 }
 
 export async function sharedMiniStage(
@@ -102,6 +119,27 @@ export async function sharedMiniStage(
   if (!supportsSharedMiniStage(targetEnvironment, event.action) || !Array.isArray(event.args))
     return failure('INVALID_ARGUMENT');
 
+  if (event.action === 'workflow.currentNode' || event.action === 'workflow.executeAction') {
+    const writing = event.action === 'workflow.executeAction';
+    const payload = z.looseObject({
+      sampleId: z.string().trim().min(1).max(160),
+      nodeKey: z.string().trim().min(1).max(160).optional(),
+    }).safeParse(event.args[0]);
+    if (!payload.success || event.args.length !== (writing ? 2 : 1)) return failure('INVALID_ARGUMENT');
+    const key = event.args[1];
+    if (writing && (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
+      return failure('INVALID_IDEMPOTENCY_KEY');
+    try {
+      const data = await selectionRpc(apiKey, workspace, hash(ctx.appId,ctx.openId), 'miniprogram',
+        payload.data.sampleId, writing ? payload.data : undefined, writing ? key : undefined,
+        writing ? undefined : payload.data.nodeKey, request, ctx.appId);
+      return { ok: true as const, data: !writing && data && typeof data==='object' ? {...data, shared:true} : data };
+    } catch (error) {
+      if (error instanceof AppError)
+        return { ok: false as const, status: error.status, code: error.code, message: error.message };
+      return failure('UNAVAILABLE');
+    }
+  }
   let staged: ReturnType<typeof miniStageArgs>;
   try {
     staged = miniStageArgs(event.action, event.args);
@@ -122,13 +160,13 @@ export async function sharedMiniStage(
   }, apiKey, request);
 
   if (event.action === 'excel.reserveImport' || event.action === 'excel.previewImport') {
-    if (!storage?.secret) return failure('EXCEL_SETUP');
+    if (!storage?.physicalBucket || !storage.secret) return failure('EXCEL_SETUP');
     const session = await sharedNativeAuth('auth.mpSession', [], ctx, workspace, apiKey, request);
     if (!session.ok) return session;
     if (!session.data.permissions.includes(permissionCode.sampleImportXlsx)) return failure('FORBIDDEN');
     const actor = session.data.user.id;
     const directory = `excel/${workspace}/incoming/${ctx.openId}/`;
-    const prefix = `cloud://${targetEnvironment}.${storage.bucket}/${directory}`;
+    const prefix = `cloud://${targetEnvironment}.${storage.physicalBucket}/${storage.bucket}/${directory}`;
     const sign = (fileId: string) => createHmac('sha256', storage.secret)
       .update(JSON.stringify(['excel-upload-v1', workspace, actor, identity, fileId])).digest();
     if (event.action === 'excel.reserveImport') {
@@ -183,7 +221,7 @@ export async function sharedMiniStage(
       const summary = rows.map(row => {
         const status = String(row.status ?? '');
         return { code: String(row.productCode ?? ''), name: String(row.name ?? ''),
-          status: sampleStatusLabels[status as keyof typeof sampleStatusLabels] ?? status };
+          status: row.selectionLabel ?? sampleStatusLabels[status as keyof typeof sampleStatusLabels] ?? status };
       });
       return { ok: true as const, data: { total, limit, revision, previewToken: revision, preview: summary } };
     }

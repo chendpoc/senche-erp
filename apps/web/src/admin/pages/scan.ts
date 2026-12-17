@@ -58,7 +58,7 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <page-header kicker="QR RESOLVER" title="扫码查询" description="支持样品编码、产品编码和单件二维码，越权访问由服务端拦截。" />
+      <page-header kicker="QR RESOLVER" title="扫码查询" description="支持样品编码、产品编码和单件二维码。" />
       <a-card :bordered="false" class="scan-panel">
         <a-input-search v-model:value="code" size="large" enter-button="查询" :loading="loading" placeholder="扫描或输入样品编码" @search="resolve" />
       </a-card>

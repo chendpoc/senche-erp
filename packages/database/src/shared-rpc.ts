@@ -56,7 +56,7 @@ export function databaseFailure(code:string,message:string) {
 }
 
 export async function sharedRpc(
-  name: 'senche_member_admin_v1' | 'senche_member_join_v1' | 'senche_material_v1' | 'senche_stage_rbac_v1' | 'senche_stage_one_ready_v1' | 'senche_allowlist_command_v1' | 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1' | 'senche_stage_auth_v1' | 'senche_native_auth_v1' | 'senche_invitation_admin_v1' | 'senche_native_material_v1' | 'senche_native_read_v1' | 'senche_web_logout_v1',
+  name: 'senche_selection_v1' | 'senche_member_admin_v1' | 'senche_member_join_v1' | 'senche_material_v1' | 'senche_stage_rbac_v1' | 'senche_stage_one_ready_v1' | 'senche_allowlist_command_v1' | 'senche_mp_auth_v1' | 'senche_web_allowlist_v1' | 'senche_web_snapshot_v1' | 'senche_web_session_v1' | 'senche_mp_read_v1' | 'senche_mp_preflight_v1' | 'senche_mp_create_v1' | 'senche_mp_bridge_v1' | 'senche_stage_auth_v1' | 'senche_native_auth_v1' | 'senche_invitation_admin_v1' | 'senche_native_material_v1' | 'senche_native_read_v1' | 'senche_web_logout_v1',
   parameters: Record<string, unknown>,
   apiKey: string,
   request: typeof fetch,

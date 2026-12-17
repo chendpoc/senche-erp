@@ -31,7 +31,6 @@ test('成员邀请原子核销、身份冲突、撤权和审计', { skip: !proce
     const create = (digest: string, maxUses = 1, minutes = 10) =>
       admin('create', {
         digest,
-        dept_id: 'root',
         roles: ['internal_buyer'],
         maxUses,
         minutes,
@@ -67,7 +66,7 @@ test('成员邀请原子核销、身份冲突、撤权和审计', { skip: !proce
     assert.equal(results.filter((r) => r.denied === 'INVITE_EXHAUSTED').length, 9);
     const winners = results.filter((r) => r.user);
     assert.equal(winners.length, 3);
-    assert.equal(winners[0].user.dept_id, 'root');
+    assert.equal(winners[0].user.dept_id, null);
     assert.equal(winners[0].access[0].role_id, 'internal_buyer');
     const second = token(),
       j = await create(second, 10);
@@ -82,7 +81,7 @@ test('成员邀请原子核销、身份冲突、撤权和审计', { skip: !proce
       appid: 'wx1234567890123456',
     };
     Object.assign(mini, { source: mini.identity });
-    assert.equal((await join(second, '', mini)).user.dept_id, 'root');
+    assert.equal((await join(second, '', mini)).user.dept_id, null);
     assert.equal((await join(second, '', mini)).denied, 'ACCOUNT_EXISTS');
     assert.equal((await pool.query('SELECT count(*) FROM senche.sys_mp_allowlist')).rows[0].count, '0');
     assert.equal((await admin('revoke', { id: j.id })).used, 1);
@@ -130,13 +129,14 @@ test('成员邀请原子核销、身份冲突、撤权和审计', { skip: !proce
     );
     const exportCode = token();
     const exportPreset = {
-      dept_id: 'root',
-      roles: ['auditor'],
+      roles: ['super_admin'],
       sampleExport: true,
       digest: exportCode,
       maxUses: 1,
       minutes: 10,
     };
+    await assert.rejects(admin('create', { ...exportPreset, roles: ['internal_buyer', 'warehouse_manager'] }), /INVALID_INPUT/);
+    await assert.rejects(admin('create', { ...exportPreset, roles: ['auditor'] }), /INVALID_INPUT/);
     await assert.rejects(admin('create', exportPreset), /FORBIDDEN/);
     await pool.query(
       `UPDATE senche.sys_user SET service_fields='{"attributes":{"sampleExport":true}}' WHERE id='system-bootstrap'`,

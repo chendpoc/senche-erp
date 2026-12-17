@@ -1,4 +1,6 @@
 import { nonnegativeNumber, sumMeasuredValues } from '@senche/utils/numbers';
+export const selectionDefinitionId = 'standard-sample-v21';
+export const specialistKeys = ['N6A_BUYER_DETAIL','N6B_PRICING_BOM','N6C_QC_AUDIT','N6D_DESIGN','N6E_LOGISTICS'];
 export const standardDefinitionId = 'standard-sample-v1';
 export const standardFormId = 'standard-sample-form';
 export type BusinessValues = Record<string, unknown>;

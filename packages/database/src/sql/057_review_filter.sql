@@ -1,0 +1,46 @@
+-- Extend the submitter-aware list query from #188 (3b38c43), preserving both filters.
+SET LOCAL search_path=senche,pg_catalog,pg_temp;
+
+CREATE OR REPLACE FUNCTION stage_sample_list_v1(uid text,operation text,input jsonb) RETURNS jsonb LANGUAGE plpgsql STABLE
+SET search_path=pg_catalog,senche,pg_temp AS $$
+DECLARE
+  page_size integer:=coalesce((input->>'pageSize')::integer,50);
+  page_no integer:=coalesce((input->>'page')::integer,1);
+  rows_found jsonb;
+BEGIN
+  IF NOT EXISTS(SELECT FROM stage_sample_grants(uid,'sample:list:view')) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF operation NOT IN ('samples.list','samples.pool') OR jsonb_typeof(input) IS DISTINCT FROM 'object'
+    OR input-ARRAY['categoryId','supplierId','minPrice','maxPrice','page','pageSize','keyword','status','ownerId','submitterId','from','to']<>'{}'
+    OR page_size NOT BETWEEN 1 AND 200 OR page_no NOT BETWEEN 1 AND 100000
+    OR length(btrim(coalesce(input->>'keyword','')))>128
+    OR (input ? 'status' AND input->>'status' NOT IN ('review_pending','pending','transit','stored','sealed','onsite'))
+    OR coalesce(input->>'from','') !~ '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+    OR coalesce(input->>'to','') !~ '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+    OR (input ? 'from' AND input ? 'to' AND (input->>'from')::date>(input->>'to')::date)
+    THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+  IF stage_sample_blind(uid) AND input ?| ARRAY['supplierId','minPrice','maxPrice','ownerId','submitterId'] THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  SELECT coalesce(jsonb_agg(stage_sample_projection(q,uid) ORDER BY (q).updated_at DESC,(q).id),'[]') INTO rows_found
+    FROM (SELECT s AS q FROM biz_sample s WHERE (stage_sample_visible(uid,s,'sample:list:view')
+      OR (operation='samples.pool' AND s.deleted_at IS NOT NULL AND stage_sample_visible(uid,s,'sample:record:delete')))
+      AND ((operation='samples.pool')=(s.archived_at IS NOT NULL))
+      AND (input->>'categoryId' IS NULL OR s.category_id=input->>'categoryId')
+      AND (input->>'supplierId' IS NULL OR s.supplier_id=input->>'supplierId')
+      AND (input->>'ownerId' IS NULL OR s.owner_id=input->>'ownerId')
+      AND (input->>'submitterId' IS NULL OR s.extra_data->>'submitterId'=input->>'submitterId')
+      AND (input->>'status' IS NULL OR (input->>'status'='review_pending' AND s.review_status='pending')
+        OR (input->>'status'<>'review_pending' AND (CASE WHEN s.delivery_mode='onsite' AND s.status NOT IN ('stored','sealed')
+        THEN 'onsite' ELSE s.status END)=input->>'status'))
+      AND (input->>'keyword' IS NULL OR btrim(input->>'keyword')=''
+        OR strpos(lower(s.name),lower(btrim(input->>'keyword')))>0
+        OR strpos(lower(coalesce(s.product_code,s.code)),lower(btrim(input->>'keyword')))>0)
+      AND (input->>'from' IS NULL OR (s.updated_at AT TIME ZONE 'Asia/Shanghai')::date>=(input->>'from')::date)
+      AND (input->>'to' IS NULL OR (s.updated_at AT TIME ZONE 'Asia/Shanghai')::date<=(input->>'to')::date)
+      AND (input->>'minPrice' IS NULL OR (CASE WHEN jsonb_typeof(s.extra_data->'buyer_quoted_price')='number'
+        THEN (s.extra_data->>'buyer_quoted_price')::numeric END)>=(input->>'minPrice')::numeric)
+      AND (input->>'maxPrice' IS NULL OR (CASE WHEN jsonb_typeof(s.extra_data->'buyer_quoted_price')='number'
+        THEN (s.extra_data->>'buyer_quoted_price')::numeric END)<=(input->>'maxPrice')::numeric)
+      ORDER BY s.updated_at DESC,s.id LIMIT page_size OFFSET (page_no-1)*page_size) found;
+  RETURN jsonb_build_object('rows',rows_found,'page',page_no,'pageSize',page_size,'blind',stage_sample_blind(uid));
+EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_text_representation THEN
+  RAISE EXCEPTION 'INVALID_ARGUMENT';
+END $$;

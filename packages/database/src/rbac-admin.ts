@@ -38,6 +38,7 @@ const resources = {
   users: {
     table: 'sys_user',
     cols: `e.id,e.version,e.name,e.status,e.username,e.dept_id,e.phone_masked,
+    EXISTS(SELECT FROM sys_user_role WHERE user_id=e.id AND deleted_at IS NULL AND inbound_confirm) AS inbound_confirm,
     ARRAY(SELECT role_id FROM sys_user_role WHERE user_id=e.id AND deleted_at IS NULL ORDER BY role_id) AS role_ids`,
   },
 } as const;
@@ -56,6 +57,7 @@ export const userFields = {
   dept_id: id.nullable(),
   status: z.enum(['disabled', 'active']),
   role_ids: ids,
+  inbound_confirm: z.boolean().optional(),
   username: label.nullable().optional(),
   password: z.string().min(10).max(128).optional(),
 };
@@ -176,6 +178,7 @@ export async function admin(
     return { ...result, version: result.version + 1 };
   }
   const fields: Record<string, unknown> = {};
+  let inboundConfirm: boolean | undefined;
   let roles: string[] | undefined;
   let menus: string[] | undefined;
   let departments: string[] | undefined;
@@ -244,6 +247,8 @@ export async function admin(
     const data = modify(userFields);
     if (!creating && data.password !== undefined) invalid();
     if (data.dept_id) await existing(tx, 'sys_dept', [data.dept_id]);
+    inboundConfirm = data.inbound_confirm;
+    if (inboundConfirm !== undefined && (!root || actor.clientScope !== 'web')) denied();
     roles = data.role_ids;
     if (roles) {
       await grantable(tx, actor, roles);
@@ -259,7 +264,7 @@ export async function admin(
     if (data.password) fields.password_hash = await hashPassword(data.password);
   }
   const supplied = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-  if (!Object.keys(supplied).length && ![roles, menus, departments, shelves, categories, workspaces].some(Boolean)) invalid();
+  if (inboundConfirm === undefined && !Object.keys(supplied).length && ![roles, menus, departments, shelves, categories, workspaces].some(Boolean)) invalid();
   let result;
   if (creating) {
     const keys = ['id', ...Object.keys(supplied)];
@@ -277,6 +282,14 @@ export async function admin(
     ).rows[0];
   } else result = await change(tx, table, key, supplied);
   if (roles) await links(tx, 'sys_user_role', 'user_id', 'role_id', key.id, roles);
+  if (inboundConfirm !== undefined) {
+    const grant = await tx.query(
+      `UPDATE sys_user_role SET inbound_confirm=$2,version=version+1,updated_at=now()
+       WHERE user_id=$1 AND role_id='internal_buyer' AND deleted_at IS NULL`,
+      [key.id, inboundConfirm],
+    );
+    if (!grant.rowCount) invalid();
+  }
   if (menus) await links(tx, 'sys_role_menu', 'role_id', 'menu_id', key.id, menus);
   for (const [col, items] of [
     ['dept_id', departments],
@@ -301,6 +314,7 @@ export async function admin(
   }
   if (!creating && resource === 'roles') await roleUsers(tx, key.id);
   await audit(tx, actor, 'rbac.' + resource + '.' + operation, key.id, {
+    ...(inboundConfirm === undefined ? {} : { inbound_confirm: inboundConfirm }),
     fields: Object.keys(supplied).filter((k) => k !== 'password_hash'),
   });
   return result;

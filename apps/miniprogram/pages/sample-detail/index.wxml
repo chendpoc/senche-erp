@@ -89,7 +89,7 @@
       <view class="summary-body">
         <view class="summary-line">
           <view class="summary-name">{{sample.name}}</view>
-          <text class="status {{sample.status}}">{{sample.onsiteProgress.label || sample.statusLabel}}</text>
+          <text class="status {{sample.status}}">{{sample.selectionLabel || sample.onsiteProgress.label || sample.statusLabel}}</text>
         </view>
         <text class="summary-caption">唯一样品编号</text>
         <text
@@ -157,11 +157,34 @@
         />
       </view>
     </view>
+    <view
+      wx:if="{{tab === 'archive' && sample.canVerify && !sample.verified && (sample.canReceive || sample.canConfirm)}}"
+      class="panel menu-row link"
+      bind:tap="receive"
+    >查看寄样批次</view>
+    <sample-preparation
+      selection-stage="{{sample.selectionStage}}"
+      wx:if="{{tab === 'archive' && user.canViewPreparation && (!sample.selectionStage || sample.selectionStage === 'N4_CONFIRM_MEETING' || sample.selectionStage === 'N5_PRODUCT_MEETING') && sample.reviewStatus === 'approved' && sample.id && !sample.deleted && !presentationMode}}"
+      sample-id="{{sample.id}}"
+    />
     <navigator
       wx:if="{{tab === 'archive' && canDownloadWorkbook && !sample.deleted}}"
       class="panel menu-row link"
       url="/pages/sample-export/index?id={{sample.id}}"
     >导出本条样品</navigator>
+    <view
+      wx:if="{{tab === 'archive' && sample.reviewStatus && !sample.deleted}}"
+      class="panel menu-row"
+    >
+      <text>样品审核 · {{sample.reviewLabel}}</text>
+      <t-button
+        wx:if="{{sample.canSubmitReview && sample.reviewStatus === 'draft'}}"
+        size="small"
+        theme="primary"
+        disabled="{{busy || flowBusy || onsiteBusy || retryWrite}}"
+        bind:tap="submitReview"
+      >提交审核</t-button>
+    </view>
     <view class="tab-row">
       <view
         wx:for="{{tabs}}"
@@ -317,6 +340,18 @@
           >暂未添加图片</view>
         </view>
         <view
+          wx:if="{{sample.documents.length}}"
+          class="panel material-card"
+        >
+          <view>办公附件</view>
+          <button
+            wx:for="{{sample.documents}}"
+            wx:key="index"
+            bindtap="previewDocument"
+            data-index="{{index}}"
+          >{{item.name}}</button>
+        </view>
+        <view
           wx:if="{{sample.sheet}}"
           class="panel material-card material-sheet"
         >
@@ -390,7 +425,18 @@
             wx:for="{{receipts}}"
             wx:key="id"
             class="field"
-          >实收 {{item.quantity}} 件 · {{item.shelfName || item.shelfId}}<view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view></view>
+          >
+            实收 {{item.quantity}} 件 · {{item.shelfName || item.shelfId || (item.state === 'confirmed' ? '货位待补' : '未入库')}}
+            <view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view>
+            <picker
+              wx:if="{{sample.canLocation && !sample.deleted && item.state === 'confirmed' && !item.shelfId && shelves.length}}"
+              range="{{shelves}}"
+              range-key="name"
+              data-id="{{item.id}}"
+              disabled="{{busy || flowBusy || onsiteBusy || retryWrite}}"
+              bindchange="assignReceiptShelf"
+            ><text class="link">补货位</text></picker>
+          </view>
           <text
             wx:if="{{!receipts.length}}"
             class="muted"
@@ -423,6 +469,10 @@
       >归档样品档案</view>
     </block>
     <block wx:elif="{{tab === 'progress'}}">
+      <view
+        wx:if="{{sample.selectionVersion}}"
+        class="panel"
+      >流程 v{{sample.selectionVersion}} · {{sample.selectionLabel}}</view>
       <node-form
         wx:if="{{nodeFlow && sample.id}}"
         sample-id="{{sample.id}}"
@@ -682,11 +732,11 @@
       >返回档案</t-button>
     </view>
     <view
-      wx:elif="{{sample.canEdit || sample.canReceive || (sample.canVerify && !sample.verified)}}"
+      wx:elif="{{sample.canEdit || sample.canReceive || sample.canConfirm || (sample.canVerify && !sample.verified)}}"
       class="footer-actions"
     >
       <t-button
-        wx:if="{{sample.canEdit && (sample.status === 'pending' || sample.canReceive)}}"
+        wx:if="{{sample.canEdit && (sample.status === 'pending' || sample.canReceive || sample.canConfirm)}}"
         variant="outline"
         bind:tap="edit"
         disabled="{{busy || flowBusy || onsiteBusy}}"
@@ -700,12 +750,12 @@
           bind:tap="verifySample"
         >标记为已核实</t-button>
         <t-button
-          wx:elif="{{sample.canReceive}}"
+          wx:elif="{{sample.canReceive || sample.canConfirm}}"
           theme="primary"
           block
           bind:tap="receive"
           disabled="{{busy || flowBusy || onsiteBusy}}"
-        >签收入库</t-button>
+        >{{sample.canReceive ? '收样与入库' : '确认入库'}}</t-button>
         <t-button
           wx:else
           theme="primary"

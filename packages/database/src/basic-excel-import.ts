@@ -15,7 +15,7 @@ import type {
 
 const hash = (value: string | Buffer) =>
   createHash("sha256").update(value).digest("hex");
-const deterministicUuid = (
+export const deterministicUuid = (
   value: string,
 ): `${string}-${string}-${string}-${string}-${string}` => {
   const bytes = createHash("sha256").update(value).digest().subarray(0, 16);

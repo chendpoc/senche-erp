@@ -11,6 +11,16 @@ test('native storage initializes the SDK as a method before uploading', async (t
   const init = t.mock.method(cloudbase, 'init', function (this: typeof cloudbase) {
     assert.equal(this, cloudbase);
     return {
+      async getTempFileURL({ fileList: [{ fileID }] }: { fileList: { fileID: string }[] }) {
+        return { fileList: [{ fileID, code: 'SUCCESS', tempFileURL: 'https://storage.invalid' }] };
+      },
+      async deleteFile({ fileList: [fileID] }: { fileList: string[] }) {
+        return { fileList: [{ fileID, code: 'SUCCESS' }] };
+      },
+      async downloadFile({ fileID }: { fileID: string }) {
+        assert.equal(fileID, 'cloud://isolated/senche-erp/incoming.xlsx');
+        return { fileContent: Buffer.from('workbook') };
+      },
       async uploadFile({ cloudPath, fileContent }: { cloudPath: string; fileContent: Buffer }) {
         assert.equal(fileContent.toString(), 'workbook');
         return { fileID: 'cloud://isolated/' + cloudPath };
@@ -20,8 +30,36 @@ test('native storage initializes the SDK as a method before uploading', async (t
   const storage = createNativeStorage({ shared: { apiKey: 'fixture-key' } });
   assert.equal(
     await storage.upload('incoming.xlsx', Buffer.from('workbook')),
-    'cloud://isolated/incoming.xlsx',
+    'cloud://isolated/senche-erp/incoming.xlsx',
   );
+  assert.equal(
+    (await storage.read!('cloud://isolated/senche-erp/incoming.xlsx')).toString(),
+    'workbook',
+  );
+  const id = await storage.upload('excel/test.xlsx', Buffer.from('workbook'));
+  assert.equal(id, 'cloud://isolated/senche-erp/excel/test.xlsx');
+  assert.equal(await storage.temporaryUrl(id, 300), 'https://storage.invalid');
+  await storage.remove(id);
+  assert.equal(init.mock.callCount(), 1);
+});
+
+test('direct PostgreSQL runtime can read original workbooks from private CloudBase storage', async (t) => {
+  const source = Buffer.from('original');
+  const init = t.mock.method(
+    cloudbase,
+    'init',
+    (config: NonNullable<Parameters<typeof cloudbase.init>[0]>) => {
+      assert.equal(config.accessKey, 'fixture-storage-only');
+      return {
+        async downloadFile({ fileID }: { fileID: string }) {
+          assert.equal(fileID, 'cloud://fixture/original');
+          return { fileContent: source };
+        },
+      } as ReturnType<typeof cloudbase.init>;
+    },
+  );
+  const storage = createNativeStorage({ storageApiKey: 'fixture-storage-only' });
+  assert.deepEqual(await storage.read!('cloud://fixture/original'), source);
   assert.equal(init.mock.callCount(), 1);
 });
 

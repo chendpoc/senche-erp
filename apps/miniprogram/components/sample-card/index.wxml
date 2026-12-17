@@ -33,6 +33,10 @@
       </view>
       <text class="code">{{sample.code}}</text>
       <view
+        wx:if="{{sample.reviewLabel && !sample.deleted}}"
+        class="progress-label"
+      >{{sample.reviewLabel}}{{sample.preparationLabel ? ' · ' + sample.preparationLabel : ''}}</view>
+      <view
         wx:if="{{adminView}}"
         class="admin-card-details"
       >

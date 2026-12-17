@@ -8,6 +8,7 @@
     "lint": "eslint -c eslint.config.ts ."
   },
   "dependencies": {
+    "@cloudbase/node-sdk": "4.2.0",
     "@senche/constants": "workspace:*",
     "@senche/database": "workspace:*",
     "@senche/utils": "workspace:*",

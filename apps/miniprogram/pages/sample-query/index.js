@@ -78,7 +78,7 @@ function projectCard(sample, shelf, shelfNames) {
     code: sample.code || '—',
     owner: sample.ownerName || '—',
     status: sample.status,
-    statusLabel: progress?.label || sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
+    statusLabel: sample.selectionLabel || progress?.label || sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
     stock: shelf ? storedUnits.reduce((sum, item) => sum + item.quantity, 0) : (progress?.currentStockQuantity ?? sample.stockQuantity ?? 0),
     onsiteQuantities: progress ? `本批实收 ${progress.receivedQuantity == null ? '—' : `${progress.receivedQuantity} 件`} · 累计入库 ${progress.stockedQuantity} 件` : '',
     locations: Array.from(locations.values()).join('、') || '—',

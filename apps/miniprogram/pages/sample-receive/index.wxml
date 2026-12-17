@@ -11,7 +11,7 @@
       name="{{error ? 'error-circle' : 'lock-on'}}"
       size="44"
     />
-    <view class="empty-title">{{error ? '无法读取待入库样品' : '仅管理员可确认入库'}}</view>
+    <view class="empty-title">{{error ? '无法读取待入库样品' : '无收样或入库权限'}}</view>
     <view
       wx:if="{{error}}"
       class="muted"
@@ -31,35 +31,72 @@
       />
     </view>
     <view class="page-title">收样登记已完成</view>
-    <view class="muted">{{receivedCount}} 个收样批次已创建，实物尚未正式入库</view>
+    <view class="muted">{{receivedCount}} 个收样批次，请逐批办理</view>
     <view
       wx:for="{{receiptBatches}}"
       wx:key="receiptBatchId"
       class="panel"
     >
       <view>{{item.name}} · {{item.quantity}} 件</view>
-      <picker
-        range="{{shelves}}"
-        range-key="name"
-        data-index="{{index}}"
-        bindchange="assignShelf"
-        disabled="{{saving}}"
-      >
-        <view class="picker-value">{{item.shelfName || '选择入库货架'}}</view>
-      </picker>
-      <navigator
-        class="link"
-        url="/pages/sample-form/index?id={{item.id}}"
-      >补录样品资料</navigator>
+      <view>{{item.batchLabel}}</view>
+      <block wx:if="{{!item.finished}}">
+        <block wx:if="{{canReceive}}">
+          <input
+            placeholder="不合格或关单须填写原因"
+            maxlength="500"
+            value="{{item.reason}}"
+            data-index="{{index}}"
+            bindinput="inspectionReason"
+          />
+          <t-button
+            size="small"
+            disabled="{{saving}}"
+            data-index="{{index}}"
+            data-outcome="passed"
+            bind:tap="inspect"
+          >{{item.outcome ? '复检合格' : '质检合格'}}</t-button>
+          <t-button
+            size="small"
+            disabled="{{saving}}"
+            data-index="{{index}}"
+            data-outcome="failed"
+            bind:tap="inspect"
+          >不合格</t-button>
+          <t-button
+            wx:if="{{item.outcome === 'failed'}}"
+            size="small"
+            disabled="{{saving}}"
+            data-index="{{index}}"
+            data-outcome="closed"
+            bind:tap="inspect"
+          >关单</t-button>
+        </block>
+        <block wx:if="{{canConfirm}}">
+          <picker
+            range="{{shelves}}"
+            range-key="name"
+            data-index="{{index}}"
+            bindchange="assignShelf"
+            disabled="{{saving}}"
+          >
+            <view class="picker-value">{{item.shelfName || '货位待补，仍计入总库存'}}</view>
+          </picker>
+          <t-button
+            wx:if="{{item.reviewStatus === 'approved' || (item.reviewStatus === 'pending' && canApprove)}}"
+            theme="primary"
+            disabled="{{saving || item.outcome !== 'passed'}}"
+            data-index="{{index}}"
+            bind:tap="confirmInbound"
+          >{{item.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</t-button>
+          <view wx:else>首次入库须先送审并由有审核权的管理员确认</view>
+        </block>
+        <navigator
+          class="link"
+          url="/pages/sample-detail/index?id={{item.id}}"
+        >查看样品详情</navigator>
+      </block>
     </view>
-    <view class="return-button">
-      <t-button
-        theme="primary"
-        block
-        loading="{{saving}}"
-        bind:tap="confirmInbound"
-      >再次确认，正式入库</t-button>
-    </view>
+    <t-button bind:tap="goBack">返回</t-button>
     <view
       wx:if="{{error}}"
       class="hint danger"
@@ -154,7 +191,7 @@
       wx:if="{{!shelves.length}}"
       class="hint danger"
     >
-      <text>没有可选货架，不能确认入库</text>
+      <text>货位待补，仍计入总库存</text>
       <navigator
         class="link"
         url="/pages/shelves/index"
@@ -207,7 +244,14 @@
               class="muted small parcel-code"
             >{{item.parcelText}}</view>
           </view>
-          <text class="badge due-count">待收 {{item.expectedQuantity}} 件</text>
+          <text
+            wx:if="{{item.expectedQuantity}}"
+            class="badge due-count"
+          >待收 {{item.expectedQuantity}} 件</text>
+          <text
+            wx:else
+            class="badge due-count"
+          >登记本次寄样</text>
         </view>
       </view>
       <view
@@ -282,7 +326,10 @@
               </view>
               <view class="receipt-grid">
                 <view class="receipt-quantity">
-                  <view class="row between receipt-due">
+                  <view
+                    wx:if="{{item.expectedQuantity}}"
+                    class="row between receipt-due"
+                  >
                     <text wx:if="{{selectedCount > 1}}">待收 {{item.expectedQuantity}} 件 / 实收<text class="required">*</text></text>
                     <block wx:else>
                       <text>待收数量</text>
@@ -302,7 +349,7 @@
                         t-class-input="receipt-stepper-readout"
                         value="{{item.quantity || 0}}"
                         min="{{item.quantity ? 1 : 0}}"
-                        max="{{item.expectedQuantity}}"
+                        max="{{item.expectedQuantity || 10000}}"
                         data-index="{{index}}"
                         data-field="quantity"
                         bind:change="stepQuantity"
@@ -328,6 +375,7 @@
                     theme="primary"
                     variant="text"
                     data-index="{{index}}"
+                    wx:if="{{item.expectedQuantity}}"
                     bind:tap="fillExpected"
                   >{{selectedCount > 1 ? '全收' : '全部到货'}}</t-button>
                 </view>

@@ -9,12 +9,13 @@ import MemberInvites from '../components/member-invites.ts';
 import PageHeader from '../components/page-header.ts';
 import DataTable from '../components/data-table.ts';
 
-type Resource = 'users' | 'roles' | 'menus' | 'departments';
+type Resource = 'users' | 'roles' | 'menus';
 interface Row extends Option {
   phone_masked?: string;
   dept_id?: string;
   status?: string;
   role_ids?: string[];
+  inbound_confirm?: boolean;
   data_scope?: string;
   menu_ids?: string[];
   type?: string;
@@ -32,7 +33,6 @@ const resourcePermissions: Record<Resource, string> = {
   users: permissionCode.sysUserManage,
   roles: permissionCode.sysRoleManage,
   menus: permissionCode.sysMenuManage,
-  departments: permissionCode.sysUserManage,
 };
 export default defineComponent({
   components: { MemberInvites, PageHeader, DataTable },
@@ -45,15 +45,21 @@ export default defineComponent({
       loading = ref(false),
       visible = ref(false),
       editing = ref<Row>();
+    const fixedRoleIds = ['external_buyer', 'internal_buyer', 'warehouse_manager', 'super_admin'];
+    const fixedRoles = computed(
+      () =>
+        tab.value === 'roles' &&
+        rows.value.length === fixedRoleIds.length &&
+        rows.value.every((row) => fixedRoleIds.includes(row.id)),
+    );
     const roles = ref<Row[]>([]),
-      departments = ref<Row[]>([]),
       menus = ref<Row[]>([]);
     const form = reactive({
       id: '',
       name: '',
-      dept_id: undefined,
       status: 'active',
       role_ids: [] as string[],
+      inbound_confirm: false,
       username: '',
       password: '',
       data_scope: 'SELF',
@@ -104,8 +110,6 @@ export default defineComponent({
     async function loadOptions() {
       if (!rolePage && session.can(permissionCode.sysRoleManage))
         roles.value = await allRows('roles');
-      if (!rolePage && session.can(permissionCode.sysUserManage))
-        departments.value = await allRows('departments');
       if (rolePage && tab.value !== 'menus' && session.can(permissionCode.sysMenuManage))
         menus.value = await allRows('menus');
     }
@@ -116,8 +120,14 @@ export default defineComponent({
       try {
         const items = await allRows(selected);
         if (selected !== tab.value) return;
-        rows.value = items;
-        if (selected === 'departments') departments.value = items;
+        rows.value =
+          selected === 'roles'
+            ? [...items].sort(
+                (a, b) =>
+                  (fixedRoleIds.includes(a.id) ? fixedRoleIds.indexOf(a.id) : 4) -
+                  (fixedRoleIds.includes(b.id) ? fixedRoleIds.indexOf(b.id) : 4),
+              )
+            : items;
         if (selected === 'menus') menus.value = items;
         if (selected === 'roles') roles.value = items;
       } catch (cause) {
@@ -131,9 +141,9 @@ export default defineComponent({
       Object.assign(form, {
         id: row?.id ?? '',
         name: row?.name ?? '',
-        dept_id: row?.dept_id,
         status: row?.status ?? 'active',
         role_ids: [...(row?.role_ids ?? [])],
+        inbound_confirm: row?.inbound_confirm ?? false,
         username: '',
         password: '',
         data_scope: row?.data_scope ?? 'SELF',
@@ -144,6 +154,14 @@ export default defineComponent({
       });
       visible.value = true;
     }
+    const canGrantInbound = computed(
+      () =>
+        tab.value === 'users' &&
+        form.role_ids.includes('internal_buyer') &&
+        rows.value
+          .find((row) => row.id === session.state.profile?.userId)
+          ?.role_ids?.includes('super_admin'),
+    );
     async function save() {
       try {
         const resource = tab.value;
@@ -151,9 +169,13 @@ export default defineComponent({
         if (resource === 'users')
           body = {
             name: form.name,
-            dept_id: form.dept_id,
+            dept_id: editing.value?.dept_id ?? null,
             status: form.status,
             role_ids: form.role_ids,
+            ...(canGrantInbound.value &&
+            form.inbound_confirm !== (editing.value?.inbound_confirm ?? false)
+              ? { inbound_confirm: form.inbound_confirm }
+              : {}),
             ...(form.username ? { username: form.username } : {}),
             ...(form.password ? { password: form.password } : {}),
           };
@@ -297,6 +319,7 @@ export default defineComponent({
     ]);
     return {
       permissionCode,
+      canGrantInbound,
       columns,
       rolePage,
       tab,
@@ -305,7 +328,6 @@ export default defineComponent({
       visible,
       editing,
       roles,
-      departments,
       menus,
       form,
       passwordUser,
@@ -329,18 +351,16 @@ export default defineComponent({
       unbindWechat,
       can: session.can,
       resourcePermissions,
+      fixedRoles,
       roleOptions: computed(() => roles.value.map((row) => ({ value: row.id, label: row.name }))),
-      deptOptions: computed(() =>
-        departments.value.map((row) => ({ value: row.id, label: row.name })),
-      ),
       menuOptions: computed(() => menus.value.map((row) => ({ value: row.id, label: row.name }))),
     };
   },
   template: `
     <div class="page-stack">
-      <page-header kicker="ACCESS CONTROL"  :title="rolePage ? '角色与权限' : '成员与邀请'">
-        <a-button v-if="can(resourcePermissions[tab])" type="primary" @click="edit()">+ 新增{{ tab === 'users' ? '用户' : tab === 'roles' ? '角色' : tab === 'menus' ? '菜单' : '部门' }}</a-button>
-        <member-invites v-if="tab==='users' && can(permissionCode.sysUserManage)" :departments="deptOptions"/>
+      <page-header :title="rolePage ? '角色与权限' : '成员与邀请'">
+        <a-button v-if="can(resourcePermissions[tab]) && !fixedRoles" type="primary" @click="edit()">+ 新增{{ tab === 'users' ? '用户' : tab === 'roles' ? '角色' : '菜单' }}</a-button>
+        <member-invites v-if="tab==='users' && can(permissionCode.sysUserManage)"/>
         <a-button @click="load">刷新</a-button>
       </page-header>
       <a-card :bordered="false" class="filter-card">
@@ -348,7 +368,6 @@ export default defineComponent({
           <a-tab-pane v-if="!rolePage && can(permissionCode.sysUserManage)" key="users" tab="用户" />
           <a-tab-pane v-if="rolePage && can(permissionCode.sysRoleManage)" key="roles" tab="角色" />
           <a-tab-pane v-if="rolePage && can(permissionCode.sysMenuManage)" key="menus" tab="菜单" />
-          <a-tab-pane v-if="!rolePage && can(permissionCode.sysUserManage)" key="departments" tab="部门" />
         </a-tabs>
       </a-card>
       <data-table :scroll="{ x: 1040 }" :pagination="{ pageSize: 30 }" :columns="columns" :rows="rows" :loading="loading">
@@ -364,7 +383,7 @@ export default defineComponent({
               <a-button type="link" @click="openInvites(record)">绑定微信</a-button>
               <a-button type="link" @click="unbindWechat(record)">解绑微信</a-button>
             </template>
-            <a-button v-if="can(resourcePermissions[tab])" type="link" danger @click="remove(record)">删除</a-button>
+            <a-button v-if="can(resourcePermissions[tab]) && !fixedRoles" type="link" danger @click="remove(record)">删除</a-button>
           </template>
         </template>
       </data-table>
@@ -372,11 +391,10 @@ export default defineComponent({
         <a-form layout="vertical">
           <a-form-item v-if="!editing" label="记录 ID（可选）"><a-input v-model:value="form.id" /></a-form-item>
           <a-form-item label="名称" required><a-input v-model:value="form.name" /></a-form-item>
-          <a-form-item v-if="tab === 'users' || tab === 'departments'" :label="tab === 'departments' ? '上级部门' : '部门'">
-            <a-select v-if="tab !== 'departments'" v-model:value="form.dept_id" :options="deptOptions" />
-            <a-input v-else v-model:value="form.parent_id" />
-          </a-form-item>
           <a-form-item v-if="tab === 'users'" label="角色"><a-select v-model:value="form.role_ids" mode="multiple" :options="roleOptions" /></a-form-item>
+          <a-form-item v-if="canGrantInbound" label="确认入库" extra="仅追加内部买手原可见范围内的确认权。关闭后仍保留其他角色已有权限。">
+            <a-switch v-model:checked="form.inbound_confirm" />
+          </a-form-item>
           <a-form-item v-if="tab === 'users'" label="状态"><a-select v-model:value="form.status" :options="[{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]" /></a-form-item>
           <a-form-item v-if="tab === 'users' && !editing" label="登录账号"><a-input v-model:value="form.username" /></a-form-item>
           <a-form-item v-if="tab === 'users' && !editing" label="初始密码"><a-input v-model:value="form.password" type="password" /></a-form-item>

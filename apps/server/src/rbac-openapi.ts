@@ -32,6 +32,7 @@ const entities: Record<string, [Fields, string[]]> = {
       dept_id: nullableText,
       status: { type: 'string', enum: ['active', 'disabled'] },
       role_ids: ids,
+      inbound_confirm: { type: 'boolean' },
       username: nullableText,
       password,
     },

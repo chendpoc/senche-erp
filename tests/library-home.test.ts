@@ -61,8 +61,8 @@ require('../apps/miniprogram/pages/samples/index.ts');
 
 function screen(role: string, tab = 'library') {
   return visibleTags(home, {
-    ...definition.data, access: { create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin' },
-    user: { id: 'user', name: '测试员', role }, tab, loading: false, isCloud: true,
+    ...definition.data, access: { meeting: true, create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin' },
+    user: { id: 'user', name: '测试员', role, canWorkbench: role === 'admin' }, tab, loading: false, isCloud: true,
     filtered: [sample], styleRows: [{ id: 'type', count: 1 }], expandedType: 'type', expandedBatches: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
   });
 }
@@ -86,16 +86,16 @@ for (const role of ['admin', 'buyer']) {
     for (const action of ['receive', 'showLogs', 'toggleHistory']) assert.equal(bound(tags, action), role === 'admin', action);
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.ok(!bound(tags, action), action);
     assert.ok(!bound(tags, 'findCode'), 'inventory overview must stay off the library home');
-    assert.equal(bound(screen(role, 'profile'), 'togglePresentationMode'), role === 'admin');
+    assert.equal(screen(role, 'profile').some(tag => tag.attrs.url === '/pages/meeting/index'), role === 'admin');
     const workbench = screen(role, 'workbench');
-    assert.ok(bound(workbench, 'findCode'), 'inventory overview is reachable in the workbench');
+    assert.equal(bound(workbench, 'findCode'), role === 'admin');
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.equal(bound(workbench, action), role === 'admin', action);
   });
 }
 
 test('administrator library actions open the receiving page, logs, workbench, and profile', () => {
   const tags = screen('admin');
-  const page = { ...definition, data: { ...definition.data }, setData(patch: Scope) { Object.assign(this.data, patch); } };
+  const page = { ...definition, data: { ...definition.data, user: { canWorkbench: true } }, setData(patch: Scope) { Object.assign(this.data, patch); } };
   let destination = '';
   runtime.wx = { navigateTo({ url }: { url: string }) { destination = url; }, pageScrollTo() {} };
   for (const action of ['receive', 'showLogs'] as const) {
@@ -109,6 +109,15 @@ test('administrator library actions open the receiving page, logs, workbench, an
     assert.ok(control, `missing visible ${tab} control`);
     page.changeTab({ currentTarget: { dataset: { tab: value(control.attrs['data-tab'], control.scope) } } });
     assert.equal(page.data.tab, tab);
+  }
+});
+
+test('non-admin profiles have no workbench control or programmatic entry', () => {
+  for (const role of ['internalBuyer', 'buyer', 'warehouse_operator']) {
+    const controls = screen(role, 'profile').filter(tag => tag.attrs.bindtap === 'changeTab');
+    assert.ok(!controls.some(tag => value(tag.attrs['data-tab'] || '', tag.scope) === 'workbench'));
+    const page = { ...definition, data: { ...definition.data, user: { role, canWorkbench: false } }, setData() { assert.fail('unexpected tab change'); } };
+    page.changeTab({ currentTarget: { dataset: { tab: 'workbench' } } });
   }
 });
 
@@ -183,23 +192,24 @@ test('workbench inventory and tasks are mounted inside their tab and absent from
   const task = { id: 'task-probe', title: '待办探针' };
   const type = { id: 'type-probe', name: '库存探针' };
   for (const role of ['buyer', 'admin']) {
-    const scope = { ...definition.data, isCloud: true, user: { id: 'member', role }, loading: false,
+    const scope = { ...definition.data, isCloud: true, user: { id: 'member', role, canWorkbench: role === 'admin' }, loading: false,
       types: [type], tasks: [task], pendingReceive: [], myTransit: [] };
     const workbench = visibleTags(home, { ...scope, tab: 'workbench' });
-    assert.ok(bound(workbench, 'findCode') && bound(workbench, 'taskOpen'));
+    assert.equal(bound(workbench, 'findCode'), role === 'admin');
+    assert.equal(bound(workbench, 'taskOpen'), role === 'admin');
     const profile = visibleTags(home, { ...scope, tab: 'profile' });
     assert.ok(bound(profile, 'showMine') && bound(profile, 'showLogs'));
     assert.ok(!bound(profile, 'findCode') && !bound(profile, 'taskOpen'));
-    assert.ok(!profile.some(tag => tag.attrs.class === 'overview'));
+    assert.ok(!profile.some(tag => tag.attrs.class === 'summary'));
   }
 
   // The native renderer can now remove the entire workbench in one conditional view.
   const shell = home.find(node => node.attrs?.some(attr => attr.value?.includes('sample-page')));
   const tabs = shell!.children.find(node => node.name === 'block' && node.attrs.some(attr => attr.name === ':wx:else'))!;
   const pane = tabs.children.find(node => node.name === 'view' &&
-    node.attrs.some(attr => attr.name === ':wx:if' && attr.value === "{{tab === 'workbench'}}"))!;
+    node.attrs.some(attr => attr.name === ':wx:if' && attr.value === "{{tab === 'workbench' && user.canWorkbench}}"))!;
   assert.ok(pane);
-  assert.ok(pane.children.some(node => node.attrs?.some(attr => attr.value === 'overview')));
+  assert.ok(pane.children.some(node => node.attrs?.some(attr => attr.value === 'summary')));
 });
 
 test('style lookup separates specifications, selects a specific batch and applies submission, responsibility and history filters', async t => {

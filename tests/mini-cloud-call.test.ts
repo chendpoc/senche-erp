@@ -70,6 +70,11 @@ test('cloud call maps every mini program REST route to its stage action', async 
     ['samples/reassign', { method: 'POST', body: { fromUserId: 'a', toUserId: 'b', samples: [{ id: 'sample', version: 2 }] } }, 'samples.reassign', [{ fromUserId: 'a', toUserId: 'b', samples: [{ id: 'sample', version: 2 }] }, 'test-key']],
     ['inbound/receipts?sampleId=sample%2Done&limit=200', undefined, 'inbound.batches', [{ sampleId: 'sample-one', limit: 200 }]],
     ['inbound/receipts', { method: 'POST', body: { sampleId: 'sample', quantity: 1 } }, 'inbound.receipts', [{ sampleId: 'sample', quantity: 1 }, 'test-key']],
+    ['inbound/submit-review', { method: 'POST', body: { sampleId: 'sample', version: 1 } }, 'inbound.submitReview', [{ sampleId: 'sample', version: 1 }, 'test-key']],
+    ['inbound/preparation?sampleId=sample%2Done', undefined, 'inbound.preparation.list', [{sampleId:'sample-one'}]],
+    ['inbound/preparation', {method:'POST',body:{sampleId:'sample-one',action:'ready'}}, 'inbound.preparation.save', [{sampleId:'sample-one',action:'ready'},'test-key']],
+    ['inbound/inspect', { method: 'POST', body: { receiptBatchId: 'receipt', version: 1, outcome: 'failed', reason: '破损' } }, 'inbound.inspect', [{ receiptBatchId: 'receipt', version: 1, outcome: 'failed', reason: '破损' }, 'test-key']],
+    ['inbound/assign-shelf', { method: 'POST', body: { receiptBatchId: 'receipt', version: 3, shelfId: 'shelf' } }, 'inbound.assignShelf', [{ receiptBatchId: 'receipt', version: 3, shelfId: 'shelf' }, 'test-key']],
     ['inbound/confirm', { method: 'POST', body: { receiptBatchId: 'receipt', version: 1, shelfId: 'shelf' } }, 'inbound.confirm', [{ receiptBatchId: 'receipt', version: 1, shelfId: 'shelf' }, 'test-key']],
     ['inbound/claim', { method: 'POST', body: { receiptBatchId: 'receipt', sampleId: 'sample', version: 1 } }, 'inbound.claim', [{ receiptBatchId: 'receipt', sampleId: 'sample', version: 1 }, 'test-key']],
     ['master/categories/lookup', undefined, 'master.categories.lookup', [{}]],
@@ -132,6 +137,28 @@ test('cloud call opens the gate on revocation without refreshing or replaying a 
   assert.equal(events[1].args[1], 'update-1');
   assert.equal('access_token' in events[1], false);
   assert.ok(events.every(event => !('releaseSha' in event) && !('sourceSha' in event)));
+});
+
+test('deleted accounts return to the gate on direct uploads and stay there on retry', async t => {
+  const routes: string[] = [];
+  let deleted = false;
+  const server = loadServer('cloud', {
+    cloud: { callFunction: async () => ({ result: deleted
+      ? { ok: false, status: 401, code: 'ACCOUNT_DISABLED' }
+      : { ok: true, data: sessionData() } }) },
+    reLaunch: ({ url }: { url: string }) => routes.push(url),
+  });
+  Object.assign(globalThis, { getCurrentPages: () => [{ route: routes.length ? 'pages/auth-gate/index' : 'pages/sample-form/index' }] });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  deleted = true;
+  await assert.rejects(server.callAction('reserveSamplePhoto', []), { code: 'ACCOUNT_DISABLED' });
+  await assert.rejects(server.startSession(), { code: 'ACCOUNT_DISABLED' });
+  assert.deepEqual(routes, ['/pages/auth-gate/index']);
 });
 
 test('business reads use cloud actions without an HTTP fallback', async t => {
