@@ -74,12 +74,19 @@ function graphRoleRefs(value: unknown): string[] {
     ].filter((id): id is string => typeof id === "string");
   });
 }
-function sharedCriticalQueue(graph: unknown) {
+function sharedCriticalQueue(graph: unknown, definitionId?: string) {
   const nodes = record(graph).nodes;
   if (!Array.isArray(nodes)) return false;
   return nodes.some((item) => {
     const n = record(item),
       policy = record(n.assignee_policy);
+    // V2.1 explicitly assigns the protected review steps to the business administrator.
+    // The legacy preset, custom flows and category routes still require individual review.
+    if (
+      definitionId === "standard-sample-v21" &&
+      policy.kind === "role" &&
+      policy.id === "warehouse_manager"
+    ) return false;
     return (
       typeof n.node_key === "string" &&
       Object.hasOwn(sensitiveSteps, n.node_key) &&
@@ -338,7 +345,7 @@ export function consolidateRoles(
       workflows.filter(
         (w) =>
           w !== preset &&
-          (sharedCriticalQueue(w.draft) || sharedCriticalQueue(w.snapshot)),
+          (sharedCriticalQueue(w.draft, w.id) || sharedCriticalQueue(w.snapshot, w.id)),
       ).length,
     );
     // Never rewrite the frozen definition of a sample already being processed.
