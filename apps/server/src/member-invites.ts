@@ -9,7 +9,9 @@ const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const config = z
   .object({
-    roles: z.array(z.enum(['external_buyer','internal_buyer','warehouse_manager','super_admin'])).length(1),
+    roles: z
+      .array(z.enum(['external_buyer', 'internal_buyer', 'warehouse_manager', 'super_admin']))
+      .length(1),
     remark: z.string().trim().max(200).default(''),
     maxUses: z.number().int().min(1).max(10).default(1),
     sampleExport: z.boolean().default(false),
