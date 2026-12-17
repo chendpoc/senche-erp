@@ -222,10 +222,15 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const photoSupplier = 'native-photo-supplier';
     await pool.query('INSERT INTO senche.biz_supplier(id,name) VALUES($1,$2)', [photoSupplier, '原生照片测试供应商']);
     const { rows: [catalog] } = await pool.query('SELECT category_id FROM senche.biz_sample WHERE id=$1', [legacySampleId]);
+    // Reproduce creation before migration 073 for this V1 in-flight fixture only.
+    await pool.query(`ALTER FUNCTION senche.stage_samples_legacy_v1(text,text,jsonb) RENAME TO stage_create_v21;
+      ALTER FUNCTION senche.stage_samples_before_selection(text,text,jsonb) RENAME TO stage_samples_legacy_v1`);
     const newSample = await sharedMiniStage({ action: 'samples.create', args: [{
       name: '原生照片验收', categoryId: catalog.category_id, supplierId: photoSupplier, deliveryMode: 'onsite',
       material: { quantity: 2, notes: '500 ml', productImages: [firstPhoto], photoKinds: ['样品实拍'] },
     }, 'native-photo-create-1'] }, otherUser, workspace, config.apiKey, config.phoneSecret, request);
+    await pool.query(`ALTER FUNCTION senche.stage_samples_legacy_v1(text,text,jsonb) RENAME TO stage_samples_before_selection;
+      ALTER FUNCTION senche.stage_create_v21(text,text,jsonb) RENAME TO stage_samples_legacy_v1`);
     assert.ok(newSample.ok, JSON.stringify(newSample));
     const { id: photoSampleId, version: photoSampleVersion } = newSample.data as { id: string; version: number };
     assert.deepEqual((await pool.query("SELECT extra_data->'photo_kinds' AS kinds FROM senche.biz_sample WHERE id=$1", [photoSampleId])).rows[0].kinds, ['样品实拍']);
