@@ -25,6 +25,7 @@ import { testWorkspaceId as workspace } from '../scripts/fixtures/workspace.ts';
 const { createHandler, APP_ID, WORKSPACE_ID } = createRequire(import.meta.url)('../cloudfunctions/sencheWarehouse/handler.js');
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const rpc = {
+  senche_selection_v1: ['workspace','access_hash','client','app_id','sid','body','request_key','stamp','change'],
   senche_member_admin_v1: ['workspace','access_hash','operation','input'],
   senche_member_join_v1: ['workspace','input'],
   senche_material_v1: ['workspace', 'access_hash', 'client', 'operation', 'input', 'request_key', 'fingerprint'],
@@ -218,6 +219,33 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       assert.equal(unavailable.code, 'ACTION');
     }
     const legacySampleId = created.data.id;
+    await pool.query(`INSERT INTO senche.biz_sample(id,code,name,status,owner_id,review_status)
+      VALUES ('selection','selection','专项联调','N4_CONFIRM_MEETING','web-admin','approved');
+      INSERT INTO senche.wf_instance(id,sample_id,definition_version_id,status,state,configured_flow,current_node_key)
+      VALUES ('meeting','selection','standard-sample-v21/1','active','{"activeNodes":["N4_CONFIRM_MEETING"],"completedNodes":["N1_SUBMIT","N2_WAREHOUSE_IN","N3_SAMPLE_AUDIT","N4_PRE_PRICING"]}',true,'N4_CONFIRM_MEETING');
+      INSERT INTO senche.wf_task(id,instance_id,node_id,assignee_role_id,status)
+      VALUES ('confirm','meeting','N4_CONFIRM_MEETING','warehouse_manager','active');
+      UPDATE senche.sys_user_role SET role_id='warehouse_manager' WHERE id='web-admin-role'`);
+    const readMeeting = () => sharedMiniStage({ action: 'workflow.currentNode', args: [{ sampleId: 'selection' }] },
+      mini, workspace, config.apiKey, config.phoneSecret, request);
+    const view = await readMeeting();
+    assert.ok(view.ok, JSON.stringify(view));
+    const { nodeKey, expectedVersion } = view.data as {nodeKey: string; expectedVersion: number};
+    assert.equal(nodeKey, 'N4_CONFIRM_MEETING');
+    const submit = () => sharedMiniStage({ action: 'workflow.executeAction', args: [{
+      sampleId: 'selection', nodeKey, expectedVersion, actionType: 'submit', payload: {},
+    }, 'native-meeting'] }, mini, workspace, config.apiKey, config.phoneSecret, request);
+    const first = await submit();
+    assert.ok(first.ok, JSON.stringify(first));
+    assert.deepEqual(await submit(), first);
+    const webResult = await sharedRpc('senche_selection_v1', {
+      workspace, access_hash: hash(web.accessToken), client: 'web', app_id: null, sid: 'selection',
+      body: null, request_key: null, stamp: null, change: null,
+    }, config.apiKey, request);
+    assert.ok(webResult.ok, JSON.stringify(webResult));
+    assert.equal((webResult.body as {snapshot: {history: object[]}}).snapshot.history.length, 1);
+    assert.equal((first.data as {nodeKey: string}).nodeKey, 'N5_PRODUCT_MEETING');
+    await pool.query("UPDATE senche.sys_user_role SET role_id='super_admin' WHERE id='web-admin-role'");
     const firstPhoto = await attach(otherUser, buyerScope, 'native-photo-create-1', '', '89504e470d0a1a0a123456');
     const photoSupplier = 'native-photo-supplier';
     await pool.query('INSERT INTO senche.biz_supplier(id,name) VALUES($1,$2)', [photoSupplier, '原生照片测试供应商']);
@@ -440,9 +468,9 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     assert.equal((await buyerScan()).code, 'INVITE_REQUIRED');
     await assert.rejects(tryUpload('senche-erp', stagedPhoto(buyer), buyer, buyer), { code: '42501' });
     const before = await facts();
-    assert.deepEqual(before.samples.map((sample: { id: string }) => sample.id).sort(), [legacySampleId, sampleId].sort());
-    assert.equal(before.instances.length, 2);
-    assert.equal(before.tasks.length, 5);
+    assert.deepEqual(before.samples.map((sample: { id: string }) => sample.id).sort(), [legacySampleId, sampleId, 'selection'].sort());
+    assert.equal(before.instances.length, 3);
+    assert.equal(before.tasks.length, 7);
     for (const id of [requestId, 'cross-client-create-002']) {
       const denied = await save(id);
       assert.equal(denied.status, 401);
