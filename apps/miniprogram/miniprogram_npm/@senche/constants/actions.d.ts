@@ -22,7 +22,6 @@ export declare const webAction: {
         readonly setMemberActive: "setMemberActive";
     };
     readonly auth: {
-        readonly captcha: "auth.captcha";
         readonly passwordLogin: "auth.passwordLogin";
         readonly webProfile: "auth.webProfile";
         readonly webLogin: "webLogin";

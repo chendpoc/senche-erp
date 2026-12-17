@@ -2,16 +2,13 @@ import { errorCode } from '@senche/constants';
 import { AppError } from './actions/app-error.ts';
 import {
   createHash,
-  createHmac,
   randomBytes,
-  randomInt,
   randomUUID,
   scrypt,
   timingSafeEqual,
 } from 'node:crypto';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { challengeImage } from './auth-captcha.ts';
 import { phoneNumberFields } from '@senche/utils/phone';
 export { phoneNumberFields } from '@senche/utils/phone';
 import type { TransactionContext } from './database.ts';
@@ -20,8 +17,6 @@ import { loadAccess } from './rbac-access.ts';
 type Client = 'web' | 'miniprogram';
 export interface AuthCache {
   attempts(bucket: string, seconds: number): Promise<number>;
-  putChallenge(id: string, source: string, digest: string): Promise<void>;
-  takeChallenge(id: string, source: string): Promise<string | undefined>;
 }
 export interface AuthContext {
   authCache?: AuthCache;
@@ -334,102 +329,52 @@ async function bindPhone(tx: TransactionContext, ctx: AuthContext, code: string)
   return issue(tx, await userRow(tx, userId), 'miniprogram', identity);
 }
 
-async function consumeBudget(tx: TransactionContext, key: string, maximum: number, seconds: number, cache?: AuthCache) {
-  if (cache) {
-    if (await cache.attempts(digest(key),seconds) > maximum) deny('RATE_LIMIT', '尝试次数过多，请稍后重试', 429);
-    return;
-  }
-  const { rows } = await tx.query<{ attempts: number }>(
-    `INSERT INTO sys_login_rate(bucket,attempts,resets_at)
-    VALUES($1,1,clock_timestamp()+make_interval(secs=>$2))
-    ON CONFLICT(bucket) DO UPDATE SET
-      attempts=CASE WHEN sys_login_rate.resets_at<=clock_timestamp() THEN 1 ELSE sys_login_rate.attempts+1 END,
-      resets_at=CASE WHEN sys_login_rate.resets_at<=clock_timestamp() THEN EXCLUDED.resets_at ELSE sys_login_rate.resets_at END
-    RETURNING attempts`,
-    [digest(key), seconds],
-  );
-  if (rows[0].attempts > maximum) deny('RATE_LIMIT', '尝试次数过多，请稍后重试', 429);
-}
-export function challengeDigest(id: string, answer: string, secret: string) {
-  return createHmac('sha256', secret)
-    .update('captcha/' + id + '/' + answer)
-    .digest('hex');
-}
-function rateSource(ctx: AuthContext) {
-  return digest('login-source/' + (ctx.rateKey || 'unavailable'));
-}
 function webOnly(ctx: AuthContext) {
   if (ctx.client !== 'web') deny('FORBIDDEN', '此操作仅限 Web 登录', 403);
 }
-async function makeChallenge(tx: TransactionContext, ctx: AuthContext) {
-  webOnly(ctx);
-  if (!ctx.phoneSecret || ctx.phoneSecret.length < 32) deny('AUTH_SETUP', '登录验证未配置', 503);
-  const source = rateSource(ctx);
-  await consumeBudget(tx, 'captcha/' + source, 60, 300, ctx.authCache);
-  const id = randomUUID(),
-    answer = String(randomInt(1000000)).padStart(6, '0');
-  await tx.query('DELETE FROM sys_login_challenge WHERE expires_at<=now()');
-  await tx.query('DELETE FROM sys_web_login_code WHERE expires_at<=now()');
-  await tx.query("DELETE FROM sys_login_rate WHERE resets_at<=now()-interval '1 hour'");
-  const answerDigest = challengeDigest(id, answer, ctx.phoneSecret!);
-  if (ctx.authCache) await ctx.authCache.putChallenge(id,source,answerDigest);
-  else await tx.query(
-    `INSERT INTO sys_login_challenge(id,answer_digest,source_digest,expires_at)
-    VALUES($1,$2,$3,clock_timestamp()+interval '2 minutes')`,
-    [id, answerDigest, source],
-  );
-  return { challengeId: id, image: challengeImage(answer) };
-}
-const credentials = z
+export const credentials = z
   .object({
     account: z.string().trim().min(1).max(128),
     password: z.string().min(1).max(128),
-    challengeId: z.string().uuid(),
-    answer: z.string().regex(/^\d{6}$/),
   })
   .strict();
 
-async function passwordLogin(tx: TransactionContext, ctx: AuthContext, values: z.infer<typeof credentials>) {
-  webOnly(ctx);
-  if (!ctx.phoneSecret || ctx.phoneSecret.length < 32) deny('AUTH_SETUP', '登录验证未配置', 503);
-  const source = rateSource(ctx);
-  await consumeBudget(tx, 'password-source/' + source, 80, 900, ctx.authCache);
-  const answerDigest = ctx.authCache ? await ctx.authCache.takeChallenge(values.challengeId,source) : (
-    await tx.query<{ answer_digest: string }>(
-      `DELETE FROM sys_login_challenge WHERE id=$1 AND source_digest=$2
-    AND expires_at>clock_timestamp() RETURNING answer_digest`,
-      [values.challengeId, source],
-    )
-  ).rows[0]?.answer_digest;
-  if (
-    !answerDigest ||
-    !timingSafeEqual(
-      Buffer.from(answerDigest, 'hex'),
-      Buffer.from(challengeDigest(values.challengeId, values.answer, ctx.phoneSecret!), 'hex'),
-    )
-  )
-    deny('INVALID_CAPTCHA', '验证码无效或已用，请换一张', 400);
-  let phoneHmac: null | string = null;
+export async function checkPassword(
+  login: z.infer<typeof credentials>,
+  ctx: Pick<AuthContext, 'rateKey' | 'phoneSecret' | 'authCache'>,
+  prepare: (fields: Record<string, unknown>) => Promise<unknown>,
+) {
+  if (!ctx.phoneSecret || ctx.phoneSecret.length < 32) throw new AuthError('AUTH_SETUP', '登录验证未配置', 503);
+  const source = digest('login-source/' + (ctx.rateKey || 'unavailable'));
+  if (ctx.authCache && await ctx.authCache.attempts(digest('password-source/' + source), 900) > 80)
+    throw new AuthError('RATE_LIMIT', '尝试次数过多，请稍后重试', 429);
+  let phone: string | null = null;
   try {
-    phoneHmac = phoneNumberFields(values.account, ctx.phoneSecret).phoneHmac;
+    phone = phoneNumberFields(login.account, ctx.phoneSecret).phoneHmac;
   } catch {
     /* Username login. */
   }
-  await consumeBudget(tx, 'password-account/' + (phoneHmac ?? values.account), 10, 900, ctx.authCache);
-  const found = await tx.query<{ id: string; password_hash: string | null }>(
-    'SELECT id,password_hash FROM sys_user WHERE deleted_at IS NULL AND ' +
-      (phoneHmac ? 'phone_hmac=$1' : 'username=$1') +
-      ' FOR SHARE',
-    [phoneHmac ?? values.account],
-  );
-  const user = found.rows[0];
-  if (!(await verifyPassword(values.password, user?.password_hash)) || !user)
-    deny('INVALID_CREDENTIALS', '账号或密码无效');
-  return issue(tx, await userRow(tx, user.id), 'web');
+  const result = z.union([
+    z.object({ retry: z.number().int().positive() }),
+    z.object({ uid: z.string().nullable(), hash: z.string().nullable(), version: z.number().nullable() }),
+  ]).parse(await prepare({ source, phone, name: phone ? null : login.account, accountBucket: digest(phone ?? login.account) }));
+  if ('retry' in result) throw new AuthError('RATE_LIMIT', `请在 ${result.retry} 秒后重试`, 429);
+  if (!(await verifyPassword(login.password, result.hash)) || !result.uid)
+    throw new AuthError('INVALID_CREDENTIALS', '账号或密码无效');
+  return { ...result, uid: result.uid };
+}
+
+async function passwordLogin(tx: TransactionContext, ctx: AuthContext, values: z.infer<typeof credentials>) {
+  webOnly(ctx);
+  const { uid } = await checkPassword(values, ctx, async fields => (
+    await tx.query('SELECT senche.password_attempt_v1($1) AS result', [fields])
+  ).rows[0].result);
+  const session = await issue(tx, await userRow(tx, uid), 'web');
+  await tx.query("UPDATE sys_login_rate SET attempts=0,resets_at=now() WHERE bucket=$1", ['pwd/' + uid]);
+  return session;
 }
 
 const authActions = new Set([
-  'auth.captcha',
   'auth.webProfile',
   'auth.passwordLogin',
   'auth.mpBindPhone',
@@ -456,8 +401,6 @@ async function handle(
       return {user:{id:user.id,name:user.name,active:true,role:session.roleIds[0]},permissions:session.permissions,
         workspace:{id:scope.rows[0].workspace_id,memberId:user.id,accountId:user.id}};
     }
-    case 'auth.captcha':
-      return makeChallenge(tx, ctx);
     case 'auth.passwordLogin':
       return passwordLogin(tx, ctx, credentials.parse(args[0]));
     case 'auth.mpBindPhone':
@@ -547,9 +490,9 @@ export async function dispatchAuth(
   ctx: AuthContext,
 ): Promise<AuthResult | null> {
   if (!authActions.has(action)) return null;
-  // Failed passwords and challenges commit their rate counts and consumed challenges.
+  // Keep rate-limit reservations when credentials are rejected.
   // All binding, session and identity changes roll back together on a business error.
-  const loginAttempt = action === 'auth.passwordLogin' || action === 'auth.captcha';
+  const loginAttempt = action === 'auth.passwordLogin';
   await tx.query('SAVEPOINT auth_operation');
   try {
     const result = await handle(tx, action, args, ctx);

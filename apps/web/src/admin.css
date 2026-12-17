@@ -234,19 +234,47 @@ code {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.operation-section {
-  padding: 16px 0;
-  border-top: 1px solid #f0f0f0;
+.timeline-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  height: 560px;
+  padding: 20px;
 }
-.operation-section:first-of-type {
-  padding-top: 0;
-  border-top: 0;
+.timeline-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px 0 4px;
 }
-.operation-section h4 {
-  margin: 0 0 14px;
+.sample-detail-main .ant-card-body {
+  padding: 20px;
 }
-.operation-section .ant-form-item {
-  margin-bottom: 10px;
+.sample-detail-main .ant-tabs-content-holder {
+  min-width: 0;
+}
+.task-choices {
+  margin-bottom: 20px;
+}
+.stock-form {
+  margin-top: 24px;
+}
+.stock-form .form-grid {
+  gap: 16px;
+  align-items: end;
+}
+.stock-form .ant-form-item {
+  margin: 0;
+}
+.stock-form .ant-input-number {
+  width: 100%;
+}
+.stock-form .ant-alert {
+  margin-bottom: 12px;
+}
+.stock-form .form-grid > button[type='submit'] {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 .attachment-row {
   display: grid;
@@ -355,23 +383,6 @@ code {
 }
 .login-error {
   margin-bottom: 16px;
-}
-.captcha-row {
-  display: grid;
-  grid-template-columns: 1fr 112px;
-  gap: 10px;
-  align-items: center;
-}
-.captcha-button {
-  height: 40px;
-  padding: 0;
-  overflow: hidden;
-}
-.captcha-button img {
-  display: block;
-  width: 100%;
-  height: 38px;
-  object-fit: cover;
 }
 .scan-panel .ant-card-body,
 .scan-result .ant-card-body {
@@ -658,6 +669,12 @@ code {
 }
 @media (max-width: 1000px) {
   .two-column,
+  .timeline-card .ant-card-body {
+    height: 320px;
+  }
+  .sample-detail-main {
+    grid-row: 1;
+  }
   .sample-detail-grid {
     grid-template-columns: 1fr;
   }

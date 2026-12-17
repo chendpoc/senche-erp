@@ -38,20 +38,6 @@ export function createAuthCache(
       );
       return Number(count);
     },
-    async putChallenge(id, source, digest) {
-      await request(() => redis.set('challenge:' + source + ':' + id, digest, 'EX', 120));
-    },
-    async takeChallenge(id, source) {
-      const key = 'challenge:' + source + ':' + id;
-      const value = await request(() =>
-        redis.eval(
-          "local v=redis.call('GET',KEYS[1]); if v then redis.call('DEL',KEYS[1]) end; return v",
-          1,
-          key,
-        ),
-      );
-      return typeof value === 'string' ? value : undefined;
-    },
     close() {
       redis.disconnect();
     },

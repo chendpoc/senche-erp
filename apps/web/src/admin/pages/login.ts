@@ -1,6 +1,6 @@
-import { defineComponent, onMounted, reactive, ref } from 'vue';
+import { defineComponent, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { LockOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons-vue';
+import { LockOutlined, UserOutlined } from '@ant-design/icons-vue';
 import { session } from '../session.ts';
 
 export default defineComponent({
@@ -8,20 +8,8 @@ export default defineComponent({
     const router = useRouter(),
       route = useRoute();
     const busy = ref(false),
-      error = ref(''),
-      captchaImage = ref('');
-    const form = reactive({ account: '', password: '', challengeId: '', answer: '' });
-    async function captcha() {
-      try {
-        const data = await session.captcha();
-        form.challengeId = data.challengeId;
-        captchaImage.value = data.image;
-        form.answer = '';
-      } catch (cause) {
-        error.value = cause instanceof Error ? cause.message : '验证码加载失败';
-      }
-    }
-    onMounted(captcha);
+      error = ref('');
+    const form = reactive({ account: '', password: '' });
     async function submit() {
       if (busy.value) return;
       busy.value = true;
@@ -32,7 +20,6 @@ export default defineComponent({
         await router.replace(target);
       } catch (cause) {
         error.value = cause instanceof Error ? cause.message : '登录失败';
-        await captcha();
       } finally {
         busy.value = false;
       }
@@ -40,12 +27,9 @@ export default defineComponent({
     return {
       busy,
       error,
-      captchaImage,
       form,
       submit,
-      captcha,
       LockOutlined,
-      SafetyOutlined,
       UserOutlined,
     };
   },
@@ -61,13 +45,7 @@ export default defineComponent({
           <a-form-item label="密码" required>
             <a-input-password v-model:value="form.password" size="large" autocomplete="current-password" placeholder="请输入密码"><template #prefix><LockOutlined /></template></a-input-password>
           </a-form-item>
-          <a-form-item label="验证码" required>
-            <div class="captcha-row">
-              <a-input v-model:value="form.answer" size="large" maxlength="6" autocomplete="off" placeholder="6 位数字"><template #prefix><SafetyOutlined /></template></a-input>
-              <a-button html-type="button" class="captcha-button" @click="captcha"><img v-if="captchaImage" :src="captchaImage" alt="图形验证码" /><span v-else>获取验证码</span></a-button>
-            </div>
-          </a-form-item>
-          <a-button type="primary" size="large" block :loading="busy" html-type="submit">登录</a-button>
+          <a-button type="primary" size="large" block :loading="busy" :disabled="!form.account.trim() || !form.password" html-type="submit">登录</a-button>
         </a-form>
       </a-card>
     </main>`,

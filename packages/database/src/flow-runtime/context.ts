@@ -83,6 +83,17 @@ export async function contexts(tx: Tx, ids: string[]) {
   return decodeFlowContexts({instances,versions,forms,samples,tasks,categoryPaths:[...categoryPaths]});
 }
 
+// The shared template also serves legacy costing and Excel. Only simplify the V2.1 business form.
+function runtimeForm(definition: string, id: string, schema: FormSchema): FormSchema {
+  if (definition !== selectionDefinitionId || id !== 'standard-sample-form/1') return schema;
+  return {
+    fields: schema.fields.filter(({ field_key, computed }) =>
+      !computed && field_key !== 'final_price' &&
+      !/^(buyer|pricing)_(food_|nonfood_|bom_(format|file|lines)$)/.test(field_key),
+    ),
+  };
+}
+
 export function decodeFlowContexts(data: {
   instances: (Omit<Instance,'graph'|'definition_id'> & {sample_id:string;version_id:string})[];
   versions: {id:string;definition_id:string;graph:FlowDefinition}[];
@@ -102,7 +113,7 @@ export function decodeFlowContexts(data: {
         forms: new Map(
           forms
             .filter((f) => v.graph.nodes.some((n) => n.form_version_id === f.id || Object.values(n.category_forms ?? {}).includes(f.id)))
-            .map((f) => [f.id, f.snapshot]),
+            .map((f) => [f.id, runtimeForm(v.definition_id, f.id, f.snapshot)]),
         ),
       },
     ]),

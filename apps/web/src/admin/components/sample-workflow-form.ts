@@ -262,15 +262,15 @@ export default defineComponent({
   },
   template: `
     <div class="workflow-form">
-      <div class="workflow-node-heading"><div><span class="section-kicker">{{workflow.formVersionId ? (workflow.required ? '必填附表' : '选填附表') : '当前节点'}}</span><h3>{{ workflow.title }}</h3></div></div>
+      <div class="workflow-node-heading"><div><span class="section-kicker">{{workflow.formVersionId ? (workflow.required ? '必填附表' : '选填附表') : ''}}</span><h3>{{ workflow.title }}</h3></div></div>
       <a-form layout="vertical" aria-label="当前节点表单" @submit.prevent="run">
-        <a-form-item v-if="workflow.allowedActions.length" label="办理动作">
+        <a-form-item v-if="workflow.allowedActions.length > 1" label="选择操作">
           <a-radio-group v-model:value="action" :disabled="busy || Boolean(uploading)">
             <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ actionLabel(item) }}</a-radio-button>
           </a-radio-group>
         </a-form-item>
         <a-form-item v-if="workflow.canSkip && action==='submit'">
-          <a-checkbox v-model:checked="skip">本品跳过</a-checkbox>
+          <a-checkbox v-model:checked="skip">跳过此项并填写原因</a-checkbox>
         </a-form-item>
         <a-form-item v-if="targeted" label="退回专项" required>
           <a-checkbox-group v-model:value="returnNodeKeys" :options="workflow.returnOptions"/>
@@ -300,7 +300,7 @@ export default defineComponent({
         <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading) || previewing">
           {{ skip ? '确认跳过' : actionLabel(action) }}
         </a-button>
-        <a-alert v-else type="info" show-icon message="当前节点由其他角色办理，表单为只读。" />
+
       </a-form>
       <template v-if="workflow.formVersionId">
         <details v-for="r in workflow.history" :key="r.revision">

@@ -209,3 +209,35 @@ test('warehouse and both BOM forms expose required branch fields without accepti
     assert.ok(!text.some(f => f.field_key === prefix + '_bom_file'));
   }
 });
+
+test('V2.1 accepts the entered unit price without a BOM or calculated totals, legacy keeps its template', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { decodeFlowContexts } = await import('../packages/database/src/flow-runtime/context.ts');
+  const { selectionPlan } = await import('../packages/database/src/selection-plan.ts');
+  const sql = await readFile(new URL('../packages/database/src/sql/011_flow_preset.sql', import.meta.url), 'utf8');
+  const snapshot = parseForm(JSON.parse(sql.split('$json$')[1]));
+  const nodeKey = 'N6B_PRICING_BOM';
+  const line = sql.split('\n').find(s => s.trim().startsWith('{"node_key":"' + nodeKey + '"'));
+  assert.ok(line);
+  const node = JSON.parse(line.trim().replace(/,$/, ''));
+  const state = { activeNodes: [nodeKey], completedNodes: [] };
+  const contexts = {
+    instances: [{id:'i',sample_id:'s',version_id:'v',state,current_node_key:nodeKey,status:'active'}],
+    versions: [{id:'v',definition_id:'standard-sample-v21',graph:{nodes:[node,{...node,node_key:'END',kind:'end'}],transitions:[{from:nodeKey,to:'END'}]}}],
+    forms: [{id:'standard-sample-form/1',snapshot}],
+    samples: [{id:'s',version:1,status:'open',owner_id:null,category_id:null,extra_data:{}}],
+    tasks: [{id:'t',instance_id:'i',node_id:nodeKey,assignee_user_id:'user',assignee_role_id:null,status:'active'}],
+    categoryPaths: [],
+  };
+  const [current] = decodeFlowContexts(contexts);
+  const fields = current.forms.get(node.form_version_id)!.fields;
+  assert.ok(!fields.some(f => f.computed || f.field_key === 'final_price' || f.field_key === 'buyer_bom_lines'));
+  const payload = { pricing_guidance_price: 13.5 };
+  const plan = selectionPlan({
+    contexts, actor: {userId:'user',clientScope:'web'},roleIds:['warehouse_manager'],
+    permissions:['sample:list:view','workflow:node:submit'], history:[],
+  }, {sampleId:'s',nodeKey,actionType:'submit',expectedVersion:1,payload});
+  assert.deepEqual(plan.extra, payload);
+  contexts.versions[0].definition_id = 'standard-sample-v1';
+  assert.equal(decodeFlowContexts(contexts)[0].forms.get(node.form_version_id), snapshot);
+});

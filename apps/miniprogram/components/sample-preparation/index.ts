@@ -52,7 +52,7 @@ function project(fields: Field[] | undefined, values: Values) {
 }
 Component({
   properties: { selectionStage: String, sampleId: { type: String, observer(this: Instance) { if (this.active) this.load(); } } },
-  data: { state: null, statusLabel: '', kind: 'bom', labels: ['BOM 报价', '设计', '风控审核'], index: 0,
+  data: { state: null, statusLabel: '', kind: 'bom', labels: ['买手报价', '设计', '风控审核'], index: 0,
     history: [], fields: [], formVersionId: '', revision: 0, saving: false, error: '' },
   lifetimes: { attached(this: Instance) { this.active = true; this.load(); }, detached(this: Instance) { this.active = false; } },
   methods: {
@@ -74,7 +74,9 @@ Component({
         .map(row => ({ ...row, label: results[row.result], viewFields: project(row.fields, row.values || {}) }));
       const definition = this.data.state.definitions?.find(item => item.kind === kind);
       const latest = history[0];
-      const fields = project(definition?.fields, latest?.formVersionId === definition?.formVersionId ? latest?.values || {} : {});
+      const inputs = definition?.formVersionId === 'preparation-bom/1'
+        ? definition.fields.filter(field => field.field_key !== 'buyer_bom_lines') : definition?.fields;
+      const fields = project(inputs, latest?.formVersionId === definition?.formVersionId ? latest?.values || {} : {});
       this.setData({ index, kind, history, fields, formVersionId: definition?.formVersionId || '', revision: latest?.revision || 0 });
     },
     choose(this: Instance, e: {detail:{value:string}}) { this.showKind(Number(e.detail.value)); },

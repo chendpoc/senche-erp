@@ -37,16 +37,11 @@ export const session = {
       state.ready = true;
     }
   },
-  async passwordLogin(input: {
-    account: string;
-    password: string;
-    challengeId: string;
-    answer: string;
-  }) {
-    const { account, password, challengeId, answer } = input;
+  async passwordLogin(input: { account: string; password: string }) {
+    const { account, password } = input;
     const data = await request<LoginData>('auth/password', {
       method: 'POST',
-      body: { account, password, challengeId, answer },
+      body: { account, password },
       retry: false,
     });
     clearRequestSession();
@@ -82,13 +77,6 @@ export const session = {
       clientScope: 'web',
     };
     state.ready = true;
-  },
-  async captcha() {
-    return request<{ challengeId: string; image: string }>('auth/captcha', {
-      method: 'POST',
-      body: {},
-      retry: false,
-    });
   },
   async logout() {
     try {

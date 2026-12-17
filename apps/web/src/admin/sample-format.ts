@@ -20,7 +20,7 @@ export function canWriteWorkflowField(
 }
 
 export const workflowActionLabels: Record<WorkflowAction, string> = {
-  submit: '提交进入下一阶段',
+  submit: '提交',
   approve: '通过审批',
   reject: '退回',
   supplement: '补录空项',
@@ -39,7 +39,7 @@ const actionLabels: Record<string, string> = {
   'inbound.assignShelf': '补货位',
   'inbound.confirm': '确认入库',
   'inbound.claim': '认领包裹',
-  'workflow.submit': workflowActionLabels.submit,
+  'workflow.submit': '已提交',
   'workflow.approve': workflowActionLabels.approve,
   'workflow.reject': workflowActionLabels.reject,
   'workflow.skip': '本品跳过',
@@ -100,5 +100,5 @@ export function sampleEventSummary(event: SampleTimelineEvent) {
         .map(([key, value]) => `${key}：${text(value)}`)
         .join('；');
   }
-  return '操作已记录';
+  return '';
 }

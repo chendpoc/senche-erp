@@ -12,6 +12,10 @@
 
 默认跳过 miniprogram_npm/、docs/archive/、demos/、dist/、pnpm-lock.yaml。修改演示或依赖时按需读取对应文件。
 
+## 业务界面与文案
+
+业务界面只展示帮助用户判断现状、选择下一步、避免误操作或解决问题的信息。默认删除复述界面、解释实现机制、技术版本和权限判定逻辑的文案。用明确的业务动词命名操作，阻塞时说明缺什么、如何处理。保留必要的风险提示和审计信息。优先复用成熟组件与标准交互。
+
 ## Web 管理后台
 
 - 从[范围与模块索引](docs/web-admin/README.md)进入[产品总纲](docs/web-admin/PRD.md)。实施前定位需求编号，对照[实施计划](docs/web-admin/PLAN.md)、已有能力和[验收矩阵](docs/web-admin/acceptance.md)。

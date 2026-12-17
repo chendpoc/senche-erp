@@ -24,7 +24,6 @@ exports.webAction = {
         setMemberActive: 'setMemberActive',
     },
     auth: {
-        captcha: 'auth.captcha',
         passwordLogin: 'auth.passwordLogin',
         webProfile: 'auth.webProfile',
         webLogin: 'webLogin',
