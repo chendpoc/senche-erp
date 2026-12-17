@@ -89,7 +89,7 @@
       <view class="summary-body">
         <view class="summary-line">
           <view class="summary-name">{{sample.name}}</view>
-          <text class="status {{sample.status}}">{{sample.selectionLabel || sample.onsiteProgress.label || sample.statusLabel}}</text>
+          <text class="status {{sample.status}}">{{sample.intake.label || sample.selectionLabel || sample.onsiteProgress.label || sample.statusLabel}}</text>
         </view>
         <text class="summary-caption">唯一样品编号</text>
         <text
@@ -97,6 +97,29 @@
           bind:tap="copyCode"
         >{{sample.code}}</text>
       </view>
+    </view>
+    <view
+      wx:if="{{tab === 'archive' && sample.intake && !presentationMode && !sample.deleted}}"
+      class="panel"
+    >
+      <view class="section-title">入库前准备</view>
+      <t-cell
+        wx:for="{{intakeRows}}"
+        wx:key="title"
+        title="{{item.title}}"
+        description="{{item.status}}"
+      >
+        <t-button
+          wx:if="{{item.action}}"
+          slot="right-icon"
+          size="small"
+          variant="outline"
+          theme="primary"
+          data-index="{{index}}"
+          disabled="{{busy || flowBusy || onsiteBusy || retryWrite}}"
+          bind:tap="handleIntake"
+        >{{item.button}}</t-button>
+      </t-cell>
     </view>
     <view
       wx:if="{{tab === 'archive'}}"
@@ -173,7 +196,7 @@
       url="/pages/sample-export/index?id={{sample.id}}"
     >导出本条样品</navigator>
     <view
-      wx:if="{{tab === 'archive' && sample.reviewStatus && !sample.deleted}}"
+      wx:if="{{tab === 'archive' && sample.reviewStatus && !sample.intake && !sample.deleted}}"
       class="panel menu-row"
     >
       <text>样品审核 · {{sample.reviewLabel}}</text>

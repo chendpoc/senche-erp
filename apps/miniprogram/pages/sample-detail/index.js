@@ -1,4 +1,4 @@
-const { receiptQr } = require('../../miniprogram_npm/@senche/constants/sample-status');
+const { receiptQr, intakeRows } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const { shelfStock } = require('../../services/shelf-stock');
 const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
@@ -58,6 +58,7 @@ Page(guardPage({
       this.pendingDetail = wx.getStorageSync(detailSlotKey(this.detailScope, this.id)) || null;
       this.setData({ retryWrite: Boolean(this.pendingDetail) });
     }
+    result.intakeRows = sample.intake ? intakeRows(sample.intake, sample.reviewStatus) : [];
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
     result.canDownloadWorkbook = api.hasPerm?.('excel:template:download', result) || api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
     result.receipts = (result.receipts || sample.receipts || []).map(row => ({
@@ -357,6 +358,20 @@ Page(guardPage({
       if (this.onsiteSubmission === operation) this.onsiteSubmission = null;
       if (active()) this.setData({ onsiteBusy: false });
     }
+  },
+  handleIntake(event) {
+    const row = this.data.intakeRows?.[event.currentTarget.dataset.index];
+    if (!row?.action || this.detailHidden || this.data.busy || this.data.retryWrite) return;
+    const id = encodeURIComponent(this.id);
+    if (row.action === 'submit') return this.submitReview();
+    if (row.action === 'edit') return this.edit();
+    if (row.action === 'receive') return this.receive();
+    if (row.action === 'form') {
+      const f = row.form;
+      const binding = f.formVersionId ? '&formVersionId=' + encodeURIComponent(f.formVersionId) + '&taskId=' + encodeURIComponent(f.taskId) : '';
+      return wx.navigateTo({ url: '/pages/sample-form/index?id=' + id + '&nodeKey=' + encodeURIComponent(f.nodeKey) + binding });
+    }
+    if (row.batchId) wx.navigateTo({ url: '/pages/sample-receive/index?id=' + id + '&receiptId=' + encodeURIComponent(row.batchId) });
   },
   submitReview() {
     const sample = this.data.sample;
