@@ -66,6 +66,7 @@ Page(guardPage({
   },
   onLoad(options) {
     this.sampleId = options.id || '';
+    this.targetReceipt = options.receiptId || '';
     // 核实请求的序列边界：每次核实递增；完成、换操作或退出页面后，在途回包返回时即失效
     this.verifyToken = 0;
     this.unloaded = false;
@@ -152,6 +153,15 @@ Page(guardPage({
       allowed: true, loading: false, waiting, choices: [], entries, shelves: state.shelves, receiver: state.user.name,
       shelfVisible: this.data.shelfVisible && targetIndex >= 0, shelfTargetIndex: targetIndex, shelfChoice: choice });
     this.updateCount();
+    if (this.targetReceipt && this.sampleId && this.data.phase === 'edit') {
+      const receiptId = this.targetReceipt;
+      await this.resumeBatch({ currentTarget: { dataset: { id: this.sampleId } } });
+      if (this.unloaded || token !== this.snapshotToken) return;
+      const index = this.data.choices.findIndex(row => row.receiptBatchId === receiptId);
+      if (index < 0) return this.fail(this.data.error || '该批次已变更，请返回样品详情刷新');
+      this.targetReceipt = '';
+      this.chooseBatch({ currentTarget: { dataset: { index } } });
+    }
     if (stale.length) toast(stale[0]);
   },
   parcelSearch(e) { const parcelQuery = e.detail.value; this.setData({ parcelQuery, entries: this.data.entries.map((x) => ({ ...x, visible: !parcelQuery || x.parcelText.includes(parcelQuery) })) }); this.updateCount(); },

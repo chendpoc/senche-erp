@@ -65,19 +65,29 @@ test(
       const inbound = async (op: string, input: Record<string, unknown>) =>
         (await query("SELECT stage_inbound_v1('system-bootstrap',$1,$2) AS result", [op, input])).rows[0]
           .result;
+      const progress = async () => (await query(
+        "SELECT stage_sample_projection(s,'system-bootstrap')->'intake' progress FROM biz_sample s WHERE id='sample'",
+      )).rows[0].progress;
+      assert.equal((await progress()).label, '待收样');
+      await query(`UPDATE biz_category SET inbound_forms='["spec"]' WHERE id='cat'`);
+      assert.deepEqual((await progress()).missing, ['产品规格参数']);
+      await query(`UPDATE biz_category SET inbound_forms='[]' WHERE id='cat'`);
       const receipt = await inbound('inbound.receipts', {
         sampleId: 'sample',
         quantity: 1,
         state: 'pending',
       });
+      assert.equal((await progress()).label, '待质检');
       const label = receiptQr(receipt.id);
       assert.equal((await scan('normal', label)).available, false);
       const batch = { receiptBatchId: receipt.id, version: receipt.version };
       await assert.rejects(inbound('inbound.confirm', batch));
       const inspected = await inbound('inbound.inspect', { ...batch, outcome: 'passed' });
+      assert.equal((await progress()).label, '待入库审核');
       const confirmed = { ...batch, version: inspected.version };
       await inbound('inbound.confirm', confirmed);
       await assert.rejects(inbound('inbound.confirm', confirmed));
+      assert.equal(await progress(), null);
       assert.equal((await current()).current_node_key, 'N3_SAMPLE_AUDIT');
       const stock = async () =>
         (
