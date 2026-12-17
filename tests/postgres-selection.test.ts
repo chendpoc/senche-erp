@@ -138,6 +138,20 @@ test(
         schedule_start_date: '2026-12-18',
       });
       assert.equal((await readSample()).selectionMeetingReady, false);
+      await transaction(db, async (tx) => {
+        await tx.query('SAVEPOINT before_elimination');
+        const expectedVersion = (await tx.query("SELECT version FROM biz_sample WHERE id='sample'")).rows[0].version;
+        await executeFlowAction(tx, actor, {
+          sampleId: 'sample', expectedVersion, nodeKey: 'END_KEEP', actionType: 'submit',
+          payload: { product_decision: 'eliminated' }, comment: '产品会淘汰',
+        });
+        const pool = (await tx.query(
+          `SELECT stage_sample_list_v1('system-bootstrap','samples.pool','{}')->'rows' AS items`
+        )).rows[0].items;
+        assert.equal(pool[0].id, 'sample');
+        assert.equal(pool[0].currentStockQuantity, 1);
+        await tx.query('ROLLBACK TO SAVEPOINT before_elimination');
+      });
       await send('END_KEEP', 'submit', { product_decision: 'selected' });
       const scoped = await query(`SELECT stage_sample_blind('system-bootstrap','sample') AS here,
         stage_sample_blind('system-bootstrap','unrelated') AS elsewhere`);
