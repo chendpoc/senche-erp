@@ -1,124 +1,169 @@
-<view class="panel">
+<view class="node-form">
   <view wx:if="{{!loaded}}">正在读取节点表单…</view>
   <view wx:elif="{{runtime}}">
     <view class="heading">{{runtime.title || '流程已完成'}}</view>
-    <button
-      wx:for="{{runtime.boundForms}}"
-      wx:key="formVersionId"
-      data-node="{{item.nodeKey}}"
-      data-task="{{item.taskId}}"
-      data-form="{{item.formVersionId}}"
-      bindtap="edit"
-    >
-      {{item.required ? '必填附表' : '选填附表'}} · {{item.title}}
-    </button>
-    <block wx:if="{{!editable}}">
-      <button
-        wx:for="{{runtime.activeNodes}}"
-        wx:key="nodeKey"
+    <t-cell-group theme="card">
+      <t-cell
+        wx:for="{{runtime.boundForms}}"
+        wx:key="formVersionId"
         data-node="{{item.nodeKey}}"
-        bindtap="edit"
-      >查看节点 · {{item.title}}</button>
-    </block>
-    <picker
-      wx:if="{{editable && actions.length}}"
-      range="{{actions}}"
-      range-key="label"
-      bindchange="choose"
-    >办理动作 · {{actionLabel}}</picker>
-    <view wx:if="{{editable && runtime.canSkip && action === 'submit'}}">
-      本品跳过
-      <switch
-        checked="{{skip}}"
-        bindchange="toggleSkip"
+        data-task="{{item.taskId}}"
+        data-form="{{item.formVersionId}}"
+        title="{{item.title}}"
+        note="{{item.required ? '必填' : '选填'}}"
+        arrow
+        bind:click="edit"
       />
-    </view>
-    <checkbox-group
-      wx:if="{{editable && targeted}}"
-      bindchange="target"
-    >
-      <view>退回专项</view>
-      <label
-        wx:for="{{runtime.returnOptions}}"
-        wx:key="value"
+      <block wx:if="{{!editable}}">
+        <t-cell
+          wx:for="{{runtime.activeNodes}}"
+          wx:key="nodeKey"
+          data-node="{{item.nodeKey}}"
+          title="{{item.title}}"
+          note="{{item.status === 'ready' ? '已完成' : '查看'}}"
+          arrow
+          bind:click="edit"
+        />
+      </block>
+      <t-radio-group
+        wx:if="{{editable && actions.length > 1}}"
+        value="{{action}}"
+        options="{{actions}}"
+        bind:change="choose"
+      />
+      <t-cell
+        wx:if="{{editable && runtime.canSkip && action === 'submit'}}"
+        title="跳过此项"
       >
-        <checkbox value="{{item.value}}" />{{item.label}}
-      </label>
-    </checkbox-group>
+        <t-switch
+          slot="note"
+          value="{{skip}}"
+          bind:change="toggleSkip"
+        />
+      </t-cell>
+      <block wx:if="{{editable && targeted}}">
+        <t-cell
+          title="退回专项"
+          required
+        />
+        <t-checkbox-group
+          options="{{runtime.returnOptions}}"
+          value="{{returnNodeKeys}}"
+          bind:change="target"
+        />
+      </block>
+    </t-cell-group>
+    <t-cell-group
+      wx:if="{{!skip && fields.length}}"
+      theme="card"
+    >
+      <block
+        wx:for="{{fields}}"
+        wx:key="field_key"
+      >
+        <t-cell
+          wx:if="{{!item.writable}}"
+          title="{{item.label}}"
+          note="{{item.display || '—'}}"
+        />
+        <t-cell
+          wx:elif="{{item.type === 'select' || item.type === 'date'}}"
+          title="{{item.label}}"
+          required="{{item.required}}"
+          note="{{item.display || '请选择'}}"
+          arrow
+          data-index="{{index}}"
+          bind:click="openPicker"
+        />
+        <block wx:elif="{{item.type === 'multi_select'}}">
+          <t-cell
+            title="{{item.label}}"
+            required="{{item.required}}"
+          />
+          <t-checkbox-group
+            options="{{item.options}}"
+            value="{{item.value || []}}"
+            data-index="{{index}}"
+            bind:change="change"
+          />
+        </block>
+        <t-cell
+          wx:elif="{{item.type === 'image' || item.type === 'file'}}"
+          title="{{item.label}}"
+          required="{{item.required}}"
+          note="{{item.display ? '更换附件' : '选择附件'}}"
+          arrow
+          data-index="{{index}}"
+          bind:click="attach"
+        />
+        <t-textarea
+          wx:elif="{{item.type === 'long_text'}}"
+          label="{{item.label + (item.required ? ' *' : '')}}"
+          value="{{item.display}}"
+          autosize
+          placeholder="请输入"
+          data-index="{{index}}"
+          bind:change="change"
+        />
+        <t-input
+          wx:else
+          label="{{item.label + (item.required ? ' *' : '')}}"
+          layout="vertical"
+          type="{{item.type === 'number' || item.type === 'decimal' ? 'digit' : 'text'}}"
+          value="{{item.display}}"
+          placeholder="请输入"
+          data-index="{{index}}"
+          bind:change="change"
+        />
+      </block>
+    </t-cell-group>
+    <t-picker
+      wx:if="{{pickerField.type === 'select'}}"
+      visible
+      title="{{pickerField.label}}"
+      value="{{[pickerField.value]}}"
+      data-index="{{pickerIndex}}"
+      bind:confirm="change"
+      bind:close="closePicker"
+    >
+      <t-picker-item options="{{pickerField.options}}" />
+    </t-picker>
+    <t-date-time-picker
+      wx:if="{{pickerField.type === 'date'}}"
+      visible
+      title="{{pickerField.label}}"
+      mode="date"
+      format="YYYY-MM-DD"
+      value="{{pickerField.value || ''}}"
+      data-index="{{pickerIndex}}"
+      bind:confirm="change"
+      bind:close="closePicker"
+    />
     <view
-      wx:if="{{!skip}}"
-      wx:for="{{fields}}"
-      wx:key="field_key"
-      class="field"
+      wx:if="{{editable && actions.length}}"
+      class="actions"
     >
-      <view>{{item.label}}{{item.required ? ' *' : ''}}</view>
-      <view wx:if="{{!item.writable}}">{{item.display || '—'}}</view>
-      <picker
-        wx:elif="{{item.type === 'select'}}"
-        range="{{item.options}}"
-        range-key="label"
-        data-index="{{index}}"
-        bindchange="change"
-      >{{item.display || '请选择'}}</picker>
-      <checkbox-group
-        wx:elif="{{item.type === 'multi_select'}}"
-        data-index="{{index}}"
-        bindchange="change"
-      >
-        <label
-          wx:for="{{item.options}}"
-          wx:for-item="choice"
-          wx:key="value"
-        >
-          <checkbox
-            value="{{choice.value}}"
-            checked="{{choice.checked}}"
-          />{{choice.label}}
-        </label>
-      </checkbox-group>
-      <picker
-        wx:elif="{{item.type === 'date'}}"
-        mode="date"
-        value="{{item.value}}"
-        data-index="{{index}}"
-        bindchange="change"
-      >{{item.display || '选择日期'}}</picker>
-      <button
-        wx:elif="{{item.type === 'image' || item.type === 'file'}}"
-        data-index="{{index}}"
-        bindtap="attach"
-      >{{item.display ? '更换附件' : '选择附件'}}</button>
-      <textarea
-        wx:elif="{{item.type === 'long_text'}}"
-        value="{{item.display}}"
-        data-index="{{index}}"
-        bindinput="change"
-      />
-      <input
-        wx:else
-        type="{{item.type === 'number' || item.type === 'decimal' ? 'digit' : 'text'}}"
-        value="{{item.display}}"
-        data-index="{{index}}"
-        bindinput="change"
-      />
-    </view>
-    <block wx:if="{{editable && actions.length}}">
-      <textarea
+      <t-textarea
         wx:if="{{needsReason}}"
         placeholder="填写操作原因"
         value="{{comment}}"
-        bindinput="comment"
+        bind:change="comment"
       />
-      <button
-        wx:if="{{!formVersionId}}"
-        bindtap="saveDraft"
-      >保存本地草稿</button>
-      <button
-        type="primary"
+      <t-button
+        theme="primary"
+        block
+        loading="{{busy}}"
         disabled="{{busy}}"
-        bindtap="submit"
-      >{{skip ? '确认跳过' : actionLabel}}</button>
-    </block>
+        bind:tap="submit"
+      >{{skip ? '确认跳过' : actionLabel}}</t-button>
+      <t-button
+        wx:if="{{!formVersionId}}"
+        block
+        variant="outline"
+        disabled="{{busy}}"
+        bind:tap="saveDraft"
+      >保存草稿</t-button>
+    </view>
     <view
       wx:for="{{history}}"
       wx:key="id"
@@ -142,6 +187,9 @@
   <view wx:elif="{{!error}}">此样品尚未启动流程。</view>
   <view wx:if="{{error}}">
     <text>{{error}}</text>
-    <button bindtap="load">重新读取节点</button>
+    <t-button
+      size="small"
+      bind:tap="load"
+    >重试</t-button>
   </view>
 </view>

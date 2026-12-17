@@ -1,4 +1,4 @@
-.panel { padding: 16px; background: var(--td-bg-color-container, white); }
-.heading { font-size: 34rpx; font-weight: 600; }
-.field,.history { padding: 12px 0; border-bottom: 1rpx solid #ccc; }
-.field input,.field textarea { margin-top: 4px; padding: 4px; background: var(--td-bg-color-secondarycontainer,#f6f7f8); }
+.node-form { display: flex; flex-direction: column; gap: 16px; padding: 16px 0; }
+.heading { padding: 0 16px; font-size: 20px; font-weight: 600; }
+.actions { display: flex; flex-direction: column; gap: 12px; padding: 0 16px; }
+.history { margin: 0 16px; padding: 12px 0; border-top: 1px solid var(--td-component-stroke); }

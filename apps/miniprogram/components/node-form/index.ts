@@ -4,7 +4,7 @@ const choiceLabels = { direct:'工厂直发', destination:'目的仓', jd:'京�
 const labels = {
   supplement: "补录空项",
   update: "更新信息",
-  submit: "提交进入下一阶段",
+  submit: "提交",
   approve: "通过审批",
   reject: "退回",
 };
@@ -30,6 +30,7 @@ Component({
   data: {
     runtime: null,
     fields: [],
+    pickerField: null, pickerIndex: -1,
     history: [],
     actions: [],
     action: "",
@@ -83,7 +84,7 @@ Component({
           runtime.fields.map((f) => [f.field_key, f.value]),
         );
         const actions = runtime.allowedActions.map((id) => ({
-          id,
+          id, value: id,
           label: binding && id === "submit" ? "提交附表" :
             runtime.nodeKey === "N4_CONFIRM_MEETING" && id === "submit" ? "确认上会" :
             runtime.definitionId === "standard-sample-v21" && runtime.nodeKey === "N8_CEO_APPROVE" && id === "approve" ? "提交审批结果" :
@@ -179,20 +180,29 @@ Component({
     target(event) { this.setData({returnNodeKeys:event.detail.value}); },
     choose(event) {
       this.setData({
-        action: this.data.actions[Number(event.detail.value)]?.id,
+        action: event.detail.value,
         comment: "",
         skip: false, returnNodeKeys: [], targeted: false, needsReason: false,
       });
       this.renderFields();
       this.scheduleProjection();
     },
+    openPicker(event) {
+      const pickerIndex = Number(event.currentTarget.dataset.index);
+      this.setData({ pickerIndex, pickerField: this.data.fields[pickerIndex] });
+    },
+    closePicker(event) {
+      if (event?.detail.trigger === "confirm-btn") return;
+      this.setData({ pickerField: null, pickerIndex: -1 });
+    },
     change(event) {
       const f = this.data.fields[Number(event.currentTarget.dataset.index)];
       if (!f?.writable) return;
       const v = event.detail.value;
+      if (this.data.pickerField) this.closePicker();
       this.changes[f.field_key] =
         f.type === "select"
-          ? f.options[Number(v)].value
+          ? v[0]
           : ["number", "decimal"].includes(f.type) && v !== ""
             ? Number(v)
             : v;

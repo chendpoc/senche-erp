@@ -108,11 +108,13 @@ test("shared logistics previews required fields and drops hidden branch changes"
     fields: [mode, { field_key: payload.picked_fulfilment + "_address", permission: "editable", type: "short_text", required: true }],
   }));
   const change = (index, value) => form.change({ currentTarget: { dataset: { index } }, detail: { value } });
-  change(0, 0);
+  form.openPicker({currentTarget:{dataset:{index:0}}});
+  change(0, ["direct"]);
+  assert.equal(form.data.pickerField, null);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(form.data.fields[1].field_key, "direct_address");
   change(1, "工厂");
-  change(0, 1);
+  change(0, ["destination"]);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(form.data.fields[1].field_key, "destination_address");
   change(1, "目的仓");
