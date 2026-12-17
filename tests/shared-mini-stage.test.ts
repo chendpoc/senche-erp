@@ -348,3 +348,56 @@ test('selection gateway restricts workflow writes and verifies the native identi
   assert.equal((await run([input,'workflow-1'])).ok,false);
   assert.equal(calls,1);
 });
+
+test('selection gateway preserves business errors before committing a workflow change', async () => {
+  const run = async (action: string, nodeKey: string, actionType: string, payload = {}) => {
+    const input = { sampleId: 'sample', nodeKey, actionType, expectedVersion: 1, payload };
+    const node = {
+      node_key: nodeKey, form_version_id: 'form', allowed_actions: ['submit'],
+      field_permissions: { destination_address: 'editable' },
+    };
+    const field = {
+      field_key: 'destination_address', label: '目的仓地址', type: 'text',
+      storage_target: 'extra:destination_address', validation: { required: true },
+    };
+    const snapshot = {
+      actor: { userId: 'manager' }, roleIds: ['warehouse_manager'],
+      permissions: ['sample:list:view', permissionCode.workflowNodeSubmit, permissionCode.workflowNodeApprove],
+      contexts: {
+        instances: [{ id: 'i', sample_id: 'sample', version_id: 'v', current_node_key: nodeKey, state: { activeNodes: [nodeKey], completedNodes: [] } }],
+        versions: [{ id: 'v', definition_id: 'standard-sample-v21', graph: { nodes: [node] } }],
+        forms: [{ id: 'form', snapshot: { fields: [field] } }],
+        samples: [{ id: 'sample', version: 1 }],
+        tasks: [{ instance_id: 'i', node_id: nodeKey, assignee_user_id: 'manager', status: 'active' }],
+        categoryPaths: [],
+      },
+    };
+    let calls = 0;
+    const result = await sharedMiniStage(
+      { action, args: action === 'workflow.executeAction' ? [input, 'workflow-2'] : [input] },
+      ctx, workspace, 'service-key', secret, async () => {
+        calls++;
+        return Response.json({ snapshot, stamp: 'first' });
+      },
+    );
+    assert.equal(calls, 1);
+    return result;
+  };
+  assert.deepEqual(await run('workflow.executeAction', 'N6E_LOGISTICS', 'submit'), {
+    ok: false, status: 422, code: 'FIELD_REQUIRED', message: '请填写目的仓地址',
+  });
+  assert.deepEqual(await run('workflow.executeAction', 'N7_EXEC_OFFICE', 'reject'), {
+    ok: false, status: 422, code: 'COMMENT_REQUIRED', message: '退回必须填写原因',
+  });
+  assert.deepEqual(await run('workflow.previewFields', 'N6A_BUYER_DETAIL', 'submit', { unknown: 1 }), {
+    ok: false, status: 403, code: 'FIELD_UNKNOWN', message: '字段不存在',
+  });
+});
+
+test('selection gateway keeps unexpected snapshot failures private', async () => {
+  const result = await sharedMiniStage(
+    { action: 'workflow.currentNode', args: [{ sampleId: 'sample' }] },
+    ctx, workspace, 'service-key', secret, async () => Response.json({ snapshot: {} }),
+  );
+  assert.deepEqual(result, { ok: false, status: 503, code: 'UNAVAILABLE', message: '暂时无法连接仓库，请重试' });
+});
