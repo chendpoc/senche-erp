@@ -18,7 +18,12 @@ export class SampleWorkflowService {
     @Inject('SENCHE_STORAGE') private readonly storage: NativeStorage,
   ) {}
 
-  async current(req: AuthRequest, sampleId: string, nodeKey?: string) {
+  async current(
+    req: AuthRequest,
+    sampleId: string,
+    nodeKey?: string,
+    preview?: Record<string, unknown>,
+  ) {
     if (this.rt.shared) {
       const hash = createHash('sha256').update(req.auth.accessToken).digest('hex');
       const data = await selectionRpc(
@@ -31,7 +36,10 @@ export class SampleWorkflowService {
         undefined,
         nodeKey,
         this.rt.shared.request,
+        undefined,
+        preview,
       );
+      if (preview) return { ok: true, data: { fields: data?.fields ?? [] } };
       return {
         ok: true,
         data: data && typeof data === 'object' ? { ...data, shared: true } : data,
@@ -40,6 +48,8 @@ export class SampleWorkflowService {
     const data = await transaction(this.rt.pool, async (tx) => {
       await assertDatabaseWorkspace(tx, this.rt.workspace);
       const actor = await validatePrincipal(tx, req);
+      if (preview)
+        return dispatchFlowRuntime(tx, actor, warehouseAction.workflowPreviewFields, preview);
       return dispatchFlowRuntime(tx, actor, warehouseAction.workflowCurrentNode, {
         sampleId,
         nodeKey,

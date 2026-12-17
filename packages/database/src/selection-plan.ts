@@ -27,9 +27,16 @@ function context(snapshot: Snapshot) {
   return c;
 }
 
-export function selectionView(snapshot: Snapshot, key?: string) {
+export function selectionView(snapshot: Snapshot, key?: string, preview?: unknown) {
+  const c = context(snapshot);
+  if (preview !== undefined) {
+    const p = parse(operation, preview);
+    if (p.formVersionId || p.skip || p.nodeKey !== key) denied();
+    const { evaluated } = evaluateCommand(c, snapshot.actor, snapshot, p, true);
+    c.values = evaluated.values;
+  }
   return {
-    ...projectFlow(context(snapshot), snapshot.actor, snapshot, snapshot.history, key),
+    ...projectFlow(c, snapshot.actor, snapshot, snapshot.history, key),
     boundForms: [],
   };
 }

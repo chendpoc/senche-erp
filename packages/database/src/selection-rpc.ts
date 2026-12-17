@@ -7,7 +7,7 @@ type Reply = { saved?: boolean; snapshot?: Snapshot; stamp?: string };
 
 export async function selectionRpc(
   apiKey: string, workspace: string, accessHash: string, client: 'web' | 'miniprogram',
-  sampleId: string, input?: unknown, key?: string, nodeKey?: string, request = fetch, appId?: string,
+  sampleId: string, input?: unknown, key?: string, nodeKey?: string, request = fetch, appId?: string, preview?: unknown,
 ) {
   if (input != null && (!key || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
     throw new AuthError('INVALID_IDEMPOTENCY_KEY', '请提供有效的请求编号', 400);
@@ -29,5 +29,5 @@ export async function selectionRpc(
     }
     reply = await call(null);
   }
-  return reply?.snapshot ? selectionView(reply.snapshot, input == null ? nodeKey : undefined) : null;
+  return reply?.snapshot ? selectionView(reply.snapshot, input == null ? nodeKey : undefined, preview) : null;
 }

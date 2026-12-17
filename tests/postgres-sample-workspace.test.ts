@@ -106,6 +106,7 @@ test('sample workspace filters, flow, timeline and blind projection share server
     assert.equal(blind.sample.ownerName, undefined);
     assert.equal(blind.sample.ownerId, undefined);
     assert.equal(blind.sample.material, undefined);
+    assert.deepEqual(blind.attachments, []);
     assert.equal(blind.batches[0].receivedByName, null);
     assert.equal(blind.timeline[0].actorId, null);
     assert.equal(blind.timeline[0].actorName, '盲审处理');

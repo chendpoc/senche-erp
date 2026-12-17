@@ -141,6 +141,7 @@ export interface SampleWorkspace {
   blind: boolean;
 }
 export interface WorkflowField {
+  affectsFields?: boolean;
   field_key: string;
   label: string;
   type:

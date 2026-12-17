@@ -136,7 +136,7 @@ export default defineComponent({
       </a-space>
       <template v-if="state.status!=='unselected'">
         <a-tabs :active-key="kind" @change="choose"><a-tab-pane v-for="(label,key) in kinds" :key="key" :tab="label" /></a-tabs>
-        <a-form v-if="state.status==='preparing' && state.canEdit && definition" layout="vertical" @finish="write('submit',{kind,formVersionId:definition.formVersionId,values:draft,revision:history[0]?.revision ?? 0})">
+        <a-form v-if="state.status==='preparing' && state.canEdit && definition" :model="draft" layout="vertical" @finish="write('submit',{kind,formVersionId:definition.formVersionId,values:draft,revision:history[0]?.revision ?? 0})">
           <a-form-item v-for="field in definition.fields" :key="field.field_key" :label="field.label" :required="field.required">
             <a-select v-if="field.type==='select' || field.type==='multi_select'" v-model:value="draft[field.field_key]" allow-clear :mode="field.type==='multi_select'?'multiple':undefined" :options="(field.validation?.options ?? []).map(value=>({value,label:value}))" />
             <a-input-number v-else-if="field.type==='number' || field.type==='decimal'" v-model:value="draft[field.field_key]" :min="field.validation?.min" :max="field.validation?.max" />
