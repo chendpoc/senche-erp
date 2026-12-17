@@ -31,7 +31,7 @@ export async function buildLedgerWorkbook(rows: Record<string, unknown>[]) {
   sheet.addRow(fields.map(([, label]) => label)).font = { bold: true };
   for (const row of rows)
     sheet.addRow(fields.map(([key]) => {
-      const value = row[key];
+      const value = key === 'status' ? row.selectionLabel ?? row.status : row[key];
       return value !== null && typeof value === 'object'
         ? JSON.stringify(value)
         : value as string | number | boolean | null | undefined;
