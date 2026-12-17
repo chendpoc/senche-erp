@@ -202,19 +202,8 @@
           <text class="value">{{categoryLabel}}</text>
         </view>
         <view class="kv">
-          <text class="key">{{sample.onsiteProgress ? '申报数量' : '寄样数量'}}</text>
-          <text>{{sample.quantity}} 件</text>
-        </view>
-        <view class="kv">
-          <text class="key">实收数量</text>
-          <text
-            wx:if="{{sample.onsiteProgress && sample.onsiteProgress.receivedQuantity == null}}"
-            class="unreceived"
-          >待确认</text>
-          <text
-            wx:else
-            class="{{sample.receivedQuantity ? '' : 'unreceived'}}"
-          >{{sample.receivedQuantity}} 件</text>
+          <text class="key">类型合集</text>
+          <text class="value">{{sample.typeCode || '—'}}</text>
         </view>
         <view class="kv">
           <text class="key">仓库货位</text>
@@ -225,13 +214,65 @@
           <text class="value">{{sample.supplier}}</text>
         </view>
         <view class="kv">
-          <text class="key">提交人</text>
-          <text>{{sample.submitterName}}</text>
+          <text class="key">原提交人</text>
+          <text class="value">{{sample.submitterName || '—'}}</text>
+        </view>
+        <view class="kv">
+          <text class="key">当前负责人</text>
+          <text class="value">{{sample.ownerName || '—'}}</text>
         </view>
         <view class="kv">
           <text class="key">建档时间</text>
           <text>{{sample.createdAt}}</text>
         </view>
+      </view>
+      <view class="panel detail-facts">
+        <view class="facts-heading">收货与库存（件）</view>
+        <view class="quantity-grid">
+          <view class="quantity-cell">
+            <text>{{sample.onsiteProgress ? '申报数量' : '寄样数量'}}</text>
+            <text class="quantity-value">{{sample.quantity}}</text>
+          </view>
+          <view class="quantity-cell">
+            <text>{{sample.onsiteProgress ? '实收数量' : '累计实收'}}</text>
+            <text
+              wx:if="{{sample.onsiteProgress && sample.onsiteProgress.receivedQuantity == null}}"
+              class="quantity-value unreceived"
+            >待确认</text>
+            <text
+              wx:else
+              class="quantity-value {{sample.receivedQuantity ? '' : 'unreceived'}}"
+            >{{sample.receivedQuantity}}</text>
+          </view>
+          <view class="quantity-cell">
+            <text>累计入库</text>
+            <text class="quantity-value">{{sample.onsiteProgress ? sample.onsiteProgress.stockedQuantity : (sample.stockedQuantity || 0)}}</text>
+          </view>
+          <view class="quantity-cell">
+            <text>当前在库</text>
+            <text class="quantity-value current-stock">{{sample.stockQuantity}}</text>
+          </view>
+        </view>
+        <view
+          wx:if="{{!sample.onsiteProgress}}"
+          class="pending-counts"
+        >
+          <text>待收 {{sample.remainingQuantity}}</text>
+          <text>待入库 {{sample.pendingInboundQuantity || 0}}</text>
+          <text>隔离 {{sample.quarantinedQuantity || 0}}</text>
+        </view>
+        <view
+          wx:if="{{sample.settled && sample.historicalGap > 0}}"
+          class="quantity-note"
+        >按实收结清，历史缺件 {{sample.historicalGap}} 件</view>
+        <view
+          wx:if="{{sample.nextAction}}"
+          class="quantity-note"
+        >{{sample.nextAction}}</view>
+        <view
+          wx:if="{{sample.deleted}}"
+          class="quantity-note danger"
+        >档案已归档，库存与未结事项保留</view>
       </view>
       <block wx:if="{{sample.receipt && !sample.onsiteProgress}}">
         <view class="section-title">入库信息</view>
@@ -376,20 +417,8 @@
           class="panel material-card"
         >
           <view class="facts-heading">样品说明</view>
-          <view class="material-content body-text">{{sample.description}}</view>
+          <view class="sample-description body-text">{{sample.description}}</view>
         </view>
-      </view>
-      <view class="panel">
-        <view>类型合集：{{sample.typeCode}}</view>
-        <view wx:if="{{sample.onsiteProgress}}">申报 {{sample.quantity}} · 实收 {{sample.onsiteProgress.receivedQuantity == null ? '待确认' : sample.receivedQuantity}} · 累计入库 {{sample.onsiteProgress.stockedQuantity}} · 在库 {{sample.stockQuantity}}</view>
-        <view wx:else>申报 {{sample.quantity}} · 累计实收 {{sample.receivedQuantity}} · 待收 {{sample.remainingQuantity}} · 待入库 {{sample.pendingInboundQuantity || 0}} · 隔离 {{sample.quarantinedQuantity || 0}} · 累计入库 {{sample.stockedQuantity || 0}} · 在库 {{sample.stockQuantity}}</view>
-        <view class="muted">原提交人 {{sample.submitterName}} · 当前负责人 {{sample.ownerName}}</view>
-        <view>{{sample.nextAction}}</view>
-        <view wx:if="{{sample.settled && sample.historicalGap > 0}}">按实收结清，历史缺件 {{sample.historicalGap}} 件</view>
-        <view
-          wx:if="{{sample.deleted}}"
-          class="danger"
-        >档案已归档；库存与未结事项保留</view>
       </view>
       <view
         wx:if="{{retryWrite}}"
@@ -404,8 +433,20 @@
         wx:if="{{sample.arrivalSummary && sample.settled}}"
         class="panel"
       >
-        <view>申报 {{sample.arrivalSummary.declaredQty}} · 实际到货 {{sample.arrivalSummary.actualArrivalQty}} · 可用 {{sample.arrivalSummary.availableQty}}</view>
-        <view wx:if="{{sample.arrivalSummary.closedShortageQty !== null}}">结案短少 {{sample.arrivalSummary.closedShortageQty}} · 当前未补足 {{sample.arrivalSummary.unfilledQty}} · 超出待处理 {{sample.arrivalSummary.excessPendingQty}}</view>
+        <view class="settlement-title">到货结算（件）</view>
+        <view class="pending-counts">
+          <text>申报 {{sample.arrivalSummary.declaredQty}}</text>
+          <text>实际到货 {{sample.arrivalSummary.actualArrivalQty}}</text>
+          <text>可用 {{sample.arrivalSummary.availableQty}}</text>
+        </view>
+        <view
+          wx:if="{{sample.arrivalSummary.closedShortageQty !== null}}"
+          class="pending-counts"
+        >
+          <text>结案短少 {{sample.arrivalSummary.closedShortageQty}}</text>
+          <text>当前未补足 {{sample.arrivalSummary.unfilledQty}}</text>
+          <text>超出待处理 {{sample.arrivalSummary.excessPendingQty}}</text>
+        </view>
         <view wx:elif="{{sample.shortClosedAt}}">历史结案快照缺失</view>
         <view
           wx:for="{{sample.arrivals}}"
