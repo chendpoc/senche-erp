@@ -34,7 +34,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION senche.password_attempt_v1(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE FUNCTION public.senche_password_login_v1(workspace text,operation text,input jsonb)
+CREATE OR REPLACE FUNCTION public.senche_password_login_v1(workspace text,operation text,input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,senche,pg_temp AS $$
 DECLARE actor jsonb;
 BEGIN
