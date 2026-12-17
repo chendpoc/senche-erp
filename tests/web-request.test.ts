@@ -13,7 +13,7 @@ test('web writes share pending work and retain operation ids across unknown-resu
     const key = request.headers.get('x-idempotency-key') ?? undefined;
     calls.push({ url, key });
     await new Promise<void>(resolve => setTimeout(resolve, 10));
-    if (failNext) return Response.json({ ok: false, code: 'UNAVAILABLE', message: 'unknown' }, { status: 503 });
+    if (failNext) return Response.json({ ok: false, code: 'UNAVAILABLE', message: 'unknown' }, { status: 503, headers: { 'X-Request-Id': 'trace-503' } });
     return Response.json({ ok: true, data: { id: 'sample-1' } });
   };
   t.after(() => {
@@ -30,7 +30,9 @@ test('web writes share pending work and retain operation ids across unknown-resu
   assert.equal(first[0].id, 'sample-1');
 
   failNext = true;
-  await assert.rejects(request('samples', { method: 'post', data: { name: 'two' } }));
+  await assert.rejects(request('samples', { method: 'post', data: { name: 'two' } }), {
+    status: 503, code: 'UNAVAILABLE', traceId: 'trace-503', message: 'unknown（排查编号 trace-503）',
+  });
   failNext = false;
   await request('samples', { method: 'post', data: { name: 'two' } });
   assert.equal(calls.length, 3);

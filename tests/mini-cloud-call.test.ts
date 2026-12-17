@@ -532,3 +532,24 @@ test('Mini sends one cloud request per call without a release probe or SHA', asy
     data: { action: 'samples.list', args: [{}] },
   })));
 });
+
+test('mini preserves business messages and attaches trace IDs to server failures', async () => {
+  let status = 422;
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async () => ({
+        requestID: 'platform-id',
+        result: status === 422
+          ? { ok: false, code: 'FIELD_REQUIRED', message: '请填写目的仓地址', status, traceId: 'trace-1' }
+          : { ok: false, code: 'UNAVAILABLE', message: '服务不可用', status },
+      }),
+    },
+  });
+  await assert.rejects(server.call("workflow/execute", { method: "POST", auth: false, body: {} }), {
+    message: '请填写目的仓地址', code: 'FIELD_REQUIRED', status: 422, traceId: 'trace-1',
+  });
+  status = 503;
+  await assert.rejects(server.call("workflow/execute", { method: "POST", auth: false, body: {} }), {
+    message: '服务不可用（排查编号 platform-id）', code: 'UNAVAILABLE', status: 503, traceId: 'platform-id',
+  });
+});

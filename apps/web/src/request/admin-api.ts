@@ -60,9 +60,19 @@ export async function download(path: string, params: Record<string, unknown>, fa
     const result = (await response.json()) as { message?: string; code?: string };
     if (response.status === 401) {
       notifyUnauthorized();
-      throw new ApiError(result.message || '登录状态已失效', 401, result.code);
+      throw new ApiError(
+        result.message || '登录状态已失效',
+        401,
+        result.code,
+        response.headers.get('x-request-id') ?? undefined,
+      );
     }
-    throw new ApiError(result.message || '文件下载失败', response.status, result.code);
+    throw new ApiError(
+      result.message || '文件下载失败',
+      response.status,
+      result.code,
+      response.headers.get('x-request-id') ?? undefined,
+    );
   }
   const disposition = response.headers.get('content-disposition') ?? '';
   const encoded = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
