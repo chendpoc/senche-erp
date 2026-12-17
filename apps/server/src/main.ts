@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { officeMime } from '@senche/constants';
 import 'reflect-metadata';
 import { ApiErrors } from '@/errors.js';
@@ -28,6 +29,25 @@ import { OperationModule } from './operation.module.js';
   imports: [
     LoggerModule.forRoot({
       pinoHttp: {
+        genReqId(_req, res) {
+          const traceId = randomUUID();
+          res.setHeader('X-Request-Id', traceId);
+          return traceId;
+        },
+        customProps(req, res) {
+          if (!res.headersSent) return {};
+          const route = (req as Request).route?.path;
+          return {
+            service: 'server',
+            traceId: req.id,
+            action: typeof route === 'string' ? route : undefined,
+            code: (res as Response).locals?.errorCode,
+          };
+        },
+        customLogLevel(_req, res, err) {
+          if (err || res.statusCode >= 500) return 'error';
+          return res.statusCode >= 400 ? 'warn' : 'info';
+        },
         serializers: {
           req: (req: { method: string }) => ({ method: req.method }),
           res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),

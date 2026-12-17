@@ -11,9 +11,11 @@ export interface RequestOptions extends AxiosRequestConfig {
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly traceId?: string;
 
-  constructor(message: string, status: number, code?: string) {
-    super(message);
+  constructor(message: string, status: number, code?: string, traceId?: string) {
+    super(status >= 500 && traceId ? message + '（排查编号 ' + traceId + '）' : message);
+    this.traceId = traceId;
     this.status = status;
     this.code = code;
   }
@@ -105,6 +107,7 @@ service.interceptors.response.use(undefined, async (error: unknown) => {
         result?.message || error.message || '操作未完成，请重试',
         error.response?.status ?? 0,
         result?.code,
+        error.response?.headers?.['x-request-id'],
       ),
     );
   }
@@ -187,7 +190,12 @@ async function runRequest<T>(url: string, config: RequestOptions): Promise<T> {
   const result = response.data;
   if (!result?.ok) {
     if (response.status === 401) notifyUnauthorized();
-    throw new ApiError(result?.message || '操作未完成，请重试', response.status, result?.code);
+    throw new ApiError(
+      result?.message || '操作未完成，请重试',
+      response.status,
+      result?.code,
+      response.headers?.['x-request-id'],
+    );
   }
   return result.data;
 }

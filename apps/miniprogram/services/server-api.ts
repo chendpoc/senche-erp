@@ -21,8 +21,12 @@ function resetPending() {
   photoPending.clear();
 }
 
-function failure(message, code, status) {
+function failure(message, code, status, traceId = undefined) {
   const error = new Error(message || '操作未完成，请重试');
+  if (traceId) {
+    error.traceId = traceId;
+    if (status >= 500) error.message += '（排查编号 ' + traceId + '）';
+  }
   if (code) error.code = code;
   if (status) error.status = status;
   return error;
@@ -146,7 +150,7 @@ async function callAction(action, args = [], options = {}) {
   const result = response?.result;
   if (!result || typeof result !== 'object') throw failure('云仓库返回异常', errorCode.unavailable);
   if (!result.ok && result.code === errorCode.accountDisabled && generation === sessionGeneration) openGate(result.code);
-  if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status);
+  if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status, result.traceId || response.requestID || response.requestId);
   return result.data;
 }
 function startSession() {

@@ -1,7 +1,7 @@
 const { cloudSettings, runtimeFunctionName, cloudInitOptions } = require('./config/env.ts');
 const cloud = require('wx-server-sdk');
 const https = require('node:https');
-const { productionTarget, storageBucket } = require('@senche/constants');
+const { productionTarget, storageBucket, warehouseAction, actionName } = require('@senche/constants');
 const { createHandler, configuredTarget, WORKSPACE_ID } = require('./handler');
 const { createOnsitePlatform } = require('./onsite-platform.ts');
 const { phoneAdmission } = require('./membership');
@@ -228,4 +228,26 @@ function invoke(operation, event) {
   return pgGateway.run(() => operation(event));
 }
 exports.publishOnsite = event => invoke(publishOnsite, event);
-exports.main = event => invoke(main, event);
+const logger = require('pino')({ base: { service: 'sencheWarehouse', sourceSha } });
+const knownActions = new Set([...Object.values(warehouseAction), ...Object.values(actionName)]);
+exports.main = async (event, context) => {
+  const start = Date.now();
+  const traceId = context?.request_id || require('node:crypto').randomUUID();
+  function report(code, status) {
+    const action = knownActions.has(event?.action) ? event.action : 'unknown';
+    logger[status >= 500 ? 'error' : 'warn']({
+      event: 'request.failed', action, traceId,
+      status, code: typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : 'UNKNOWN',
+      durationMs: Date.now() - start,
+    });
+  }
+  try {
+    const result = await invoke(main, event);
+    if (result?.ok !== false) return result;
+    report(result.code, Number.isInteger(result.status) ? result.status : null);
+    return { ...result, traceId };
+  } catch (error) {
+    report('INTERNAL_ERROR', 500);
+    throw error;
+  }
+};
