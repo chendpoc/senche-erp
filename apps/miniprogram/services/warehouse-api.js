@@ -40,6 +40,7 @@ function mapSample(row) {
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
     canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
     reviewLabel: sampleReviewLabels[row.reviewStatus] || '',
+    selectionVersion: row.selectionVersion, selectionStage: row.selectionStage, selectionLabel: row.selectionLabel,
     preparationLabel: preparationLabels[row.preparationStatus] || '',
     reviewStatus: row.reviewStatus, canSubmitReview: row.reviewStatus === 'draft' && server.hasPerm(permissionCode.sampleRecordCreate) && server.hasPerm(permissionCode.workflowNodeSubmit),
     canConfirm: server.hasPerm(permissionCode.inboundConfirm),
@@ -263,6 +264,7 @@ async function maintainShelf(command) {
 }
 async function resolveCode(code, presentation = false) {
   const result = await server.call('qrcode/resolve?code=' + encodeURIComponent(code) + '&mode=' + (presentation ? 'presentation' : 'normal'));
+  if (result?.available === false) throw new Error(result.message || '当前暂不可扫码');
   return { kind: 'sample', sampleId: result.sample.id, presentation: Boolean(presentation), resolved: result };
 }
 function exportSamplesXlsx(query, previewToken) {
@@ -360,14 +362,14 @@ async function meetingSamples(id) {
   const cards = [];
   for (const row of rows) {
     if (row.archivedAt || row.reviewStatus !== 'approved' ||
-        !['ready', 'preparing'].includes(row.preparationStatus)) continue;
+        (row.selectionStage ? row.selectionMeetingReady !== true : row.preparationStatus !== 'ready')) continue;
     const material = row.material || {};
     const photos = (material.productImages || []).map((key, i) =>
       material.photoKinds?.[i] === '样品实拍' ? row.photoUrls?.[key] : null).filter(Boolean);
     cards.push({
       id: row.id, name: row.name, code: row.productCode || row.code,
       category: names.get(row.categoryId) || '', spec: material.parameters || '',
-      photos: id ? photos : photos.slice(0, 1), status: row.preparationStatus,
+      photos: id ? photos : photos.slice(0, 1), status: 'ready',
     });
   }
   if (id && !cards.length) throw new Error('样品不在演示范围内');
@@ -416,9 +418,17 @@ const api = {
   getWorkflowProgress: async () => null,
   getOnsiteRuntime: async () => null,
   getOnsiteActionResult: async () => null,
+  uploadFlowFile: async (file, sampleId) => {
+    const memberId = server.currentUser()?.id;
+    if (!memberId) throw new Error('请重新登录');
+    const scope = { id: config.workspaceId, memberId, accountId: memberId };
+    const documentName = /\.(jpg|jpeg|png)$/i.test(file.name) ? undefined : file.name;
+    return server.uploadPhoto({filePath:file.path, sampleId, scope, documentName});
+  },
   flowRequest: async (action, input) => {
     if (action === 'qrcode.resolve') return resolveCode(input.code, input.mode === 'presentation').then(result => result.resolved);
-    if (['workflow.currentNode', 'workflow.executeAction', 'workflow.previewFields', 'workflow.uploadAttachment'].includes(action))
+    if (action === 'workflow.executeAction') return server.call('workflow/execute', {method:'POST', body:input});
+    if (['workflow.currentNode', 'workflow.previewFields', 'workflow.uploadAttachment'].includes(action))
       return server.callAction(action, [input]);
     return unsupported();
   },

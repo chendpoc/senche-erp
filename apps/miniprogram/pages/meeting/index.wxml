@@ -29,18 +29,6 @@
     <view class="fact"><text>规格参数</text>{{sample.spec || '—'}}</view>
   </view>
   <block wx:else>
-    <view class="tabs">
-      <view
-        class="{{status === 'ready' ? 'selected' : ''}}"
-        bindtap="select"
-        data-status="ready"
-      >{{readyLabel}}</view>
-      <view
-        class="{{status === 'preparing' ? 'selected' : ''}}"
-        bindtap="select"
-        data-status="preparing"
-      >准备中</view>
-    </view>
     <view
       wx:if="{{!cards.length}}"
       class="empty"

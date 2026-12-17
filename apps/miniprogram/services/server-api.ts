@@ -77,6 +77,7 @@ function actionRequest(path, options) {
     args: method === 'GET' ? [fields] : [fields, options._operationId],
   });
   if (pathname === 'auth/web-code' && method === 'POST') return { action: 'issueWebLogin', args: [] };
+  if (pathname === 'workflow/execute' && method === 'POST') return result('workflow.executeAction');
   if (pathname === 'samples' && method === 'GET') return result('samples.list');
   if (pathname === 'samples' && method === 'POST') return result('samples.create');
   if (pathname === 'samples/pool' && method === 'GET') return result('samples.pool');
@@ -219,7 +220,7 @@ function call(path, options = {}) {
   return task;
 }
 
-async function uploadPhoto({ filePath, requestId, sampleId, scope, beforeSend, documentName }) {
+async function uploadPhoto({ filePath, requestId = idempotency(), sampleId, scope, beforeSend, documentName }) {
   if (!requestId || !scope) throw failure('图片提交信息不完整，请重新提交', errorCode.invalidArgument);
   const generation = sessionGeneration;
   const key = [generation, requestId, sampleId || '', filePath, documentName || ''].join(':');

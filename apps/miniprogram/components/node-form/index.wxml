@@ -26,7 +26,27 @@
       range-key="label"
       bindchange="choose"
     >办理动作 · {{actionLabel}}</picker>
+    <view wx:if="{{editable && runtime.canSkip && action === 'submit'}}">
+      本品跳过
+      <switch
+        checked="{{skip}}"
+        bindchange="toggleSkip"
+      />
+    </view>
+    <checkbox-group
+      wx:if="{{editable && targeted}}"
+      bindchange="target"
+    >
+      <view>退回专项</view>
+      <label
+        wx:for="{{runtime.returnOptions}}"
+        wx:key="value"
+      >
+        <checkbox value="{{item.value}}" />{{item.label}}
+      </label>
+    </checkbox-group>
     <view
+      wx:if="{{!skip}}"
       wx:for="{{fields}}"
       wx:key="field_key"
       class="field"
@@ -84,8 +104,8 @@
     </view>
     <block wx:if="{{editable && actions.length}}">
       <textarea
-        wx:if="{{action === 'reject'}}"
-        placeholder="填写退回原因"
+        wx:if="{{needsReason}}"
+        placeholder="填写操作原因"
         value="{{comment}}"
         bindinput="comment"
       />
@@ -97,14 +117,14 @@
         type="primary"
         disabled="{{busy}}"
         bindtap="submit"
-      >{{actionLabel}}</button>
+      >{{skip ? '确认跳过' : actionLabel}}</button>
     </block>
     <view
       wx:for="{{history}}"
       wx:key="id"
       class="history"
     >
-      <view>{{item.at}} · {{item.nodeKey}} · {{item.actionLabel}} {{item.sourceLabel}}</view>
+      <view>{{item.at}} · {{item.actionLabel}} {{item.sourceLabel}}</view>
       <view wx:if="{{formVersionId}}">版本 {{item.revision}} · {{item.actor}}</view>
       <view
         wx:for="{{item.values}}"

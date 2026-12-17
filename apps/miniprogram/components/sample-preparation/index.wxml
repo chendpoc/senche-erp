@@ -2,14 +2,18 @@
   class="panel"
   wx:if="{{state}}"
 >
-  <view>选品进度 · {{statusLabel}}</view>
+  <view
+    wx:if="{{selectionStage === 'N4_CONFIRM_MEETING' && !state.canReady}}"
+    style="color:#ad4e00"
+  >会前资料尚未齐全，仍可在流程进度中确认上会</view>
+  <view wx:elif="{{!selectionStage}}">选品进度 · {{statusLabel}}</view>
   <button
-    wx:if="{{state.canSelect}}"
+    wx:if="{{!selectionStage && state.canSelect}}"
     data-action="select"
     bindtap="save"
     disabled="{{saving}}"
   >初筛通过</button>
-  <block wx:if="{{state.canDecide}}">
+  <block wx:if="{{!selectionStage && state.canDecide}}">
     <button
       data-action="ready"
       bindtap="save"

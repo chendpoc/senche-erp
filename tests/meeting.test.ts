@@ -19,10 +19,15 @@ test('meeting shows only selected samples and real photos, rechecks detail and r
       ({ ...row, id: String(i), preparationStatus })).concat([{ ...row, archivedAt: 'today' }, { ...row, id:'b', reviewStatus:'pending' }]) };
   });
   const cards = await api.meetingSamples();
-  assert.deepEqual(cards.map(card => card.status), ['ready','preparing']);
+  assert.deepEqual(cards.map(card => card.status), ['ready']);
+  Object.assign(row, { selectionStage: 'N4_CONFIRM_MEETING', selectionMeetingReady: false });
+  await assert.rejects(api.meetingSamples('a'), /范围/);
+  Object.assign(row, { selectionStage: 'N5_PRODUCT_MEETING', selectionMeetingReady: true, preparationStatus: 'preparing' });
+  assert.equal((await api.meetingSamples('a'))[0].status, 'ready');
   assert.equal(cards[0].category,'水杯');
   assert.deepEqual(cards[0].photos,['photo']);
   assert.ok(!JSON.stringify(await api.meetingSamples('a')).includes('private'));
+  Object.assign(row, { selectionStage: 'END', selectionMeetingReady: false });
   row.preparationStatus = 'reselect';
   await assert.rejects(api.meetingSamples('a'), /范围/);
   roles = ['warehouse_operator'];

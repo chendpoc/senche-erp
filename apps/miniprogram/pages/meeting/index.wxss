@@ -1,8 +1,5 @@
 @import '../../styles/sample.wxss';
 .meeting { padding:16px; overflow-wrap:anywhere; }
-.tabs { display:flex; padding:4px; background:#e7edf5; border-radius:12px; margin-bottom:16px; }
-.tabs view { flex:1; text-align:center; line-height:40px; color:#526277; }
-.tabs .selected { background:white; border-radius:8px; color:#0052d9; font-weight:600; }
 .card, .sheet { background:white; border-radius:12px; padding:16px; margin-bottom:12px; }
 .card { display:flex; align-items:center; gap:12px; }
 .card image { width:64px; height:64px; border-radius:8px; }

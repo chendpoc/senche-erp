@@ -89,7 +89,7 @@
       <view class="summary-body">
         <view class="summary-line">
           <view class="summary-name">{{sample.name}}</view>
-          <text class="status {{sample.status}}">{{sample.onsiteProgress.label || sample.statusLabel}}</text>
+          <text class="status {{sample.status}}">{{sample.selectionLabel || sample.onsiteProgress.label || sample.statusLabel}}</text>
         </view>
         <text class="summary-caption">唯一样品编号</text>
         <text
@@ -163,7 +163,8 @@
       bind:tap="receive"
     >查看寄样批次</view>
     <sample-preparation
-      wx:if="{{tab === 'archive' && user.canViewPreparation && sample.reviewStatus === 'approved' && sample.id && !sample.deleted && !presentationMode}}"
+      selection-stage="{{sample.selectionStage}}"
+      wx:if="{{tab === 'archive' && user.canViewPreparation && (!sample.selectionStage || sample.selectionStage === 'N4_CONFIRM_MEETING' || sample.selectionStage === 'N5_PRODUCT_MEETING') && sample.reviewStatus === 'approved' && sample.id && !sample.deleted && !presentationMode}}"
       sample-id="{{sample.id}}"
     />
     <navigator
@@ -468,6 +469,10 @@
       >归档样品档案</view>
     </block>
     <block wx:elif="{{tab === 'progress'}}">
+      <view
+        wx:if="{{sample.selectionVersion}}"
+        class="panel"
+      >流程 v{{sample.selectionVersion}} · {{sample.selectionLabel}}</view>
       <node-form
         wx:if="{{nodeFlow && sample.id}}"
         sample-id="{{sample.id}}"

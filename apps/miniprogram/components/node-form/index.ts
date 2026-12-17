@@ -1,5 +1,6 @@
 const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const api = require("../../services/warehouse-api");
+const choiceLabels = { selected:'定品', eliminated:'淘汰', keep_sample:'留样', order:'批准下单', decline:'不批准', yes:'是', no:'否' };
 const labels = {
   supplement: "补录空项",
   update: "更新信息",
@@ -33,6 +34,7 @@ Component({
     actions: [],
     action: "",
     comment: "",
+    skip: false, returnNodeKeys: [], targeted:false, needsReason:false,
     error: "",
     busy: false,
     loaded: false,
@@ -61,6 +63,7 @@ Component({
         loaded: false,
         busy: false,
         comment: "",
+        skip: false, returnNodeKeys: [], targeted: false, needsReason: false,
       });
       try {
         const view = await api.flowRequest(warehouseAction.workflowCurrentNode, {
@@ -81,7 +84,10 @@ Component({
         );
         const actions = runtime.allowedActions.map((id) => ({
           id,
-          label: binding && id === "submit" ? "提交附表" : labels[id] || id,
+          label: binding && id === "submit" ? "提交附表" :
+            runtime.nodeKey === "N4_CONFIRM_MEETING" && id === "submit" ? "确认上会" :
+            runtime.definitionId === "standard-sample-v21" && runtime.nodeKey === "N8_CEO_APPROVE" && id === "approve" ? "提交审批结果" :
+            labels[id] || id,
         }));
         const action = actions[0]?.id || "";
         this.slot =
@@ -128,7 +134,8 @@ Component({
             ? this.changes[f.field_key]
             : f.value;
           const options = (f.options || f.validation?.options || [])
-            .map((o) => (typeof o === "string" ? { label: o, value: o } : o))
+            .map((o) => (typeof o === "string" ? { label: choiceLabels[o] || o, value: o } : o))
+            .filter(o => this.data.runtime.nodeKey !== "END_KEEP" || o.value !== "keep_sample")
             .map((o) => ({
               ...o,
               checked: Array.isArray(value) && value.includes(o.value),
@@ -139,12 +146,16 @@ Component({
             value,
             display: Array.isArray(value)
               ? value.join("、")
-              : String(value ?? ""),
-            writable: this.data.editable && canChange(f, this.data.action),
+              : options.find(o => o.value === value)?.label ?? String(value ?? ""),
+            writable: !this.data.skip && this.data.editable && canChange(f, this.data.action),
           };
         });
+      const {runtime, action, skip} = this.data;
+      const decline = runtime.definitionId === 'standard-sample-v21' && runtime.nodeKey === 'N8_CEO_APPROVE' && action === 'approve' && fields.some(f => f.field_key === 'order_decision' && f.value === 'decline');
       this.setData({
         fields,
+        targeted: runtime.definitionId === 'standard-sample-v21' && runtime.nodeKey === 'N7_EXEC_OFFICE' && action === 'reject',
+        needsReason: skip || action === 'reject' || decline,
         actionLabel: this.data.actions.find((a) => a.id === this.data.action)?.label || this.data.action,
       });
     },
@@ -159,10 +170,18 @@ Component({
             encodeURIComponent(event.currentTarget.dataset.form) + "&taskId=" + encodeURIComponent(event.currentTarget.dataset.task) : ""),
       });
     },
+    toggleSkip(event) {
+      this.projectionEpoch = {};
+      this.setData({ skip: event.detail.value, comment: "" });
+      this.renderFields();
+      if (!this.data.skip) this.scheduleProjection();
+    },
+    target(event) { this.setData({returnNodeKeys:event.detail.value}); },
     choose(event) {
       this.setData({
         action: this.data.actions[Number(event.detail.value)]?.id,
         comment: "",
+        skip: false, returnNodeKeys: [], targeted: false, needsReason: false,
       });
       this.renderFields();
       this.scheduleProjection();
@@ -185,7 +204,7 @@ Component({
       const epoch = (this.projectionEpoch = {});
       const request = this.request;
       const { runtime, action } = this.data;
-      if (!action || !runtime || !this.data.editable || this.data.formVersionId) return;
+      if (!action || runtime?.shared || action === "reject" || this.data.skip || !runtime || !this.data.editable || this.data.formVersionId) return;
       this.projectionTimer = setTimeout(async () => {
         if (request !== this.request || epoch !== this.projectionEpoch) return;
         try {
@@ -248,6 +267,15 @@ Component({
         );
         if (!file || file.size > 2 * 1024 * 1024)
           throw new Error("请选择不超过 2 MiB 的附件");
+        if (this.data.runtime.shared) {
+          if (!owner || owner !== api.draftOwner() || request !== this.request) return;
+          const fileId = await api.uploadFlowFile(file,this.data.sampleId);
+          if (request === this.request && owner === api.draftOwner()) {
+            this.changes[field.field_key] = fileId;
+            this.renderFields();
+          }
+          return;
+        }
         const contentBase64 = await new Promise<string>((resolve, reject) =>
           wx.getFileSystemManager().readFile({
             filePath: file.path,
@@ -296,18 +324,27 @@ Component({
     async submit() {
       if (this.data.busy || !this.data.action) return;
       const request = this.request;
-      const { runtime, action, comment } = this.data;
+      const { runtime, action, comment, skip, needsReason, targeted, returnNodeKeys } = this.data;
+      if (needsReason && !comment.trim()) return this.setData({ error: "请填写原因" });
+      if (targeted && !returnNodeKeys.length) return this.setData({ error: "请选择退回专项" });
       const payload = Object.fromEntries(
         this.data.fields
           .filter((f) => f.writable && Object.hasOwn(this.changes, f.field_key))
           .map((f) => [f.field_key, this.changes[f.field_key]]),
       );
+      if (runtime.definitionId === 'standard-sample-v21' && runtime.nodeKey === 'N8_CEO_APPROVE' && action === 'approve') {
+        const decision = this.data.fields.find(field => field.field_key === 'order_decision')?.value;
+        if (!decision) return this.setData({error:'请选择审批结果'});
+        payload.order_decision = decision;
+      }
       this.setData({ busy: true, error: "" });
       try {
         await api.flowRequest(warehouseAction.workflowExecuteAction, {
           sampleId: this.data.sampleId,
           nodeKey: runtime.nodeKey,
           actionType: action,
+          ...(skip ? { skip:true } : {}),
+          ...(targeted ? { returnNodeKeys } : {}),
           ...(this.data.formVersionId ? { formVersionId: runtime.formVersionId, taskId: runtime.taskId, formRevision: runtime.formRevision } : {}),
           expectedVersion: runtime.expectedVersion,
           payload,
@@ -316,7 +353,9 @@ Component({
         if (this.request !== request) return;
         if (!this.data.formVersionId) wx.removeStorageSync(this.slot);
         wx.showToast({ title: "已保存", icon: "success" });
-        await this.load();
+        if (runtime.definitionId === 'standard-sample-v21' && !this.data.formVersionId && ['submit','reject','approve'].includes(action)) {
+          wx.navigateBack();
+        } else await this.load();
       } catch (e) {
         if (request === this.request) this.setData({ error: e.message });
       } finally {

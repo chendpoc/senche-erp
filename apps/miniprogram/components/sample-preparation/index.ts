@@ -51,7 +51,7 @@ function project(fields: Field[] | undefined, values: Values) {
   });
 }
 Component({
-  properties: { sampleId: { type: String, observer(this: Instance) { if (this.active) this.load(); } } },
+  properties: { selectionStage: String, sampleId: { type: String, observer(this: Instance) { if (this.active) this.load(); } } },
   data: { state: null, statusLabel: '', kind: 'bom', labels: ['BOM 报价', '设计', '风控审核'], index: 0,
     history: [], fields: [], formVersionId: '', revision: 0, saving: false, error: '' },
   lifetimes: { attached(this: Instance) { this.active = true; this.load(); }, detached(this: Instance) { this.active = false; } },
