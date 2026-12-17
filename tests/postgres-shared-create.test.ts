@@ -152,7 +152,9 @@ test(
         `SELECT
       (SELECT count(*)::int FROM senche.biz_sample) samples,
       (SELECT count(*)::int FROM senche.wf_instance) instances,
-      (SELECT count(*)::int FROM senche.wf_task WHERE node_id='N1_SUBMIT' AND assignee_user_id=$1) tasks,
+      (SELECT count(*)::int FROM senche.wf_task t JOIN senche.wf_instance i ON i.id=t.instance_id
+        JOIN senche.biz_sample s ON s.id=i.sample_id WHERE t.node_id='N2_WAREHOUSE_IN'
+        AND t.assignee_role_id='warehouse_manager' AND s.owner_id=$1) tasks,
       (SELECT count(*)::int FROM senche.sys_audit_log WHERE action='新增样品') logs,
       (SELECT count(*)::int FROM senche.gateway_warehouse_fragment WHERE path='["root","sampleQrTokens"]' AND entry<>'') qr`,
         [scope.memberId],
