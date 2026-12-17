@@ -678,12 +678,17 @@ export default defineComponent({
                 </a-table>
               </a-card>
               <a-card :bordered="false" class="work-card">
-                <div class="panel-title"><div><h3>附件信息</h3><p>{{ workspace.attachments.length }} 个样品资料附件</p></div></div>
-                <a-empty v-if="!workspace.attachments.length" description="暂无附件" />
-                <div v-for="(file, i) in workspace.attachments" :key="file.id" class="attachment-row">
-                  <a-tag>{{ attachmentLabels[i] }}</a-tag><code>{{ file.fileId }}</code>
-                  <a-button type="link" @click="downloadAttachment(file.fileId)">查看</a-button>
-                </div>
+                <div class="panel-title"><div><h3>附件信息</h3>
+                  <p v-if="workspace.blind">盲审期间隐藏样品附件</p>
+                  <p v-else>{{ workspace.attachments.length }} 个样品资料附件</p>
+                </div></div>
+                <template v-if="!workspace.blind">
+                  <a-empty v-if="!workspace.attachments.length" description="暂无附件" />
+                  <div v-for="(file, i) in workspace.attachments" :key="file.id" class="attachment-row">
+                    <a-tag>{{ attachmentLabels[i] }}</a-tag><code>{{ file.fileId }}</code>
+                    <a-button type="link" @click="downloadAttachment(file.fileId)">查看</a-button>
+                  </div>
+                </template>
               </a-card>
             </div>
           </div>
