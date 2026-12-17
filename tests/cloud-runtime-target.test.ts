@@ -39,6 +39,10 @@ function entry(functionName: string | undefined, wxContext: { APPID: string; ENV
     },
     'node:https': {},
     '@senche/constants': { productionTarget, warehouseAction: { authMpSession: 'auth.mpSession' }, actionName: {} },
+    pino: ({ base }: { base: object }) => {
+      const write = (fields: object) => capture(JSON.stringify({ ...base, ...fields }));
+      return { warn: write, error: write };
+    },
     'node:crypto': { randomUUID: () => 'generated-id' },
     './handler': {
       createHandler: () => () => assert.fail('the request must not reach the legacy handler'),

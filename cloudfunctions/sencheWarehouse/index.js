@@ -228,18 +228,18 @@ function invoke(operation, event) {
   return pgGateway.run(() => operation(event));
 }
 exports.publishOnsite = event => invoke(publishOnsite, event);
+const logger = require('pino')({ base: { service: 'sencheWarehouse', sourceSha } });
 const knownActions = new Set([...Object.values(warehouseAction), ...Object.values(actionName)]);
 exports.main = async (event, context) => {
   const start = Date.now();
   const traceId = context?.request_id || require('node:crypto').randomUUID();
   function report(code, status) {
     const action = knownActions.has(event?.action) ? event.action : 'unknown';
-    const log = status >= 500 ? console.error : console.warn;
-    log(JSON.stringify({
-      event: 'request.failed', service: 'sencheWarehouse', action, traceId, sourceSha,
+    logger[status >= 500 ? 'error' : 'warn']({
+      event: 'request.failed', action, traceId,
       status, code: typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : 'UNKNOWN',
       durationMs: Date.now() - start,
-    }));
+    });
   }
   try {
     const result = await invoke(main, event);
