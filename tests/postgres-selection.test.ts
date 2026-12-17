@@ -83,6 +83,10 @@ test(
           )
         ).rows[0].quantity;
       assert.equal(await stock(), '1');
+      const stored = await query(
+        `SELECT stage_sample_list_v1('system-bootstrap','samples.list','{"status":"stored"}')->'rows' AS items`
+      );
+      assert.equal(stored.rows[0].items[0].selectionStage, 'N3_SAMPLE_AUDIT');
       await send('N3_SAMPLE_AUDIT', 'approve', { supplier_risk_free: 'yes', credentials_complete: 'yes' });
       assert.equal((await scan('normal')).available, false);
       await send('N4_PRE_PRICING', 'approve', { quote_market_match: 'yes' });
