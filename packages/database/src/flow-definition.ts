@@ -205,6 +205,9 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
     const form = n.form_version_id ? forms.get(n.form_version_id) : undefined;
     if ((n.form_version_id && !form) || (n.allowed_actions.length && !form))
       fail('FORM_VERSION_INVALID', '节点需要有效的已发布表单版本');
+    const categoryIds = Object.values(n.category_forms ?? {});
+    if (categoryIds.some(id => !forms.has(id)) || (categoryIds.length && !form))
+      fail('FORM_VERSION_INVALID', '请检查类别表单与其他类别通用表单');
     const ids = formVersionIds(n);
     if (new Set(ids).size !== ids.length) errors('同一节点不可重复挂载表单版本');
     for (const binding of n.form_bindings ?? []) {
@@ -214,7 +217,8 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
       if (!bound) fail('FORM_VERSION_INVALID', '附表版本不存在');
       if (bound.fields.some(f => systemField(f) || f.computed || f.conditional_rules?.length)) errors('独立样品附表暂不支持系统字段、计算或条件联动');
     }
-    const own = new Map(form?.fields.map((f) => [f.field_key, f]));
+    const own = new Map([...(form?.fields ?? []), ...categoryIds.flatMap(id => forms.get(id)!.fields)]
+      .map((f) => [f.field_key, f]));
     for (const row of [n.field_permissions, ...Object.values(n.role_permissions ?? {})])
       for (const [field, mode] of Object.entries(row)) {
         const f = own.get(field);

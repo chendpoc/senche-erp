@@ -11,6 +11,8 @@ export const operation = z.object({
   actionType: z.enum(['submit', 'approve', 'reject', 'supplement', 'update']),
   expectedVersion: z.number().int().positive(),
   payload: z.record(z.string(), z.unknown()).default({}),
+  skip: z.boolean().optional(),
+  returnNodeKeys: z.array(versionKey).min(1).max(5).optional(),
   comment: z.string().trim().max(1000).optional(),
 });
 

@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto';
 import type { TransactionContext as Tx } from '../database.ts';
 import { assertSampleAccess, accessibleSampleIds, loadAccess, denied, conflict, type Actor } from '../rbac-access.ts';
 import { computeFieldPatches, evaluateFieldPermissions, fail, projectFields, validateFlowReferences } from '../flow-fields.ts';
-import { standardDefinitionId, standardPricing } from '../flow-preset.ts';
+import { checkSelectionCommand, selectionNext } from './selection.ts';
+import { selectionDefinitionId, standardDefinitionId, standardPricing } from '../flow-preset.ts';
 import { live, operation, permission, parse } from './policy.ts';
 import { ownerTask, context, form, node, selectNode, type Context } from './context.ts';
 import { view } from './queries.ts';
@@ -24,17 +25,8 @@ async function prepare(
   await assertSampleAccess(tx, actor, permission[p.actionType], p.sampleId, write ? 'update' : 'share');
   const c = await context(tx, p.sampleId);
   if (!c) fail('INSTANCE_MISSING', '流程实例不存在', 404);
-  assertVersionMatch(c.sample.version, p.expectedVersion, conflict);
   const access = await loadAccess(tx, actor.userId, actor.clientScope);
-  const task = c.tasks.find((t) => t.node_id === p.nodeKey && ownerTask(t, actor, access.roleIds));
-  if (!task) denied();
-  const n = selectNode(c, actor, access.roleIds, p.nodeKey),
-    f = form(c, n);
-  if (p.actionType === 'reject' && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
-  const evaluated = evaluateFieldPermissions(n, f, c.values, p.payload, p.actionType, access.roleIds, {
-    partial,
-    excelSupplement,
-  });
+  const {n,task,f,evaluated} = evaluateCommand(c,actor,access,p,partial,excelSupplement);
   await validateFlowReferences(tx, f, p.payload);
   for (const field of f.fields.filter(
     (f) =>
@@ -51,6 +43,22 @@ async function prepare(
   return planAction(c, n, task, p, evaluated, partial);
 }
 
+export function evaluateCommand(c:Context,actor:Actor,access:{roleIds:string[];permissions:string[]},p:z.infer<typeof operation>,partial=false,excelSupplement=false) {
+  if (c.sample.id !== p.sampleId || !access.permissions.includes(permission[p.actionType])) denied();
+  assertVersionMatch(c.sample.version, p.expectedVersion, conflict);
+  const task = c.tasks.find((t) => t.node_id === p.nodeKey && ownerTask(t, actor, access.roleIds));
+  if (!task) denied();
+  const n = selectNode(c, actor, access.roleIds, p.nodeKey),
+    f = form(c, n);
+  if (p.actionType === 'reject' && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
+  checkSelectionCommand(c,p,access.roleIds);
+  const evaluated = evaluateFieldPermissions(n, p.skip ? {fields:[]} : f, c.values, p.payload, p.actionType, access.roleIds, {
+    partial,
+    excelSupplement,
+  });
+  return {n,task,f,evaluated};
+}
+
 export function planAction(
   c: Context,
   n: ReturnType<typeof node>,
@@ -63,7 +71,7 @@ export function planAction(
   const values = computed.values,
     extra = { ...evaluated.extraDataPatch, ...computed.extraDataPatch },
     diffs = [...evaluated.field_diffs, ...computed.field_diffs];
-  if (c.instance.definition_id === standardDefinitionId) {
+  if ([standardDefinitionId, selectionDefinitionId].includes(c.instance.definition_id)) {
     const price = standardPricing(values);
     if (values.final_price !== price.final_price) {
       diffs.push(...computeFieldDiffs(
@@ -77,7 +85,9 @@ export function planAction(
   const advance =
     ['submit', 'approve', 'reject'].includes(p.actionType) ||
     (p.actionType === 'supplement' && n.auto_advance_when_complete && evaluated.complete);
-  const next = !partial && advance ? outgoing(c, n, values, p.actionType === 'reject') : [];
+  const next = !partial && advance
+    ? selectionNext(c,p,values,outgoing(c,n,values,p.actionType === 'reject'))
+    : [];
   return {
     p,
     c,
@@ -99,7 +109,7 @@ export async function applyBom(
   { c, n, values, extra, diffs }: ReturnType<typeof planAction>,
   bom: 'food' | 'nonfood',
 ) {
-  if (c.instance.definition_id !== standardDefinitionId || values.category_family !== bom) denied();
+  if (![standardDefinitionId,selectionDefinitionId].includes(c.instance.definition_id) || values.category_family !== bom) denied();
   const side =
     n.node_key === 'N6A_BUYER_DETAIL' ? 'buyer' : n.node_key === 'N6B_PRICING_BOM' ? 'pricing' : denied();
   const raw = JSON.parse(String(values[side + '_bom_lines'] ?? '{}'));
@@ -131,6 +141,60 @@ export async function previewFlowAction(tx: Tx, actor: Actor, input: unknown) {
   };
 }
 
+export function transition(plan:ReturnType<typeof planAction>) {
+  const {p,c,n,task,next,values}=plan;
+  let returned:string[]=[];
+  let taskStatus:string=task.status;
+  const state = c.instance.state;
+  const selection = c.instance.definition_id === selectionDefinitionId;
+  if (selection && task.status === 'ready' && !next.length &&
+      ((n.node_key === 'N6C_QC_AUDIT' && values.qc_passed === 'no') ||
+       (n.node_key === 'N6D_DESIGN' && values.design_confirmed === 'no'))) {
+    plan.complete = false;
+  }
+  if (p.skip) (state.skippedNodes ??= []).push(n.node_key);
+  if (next.length) {
+    if (p.actionType === 'reject') {
+      const affected = new Set<string>(),
+        pending = [...next];
+      while (pending.length) {
+        const current = pending.pop()!;
+        if (affected.has(current)) continue;
+        affected.add(current);
+        pending.push(
+          ...c.instance.graph.transitions.filter((e) => !e.rework && e.from === current).map((e) => e.to),
+        );
+      }
+      if (selection) {
+        affected.delete('N2_WAREHOUSE_IN');
+        state.skippedNodes = state.skippedNodes?.filter(key => !affected.has(key));
+      }
+      returned=[...affected];
+      taskStatus='returned';
+      state.activeNodes = state.activeNodes.filter((k) => !affected.has(k));
+      state.completedNodes = state.completedNodes.filter((k) => !affected.has(k));
+    } else {
+      if (!state.completedNodes.includes(n.node_key)) state.completedNodes.push(n.node_key);
+      const parallel = next.some((k) => node(c, k).kind === 'parallel_join');
+      taskStatus = parallel ? 'ready':'completed';
+      if (!parallel) state.activeNodes = state.activeNodes.filter((k) => k !== n.node_key);
+    }
+  } else if (task.status === 'ready' && !plan.complete) {
+    state.completedNodes = state.completedNodes.filter((k) => k !== n.node_key);
+    taskStatus='active';
+  }
+  const submission=selection && (p.actionType === 'reject' || n.node_key === 'N8_CEO_APPROVE')
+        ? {...p.payload, snapshot: values, skippedNodes: state.skippedNodes, returnNodeKeys: p.returnNodeKeys}
+        : p.payload;
+  return {returned,taskStatus,submission};
+}
+
+export function preparationStatus(c:Context,next:string[]) {
+  if (c.instance.definition_id !== selectionDefinitionId || !next.length) return;
+  if (c.instance.current_node_key === 'N4_CONFIRM_MEETING') return 'preparing';
+  if (c.instance.current_node_key === 'N5_PRODUCT_MEETING') return 'ready';
+}
+
 export async function executeFlowAction(
   tx: Tx,
   actor: Actor,
@@ -146,43 +210,33 @@ export async function executeFlowAction(
     false,
     sourceClient === 'excel_import',
   );
-  const { p, c, n, task, complete, values, extra, diffs, columns, next } = plan;
+  const { p, c, n, task, values, extra, diffs, columns, next } = plan;
   if (bom) {
     if (sourceClient !== 'excel_import') denied();
     await applyBom(plan, bom);
   }
+  const {returned,taskStatus,submission}=transition(plan);
   const state = c.instance.state;
   if (next.length) {
-    if (p.actionType === 'reject') {
-      const affected = new Set<string>(),
-        pending = [...next];
-      while (pending.length) {
-        const current = pending.pop()!;
-        if (affected.has(current)) continue;
-        affected.add(current);
-        pending.push(
-          ...c.instance.graph.transitions.filter((e) => !e.rework && e.from === current).map((e) => e.to),
-        );
-      }
+    if (returned.length) {
       await tx.query(
         "UPDATE wf_task SET status='returned',updated_at=now(),version=version+1 WHERE instance_id=$1 AND node_id=ANY($2::text[]) AND status IN " +
           live,
-        [c.instance.id, [...affected]],
+        [c.instance.id, returned],
       );
-      state.activeNodes = state.activeNodes.filter((k) => !affected.has(k));
-      state.completedNodes = state.completedNodes.filter((k) => !affected.has(k));
     } else {
-      if (!state.completedNodes.includes(n.node_key)) state.completedNodes.push(n.node_key);
-      const parallel = next.some((k) => node(c, k).kind === 'parallel_join');
       await tx.query(
         'UPDATE wf_task SET status=$3,updated_at=now(),version=version+1 WHERE instance_id=$1 AND node_id=$2 AND status IN ' + live,
-        [c.instance.id, n.node_key, parallel ? 'ready' : 'completed'],
+        [c.instance.id, n.node_key, taskStatus],
       );
-      if (!parallel) state.activeNodes = state.activeNodes.filter((k) => k !== n.node_key);
     }
     await activate(tx, c, next, values, p.actionType === 'reject');
-  } else if (task.status === 'ready' && !complete) {
-    state.completedNodes = state.completedNodes.filter((key) => key !== n.node_key);
+    if (preparationStatus(c,next)) {
+      const ready = c.instance.current_node_key === 'N5_PRODUCT_MEETING';
+      await tx.query('INSERT INTO preparation_event(sample_id,status,action,actor_id) VALUES($1,$2,$3,$4)',
+        [p.sampleId, ready ? 'ready' : 'preparing', ready ? 'ready' : 'select', actor.userId]);
+    }
+  } else if (task.status === 'ready' && !plan.complete) {
     await tx.query("UPDATE wf_task SET status='active',updated_at=now(),version=version+1 WHERE id=$1", [task.id]);
     await activate(tx, c, [], values);
   } else if (
@@ -217,9 +271,9 @@ export async function executeFlowAction(
       task.id,
       n.form_version_id ?? null,
       actor.userId,
-      JSON.stringify(p.payload),
+      JSON.stringify(submission),
       JSON.stringify(diffs),
-      p.actionType,
+      p.skip ? 'skip' : p.actionType,
       p.comment ?? null,
       sourceClient,
       p.expectedVersion + 1,

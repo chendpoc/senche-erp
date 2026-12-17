@@ -2,7 +2,7 @@ import { isBlindReviewNode } from '../projection/blind-review.ts';
 import type { TransactionContext as Tx } from '../database.ts';
 import { denied, type Actor } from '../rbac-access.ts';
 import { fail, readFieldValues, type Values, type NodeConfig, type FlowDefinition, type FormSchema } from '../flow-fields.ts';
-import { standardDefinitionId, pricingCategoryRouter } from '../flow-preset.ts';
+import { selectionDefinitionId, standardDefinitionId, pricingCategoryRouter } from '../flow-preset.ts';
 import { live } from './policy.ts';
 
 type FlowSample = Values & {
@@ -14,7 +14,7 @@ type FlowSample = Values & {
   extra_data: Values & { typeId?: string; parcelId?: string };
 };
 
-type State = { activeNodes: string[]; completedNodes: string[] };
+type State = { activeNodes: string[]; completedNodes: string[]; skippedNodes?: string[] };
 
 type Instance = {
   id: string;
@@ -55,7 +55,7 @@ export async function contexts(tx: Tx, ids: string[]) {
   const forms = (
     await tx.query<{ id: string; snapshot: FormSchema }>(
       'SELECT id,snapshot FROM wf_form_version WHERE id=ANY($1::text[])',
-      [[...new Set(versions.flatMap((v) => v.graph.nodes.map((n) => n.form_version_id).filter(Boolean)))]],
+      [[...new Set(versions.flatMap((v) => v.graph.nodes.flatMap((n) => [n.form_version_id, ...Object.values(n.category_forms ?? {})]).filter(Boolean)))]],
     )
   ).rows;
   const samples = (
@@ -73,7 +73,7 @@ export async function contexts(tx: Tx, ids: string[]) {
     )
   ).rows;
   const categoryPaths = new Map<string, string[]>();
-  if (versions.some((v) => v.definition_id === standardDefinitionId)) {
+  if (versions.some((v) => [standardDefinitionId,selectionDefinitionId].includes(v.definition_id))) {
     const names = await tx.query(
       `WITH RECURSIVE ancestors(root,id,parent_id,name) AS (SELECT id,id,parent_id,name FROM biz_category WHERE id=ANY($1::text[]) UNION SELECT a.root,c.id,c.parent_id,c.name FROM biz_category c JOIN ancestors a ON a.parent_id=c.id) SELECT root,array_agg(name) AS path FROM ancestors GROUP BY root`,
       [[...new Set(samples.map((s) => s.category_id).filter(Boolean))]],
@@ -101,7 +101,7 @@ export function decodeFlowContexts(data: {
         nodes: new Map(v.graph.nodes.map((n) => [n.node_key, n])),
         forms: new Map(
           forms
-            .filter((f) => v.graph.nodes.some((n) => n.form_version_id === f.id))
+            .filter((f) => v.graph.nodes.some((n) => n.form_version_id === f.id || Object.values(n.category_forms ?? {}).includes(f.id)))
             .map((f) => [f.id, f.snapshot]),
         ),
       },
@@ -118,7 +118,7 @@ export function decodeFlowContexts(data: {
     const binding = bindings.get(i.version_id)!,
       sample = byId.get(i.sample_id)!;
     const values = readFieldValues([...binding.forms.values()], sample);
-    if (binding.definition_id === standardDefinitionId)
+    if ([standardDefinitionId,selectionDefinitionId].includes(binding.definition_id))
       Object.assign(values, {
         owner_id: sample.owner_id,
         owner_name: sample.owner_name,
@@ -132,7 +132,10 @@ export function decodeFlowContexts(data: {
       });
     return {
       instance: { ...i, graph: binding.graph, definition_id: binding.definition_id },
-      nodes: binding.nodes,
+      nodes: new Map([...binding.nodes].map(([key,n]) => {
+        const id = sample.category_id && n.category_forms?.[sample.category_id];
+        return [key,id ? {...n,form_version_id:id} : n];
+      })),
       forms: binding.forms,
       sample,
       values,
@@ -151,7 +154,7 @@ export function form(c: Context, n: NodeConfig) {
   const schema = n.form_version_id
     ? (c.forms.get(n.form_version_id) ?? fail('FORM_VERSION_MISSING', '流程表单版本缺失'))
     : emptyForm;
-  if (c.instance.definition_id !== standardDefinitionId) return schema;
+  if (![standardDefinitionId,selectionDefinitionId].includes(c.instance.definition_id)) return schema;
   const optionalField = n.node_key === 'N1_SUBMIT' ? 'buyer_quoted_price'
     : n.node_key === 'N2_WAREHOUSE_IN' ? 'shelf_id' : undefined;
   if (!optionalField) return schema;

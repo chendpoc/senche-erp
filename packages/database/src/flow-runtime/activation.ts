@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { TransactionContext as Tx } from '../database.ts';
 import { assertSampleAccess, conflict, type Actor } from '../rbac-access.ts';
 import { evaluateCondition, fail, versionKey, type Values, type NodeConfig } from '../flow-fields.ts';
-import { standardDefinitionId, standardJoinReady } from '../flow-preset.ts';
+import { selectionDefinitionId, standardDefinitionId, standardJoinReady } from '../flow-preset.ts';
 import { live, parse } from './policy.ts';
 import { decodeFlowContexts, context, type Context, node } from './context.ts';
 import { view } from './queries.ts';
@@ -127,6 +127,11 @@ export function* advanceFlow(c: Context, keys: string[], values: Values): Genera
       c.instance.current_node_key = n.node_key;
       c.instance.status = 'completed';
       state.completedNodes.push(n.node_key);
+      continue;
+    }
+    if (c.instance.definition_id === selectionDefinitionId && n.kind === 'start' && !state.completedNodes.length) {
+      state.completedNodes.push(n.node_key);
+      queue.push(...outgoing(c,n,values));
       continue;
     }
     if (n.allowed_actions.length) {
