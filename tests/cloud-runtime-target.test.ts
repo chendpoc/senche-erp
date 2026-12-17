@@ -38,7 +38,8 @@ function entry(functionName: string | undefined, wxContext: { APPID: string; ENV
       init: (options: unknown) => initializations.push(options),
     },
     'node:https': {},
-    '@senche/constants': { productionTarget },
+    '@senche/constants': { productionTarget, warehouseAction: { authMpSession: 'auth.mpSession' }, actionName: {} },
+    'node:crypto': { randomUUID: () => 'generated-id' },
     './handler': {
       createHandler: () => () => assert.fail('the request must not reach the legacy handler'),
       configuredTarget: () => ({ functionName: productionTarget.functionName }), WORKSPACE_ID: workspaceId,
@@ -64,10 +65,11 @@ function entry(functionName: string | undefined, wxContext: { APPID: string; ENV
     './tracking': {},
     './export': {},
   };
+  function capture(...args: unknown[]) { logs.push(args); }
   runInNewContext(entrySource, {
     exports,
     process: { env: { SCF_FUNCTIONNAME: functionName } },
-    console: { log(...args: unknown[]) { logs.push(args); } },
+    console: { log: capture, warn: capture, error: capture },
     require(path: string) {
       if (modules[path] === undefined) throw new Error('Missing ' + path);
       return modules[path];
@@ -103,4 +105,17 @@ test('missing deployment metadata does not block business calls and a caller can
   const otherEnvironment = entry(undefined, { ...wxContext, ENV: 'alternate-env' }, release);
   assert.equal((await otherEnvironment.main(event) as { code: string }).code, 'TARGET');
   assert.deepEqual(otherEnvironment.actions, []);
+});
+
+test('failed invocations correlate a safe log with the response and ignore client trace IDs', async () => {
+  const { main, logs } = entry(undefined, { ...wxContext, APPID: 'invalid' }, release);
+  const reply = await main({ action: 'private-input', traceId: 'spoofed', args: ['secret'] }) as { traceId: string };
+  const failure = JSON.parse(String(logs[1][0]));
+  assert.equal(reply.traceId, 'generated-id');
+  assert.equal(failure.traceId, reply.traceId);
+  assert.equal(failure.action, 'unknown');
+  assert.equal(failure.status, 401);
+  assert.equal(failure.code, 'IDENTITY');
+  assert.equal(failure.sourceSha, release.sourceSha);
+  assert.doesNotMatch(JSON.stringify(logs), /private-input|spoofed|secret|微信身份/);
 });
