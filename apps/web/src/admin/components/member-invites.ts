@@ -11,10 +11,8 @@ interface Invite {
   used: number;
   remark: string;
   roles: string[];
-  dept_id: string;
 }
 const defaults = () => ({
-  dept_id: undefined,
   roles: [] as string[],
   maxUses: 1,
   minutes: 10,
@@ -24,7 +22,6 @@ const defaults = () => ({
 const path = 'auth/member-invites';
 
 export default defineComponent({
-  props: { departments: { type: Array, required: true } },
   setup() {
     const form = reactive(defaults());
     const open = ref(false),
@@ -69,7 +66,7 @@ export default defineComponent({
       void run(() => load(1));
     }
     async function create() {
-      if (!form.dept_id || !form.roles.length) return message.warning('请选择部门和角色');
+      if (form.roles.length !== 1) return message.warning('请选择角色');
       if (
         !Number.isInteger(form.maxUses) ||
         form.maxUses < 1 ||
@@ -142,8 +139,7 @@ export default defineComponent({
             <a-button @click="result=undefined">继续生成</a-button>
           </a-space>
           <a-form v-else layout="vertical">
-            <a-form-item label="归属部门" required><a-select v-model:value="form.dept_id" :options="departments"/></a-form-item>
-            <a-form-item label="角色（可多选，权限随角色生效）" required><a-select mode="multiple" v-model:value="form.roles" :options="roles"/></a-form-item>
+            <a-form-item label="角色" required><a-select :value="form.roles[0]" @change="value => form.roles = [value]" :options="roles"/></a-form-item>
             <a-form-item v-if="canExport"><a-checkbox v-model:checked="form.sampleExport">允许导出样品台账</a-checkbox></a-form-item>
             <a-form-item label="可用人数（1–10）" required><a-input-number v-model:value="form.maxUses"/></a-form-item>
             <a-form-item label="有效时长（最长 24 小时）" required>

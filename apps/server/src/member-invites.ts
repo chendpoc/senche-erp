@@ -9,8 +9,7 @@ const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const config = z
   .object({
-    dept_id: z.string().min(1),
-    roles: z.array(z.string().min(1)).min(1),
+    roles: z.array(z.enum(['external_buyer','internal_buyer','warehouse_manager','super_admin'])).length(1),
     remark: z.string().trim().max(200).default(''),
     maxUses: z.number().int().min(1).max(10).default(1),
     sampleExport: z.boolean().default(false),
@@ -63,7 +62,7 @@ export async function manageInvite(
     if (!parsed.success)
       throw new AuthError(
         'INVALID_INPUT',
-        '请选择部门和角色，人数 1–10，有效期 1–1440 分钟，备注最多 200 字',
+        '请选择一个角色，人数 1–10，有效期 1–1440 分钟，备注最多 200 字',
         400,
       );
     code = Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join('');
