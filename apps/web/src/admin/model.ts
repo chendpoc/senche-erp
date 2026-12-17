@@ -1,6 +1,7 @@
-import type { preparationLabels } from '@senche/constants';
+import type { IntakeProgress, preparationLabels } from '@senche/constants';
 
 export interface Sample {
+  intake?: IntakeProgress;
   selectionStage?: string;
   selectionVersion?: number;
   selectionLabel?: string;

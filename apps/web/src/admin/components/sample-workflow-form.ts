@@ -309,7 +309,7 @@ export default defineComponent({
           <div v-for="d in r.changes" :key="d.field_key">{{d.field_key}}　{{d.old_value ?? '—'}} → {{d.new_value ?? '—'}}</div>
         </details>
       </template>
-      <sample-workflow-form v-for="b in workflow.boundForms" :key="b.nodeKey + ':' + b.formVersionId"
+      <sample-workflow-form v-for="b in workflow.boundForms" :id="'bound-' + b.taskId + '-' + b.formVersionId" :key="b.nodeKey + ':' + b.formVersionId"
         :sample-id="sampleId" :workflow="b" :categories="categories" :shelves="shelves"
         :users="users" :busy="busy" @run="$emit('run',$event)"/>
     </div>`,
