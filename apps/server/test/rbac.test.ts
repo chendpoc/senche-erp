@@ -55,8 +55,10 @@ test(
         });
         return { status: response.status, body: await response.json() };
       };
-      const preset = { dept_id: 'root', roles: ['internal_buyer'] };
+      const preset = { roles: ['internal_buyer'] };
       for (const invalid of [
+        { dept_id: 'root' },
+        { roles: ['external_buyer', 'internal_buyer'] },
         { maxUses: 0 },
         { maxUses: 11 },
         { minutes: 1441 },

@@ -393,7 +393,8 @@ for (const gateway of [false, true])
         assert.equal((await otherActor.json()).data.status, 'absent');
         const detail = async () =>
           (await (await fetch(base + '/api/samples/' + sampleId, { headers: bearer })).json()).data;
-        assert.equal((await detail()).status, 'pending');
+        assert.equal((await detail()).status, 'N2_WAREHOUSE_IN');
+        assert.equal((await detail()).inventoryStatus, 'not_stocked');
         assert.equal((await detail()).reconciliation, undefined);
         assert.equal((await detail()).shelfId, null);
         assert.equal((await detail()).verified, false);
@@ -425,7 +426,8 @@ for (const gateway of [false, true])
           (await post('inbound/confirm', confirm, confirmHeaders)).body,
           confirmed.body,
         );
-        assert.equal((await detail()).status, 'stored');
+        assert.equal((await detail()).status, 'N3_SAMPLE_AUDIT');
+        assert.equal((await detail()).inventoryStatus, 'stored');
         assert.equal((await detail()).shelfId, 'http-shelf');
         const updated = await fetch(base + '/api/samples/' + sampleId, {
           method: 'PATCH',
@@ -454,7 +456,10 @@ for (const gateway of [false, true])
           },
         );
         assert.equal(scanned.status, 200);
-        assert.equal((await scanned.json()).data.sample.verified, true);
+        assert.equal(sealed.selectionStage, 'N3_SAMPLE_AUDIT');
+        const resolution = (await scanned.json()).data;
+        assert.equal(resolution.available, false);
+        assert.equal(resolution.sample, undefined);
         const audited = await fetch(
           base + '/api/audit?action=samples.update&objectId=' + sampleId,
           {
