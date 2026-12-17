@@ -85,22 +85,9 @@ export class AuthController {
     return result.data;
   }
   @Public()
-  @Post('captcha')
-  @HttpCode(200)
-  async captcha(@Req() req: Request) {
-    requireOrigin(req, this.rt);
-    const rateKey = req.socket.remoteAddress;
-    return {
-      ok: true,
-      data: this.rt.shared
-        ? await sharedAuth(this.rt, 'captcha', {}, rateKey)
-        : await this.local('auth.captcha', [], { client: 'web', rateKey }),
-    };
-  }
-  @Public()
   @Post('password')
   @HttpCode(200)
-  @fields('account', 'password', 'challengeId', 'answer')
+  @fields('account', 'password')
   async password(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,

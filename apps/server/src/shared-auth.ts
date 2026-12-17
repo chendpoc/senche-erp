@@ -1,13 +1,7 @@
 import { errorCode } from '@senche/constants';
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import {
-  AuthError,
-  challengeDigest,
-  phoneNumberFields,
-  verifyPassword,
-} from '@senche/database/auth';
-import { challengeImage } from '@senche/database/auth-captcha';
+import { AuthError, checkPassword, credentials } from '@senche/database/auth';
 import { accessFromRows } from '@senche/database/rbac-access';
 import { sharedRpc } from '@senche/database/shared-rpc';
 import { sharedWebSession } from '@senche/database/shared-web-session';
@@ -18,14 +12,6 @@ const token = () => randomBytes(32).toString('hex');
 const secret = z.string().regex(/^[a-f0-9]{64}$/);
 const client = z.enum(['web', 'miniprogram']);
 const credential = z.object({ client, token: secret }).strict();
-const account = z
-  .object({
-    account: z.string().trim().min(1).max(128),
-    password: z.string().min(1).max(128),
-    challengeId: z.uuid(),
-    answer: z.string().regex(/^\d{6}$/),
-  })
-  .strict();
 const actor = z.object({
   user: z.object({ id: z.string(), name: z.string(), dept_id: z.string().nullable() }),
   identity: z.string().nullable(),
@@ -57,7 +43,7 @@ export function profile(body: unknown, clientScope: 'web' | 'miniprogram') {
     refreshExpiresIn: a.refresh_expires_in,
   };
 }
-type Op = 'profile' | 'captcha' | 'password' | 'issue' | 'exchange' | 'refresh' | 'logout';
+type Op = 'profile' | 'password' | 'issue' | 'exchange' | 'refresh' | 'logout';
 function valid<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) throw new AuthError('INVALID_INPUT', '请求字段无效', 400);
@@ -80,22 +66,16 @@ export async function sharedAuth(rt: Runtime, op: Op, input: unknown, rateKey?: 
   if (!shared) throw new Error('Missing shared gateway');
   async function call(operation: string, fields: Record<string, unknown>) {
     const result = await sharedRpc(
-      'senche_stage_auth_v1',
+      operation === 'prepare' || operation === 'password'
+        ? 'senche_password_login_v1'
+        : 'senche_stage_auth_v1',
       { workspace: rt.workspace, operation, input: fields },
       shared!.apiKey,
       shared!.request,
     );
     if (!result.ok) throw new AuthError(result.code, result.message, result.status);
-    const denied = z
-      .object({ denied: z.enum(['RATE_LIMIT', 'INVALID_CAPTCHA']) })
-      .safeParse(result.body);
-    if (denied.success)
-      throw denied.data.denied === 'RATE_LIMIT'
-        ? new AuthError('RATE_LIMIT', '尝试次数过多', 429)
-        : new AuthError('INVALID_CAPTCHA', '验证码无效或已用', 400);
     return result.body;
   }
-  const source = hash('login-source/' + (rateKey || 'unavailable'));
   if (op === 'exchange') {
     const result = await sharedWebSession(
       'webLogin',
@@ -107,51 +87,16 @@ export async function sharedAuth(rt: Runtime, op: Op, input: unknown, rateKey?: 
     if ('code' in result) throw new AuthError(result.code, result.message, result.status);
     return result.data;
   }
-  async function cacheBudget(bucket: string, maximum: number, seconds: number) {
-    if (rt.authCache && (await rt.authCache.attempts(hash(bucket), seconds)) > maximum)
-      throw new AuthError('RATE_LIMIT', '尝试次数过多', 429);
-  }
-  if (op === 'captcha') {
-    await cacheBudget('captcha/' + source, 60, 300);
-    const id = randomUUID(),
-      answer = String(randomInt(1000000)).padStart(6, '0');
-    const digest = challengeDigest(id, answer, rt.phoneSecret);
-    await call('captcha', { id, source, answer: digest });
-    await rt.authCache?.putChallenge(id, source, digest);
-    return { challengeId: id, image: challengeImage(answer) };
-  }
   if (op === 'password') {
-    const login = valid(account, input);
-    await cacheBudget('password-source/' + source, 80, 900);
-    const answer = challengeDigest(login.challengeId, login.answer, rt.phoneSecret);
-    const cached = await rt.authCache?.takeChallenge(login.challengeId, source);
-    let phone: string | null = null;
-    try {
-      phone = phoneNumberFields(login.account, rt.phoneSecret).phoneHmac;
-    } catch {
-      /* account is a username */
-    }
-    const prepared = z
-      .object({
-        uid: z.string().nullable(),
-        hash: z.string().nullable(),
-        version: z.number().nullable(),
-      })
-      .parse(
-        await call('prepare', {
-          id: login.challengeId,
-          source,
-          answer,
-          phone,
-          name: phone ? null : login.account,
-          accountBucket: hash(phone ?? login.account),
-        }),
-      );
-    if (rt.authCache && cached !== answer)
-      throw new AuthError('INVALID_CAPTCHA', '验证码无效或已用', 400);
-    await cacheBudget('password-account/' + (phone ?? login.account), 10, 900);
-    if (!(await verifyPassword(login.password, prepared.hash)) || !prepared.uid)
-      throw new AuthError('INVALID_CREDENTIALS', '账号或密码无效');
+    const prepared = await checkPassword(
+      valid(credentials, input),
+      {
+        rateKey,
+        phoneSecret: rt.phoneSecret,
+        authCache: rt.authCache,
+      },
+      (fields) => call('prepare', fields),
+    );
     return issue('password', 'web', prepared);
   }
   const c = valid(credential, input);

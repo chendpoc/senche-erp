@@ -11,7 +11,7 @@ import { invitationAdmin, nativeAuth } from '@senche/database/native-auth';
 import type { NativeStorage } from '../src/native-storage.js';
 import { provisionGatewayAdmin } from '@senche/database/gateway';
 import { migrate, migrationDirectory } from '@senche/database/migrate';
-import { challengeDigest, hashPassword, phoneNumberFields } from '@senche/database/auth';
+import { hashPassword, phoneNumberFields } from '@senche/database/auth';
 import { testWorkspaceId } from '@senche/scripts/fixtures/workspace.ts';
 
 for (const gateway of [false, true])
@@ -73,6 +73,7 @@ for (const gateway of [false, true])
             'code_digest',
           ],
           senche_stage_auth_v1: ['workspace', 'operation', 'input'],
+          senche_password_login_v1: ['workspace', 'operation', 'input'],
           senche_web_session_v1: [
             'workspace',
             'operation',
@@ -254,18 +255,19 @@ for (const gateway of [false, true])
           "UPDATE senche.sys_user SET username='stage-admin',password_hash=$1 WHERE id=$2",
           [await hashPassword(password), adminLogin.body.data.user.id],
         );
-        const challenge = await post('auth/captcha', {});
-        assert.match(challenge.body.data.image, /^data:image\/png;base64,/);
-        const id = challenge.body.data.challengeId;
-        await pool.query('UPDATE senche.sys_login_challenge SET answer_digest=$2 WHERE id=$1', [
-          id,
-          challengeDigest(id, '123456', phoneSecret),
-        ]);
-        const credentials = { account: 'stage-admin', password, challengeId: id, answer: '123456' };
+        const credentials = { account: 'stage-admin', password };
+        const wrong = { ...credentials, password: 'wrong' };
+        for (let i = 0; i < 3; i++) {
+          assert.equal((await post('auth/password', wrong)).body.code, 'INVALID_CREDENTIALS');
+        }
+        const limited = await post('auth/password', credentials);
+        assert.equal(limited.res.status, 429);
+        assert.equal(limited.body.code, 'RATE_LIMIT');
+        assert.match(limited.body.message, /秒后重试/);
+        await new Promise((resolve) => setTimeout(resolve, 2100));
         const logged = await post('auth/password', credentials);
         assert.ok(logged.body.ok, logged.body.code);
         assert.equal(logged.body.data.access_token, undefined);
-        assert.equal((await post('auth/password', credentials)).body.code, 'INVALID_CAPTCHA');
         const cookies = logged.res.headers.getSetCookie();
         assert.ok(
           cookies.length &&

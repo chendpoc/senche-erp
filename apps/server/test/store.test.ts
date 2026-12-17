@@ -79,7 +79,7 @@ test('omitting Redis selects existing transaction-backed auth persistence', () =
 });
 
 test(
-  'Redis fixes the budget window and consumes each source-bound challenge once',
+  'Redis fixes the budget window',
   {
     skip: !process.env.REDIS_TEST_URL,
   },
@@ -89,12 +89,6 @@ test(
       assert.deepEqual(
         await Promise.all([cache.attempts('bucket', 1), cache.attempts('bucket', 1)]),
         [1, 2],
-      );
-      await cache.putChallenge('id', 's1', 'digest');
-      assert.equal(await cache.takeChallenge('id', 's2'), undefined);
-      assert.deepEqual(
-        await Promise.all([cache.takeChallenge('id', 's1'), cache.takeChallenge('id', 's1')]),
-        ['digest', undefined],
       );
       await new Promise((resolve) => setTimeout(resolve, 1100));
       assert.equal(await cache.attempts('bucket', 1), 1);

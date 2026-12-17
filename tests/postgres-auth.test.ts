@@ -111,20 +111,7 @@ test(
         "UPDATE senche.sys_user SET username='buyer',password_hash=$2,phone_hmac=$3,phone_masked=$4 WHERE id=$1",
         [id, hash, phoneHmac, phoneMasked],
       );
-      async function puzzle() {
-        const data = success(await call('auth.captcha', [], web));
-        assert.match(String(data.image), /^data:image\/png;base64,iVBOR/);
-        assert.ok(!('answer' in data));
-        const answer = '123456';
-        const hashed = createHmac('sha256', secret)
-          .update('captcha/' + data.challengeId + '/' + answer)
-          .digest('hex');
-        await pool.query('UPDATE senche.sys_login_challenge SET answer_digest=$1 WHERE id=$2', [
-          hashed,
-          data.challengeId,
-        ]);
-        return { challengeId: data.challengeId, answer, account: 'buyer', password };
-      }
+      const login = { account: 'buyer', password };
       const passwordOnly = phoneNumberFields('13900001234', secret);
       await transaction(pool, async (tx) => {
         await tx.query(
@@ -136,21 +123,27 @@ test(
         );
       });
       const independent = success(
-        await call('auth.passwordLogin', [{ ...(await puzzle()), account: '13900001234' }], web),
+        await call('auth.passwordLogin', [{ ...login, account: '13900001234' }], web),
       );
       assert.equal((await auth(String(independent.access_token))).userId, 'web-only');
-      const login = await puzzle();
-      rejected(await call('auth.passwordLogin', [{ ...login, answer: '654321' }], web), 'INVALID_CAPTCHA', 400);
-      rejected(await call('auth.passwordLogin', [login], web), 'INVALID_CAPTCHA', 400);
-      success(await call('auth.passwordLogin', [await puzzle()], web));
-      success(await call('auth.passwordLogin', [{ ...(await puzzle()), account: phone }], web));
-      for (let index = 0; index < 9; index++) {
-        rejected(
-          await call('auth.passwordLogin', [{ ...(await puzzle()), password: 'incorrect' }], web),
-          'INVALID_CREDENTIALS',
-        );
-      }
-      rejected(await call('auth.passwordLogin', [await puzzle()], web), 'RATE_LIMIT', 429);
+      const bad = { ...login, password: 'incorrect' };
+      for (let i = 0; i < 3; i++) rejected(await call('auth.passwordLogin', [bad], web), 'INVALID_CREDENTIALS');
+      const byPhone = { ...login, account: phone };
+      rejected(await call('auth.passwordLogin', [byPhone], { ...web, rateKey: 'another' }), 'RATE_LIMIT', 429);
+      const age = (seconds: number) => pool.query(
+        "UPDATE senche.sys_login_rate SET resets_at=resets_at-make_interval(secs=>$2) WHERE bucket=$1", ['pwd/' + id, seconds]);
+      await age(3);
+      rejected(await call('auth.passwordLogin', [bad], web), 'INVALID_CREDENTIALS');
+      await age(3);
+      rejected(await call('auth.passwordLogin', [login], web), 'RATE_LIMIT', 429);
+      await age(3);
+      rejected(await call('auth.passwordLogin', [bad], web), 'INVALID_CREDENTIALS');
+      await age(20);
+      rejected(await call('auth.passwordLogin', [login], web), 'RATE_LIMIT', 429);
+      await age(11);
+      success(await call('auth.passwordLogin', [byPhone], web));
+      rejected(await call('auth.passwordLogin', [bad], web), 'INVALID_CREDENTIALS');
+      success(await call('auth.passwordLogin', [login], web));
 
       await pool.query("UPDATE senche.sys_user SET status='disabled',version=version+1 WHERE id=$1", [id]);
       rejected(await nativeCall('auth.mpSession'), 'ACCOUNT_DISABLED');

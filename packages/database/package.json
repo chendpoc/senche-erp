@@ -15,7 +15,6 @@
   },
   "exports": {
     "./auth": "./src/auth.ts",
-    "./auth-captcha": "./src/auth-captcha.ts",
     "./database": "./src/database.ts",
     "./excel-workbook": "./src/excel-workbook.ts",
     "./gateway": "./src/gateway.ts",
