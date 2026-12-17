@@ -16,6 +16,12 @@ test(
       await migrate(db);
       const actor = createTestActor();
       const query = (sql: string, args: unknown[] = []) => transaction(db, (tx) => tx.query(sql, args));
+      const scan = async (mode: string) => (await query(
+        "SELECT stage_qrcode_v1('system-bootstrap',jsonb_build_object('code','V21','mode',$1::text)) AS data", [mode]
+      )).rows[0].data;
+      const readSample = async () => (await query(
+        "SELECT stage_sample_workspace_v1('system-bootstrap','{\"workspace\":true,\"id\":\"sample\"}')->'sample' AS data"
+      )).rows[0].data;
       const graph = (await query('SELECT draft FROM wf_definition WHERE id=$1', [selectionDefinitionId]))
         .rows[0].draft;
       const schema = (await query("SELECT snapshot FROM wf_form_version WHERE id='standard-sample-form/1'"))
@@ -78,8 +84,13 @@ test(
         ).rows[0].quantity;
       assert.equal(await stock(), '1');
       await send('N3_SAMPLE_AUDIT', 'approve', { supplier_risk_free: 'yes', credentials_complete: 'yes' });
+      assert.equal((await scan('normal')).available, false);
       await send('N4_PRE_PRICING', 'approve', { quote_market_match: 'yes' });
       assert.equal((await current()).current_node_key, 'N4_CONFIRM_MEETING');
+      assert.equal((await scan('normal')).available, true);
+      await assert.rejects(scan('presentation'), /FORBIDDEN/);
+      assert.equal((await readSample()).selectionMeetingReady, false);
+      await assert.rejects(inbound('inbound.preparation.save', { sampleId: 'sample', action: 'ready' }), /FORBIDDEN/);
       const snapshot = {
         actor,
         roleIds: ['warehouse_manager'],
@@ -120,10 +131,13 @@ test(
         ),
         ['preparing', 'ready'],
       );
+      assert.equal((await readSample()).selectionMeetingReady, true);
+      assert.equal((await scan('presentation')).available, true);
       await send('N5_PRODUCT_MEETING', 'submit', {
         product_decision: 'keep_sample',
         schedule_start_date: '2026-12-18',
       });
+      assert.equal((await readSample()).selectionMeetingReady, false);
       await send('END_KEEP', 'submit', { product_decision: 'selected' });
       await assert.rejects(send(specialistKeys[0], 'submit', {}, { skip: true }));
       await send('N6C_QC_AUDIT', 'update', { qc_passed: 'no' });
@@ -152,6 +166,7 @@ test(
       await assert.rejects(approve());
       assert.equal((await current()).current_node_key, 'END');
       assert.equal(await stock(), '1');
+      assert.equal((await readSample()).selectionLabel, '已批准下单');
       const records = await query(
         "SELECT values_json FROM wf_form_submission WHERE values_json->>'order_decision'='order'",
       );
