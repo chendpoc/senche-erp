@@ -35,6 +35,7 @@ import { OperationModule } from './operation.module.js';
           return traceId;
         },
         customProps(req, res) {
+          if (!res.headersSent) return {};
           const route = (req as Request).route?.path;
           return {
             service: 'server',
