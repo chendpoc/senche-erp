@@ -184,7 +184,19 @@ test(
       await query(
         "INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('manager','system-bootstrap','warehouse_manager')",
       );
-      await approve();
+      await transaction(db, async (tx) => {
+        await tx.query('SAVEPOINT before_decline');
+        const expectedVersion = (await tx.query("SELECT version FROM biz_sample WHERE id='sample'")).rows[0].version;
+        await executeFlowAction(tx, actor, {
+          sampleId: 'sample', expectedVersion, nodeKey: 'N8_CEO_APPROVE', actionType: 'approve',
+          payload: { order_decision: 'decline' }, comment: '预算不通过',
+        });
+        const result = await tx.query("SELECT current_node_key FROM wf_instance WHERE sample_id='sample'");
+        assert.equal(result.rows[0].current_node_key, 'END_DECLINED');
+        await tx.query('ROLLBACK TO SAVEPOINT before_decline');
+      });
+      const concurrent = await Promise.allSettled([approve(), approve()]);
+      assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 1);
       await assert.rejects(approve());
       assert.equal((await current()).current_node_key, 'END');
       assert.equal(await stock(), '1');
