@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { withIsolatedPg, createTestActor } from './helpers/postgres.ts';
+import { selectionPlan, selectionView } from '../packages/database/src/selection-plan.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+import { transaction } from '../packages/database/src/database.ts';
+import { validateFlowTopology } from '../packages/database/src/flow-definition.ts';
+import { executeFlowAction, startFlowInstance } from '../packages/database/src/flow-runtime.ts';
+import { selectionDefinitionId, specialistKeys } from '../packages/database/src/flow-preset.ts';
+
+test(
+  'V2.1 approvals isolate inbound, resume kept samples, gate specialist return and freeze approval',
+  { skip: !process.env.PG_TEST_URL },
+  async () => {
+    await withIsolatedPg(async (db) => {
+      await migrate(db);
+      const actor = createTestActor();
+      const query = (sql: string, args: unknown[] = []) => transaction(db, (tx) => tx.query(sql, args));
+      const graph = (await query('SELECT draft FROM wf_definition WHERE id=$1', [selectionDefinitionId]))
+        .rows[0].draft;
+      const schema = (await query("SELECT snapshot FROM wf_form_version WHERE id='standard-sample-form/1'"))
+        .rows[0].snapshot;
+      validateFlowTopology(graph, new Map([['standard-sample-form/1', schema]]));
+      await query("UPDATE sys_user SET status='active' WHERE id='system-bootstrap'");
+      await query(
+        "INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('m','system-bootstrap','warehouse_manager') ON CONFLICT DO NOTHING",
+      );
+      await query("INSERT INTO biz_category(id,name,code_prefix) VALUES ('cat','杯壶','CUP')");
+      await query(`INSERT INTO biz_sample(id,code,owner_id,status,name,category_id,delivery_mode,extra_data,review_status)
+      VALUES ('sample','V21','system-bootstrap','pending','样品','cat','courier','{"sample_quantity":2,"submitterId":"system-bootstrap"}','pending')`);
+      await transaction(db, (tx) =>
+        startFlowInstance(tx, actor, { sampleId: 'sample', definitionId: selectionDefinitionId }, true),
+      );
+      const current = async () =>
+        (await query("SELECT id,current_node_key,state FROM wf_instance WHERE sample_id='sample'")).rows[0];
+      const id = (await current()).id;
+      const send = async (
+        nodeKey: string,
+        actionType: string,
+        payload: Record<string, unknown> = {},
+        rest: Record<string, unknown> = {},
+      ) => {
+        const expectedVersion = (await query("SELECT version FROM biz_sample WHERE id='sample'")).rows[0]
+          .version;
+        return transaction(db, (tx) =>
+          executeFlowAction(tx, actor, {
+            sampleId: 'sample',
+            expectedVersion,
+            nodeKey,
+            actionType,
+            payload,
+            ...rest,
+          }),
+        );
+      };
+      assert.equal((await current()).current_node_key, 'N2_WAREHOUSE_IN');
+      await assert.rejects(send('N2_WAREHOUSE_IN', 'submit'));
+      const inbound = async (op: string, input: Record<string, unknown>) =>
+        (await query("SELECT stage_inbound_v1('system-bootstrap',$1,$2) AS result", [op, input])).rows[0]
+          .result;
+      const receipt = await inbound('inbound.receipts', {
+        sampleId: 'sample',
+        quantity: 1,
+        state: 'pending',
+      });
+      const batch = { receiptBatchId: receipt.id, version: receipt.version };
+      await assert.rejects(inbound('inbound.confirm', batch));
+      const inspected = await inbound('inbound.inspect', { ...batch, outcome: 'passed' });
+      const confirmed = { ...batch, version: inspected.version };
+      await inbound('inbound.confirm', confirmed);
+      await assert.rejects(inbound('inbound.confirm', confirmed));
+      assert.equal((await current()).current_node_key, 'N3_SAMPLE_AUDIT');
+      const stock = async () =>
+        (
+          await query(
+            "SELECT stage_inventory_projection(s,'system-bootstrap')->>'currentStockQuantity' quantity FROM biz_sample s WHERE id='sample'",
+          )
+        ).rows[0].quantity;
+      assert.equal(await stock(), '1');
+      await send('N3_SAMPLE_AUDIT', 'approve', { supplier_risk_free: 'yes', credentials_complete: 'yes' });
+      await send('N4_PRE_PRICING', 'approve', { quote_market_match: 'yes' });
+      assert.equal((await current()).current_node_key, 'N4_CONFIRM_MEETING');
+      const snapshot = {
+        actor,
+        roleIds: ['warehouse_manager'],
+        permissions: ['sample:list:view', 'workflow:node:submit'],
+        history: [],
+        contexts: {
+          instances: (
+            await query('SELECT *,definition_version_id version_id FROM wf_instance WHERE id=$1', [id])
+          ).rows,
+          versions: (
+            await query('SELECT *,snapshot graph FROM wf_definition_version WHERE definition_id=$1', [
+              selectionDefinitionId,
+            ])
+          ).rows,
+          forms: [{ id: 'standard-sample-form/1', snapshot: schema }],
+          samples: (await query("SELECT * FROM biz_sample WHERE id='sample'")).rows,
+          tasks: (await query("SELECT * FROM wf_task WHERE instance_id=$1 AND status='active'", [id])).rows,
+          categoryPaths: [],
+        },
+      };
+      const view = selectionView(snapshot);
+      const confirm = {
+        sampleId: 'sample',
+        expectedVersion: view.expectedVersion,
+        nodeKey: view.nodeKey,
+        actionType: 'submit',
+      };
+      const plan = selectionPlan(snapshot, confirm);
+      assert.equal(plan.preparation, 'ready');
+      assert.equal(plan.tasks[0].node, 'N5_PRODUCT_MEETING');
+      assert.equal(selectionView(snapshot).nodeKey, 'N4_CONFIRM_MEETING');
+      assert.throws(() => selectionPlan({ ...snapshot, permissions: ['sample:list:view'] }, confirm));
+      assert.throws(() => selectionPlan(snapshot, { ...confirm, expectedVersion: view.expectedVersion + 1 }));
+      await send('N4_CONFIRM_MEETING', 'submit');
+      assert.deepEqual(
+        (await query("SELECT status FROM preparation_event WHERE sample_id='sample' ORDER BY id")).rows.map(
+          (r) => r.status,
+        ),
+        ['preparing', 'ready'],
+      );
+      await send('N5_PRODUCT_MEETING', 'submit', {
+        product_decision: 'keep_sample',
+        schedule_start_date: '2026-12-18',
+      });
+      await send('END_KEEP', 'submit', { product_decision: 'selected' });
+      await assert.rejects(send(specialistKeys[0], 'submit', {}, { skip: true }));
+      await send('N6C_QC_AUDIT', 'update', { qc_passed: 'no' });
+      await assert.rejects(send('N6C_QC_AUDIT', 'submit', {}, { skip: true, comment: '不合格不得跳过' }));
+      await send('N6C_QC_AUDIT', 'update', { qc_passed: 'yes' });
+      await assert.rejects(send('N7_EXEC_OFFICE', 'submit', { order_quantity: 1, live_date: '2026-12-20' }));
+      for (const key of specialistKeys)
+        await send(key, 'submit', {}, { skip: true, comment: '本品无需填写' });
+      const schedule = () => send('N7_EXEC_OFFICE', 'submit', { order_quantity: 5, live_date: '2026-12-20' });
+      await schedule();
+      await send('N8_CEO_APPROVE', 'reject', {}, { comment: '核对排期' });
+      await send('N7_EXEC_OFFICE', 'reject', {}, { comment: '复查', returnNodeKeys: [specialistKeys[0]] });
+      assert.deepEqual((await current()).state.activeNodes, [specialistKeys[0]]);
+      await send(specialistKeys[0], 'submit', {}, { skip: true, comment: '复查后确认无需填写' });
+      await schedule();
+      await assert.rejects(send('N8_CEO_APPROVE', 'approve', { order_decision: 'decline' }));
+      const approve = () => send('N8_CEO_APPROVE', 'approve', { order_decision: 'order' });
+      await query(
+        "DELETE FROM sys_user_role WHERE user_id='system-bootstrap' AND role_id='warehouse_manager'",
+      );
+      await assert.rejects(approve(), { code: 'FORBIDDEN' });
+      await query(
+        "INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('manager','system-bootstrap','warehouse_manager')",
+      );
+      await approve();
+      await assert.rejects(approve());
+      assert.equal((await current()).current_node_key, 'END');
+      assert.equal(await stock(), '1');
+      const records = await query(
+        "SELECT values_json FROM wf_form_submission WHERE values_json->>'order_decision'='order'",
+      );
+      assert.equal(records.rowCount, 1);
+      assert.equal(records.rows[0].values_json.snapshot.order_quantity, 5);
+    });
+  },
+);

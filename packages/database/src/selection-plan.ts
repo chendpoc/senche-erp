@@ -1,0 +1,74 @@
+import { decodeFlowContexts, node } from './flow-runtime/context.ts';
+import { operation, parse } from './flow-runtime/policy.ts';
+import { projectFlow } from './flow-runtime/queries.ts';
+import { advanceFlow, resolveAssignment } from './flow-runtime/activation.ts';
+import { evaluateCommand, planAction, preparationStatus, transition } from './flow-runtime/commands.ts';
+import { selectionDefinitionId } from './flow-preset.ts';
+import { denied, type Actor } from './rbac-access.ts';
+
+type Snapshot = {
+  contexts: Parameters<typeof decodeFlowContexts>[0];
+  actor: Actor;
+  roleIds: string[];
+  permissions: string[];
+  history: Record<string, unknown>[];
+};
+
+function context(snapshot: Snapshot) {
+  const [c] = decodeFlowContexts(snapshot.contexts);
+  if (
+    !c ||
+    c.instance.definition_id !== selectionDefinitionId ||
+    !snapshot.permissions.includes('sample:list:view')
+  )
+    denied();
+  // A plan may be previewed repeatedly without modifying the database snapshot.
+  c.instance.state = structuredClone(c.instance.state);
+  return c;
+}
+
+export function selectionView(snapshot: Snapshot, key?: string) {
+  return {
+    ...projectFlow(context(snapshot), snapshot.actor, snapshot, snapshot.history, key),
+    boundForms: [],
+  };
+}
+
+// RPC verifies current access, referenced records and attachment ownership again before CAS.
+export function selectionPlan(snapshot: Snapshot, input: unknown) {
+  const c = context(snapshot);
+  const p = parse(operation, input);
+  if (p.formVersionId) denied();
+  const { n, task, evaluated } = evaluateCommand(c, snapshot.actor, snapshot, p);
+  const plan = planAction(c, n, task, p, evaluated);
+  const { returned, taskStatus, submission } = transition(plan);
+  const tasks: { node: string; user: string | null; role: string | null }[] = [];
+  const completed: string[] = [];
+  for (const effect of advanceFlow(c, plan.next, plan.values)) {
+    if (effect.kind === 'complete') completed.push(...effect.nodes);
+    if (effect.kind === 'task') {
+      for (const [user, role] of resolveAssignment(effect.node, plan.values, c.sample.owner_id, null))
+        tasks.push({ node: effect.node.node_key, user, role });
+    }
+  }
+  const currentNodeKey = c.instance.current_node_key;
+  return {
+    taskId: task.id,
+    state: c.instance.state,
+    currentNodeKey,
+    status: c.instance.status,
+    stage: node(c, currentNodeKey).stage_code,
+    tasks,
+    returned,
+    completed,
+    taskStatus,
+    columns: plan.columns,
+    extra: plan.extra,
+    values: submission,
+    diffs: plan.diffs,
+    formId: n.form_version_id ?? null,
+    action: p.skip ? 'skip' : p.actionType,
+    comment: p.comment ?? null,
+    preparation: preparationStatus(c, plan.next),
+  };
+}
