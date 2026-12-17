@@ -70,3 +70,16 @@ test("只读图不展示插入和留样恢复连线，校验拒绝悬空分支",
     ),
   );
 });
+
+test("并行专项仍在活动列表时按实例完成记录计数，退回后重新计算", () => {
+  const d = sample();
+  const key = insertStep(d, 2, true);
+  const tasks = members(d, key);
+  for (const task of tasks) Object.assign(task, { state: "current" });
+  const progress = (completedNodes: string[]) =>
+    diagram({ ...d, completedNodes }, true).nodes.find((n) => n.id === key)?.data;
+  const one = progress([tasks[0].node_key, "N1_SUBMIT"]);
+  assert.equal(one?.state, "current");
+  assert.equal(one?.formName, "已齐套 1/2 项");
+  assert.equal(progress([])?.formName, "已齐套 0/2 项");
+});

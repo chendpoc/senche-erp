@@ -128,7 +128,7 @@ const labels: Record<string, string> = {
   END_DECLINED: '不批准',
 };
 export function diagram(
-  d: { nodes: Card[]; transitions: WorkflowDraft['transitions'] },
+  d: { nodes: Card[]; transitions: WorkflowDraft['transitions']; completedNodes?: string[] },
   readonly: boolean,
 ) {
   const hidden = new Map<string, string>();
@@ -175,7 +175,9 @@ export function diagram(
     let data = { ...n };
     if (group) {
       const count = group.filter((t) =>
-        readonly ? t.state === 'completed' : t.form_version_id,
+        readonly
+          ? (d.completedNodes?.includes(t.node_key) ?? t.state === 'completed')
+          : t.form_version_id,
       ).length;
       data = {
         ...data,

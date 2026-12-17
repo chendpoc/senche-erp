@@ -559,7 +559,7 @@ export default defineComponent({
             <div class="panel-title"><div><h3>状态节点流程 <a-tag v-if="sample.selectionVersion || workspace.flow.version">流程 v{{sample.selectionVersion || workspace.flow.version}}</a-tag></h3><p>只读展示完整流程，当前阶段自动高亮。</p></div>
               <a-space class="flow-legend"><a-tag color="green">已完成</a-tag><a-tag color="blue">当前阶段</a-tag><a-tag>未到达</a-tag></a-space>
             </div>
-            <flow-canvas v-if="sample.selectionStage" readonly :nodes="x6Nodes" :transitions="workspace.flow.transitions" />
+            <flow-canvas v-if="sample.selectionStage" readonly :completed-nodes="workspace.flow.completedNodes" :nodes="x6Nodes" :transitions="workspace.flow.transitions" />
             <x6-flow-canvas v-else readonly :nodes="x6Nodes" :transitions="workspace.flow.transitions" />
           </a-card>
           <div class="sample-detail-grid">

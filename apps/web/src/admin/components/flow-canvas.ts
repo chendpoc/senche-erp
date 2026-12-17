@@ -19,6 +19,7 @@ export default defineComponent({
   props: {
     nodes: { type: Array as () => Card[], required: true },
     transitions: { type: Array as () => ConfigTransition[], required: true },
+    completedNodes: Array as () => string[],
     readonly: Boolean,
     editable: Boolean,
     selected: String,
