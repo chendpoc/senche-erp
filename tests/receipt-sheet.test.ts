@@ -304,3 +304,19 @@ test('sample detail can register another receipt after the original quantity was
   assert.equal(received[0].stage, 'registered');
   assert.equal(received[0].rows[0].quantity, 1);
 });
+
+test('registration and retry retain the server decision that a batch arrived after short closure', async t => {
+  const api = require('../apps/miniprogram/services/warehouse-api.js');
+  const server = require('../apps/miniprogram/services/server-api.ts');
+  const batch = { id: 'batch', state: 'late', quantity: 1, version: 1 };
+  t.mock.method(server, 'call', async path => {
+    if (path === 'inbound/receipts') return batch;
+    if (path.endsWith('%3Aconfirm')) return { status: 'absent' };
+    return { status: 'found', result: batch };
+  });
+  const rows = [{ id: 'sample', quantity: 1 }];
+  assert.equal((await api.registerReceipts(rows, 'test'))[0].state, 'late');
+  const retry = await api.receiptResult('test', rows);
+  assert.equal(retry.phase, 'registered');
+  assert.equal(retry.result[0].state, 'late');
+});

@@ -230,7 +230,7 @@ async function registerReceipts(rows, commandId) {
   for (const row of rows) {
     const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + ':' + row.id,
       body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending' } });
-    result.push({ id: row.id, receiptBatchId: receipt.id, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
+    result.push({ id: row.id, receiptBatchId: receipt.id, state: receipt.state, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
       expectedQuantity: row.expectedQuantity, manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn });
   }
   return result;
@@ -394,7 +394,7 @@ const api = {
     if (!found.length) return { status: 'absent' };
     if (found.length !== rows.length) return { status: 'inconsistent' };
     const batches = registered.map((reply, index) => ({
-      id: rows[index].id, receiptBatchId: reply.result.id, version: reply.result.version,
+      id: rows[index].id, receiptBatchId: reply.result.id, state: reply.result.state, version: reply.result.version,
       shelfId: rows[index].shelfId, quantity: reply.result.quantity, expectedQuantity: rows[index].expectedQuantity,
       manufacturedOn: rows[index].manufacturedOn, expiresOn: rows[index].expiresOn,
     }));
