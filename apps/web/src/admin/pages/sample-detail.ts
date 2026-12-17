@@ -223,7 +223,11 @@ export default defineComponent({
           },
         });
         if (current !== revision) return;
-        message.success(input.actionType === 'approve' ? '审批结果已保存' : workflowActionLabels[input.actionType] + '成功');
+        message.success(
+          input.actionType === 'approve'
+            ? '审批结果已保存'
+            : workflowActionLabels[input.actionType] + '成功',
+        );
         await initialLoad();
       } catch (cause) {
         if (current === revision) await operationFailed(cause, '流程操作失败');

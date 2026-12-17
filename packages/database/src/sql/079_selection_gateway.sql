@@ -11,7 +11,7 @@ ALTER TABLE selection_receipt ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON selection_receipt FROM PUBLIC,anon,authenticated,service_role;
 
 -- Only the trusted server and FaaS hold the service credential. Never accept a client-supplied change plan.
-CREATE FUNCTION public.senche_selection_v1(workspace text,access_hash text,client text,app_id text,
+CREATE OR REPLACE FUNCTION public.senche_selection_v1(workspace text,access_hash text,client text,app_id text,
   sid text,body jsonb,request_key text,stamp text,change jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,senche,pg_temp AS $$
 DECLARE
