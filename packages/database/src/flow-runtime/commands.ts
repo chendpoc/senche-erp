@@ -99,7 +99,7 @@ export function planAction(
   const values = computed.values,
     extra = { ...evaluated.extraDataPatch, ...computed.extraDataPatch },
     diffs = [...evaluated.field_diffs, ...computed.field_diffs];
-  if ([standardDefinitionId, selectionDefinitionId].includes(c.instance.definition_id)) {
+  if (c.instance.definition_id === standardDefinitionId) {
     const price = standardPricing(values);
     if (values.final_price !== price.final_price) {
       diffs.push(

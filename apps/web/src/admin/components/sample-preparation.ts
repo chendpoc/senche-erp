@@ -3,7 +3,7 @@ import { computed, defineComponent, onMounted, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { request } from '../../request/admin-api.ts';
 
-const kinds = { bom: 'BOM 报价', design: '设计', risk: '风控审核' } as const;
+const kinds = { bom: '买手报价', design: '设计', risk: '风控审核' } as const;
 const results = { pending: '待审核', passed: '已通过', rejected: '未通过' };
 type Kind = keyof typeof kinds;
 interface PreparationField {
@@ -58,9 +58,14 @@ export default defineComponent({
       error = ref('');
     const kind = ref<Kind>('bom'),
       draft = ref<Record<string, unknown>>({});
-    const definition = computed(() =>
-      state.value?.definitions.find((form) => form.kind === kind.value),
-    );
+    const definition = computed(() => {
+      const form = state.value?.definitions.find((item) => item.kind === kind.value);
+      if (form?.formVersionId !== 'preparation-bom/1') return form;
+      return {
+        ...form,
+        fields: form.fields.filter((field) => field.field_key !== 'buyer_bom_lines'),
+      };
+    });
     const history = computed(() =>
       (state.value?.forms ?? [])
         .filter((item) => item.kind === kind.value)
