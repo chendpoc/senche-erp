@@ -61,7 +61,7 @@ require('../apps/miniprogram/pages/samples/index.ts');
 
 function screen(role: string, tab = 'library') {
   return visibleTags(home, {
-    ...definition.data, access: { create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin' },
+    ...definition.data, access: { meeting: true, create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin' },
     user: { id: 'user', name: '测试员', role, canWorkbench: role === 'admin' }, tab, loading: false, isCloud: true,
     filtered: [sample], styleRows: [{ id: 'type', count: 1 }], expandedType: 'type', expandedBatches: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
   });
@@ -86,7 +86,7 @@ for (const role of ['admin', 'buyer']) {
     for (const action of ['receive', 'showLogs', 'toggleHistory']) assert.equal(bound(tags, action), role === 'admin', action);
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.ok(!bound(tags, action), action);
     assert.ok(!bound(tags, 'findCode'), 'inventory overview must stay off the library home');
-    assert.equal(bound(screen(role, 'profile'), 'togglePresentationMode'), role === 'admin');
+    assert.equal(screen(role, 'profile').some(tag => tag.attrs.url === '/pages/meeting/index'), role === 'admin');
     const workbench = screen(role, 'workbench');
     assert.equal(bound(workbench, 'findCode'), role === 'admin');
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.equal(bound(workbench, action), role === 'admin', action);
@@ -200,7 +200,7 @@ test('workbench inventory and tasks are mounted inside their tab and absent from
     const profile = visibleTags(home, { ...scope, tab: 'profile' });
     assert.ok(bound(profile, 'showMine') && bound(profile, 'showLogs'));
     assert.ok(!bound(profile, 'findCode') && !bound(profile, 'taskOpen'));
-    assert.ok(!profile.some(tag => tag.attrs.class === 'overview'));
+    assert.ok(!profile.some(tag => tag.attrs.class === 'summary'));
   }
 
   // The native renderer can now remove the entire workbench in one conditional view.
@@ -209,7 +209,7 @@ test('workbench inventory and tasks are mounted inside their tab and absent from
   const pane = tabs.children.find(node => node.name === 'view' &&
     node.attrs.some(attr => attr.name === ':wx:if' && attr.value === "{{tab === 'workbench' && user.canWorkbench}}"))!;
   assert.ok(pane);
-  assert.ok(pane.children.some(node => node.attrs?.some(attr => attr.value === 'overview')));
+  assert.ok(pane.children.some(node => node.attrs?.some(attr => attr.value === 'summary')));
 });
 
 test('style lookup separates specifications, selects a specific batch and applies submission, responsibility and history filters', async t => {
