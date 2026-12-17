@@ -250,11 +250,14 @@ test('receipt registration precedes shelf assignment and missing forms block con
   assert.equal(received.length, 1);
   await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'failed' } } });
   assert.match(page.data.error, /原因/);
+  assert.equal(page.data.receiptBatches[0].batchLabel, '待质检');
   page.data.receiptBatches[0].reason = '破损';
   await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'failed' } } });
+  assert.equal(page.data.receiptBatches[0].batchLabel, '质检不合格');
   await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 1);
   await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
+  assert.equal(page.data.receiptBatches[0].batchLabel, '待入库');
   const client = require('../apps/miniprogram/services/warehouse-api');
   client.inboundPreview = async () => ['产品图片'];
   await page.confirmInbound(tapRow(0));
@@ -263,6 +266,7 @@ test('receipt registration precedes shelf assignment and missing forms block con
   client.inboundPreview = async () => [];
   await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 2);
+  assert.equal(page.data.receiptBatches[0].batchLabel, '已入库');
 });
 
 test('reopen a pending batch without registering the same delivery twice', async (t) => {

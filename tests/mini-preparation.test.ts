@@ -59,3 +59,13 @@ test('preparation detail submits the displayed design revision and reloads both 
   assert.deepEqual(page.data.history[0].viewFields.map(f => [f.label,f.display]), [['设计日期','2026-12-18'],['包材重量','0']]);
   assert.equal(page.data.history[1].content, '设计初稿');
 });
+
+test('only an actionable preparation shows the confirmation prompt, never a meeting decision', () => {
+  const { preparationLabel } = require('../apps/miniprogram/miniprogram_npm/@senche/constants/sample-status.js');
+  assert.equal(preparationLabel('unselected'), '待初筛');
+  assert.equal(preparationLabel('preparing', false), '初筛通过 · 准备中');
+  assert.equal(preparationLabel('preparing', true), '待确认上会');
+  assert.equal(preparationLabel('ready'), '待上会');
+  assert.equal(preparationLabel('reselect', true), '待重新初筛');
+  assert.equal(preparationLabel('eliminated'), '选品淘汰');
+});

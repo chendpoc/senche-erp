@@ -38,7 +38,7 @@
       class="panel"
     >
       <view>{{item.name}} · {{item.quantity}} 件</view>
-      <view>{{item.confirmed ? '已入库' : item.outcome === 'closed' ? '已关单' : item.outcome === 'passed' ? '质检合格' : item.outcome === 'failed' ? '质检不合格' : '待质检'}}</view>
+      <view>{{item.batchLabel}}</view>
       <block wx:if="{{!item.finished}}">
         <block wx:if="{{canReceive}}">
           <input

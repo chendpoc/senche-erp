@@ -2,24 +2,24 @@
   class="panel"
   wx:if="{{state}}"
 >
-  <view>选品准备 · {{statusLabel}}</view>
+  <view>选品进度 · {{statusLabel}}</view>
   <button
     wx:if="{{state.canSelect}}"
     data-action="select"
     bindtap="save"
     disabled="{{saving}}"
-  >确认选品</button>
+  >初筛通过</button>
   <block wx:if="{{state.canDecide}}">
     <button
       data-action="ready"
       bindtap="save"
       disabled="{{saving || !state.canReady}}"
-    >准备通过</button>
+    >确认上会</button>
     <button
       data-action="reselect"
       bindtap="save"
       disabled="{{saving}}"
-    >重新选品</button>
+    >退回初筛</button>
     <button
       data-action="eliminate"
       bindtap="save"

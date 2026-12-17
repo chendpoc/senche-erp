@@ -1,3 +1,4 @@
+const { receiptLabel } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
 const api = require('../../services/warehouse-api');
 const { toast, backToList, guardPage } = require('../../services/page-utils');
@@ -230,7 +231,7 @@ Page(guardPage({
   registered(rows) {
     this.verifyToken += 1;
     const batches = rows.map(row => ({
-      ...row, reviewStatus: row.reviewStatus || this.review.get(row.id) || '', name: row.name || this.data.entries.find(item => item.id === row.id)?.name || row.id,
+      ...row, batchLabel: receiptLabel(row.state || 'pending', row.outcome === null ? null : row.outcome || ''), reviewStatus: row.reviewStatus || this.review.get(row.id) || '', name: row.name || this.data.entries.find(item => item.id === row.id)?.name || row.id,
       shelfName: this.data.shelves.find(item => item.id === row.shelfId)?.name || '',
     }));
     this.setData({ phase: 'registered', receiptBatches: batches, receivedCount: rows.length, saving: false, error: '' });
@@ -246,7 +247,7 @@ Page(guardPage({
       const batches = receipts.filter(row => ['pending', 'late'].includes(row.state));
       if (!batches.length) return this.fail('批次状态已变化，请刷新');
       this.setData({ choices: batches.map(row => ({
-        id, name: sample.name, reviewStatus: sample.reviewStatus, outcome: row.inspections?.at(-1)?.outcome || '', receiptBatchId: row.id, version: row.version, quantity: row.quantity,
+        id, state: row.state, name: sample.name, reviewStatus: sample.reviewStatus, outcome: row.inspections ? row.inspections.at(-1)?.outcome || '' : null, receiptBatchId: row.id, version: row.version, quantity: row.quantity,
         expectedQuantity: Number(sample.remainingQuantity) + Number(row.quantity),
         label: sample.name + ' · ' + row.quantity + ' 件 · ' + row.id.slice(-8),
       })) });
@@ -285,7 +286,7 @@ Page(guardPage({
       const result = await api.inspectReceipt(row.receiptBatchId, row.version, outcome, reason);
       if (token !== this.snapshotToken || this.unloaded) return;
       this.setData({ receiptBatches: this.data.receiptBatches.map(item => item.receiptBatchId === row.receiptBatchId
-        ? { ...item, version: result.version, outcome, finished: outcome === 'closed', reason: '' } : item) });
+        ? { ...item, version: result.version, outcome, batchLabel: receiptLabel(item.state || 'pending', outcome), finished: outcome === 'closed', reason: '' } : item) });
     } catch (error) {
       if (token === this.snapshotToken && !this.unloaded) this.fail(error.message || '请重新打开批次核对质检结果');
     } finally { if (!this.unloaded) this.setData({ saving: false }); }
@@ -306,7 +307,7 @@ Page(guardPage({
       const result = await api.confirmReceipts([row], this.data.pending?.commandId || this.carryId());
       if (this.unloaded || token !== this.snapshotToken) return;
       const updated = rows.map(item => item.receiptBatchId === row.receiptBatchId
-        ? { ...item, finished: true, confirmed: result[0] } : item);
+        ? { ...item, finished: true, confirmed: result[0], batchLabel: receiptLabel('confirmed') } : item);
       this.setData({ receiptBatches: updated });
       if (updated.every(item => item.finished)) this.complete(updated.filter(item => item.confirmed).map(item => item.confirmed));
     } catch (error) {
