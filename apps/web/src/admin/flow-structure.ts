@@ -1,0 +1,202 @@
+import { graphlib, layout } from '@dagrejs/dagre';
+import {
+  createNode,
+  type ConfigNode,
+  type WorkflowDraft,
+  type PublishedForm,
+  type ValidationIssue,
+} from './config-model.ts';
+
+export type Card = ConfigNode & { formName?: string; state?: string; issue?: boolean };
+export function members(d: WorkflowDraft, key: string) {
+  const targets = d.transitions.filter((e) => e.from === key && !e.rework).map((e) => e.to);
+  return targets.flatMap((t) => d.nodes.filter((n) => n.node_key === t));
+}
+export function canInsert(d: WorkflowDraft, index: number) {
+  const edge = d.transitions[index];
+  if (
+    !edge ||
+    edge.when ||
+    edge.rework ||
+    ['N1_SUBMIT', 'N2_WAREHOUSE_IN', 'N8_CEO_APPROVE', 'END_KEEP', 'N5_PRODUCT_MEETING'].includes(
+      edge.from,
+    )
+  )
+    return false;
+  const start = d.nodes.find((n) => n.node_key === edge.from);
+  const end = d.nodes.find((n) => n.node_key === edge.to);
+  return (
+    !!start &&
+    !!end &&
+    !['parallel_fork', 'decision', 'end'].includes(start.kind) &&
+    !['parallel_join', 'end'].includes(end.kind) &&
+    members(d, edge.from).length === 1
+  );
+}
+export function insertStep(d: WorkflowDraft, index: number, special: boolean) {
+  if (!canInsert(d, index)) throw Error('此处不能新增步骤');
+  const { from, to } = d.transitions[index];
+  const first = createNode(special ? 'parallel_fork' : 'task', d.nodes);
+  first.title = special ? '专项填报' : '新增办理';
+  first.assignee_policy = { kind: 'role', id: 'warehouse_manager' };
+  d.nodes.push(first);
+  d.transitions[index] = { from, to: first.node_key };
+  let last = first;
+  if (special) {
+    last = createNode('parallel_join', d.nodes);
+    d.nodes.push(last);
+    for (const title of ['专项一', '专项二']) {
+      const item = createNode('task', d.nodes);
+      item.title = title;
+      item.assignee_policy = { kind: 'role', id: 'warehouse_manager' };
+      d.nodes.push(item);
+      d.transitions.push(
+        { from: first.node_key, to: item.node_key },
+        { from: item.node_key, to: last.node_key },
+      );
+    }
+  }
+  d.transitions.push({ from: last.node_key, to });
+  return first.node_key;
+}
+export function deleteStep(d: WorkflowDraft, key: string) {
+  if (!key.startsWith('node_')) throw Error('系统固定（不可删）');
+  const drop = new Set([key]);
+  if (d.nodes.some((n) => n.node_key === key && n.kind === 'parallel_fork')) {
+    for (const n of members(d, key)) {
+      drop.add(n.node_key);
+      for (const join of members(d, n.node_key))
+        if (join.kind === 'parallel_join') drop.add(join.node_key);
+    }
+  }
+  const before = d.transitions.filter((e) => drop.has(e.to) && !drop.has(e.from));
+  const after = d.transitions.filter((e) => drop.has(e.from) && !drop.has(e.to));
+  if (before.length !== 1 || after.length !== 1 || before[0].rework || after[0].rework)
+    throw Error('无法删除有分支的步骤');
+  d.nodes = d.nodes.filter((n) => !drop.has(n.node_key));
+  d.transitions = d.transitions.filter((e) => !drop.has(e.from) && !drop.has(e.to));
+  d.transitions.push({ ...before[0], to: after[0].to });
+}
+export function validateStructure(
+  d: WorkflowDraft,
+  forms: PublishedForm[],
+  counts: Record<string, number>,
+) {
+  const errors: ValidationIssue[] = [];
+  const ids = new Set(forms.map((f) => f.id));
+  for (const n of d.nodes) {
+    const fail = (text: string) =>
+      errors.push({ message: '「' + n.title + '」' + text, nodeKey: n.node_key });
+    if (
+      n.allowed_actions.length &&
+      !['N4_CONFIRM_MEETING', 'END_KEEP'].includes(n.node_key) &&
+      !n.form_version_id
+    )
+      fail('未关联表单');
+    if (
+      [
+        ...(n.form_version_id ? [n.form_version_id] : []),
+        ...Object.values(n.category_forms ?? {}),
+      ].some((id) => !ids.has(id))
+    )
+      fail('请补齐有效的已发布表单');
+    if (
+      n.assignee_policy.kind === 'role' &&
+      counts[n.assignee_policy.id ?? ''] === 0 &&
+      n.allowed_actions.length
+    )
+      fail('办理角色没有在职成员');
+    const next = members(d, n.node_key);
+    if (
+      n.kind !== 'end' &&
+      next.length <
+        (n.node_key === 'N5_PRODUCT_MEETING'
+          ? 3
+          : n.kind === 'decision' || n.kind === 'parallel_fork'
+            ? 2
+            : 1)
+    )
+      fail('分支缺少出口');
+  }
+  return errors;
+}
+const labels: Record<string, string> = {
+  SELECTED_FORK: '定品',
+  END_KEEP: '留样',
+  END_ELIMINATED: '淘汰',
+  END: '批准',
+  END_DECLINED: '不批准',
+};
+export function diagram(
+  d: { nodes: Card[]; transitions: WorkflowDraft['transitions'] },
+  readonly: boolean,
+) {
+  const hidden = new Map<string, string>();
+  const groups = new Map<string, Card[]>();
+  for (const fork of d.nodes.filter((n) => n.kind === 'parallel_fork')) {
+    const tasks = members(d, fork.node_key) as Card[];
+    groups.set(fork.node_key, tasks);
+    for (const item of tasks) {
+      hidden.set(item.node_key, fork.node_key);
+      for (const join of members(d, item.node_key))
+        if (join.kind === 'parallel_join') hidden.set(join.node_key, fork.node_key);
+    }
+  }
+  const graph = new graphlib.Graph()
+    .setGraph({ rankdir: 'TB', nodesep: 36, ranksep: 68 })
+    .setDefaultEdgeLabel(() => ({}));
+  const visible = d.nodes.filter((n) => !hidden.has(n.node_key));
+  const width = 236,
+    height = 76;
+  for (const node of visible) graph.setNode(node.node_key, { width, height });
+  const edges = d.transitions.flatMap((e, i) => {
+    if (e.rework || e.from === 'END_KEEP') return [];
+    const source = hidden.get(e.from) ?? e.from,
+      target = hidden.get(e.to) ?? e.to;
+    if (source === target || !graph.hasNode(source) || !graph.hasNode(target)) return [];
+    graph.setEdge(source, target);
+    return [
+      {
+        id: 'step-' + i,
+        source,
+        target,
+        type: 'smoothstep',
+        label: labels[target] ?? e.label,
+        data: { index: i, insert: !readonly && canInsert(d, i) },
+      },
+    ];
+  });
+  layout(graph);
+  // Keep the business order 定品 / 留样 / 淘汰 even if Dagre mirrors a subtree.
+  const mirror = graph.node('SELECTED_FORK')?.x > graph.node('END_ELIMINATED')?.x;
+  const nodes = visible.map((n) => {
+    const { x, y } = graph.node(n.node_key);
+    const group = groups.get(n.node_key);
+    let data = { ...n };
+    if (group) {
+      const count = group.filter((t) =>
+        readonly ? t.state === 'completed' : t.form_version_id,
+      ).length;
+      data = {
+        ...data,
+        title: n.node_key === 'SELECTED_FORK' ? '定品后专项填报' : n.title,
+        issue: group.some((t) => t.issue) || n.issue,
+        formName: (readonly ? '已齐套 ' : '已关联 ') + count + '/' + group.length + ' 项',
+        state: readonly
+          ? group.some((t) => t.state === 'current')
+            ? 'current'
+            : count === group.length
+              ? 'completed'
+              : 'pending'
+          : undefined,
+      };
+    }
+    return {
+      id: n.node_key,
+      type: 'step',
+      position: { x: (mirror ? -x : x) - width / 2, y: y - height / 2 },
+      data,
+    };
+  });
+  return { nodes, edges, hidden };
+}

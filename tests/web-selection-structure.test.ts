@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createNode,
+  type WorkflowDraft,
+} from "../apps/web/src/admin/config-model.ts";
+import {
+  canInsert,
+  deleteStep,
+  diagram,
+  insertStep,
+  members,
+  validateStructure,
+} from "../apps/web/src/admin/flow-structure.ts";
+
+function sample(): WorkflowDraft {
+  const keys = [
+    "N1_SUBMIT",
+    "N2_WAREHOUSE_IN",
+    "N3_SAMPLE_AUDIT",
+    "N4_PRE_PRICING",
+    "END",
+  ];
+  return {
+    nodes: keys.map((key, i) => ({
+      ...createNode(i === 0 ? "start" : i === 4 ? "end" : "task", []),
+      node_key: key,
+    })),
+    transitions: keys.slice(1).map((to, i) => ({ from: keys[i], to })),
+  };
+}
+test("保护建档收样资质审核顺序，插删后恢复原流向", () => {
+  for (const parallel of [true, false]) {
+    const d = sample();
+    assert.equal(canInsert(d, 0), false);
+    assert.throws(() => insertStep(d, 1, parallel));
+    const key = insertStep(d, 2, parallel);
+    assert.equal(diagram(d, false).nodes.length, 6);
+    if (parallel) {
+      assert.equal(members(d, key).length, 2);
+      assert.equal(
+        diagram(d, false).nodes.find((n) => n.id === key)?.data.formName,
+        "已关联 0/2 项",
+      );
+    }
+    assert.ok(
+      validateStructure(d, [], { warehouse_manager: 0 }).some((i) =>
+        i.message.includes("没有在职成员"),
+      ),
+    );
+    deleteStep(d, key);
+    assert.equal(d.nodes.length, 5);
+    assert.deepEqual(
+      members(d, "N3_SAMPLE_AUDIT").map((n) => n.node_key),
+      ["N4_PRE_PRICING"],
+    );
+  }
+});
+test("只读图不展示插入和留样恢复连线，校验拒绝悬空分支", () => {
+  const d = sample();
+  d.nodes.push({ ...createNode("decision", []), node_key: "END_KEEP" });
+  d.transitions.push({ from: "END_KEEP", to: "END" });
+  const scene = diagram(d, true);
+  assert.ok(
+    scene.edges.every((e) => !e.data.insert && e.source !== "END_KEEP"),
+  );
+  assert.ok(
+    validateStructure(d, [], {}).some(
+      (i) => i.nodeKey === "END_KEEP" && i.message.includes("出口"),
+    ),
+  );
+});

@@ -43,6 +43,7 @@ export interface ConfigNode {
     routes?: Record<string, string>;
   };
   form_version_id?: string | null;
+  category_forms?: Record<string, string>;
   form_bindings?: {
     scope: 'sample';
     title: string;
@@ -79,6 +80,7 @@ export interface WorkflowDraft {
   transitions: ConfigTransition[];
 }
 export interface PublishedForm {
+  schemaId?: string;
   id: string;
   name: string;
   number: number;

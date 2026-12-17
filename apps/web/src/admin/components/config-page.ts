@@ -8,6 +8,7 @@ import { createField, createWorkflowDraft } from '../config-model.ts';
 import DataTable from './data-table.ts';
 import PageHeader from './page-header.ts';
 import FormDesigner from './form-designer.ts';
+import SelectionDesigner from './selection-designer.ts';
 import WorkflowDesigner from './workflow-designer.ts';
 
 interface Definition {
@@ -18,6 +19,9 @@ interface Definition {
   updated_at?: string;
 }
 interface Detail {
+  roleCounts?: Record<string, number>;
+  hasDraftChanges?: boolean;
+  inFlight?: number;
   name: string;
   version: number;
   draft: WorkflowDraft & { fields?: ReturnType<typeof createField>[] };
@@ -36,7 +40,7 @@ export function configPage(domain: 'form' | 'workflow') {
     title = form ? '表单' : '流程',
     api = 'config/' + domain + '/';
   return defineComponent({
-    components: { PageHeader, DataTable, FormDesigner, WorkflowDesigner },
+    components: { PageHeader, DataTable, FormDesigner, WorkflowDesigner, SelectionDesigner },
     setup() {
       const rows = ref<Definition[]>([]),
         busy = ref(false),
@@ -64,7 +68,40 @@ export function configPage(domain: 'form' | 'workflow') {
         rows.value = await request<Definition[]>(api + 'list');
       }
       const refresh = () => perform(load);
-      onMounted(refresh);
+      const selection = computed(() => !form && selected.value?.id === 'standard-sample-v21');
+      onMounted(async () => {
+        await refresh();
+        const target = new URLSearchParams(location.hash.split('?')[1]).get('edit');
+        const row = rows.value.find((r) => r.id === target);
+        if (form && row) await open(row);
+      });
+      async function refreshForms() {
+        const current = detail.value;
+        try {
+          const available = await request<PublishedForm[]>(api + 'options');
+          if (current === detail.value) forms.value = available;
+        } catch {
+          message.warning('表单列表刷新失败');
+        }
+      }
+      async function save(draft: WorkflowDraft) {
+        const data = detail.value,
+          row = selected.value;
+        if (!data || !row || busy.value) return false;
+        let saved = false;
+        await perform(async () => {
+          const result = await request<{ version: number }>(api + 'save', {
+            method: 'POST',
+            body: { id: row.id, expectedVersion: data.version, name: data.name, draft },
+          });
+          data.version = row.version = result.version;
+          data.draft = draft;
+          data.hasDraftChanges = true;
+          saved = true;
+          message.success('已保存草稿');
+        });
+        return saved;
+      }
       function open(record?: Definition) {
         return perform(async () => {
           const row = record ?? { id: crypto.randomUUID(), name: '', state: 'draft', version: 0 },
@@ -87,10 +124,11 @@ export function configPage(domain: 'form' | 'workflow') {
         });
       }
       function change(op: 'save' | 'publish' | 'archive', record: Definition) {
-        if (op === 'publish' && !form && !designer.value?.check()) return;
+        if (op === 'publish' && !form && !detail.value) return open(record);
+        if (op === 'publish' && !form && !selection.value && !designer.value?.check()) return;
         return perform(async () => {
           const data =
-            op === 'save'
+            op === 'save' || (op === 'publish' && !!detail.value)
               ? detail.value
               : op === 'publish'
                 ? await request<Detail>(api + 'detail', { params: { id: record.id } })
@@ -99,7 +137,7 @@ export function configPage(domain: 'form' | 'workflow') {
             method: 'POST',
             body: {
               id: record.id,
-              expectedVersion: op === 'save' ? data?.version : record.version,
+              expectedVersion: data?.version ?? record.version,
               draft: data?.draft,
               name: op === 'save' ? data?.name : undefined,
             },
@@ -120,6 +158,9 @@ export function configPage(domain: 'form' | 'workflow') {
         detail,
         forms,
         designer,
+        selection,
+        save,
+        refreshForms,
         canPublish,
         refresh,
         open,
@@ -141,13 +182,17 @@ export function configPage(domain: 'form' | 'workflow') {
           <a-space v-else-if="column.key==='actions'">
             <a-button type="link" @click="open(record)">{{record.state==='archived'?'查看历史':'编辑草稿'}}</a-button>
             <template v-if="canPublish() && record.state!=='archived'">
-              <a-popconfirm title="确认发布当前已保存的草稿？" @confirm="change('publish',record)"><a-button type="link">发布</a-button></a-popconfirm>
+              <a-popconfirm v-if="form" title="确认发布当前已保存的草稿？" @confirm="change('publish',record)"><a-button type="link">发布</a-button></a-popconfirm>
               <a-popconfirm title="归档后将停止新绑定，确认继续？" @confirm="change('archive',record)"><a-button type="link">归档</a-button></a-popconfirm>
             </template>
           </a-space>
         </template>
       </data-table>
-      <a-drawer v-if="detail" open :width="'min(1280px,96vw)'" :title="title+'详情'" @close="detail=undefined">
+      <a-drawer v-if="detail&&selection&&selected.state!=='archived'" open width="100vw" :title="detail.name" :closable="!busy" :mask-closable="false" :keyboard="false" @close="detail=undefined">
+        <selection-designer :draft="detail.draft" :forms="forms" :role-counts="detail.roleCounts" :version="detail.versions[0]?.number??0" :in-flight="detail.inFlight"
+          :dirty="detail.hasDraftChanges" :busy="busy" :can-publish="canPublish()" :save="save" @refresh="refreshForms" @publish="change('publish',selected)"/>
+      </a-drawer>
+      <a-drawer v-else-if="detail" open :width="'min(1280px,96vw)'" :title="title+'详情'" @close="detail=undefined">
         <template #extra v-if="selected.state!=='archived'">
           <a-space><a-tag>{{ selected.state==='active' ? '已发布' : '草稿' }}</a-tag>
             <a-button :loading="busy" :disabled="!detail.name.trim()" @click="change('save',selected)">保存草稿</a-button>
