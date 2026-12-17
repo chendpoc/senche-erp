@@ -2,7 +2,12 @@ import { computed, defineComponent, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
-import { permissionCode, preparationLabels, sampleReviewLabels } from '@senche/constants';
+import {
+  receiptQr,
+  permissionCode,
+  preparationLabels,
+  sampleReviewLabels,
+} from '@senche/constants';
 import { ApiError, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import { batchStatus, inboundBlocker } from '../pending-receipts.ts';
@@ -581,6 +586,7 @@ export default defineComponent({
       batchStatus,
       displaySampleStatus,
       formatSampleTime,
+      receiptQr,
       batchColumns: [
         { title: '批次', key: 'id', width: 210 },
         { title: '数量', key: 'quantity', width: 70 },
@@ -609,6 +615,10 @@ export default defineComponent({
       </template>
       <template v-else>
         <page-header kicker="SAMPLE DETAIL" :title="sample?.name || '样品详情'" :description="sample ? (sample.productCode || sample.code) : ''">
+          <a-popover v-if="sample && !denied" trigger="click" title="样品二维码">
+            <template #content><a-qrcode :value="sample.qrCode || sample.productCode || sample.code" :size="192" /></template>
+            <a-button>样品二维码</a-button>
+          </a-popover>
           <a-button @click="$router.push('/samples')">返回列表</a-button>
           <a-button v-if="!denied" @click="initialLoad" :loading="loading || workflowLoading">刷新</a-button>
         </page-header>
@@ -738,7 +748,11 @@ export default defineComponent({
                 <a-tab-pane key="batches" :tab="'收样批次 (' + workspace.batches.length + ')'">
                 <a-table :columns="batchColumns" :data-source="workspace.batches" :pagination="false" :scroll="{ x: 720 }" size="small" row-key="id">
                   <template #bodyCell="{ column, record }">
-                    <template v-if="column.key === 'id'"><span>{{ record.id.slice(-8) }}</span></template>
+                    <template v-if="column.key === 'id'"><span>{{ record.id.slice(-8) }}</span>
+                      <a-popover v-if="record.state !== 'voided'" trigger="click" :title="'批次 ' + record.id.slice(-8) + ' · ' + record.quantity + ' 件'">
+                        <template #content><a-qrcode :value="receiptQr(record.id)" :size="192" /></template>
+                        <a-button type="link" size="small">批次码</a-button>
+                      </a-popover></template>
                     <template v-else-if="column.key === 'quantity'">{{ record.quantity }}</template>
                     <template v-else-if="column.key === 'state'"><a-tag :color="record.state === 'confirmed' ? 'green' : record.state === 'quarantined' ? 'red' : 'gold'">{{ batchStatus(record) }}</a-tag></template>
                     <template v-else-if="column.key === 'shelf'">{{ shelves.find(row => row.id === record.shelfId)?.name || record.shelfId || '—' }}</template>

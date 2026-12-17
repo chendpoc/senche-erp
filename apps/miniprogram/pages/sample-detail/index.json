@@ -7,6 +7,7 @@
     "sample-preparation": "/components/sample-preparation/index",
     "node-form": "/components/node-form/index",
     "audit-log": "/components/audit-log/index",
+    "t-tag": "tdesign-miniprogram/tag/tag",
     "t-popup": "tdesign-miniprogram/popup/popup",
     "sample-qr": "/components/sample-qr/index",
     "selling-card": "/components/selling-card/index",

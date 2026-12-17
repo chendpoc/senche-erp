@@ -132,7 +132,7 @@
           color="#0052d9"
         />
         <text class="grow">样品二维码</text>
-        <text class="action-hint">供扫码核对</text>
+
         <t-icon
           name="chevron-right"
           size="16"
@@ -459,14 +459,30 @@
         is="onsite-history"
         data="{{history: sample.onsiteProgress.history}}"
       />
-      <block wx:else>
+      <block wx:if="{{!sample.onsiteProgress || receipts.length}}">
         <view class="section-title">历次收货</view>
         <view class="panel">
           <view
             wx:for="{{receipts}}"
+            id="{{item.scanned ? 'scanned-receipt' : 'receipt-' + item.id}}"
             wx:key="id"
             class="field"
           >
+            <view>
+              <t-tag
+                wx:if="{{item.scanned}}"
+                theme="primary"
+              >本次扫码</t-tag>
+              批次 {{item.batchNumber}}
+              <t-button
+                wx:if="{{item.state !== 'voided'}}"
+                size="small"
+                variant="text"
+                theme="primary"
+                data-id="{{item.id}}"
+                bind:tap="openReceiptCode"
+              >批次码</t-button>
+            </view>
             实收 {{item.quantity}} 件 · {{item.shelfName || item.shelfId || (item.state === 'confirmed' ? '货位待补' : '未入库')}}
             <view class="muted small">{{item.receivedAt}} · {{item.receiver}}</view>
             <picker
@@ -857,7 +873,7 @@
 >
   <view class="qr-sheet">
     <view class="qr-heading">
-      <text>样品二维码</text>
+      <text>{{batchNumber ? '收样批次码 · ' + batchNumber : '样品二维码'}}</text>
       <view
         class="qr-dismiss"
         bind:tap="closeCode"
@@ -905,11 +921,11 @@
         wx:else
         payload="{{qrPayload}}"
         label-title="{{sample.name}}"
-        label-code="{{sample.code}}"
+        label-code="{{batchNumber || sample.code}}"
         exportable="{{codeVisible}}"
         size="180"
       >
-        <view class="qr-caption">使用小程序扫码，查看该样品档案</view>
+
       </sample-qr>
     </view>
     <view class="qr-actions">

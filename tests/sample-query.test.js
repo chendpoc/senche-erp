@@ -454,3 +454,14 @@ test('native scanner return waits for foreground admission and discards the resu
   assert.equal(resolve.mock.callCount(), 1);
   assert.equal(audit.mock.callCount(), 1);
 });
+
+test('receipt QR opens the exact receipt even beyond the loaded sample list', async (t) => {
+  const { page, camera, navigations } = harness(t, async () => fixture());
+  t.mock.method(warehouse, 'resolveCode', async () => ({
+    kind: 'sample', sampleId: 'another', resolved: { kind: 'receipt', receiptBatchId: 'batch-2' },
+  }));
+  await page.onShow();
+  page.scanCode();
+  await camera().success({ result: 'senche://receipt/batch-2' });
+  assert.deepEqual(navigations, ['/pages/sample-detail/index?id=another&receiptId=batch-2']);
+});

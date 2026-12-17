@@ -375,6 +375,8 @@ for (const gateway of [false, true])
         );
         assert.ok(sample.body.ok, sample.body.code);
         const sampleId = sample.body.data.id;
+        const initialQr = sample.body.data.qrCode;
+        assert.match(initialQr, /^SENCHE:SQ1:[a-f0-9]{32}$/);
         const receiptKey = 'receive:http';
         const receipt = await post(
           'inbound/receipts',
@@ -448,6 +450,7 @@ for (const gateway of [false, true])
         });
         assert.equal(updated.status, 200, await updated.text());
         const sealed = await detail();
+        assert.equal(sealed.qrCode, initialQr);
         assert.equal(sealed.status, 'sealed');
         assert.deepEqual(sealed.tags, ['重点', '已核实']);
         assert.equal(sealed.verified, true);
