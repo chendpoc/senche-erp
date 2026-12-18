@@ -735,3 +735,33 @@ code {
     animation-iteration-count: 1 !important;
   }
 }
+
+.excel-name-link {
+  padding-inline: 0;
+  font-weight: 500;
+  white-space: normal;
+  text-align: left;
+}
+.excel-secondary {
+  display: block;
+  color: #667085;
+  font-size: 12px;
+}
+.excel-transfer-grid > :only-child {
+  grid-column: 1 / -1;
+}
+.excel-section-title {
+  margin: 24px 0 12px;
+}
+.excel-transfer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+  align-items: start;
+}
+@media (max-width: 720px) {
+  .excel-transfer-grid {
+    grid-template-columns: 1fr;
+  }
+}
