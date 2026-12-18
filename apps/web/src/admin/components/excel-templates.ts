@@ -3,8 +3,9 @@ import { permissionCode } from '@senche/constants';
 import { message } from 'ant-design-vue';
 import { request, fileBase64 } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
+import type { PublishedForm, WorkflowDraft } from '../config-model.ts';
 
-interface WorkbookTemplate {
+export interface WorkbookTemplate {
   id: string;
   name: string;
   workflow_name: string;
@@ -12,12 +13,19 @@ interface WorkbookTemplate {
   enabled: boolean;
   version: number;
   target_node_key: string;
+  target_node_name?: string;
+  workflow_number?: number;
+  workflow_definition_id?: string;
+  node_names?: Record<string, string>;
   workflow_version_id: string;
   mode: string;
   layout_type: string;
   fields: { node_keys?: string[] };
   columns_json: {
+    col_index: number;
+    column_key: string;
     field_key: string;
+    field_label?: string;
     type: string;
     header_label: string;
     is_editable: boolean;
@@ -38,16 +46,14 @@ export function useTemplates() {
     nodeKey = ref<string>(),
     attachmentField = ref<string>(),
     attachmentId = ref(''),
-    saving = ref(false);
+    saving = ref(false),
+    loading = ref(false),
+    editLoading = ref(false),
+    workflowOptions = ref<{ value: string; label: string }[]>([]),
+    editGraph = ref<WorkflowDraft>(),
+    editForms = ref<PublishedForm[]>([]);
   const manage = session.can(permissionCode.workflowDefManage);
   const chosen = computed(() => templates.value.find((t) => t.id === templateId.value));
-  const templateOptions = computed(() => [
-    { label: '基础台账', value: '' },
-    ...templates.value.map((t) => ({
-      label: t.name + ' · V' + t.version + (t.enabled ? '' : '（已停用）'),
-      value: t.id,
-    })),
-  ]);
   const fileFields = computed(
     () =>
       chosen.value?.columns_json
@@ -58,10 +64,12 @@ export function useTemplates() {
     chosen.value
       ? [chosen.value.target_node_key, ...(chosen.value.fields.node_keys ?? [])].map((value) => ({
           value,
+          label: chosen.value!.node_names?.[value] ?? value,
         }))
       : [],
   );
   async function load() {
+    loading.value = true;
     try {
       let page = 1;
       const all: WorkbookTemplate[] = [];
@@ -77,12 +85,16 @@ export function useTemplates() {
       templates.value = all;
     } catch (error) {
       message.error(error instanceof Error ? error.message : '模板读取失败');
+    } finally {
+      loading.value = false;
     }
   }
   onMounted(load);
   async function configure(toggle: boolean) {
-    const item = editing.value;
-    if (!item || saving.value) return;
+    const item = toggle ? chosen.value : editing.value;
+    if (!item || saving.value || editLoading.value) return;
+    if (!toggle && !item.name.trim()) return message.warning('请填写模板名称');
+    if (!toggle && !item.target_node_key) return message.warning('请选择办理节点');
     saving.value = true;
     try {
       const { id, enabled, version: expectedVersion } = item;
@@ -97,7 +109,8 @@ export function useTemplates() {
             },
       );
       editing.value = undefined;
-      message.success('模板已更新');
+      source.value = undefined;
+      message.success(toggle ? (enabled ? '模板已停用' : '模板已启用') : '模板已更新');
       await load();
     } catch (error) {
       message.error(error instanceof Error ? error.message : '模板更新失败');
@@ -125,9 +138,69 @@ export function useTemplates() {
       target.value = '';
     }
   }
-  function edit() {
+  const editNodeOptions = computed(() =>
+    (editGraph.value?.nodes ?? [])
+      .filter((n) => n.form_version_id)
+      .map((n) => ({ value: n.node_key, label: n.title })),
+  );
+  const editFieldOptions = computed(() => {
+    const node = editGraph.value?.nodes.find((n) => n.node_key === editing.value?.target_node_key);
+    return (editForms.value.find((f) => f.id === node?.form_version_id)?.snapshot.fields ?? []).map(
+      (f) => ({ value: f.field_key, label: f.label }),
+    );
+  });
+  async function selectWorkflowVersion(id: string) {
+    if (!editing.value) return;
+    const item = editing.value;
+    editLoading.value = true;
+    try {
+      const graph = await request<WorkflowDraft>('config/workflow/get', { params: { id } });
+      if (editing.value !== item) return;
+      item.workflow_version_id = id;
+      editGraph.value = graph;
+      if (!editNodeOptions.value.some((o) => o.value === item.target_node_key))
+        item.target_node_key = '';
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '流程版本读取失败');
+    } finally {
+      editLoading.value = false;
+    }
+  }
+  async function edit() {
+    if (!chosen.value || editLoading.value) return;
     source.value = undefined;
     editing.value = JSON.parse(JSON.stringify(chosen.value));
+    const item = editing.value!;
+    editLoading.value = true;
+    editGraph.value = undefined;
+    workflowOptions.value = [
+      {
+        value: item.workflow_version_id,
+        label: item.workflow_name + ' · V' + item.workflow_number,
+      },
+    ];
+    try {
+      const [detail, forms] = await Promise.all([
+        item.workflow_definition_id
+          ? request<{ versions: { id: string; number: number }[] }>('config/workflow/detail', {
+              params: { id: item.workflow_definition_id },
+            })
+          : Promise.resolve(undefined),
+        request<PublishedForm[]>('config/workflow/options'),
+      ]);
+      if (editing.value !== item) return;
+      if (detail)
+        workflowOptions.value = detail.versions.map((v) => ({
+          value: v.id,
+          label: item.workflow_name + ' · V' + v.number,
+        }));
+      editForms.value = forms;
+      await selectWorkflowVersion(item.workflow_version_id);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '模板关联配置读取失败');
+    } finally {
+      editLoading.value = false;
+    }
   }
   function resetTemplate() {
     nodeKey.value = undefined;
@@ -140,7 +213,10 @@ export function useTemplates() {
       source.value = (event.target as HTMLInputElement).files?.[0];
     },
     chosen,
-    templateOptions,
+    templates,
+    loading,
+    load,
+    source,
     templateId,
     editing,
     nodeKey,
@@ -152,6 +228,11 @@ export function useTemplates() {
     configure,
     uploadAttachment,
     edit,
+    editLoading,
+    workflowOptions,
+    editNodeOptions,
+    editFieldOptions,
+    selectWorkflowVersion,
     resetTemplate,
   };
 }

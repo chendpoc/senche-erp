@@ -98,7 +98,7 @@
 | <a id="ac-cfg-03"></a>AC-CFG-03 | [CFG-003](modules/04-workflow-templates.md#cfg-003) | 用 V1 建档，发布 V2 并归档 V1，再建新样品并继续旧任务 | 旧实例仍按 V1 展示和办理，新实例按 V2，历史可查 | 数据库、浏览器 | 待验 |
 | <a id="ac-cfg-04"></a>AC-CFG-04 | [CFG-004](modules/04-workflow-templates.md#cfg-004) | 切换触发条件，绕过页面提交缺项，再查看旧表单 | 条件必填准确，非法提交不落库，历史字段与原版本一致 | 接口、浏览器 | 待验 |
 | <a id="ac-cfg-05"></a>AC-CFG-05 | [CFG-005](modules/04-workflow-templates.md#cfg-005) | 两个角色打开同一空字段并发补录，再提交只读和隐藏字段 | 只有一次补录成功，隐藏值不下发，非法改写失败 | 数据库、双端 | 待验 |
-| <a id="ac-cfg-06"></a>AC-CFG-06 | [CFG-006](modules/04-workflow-templates.md#cfg-006) | 两种角色下载同一样品模板，回读列序、保护区域、绑定版本及盲审内容 | 只开放本角色输入区域，表头公式受保护，盲审无隐藏泄露 | 文件、浏览器 | 待验 |
+| <a id="ac-cfg-06"></a>AC-CFG-06 | [CFG-006](modules/04-workflow-templates.md#cfg-006) | 浏览模板列表、详情及编辑，两种角色下载同一样品模板，回读列序、保护区域、绑定版本及盲审内容 | 只开放本角色输入区域，表头公式受保护，盲审无隐藏泄露 | 文件、浏览器 | 待验 |
 | <a id="ac-cfg-07"></a>AC-CFG-07 | [CFG-007](modules/04-workflow-templates.md#cfg-007) | 分别篡改表头、主键、公式和他人列，再上传合法修改 | 非法项阻断或定位至错误行，合法差异准确，业务数据不变 | 文件、数据库、浏览器 | 待验 |
 | <a id="ac-cfg-08"></a>AC-CFG-08 | [CFG-008](modules/04-workflow-templates.md#cfg-008) | 预检后撤权或修改样品，再重复提交有效作业并查看历史 | 失效作业拒绝或按行报告，原子模式无部分写入，有效作业只生效一次 | 数据库、浏览器 | 待验 |
 

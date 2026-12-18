@@ -144,6 +144,19 @@ test(
     try {
       const list = await call('listTemplates', { includeDisabled: true });
       assert.equal(list.rows.length, 4);
+      assert.ok(
+        list.rows.every(
+          (row) =>
+            typeof row.target_node_name === 'string' &&
+            typeof row.workflow_definition_id === 'string' &&
+            row.workflow_number === 2,
+        ),
+      );
+      assert.ok(
+        (list.rows[0].columns_json as { field_label?: string }[]).every((column) =>
+          Boolean(column.field_label),
+        ),
+      );
       for (const other of list.rows.filter((row) => row.id !== templateId)) {
         await call('saveTemplate', { ...other, expectedVersion: other.version });
       }

@@ -1,10 +1,14 @@
-import { watch, defineComponent, onMounted, reactive, ref } from 'vue';
+import { computed, watch, defineComponent, onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { fileBase64, request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import PageHeader from '../components/page-header.ts';
-import { useTemplates, workflowExcel } from '../components/excel-templates.ts';
+import {
+  useTemplates,
+  workflowExcel,
+  type WorkbookTemplate,
+} from '../components/excel-templates.ts';
 import SampleTemplateSource from '../components/sample-template-source.ts';
 import DataTable from '../components/data-table.ts';
 
@@ -37,6 +41,57 @@ export default defineComponent({
   components: { PageHeader, DataTable, SampleTemplateSource },
   setup() {
     const templates = useTemplates();
+    const canImport = computed(() => session.can(permissionCode.sampleImportXlsx));
+    const canExport = computed(() => session.can(permissionCode.sampleExportXlsx));
+    const canDownload = computed(() =>
+      templates.chosen.value
+        ? session.can([permissionCode.excelTemplateDownload, permissionCode.sampleExportXlsx])
+        : canImport.value,
+    );
+    const sourceOpen = ref(false),
+      keyword = ref(''),
+      detailOpen = ref(false),
+      detailTab = ref('details');
+    const modeLabels: Record<string, string> = {
+      batch_create: '批量建档',
+      batch_update: '批量更新',
+      batch_supplement: '批量补录',
+    };
+    const templateColumns = [
+      { title: '模板名称', key: 'name', width: 220 },
+      { title: '关联流程', key: 'workflow', width: 180 },
+      { title: '办理节点', key: 'node' },
+      { title: '版本', key: 'version', width: 90 },
+      { title: '状态', key: 'status', width: 90 },
+      { title: '操作', key: 'actions', fixed: 'right', width: 160 },
+    ];
+    const mappingColumns = [
+      { title: '列序', dataIndex: 'col_index', width: 70 },
+      { title: 'Excel 表头', key: 'header' },
+      { title: '关联字段', key: 'field' },
+      { title: '填写权限', key: 'permission', width: 110 },
+    ];
+    const filtered = computed(() =>
+      templates.templates.value.filter((t) =>
+        [t.name, t.workflow_name, t.target_node_name].some((value) =>
+          value?.toLowerCase().includes(keyword.value.trim().toLowerCase()),
+        ),
+      ),
+    );
+    function openTemplate(template?: WorkbookTemplate, tab = 'details') {
+      if (busy.value || templates.saving.value) return;
+      templates.templateId.value = template?.id ?? '';
+      resetPreview();
+      sampleIds.value = '';
+      detailTab.value = tab;
+      detailOpen.value = true;
+    }
+    function closeDetail() {
+      if (busy.value || templates.saving.value) return;
+      detailOpen.value = false;
+      templates.editing.value = undefined;
+      resetPreview();
+    }
     const history = ref<object[]>([]);
     const historyColumns = [
       { title: '时间', key: 'time', width: 200 },
@@ -155,12 +210,26 @@ export default defineComponent({
     }
     function resetPreview() {
       templates.resetTemplate();
+      commitMode.value = 'atomic';
       preview.value = undefined;
       importState.fileName = '';
     }
     watch(() => templates.chosen.value?.version, resetPreview);
     return {
       ...templates,
+      canImport,
+      canExport,
+      canDownload,
+      sourceOpen,
+      keyword,
+      detailOpen,
+      detailTab,
+      openTemplate,
+      closeDetail,
+      modeLabels,
+      templateColumns,
+      mappingColumns,
+      filtered,
       receipt,
       resetPreview,
       history,
@@ -182,50 +251,97 @@ export default defineComponent({
   template: `
     <div class="page-stack">
       <page-header title="Excel 管理" />
-      <a-space wrap>
-        <span>工作簿</span><a-select v-model:value="templateId" style="width:300px" :options="templateOptions" :disabled="busy||saving" @change="resetPreview"/>
-        <a-select v-if="chosen && nodeOptions.length>1" style="width:240px" v-model:value="nodeKey" :options="nodeOptions" allow-clear placeholder="按当前流程节点导出"/>
-        <span v-if="chosen">{{chosen.workflow_name}}</span><a-tag v-if="chosen">{{chosen.enabled?'启用':'停用'}}</a-tag>
-        <a-button v-if="manage && chosen" @click="edit" :disabled="busy">管理模板</a-button>
-      </a-space>
-      <sample-template-source v-if="manage && !shared" />
-      <a-drawer v-if="editing" open width="780" title="管理模板" @close="editing=undefined">
-        <template #extra><a-space><a-button @click="configure(true)" :loading="saving">{{editing.enabled?'停用':'启用'}}</a-button><a-button type="primary" :loading="saving" @click="configure(false)">保存新版本</a-button></a-space></template>
-        <a-form layout="vertical">
-          <a-form-item label="名称"><a-input v-model:value="editing.name"/></a-form-item>
-          <a-form-item label="流程版本 ID"><a-input v-model:value="editing.workflow_version_id"/></a-form-item>
-          <a-form-item label="目标节点标识"><a-input v-model:value="editing.target_node_key"/></a-form-item>
-          <a-form-item :label="editing.uploaded?'更新模板':'上传模板'"><input type="file" accept=".xlsx" :disabled="saving" @change="selectSource"/><div>{{editing.layout_type==='list_table'?'使用当前模板更新表头和列宽':'使用当前模板更新列宽'}}</div></a-form-item>
-          <template v-if="editing.layout_type==='list_table'">
-          <a-space v-for="c in editing.columns_json" :key="c.column_key" style="display:flex;margin-bottom:8px">
-            <span>{{c.col_index}}</span><a-input v-model:value="c.header_label" placeholder="列名"/>
-            <a-input v-model:value="c.field_key" :disabled="c.is_key_column" placeholder="字段标识"/>
-            <a-checkbox v-model:checked="c.is_editable" :disabled="c.is_key_column">可填写</a-checkbox>
-          </a-space>
-          </template>
-        </a-form>
+      <a-tabs>
+        <a-tab-pane key="templates" tab="Excel 模板">
+          <data-table :columns="templateColumns" :rows="filtered" :loading="loading" :pagination="{pageSize:10}" :scroll="{x:850}">
+            <template #actions>
+              <a-input-search v-model:value="keyword" placeholder="搜索模板、流程或节点" allow-clear style="width:240px" />
+              <a-button @click="load" :loading="loading">刷新</a-button>
+              <a-button v-if="canExport||canImport" @click="openTemplate(undefined,'transfer')">基础台账</a-button>
+              <a-button type="primary" v-if="manage" @click="sourceOpen=true">样品详情导出模板</a-button>
+            </template>
+            <template #bodyCell="{column,record}">
+              <a-button v-if="column.key==='name'" type="link" class="excel-name-link" @click="openTemplate(record)">{{record.name}}</a-button>
+              <template v-else-if="column.key==='workflow'">{{record.workflow_name}}<small v-if="record.workflow_number" class="excel-secondary">V{{record.workflow_number}}</small></template>
+              <template v-else-if="column.key==='node'">{{record.target_node_name || record.target_node_key}}</template>
+              <template v-else-if="column.key==='version'">V{{record.version}}</template>
+              <a-tag v-else-if="column.key==='status'" :color="record.enabled?'green':'default'">{{record.enabled?'启用':'停用'}}</a-tag>
+              <a-space v-else-if="column.key==='actions'">
+                <a-button type="link" @click="openTemplate(record)">详情</a-button>
+                <a-button type="link" v-if="record.enabled&&(canImport||can([permissionCode.excelTemplateDownload,permissionCode.sampleExportXlsx]))" @click="openTemplate(record,'transfer')">导入导出</a-button>
+              </a-space>
+            </template>
+          </data-table>
+        </a-tab-pane>
+        <a-tab-pane key="history" tab="操作记录">
+          <data-table :rows="history" :columns="historyColumns" :pagination="{pageSize:10}">
+            <template #actions><a-button @click="loadHistory">刷新</a-button></template>
+            <template #bodyCell="{column,record}">
+              <template v-if="column.key==='action'">{{({'excel.exportTemplate':'下载模板','excel.ledger':'导出台账','excel.preview':'导入预检','excel.commit':'确认导入','excel.previewImport':'导入预检','excel.commitImport':'确认导入','excel.books.preview':'导入预检','excel.books.commit':'确认导入'})[record.action] || record.action}}</template>
+              <template v-else-if="column.key==='job'">
+                <a-button type="link" v-if="record.hasReceipt && can(permissionCode.sampleImportXlsx)" @click="receipt(record.object_id,record.template_id)">下载回执</a-button>
+                <span v-else>{{record.object_id || '—'}}</span>
+              </template>
+              <template v-else-if="column.key==='time'">{{new Date(record.created_at).toLocaleString()}}</template>
+            </template>
+          </data-table>
+        </a-tab-pane>
+      </a-tabs>
+      <a-drawer v-if="manage" v-model:open="sourceOpen" width="min(720px, 100vw)" title="样品详情导出模板">
+        <sample-template-source />
       </a-drawer>
-      <div class="two-column">
-        <a-card :bordered="false" class="work-card">
-          <div class="panel-heading"><span>01</span><div><h3>导出台账与模板</h3></div></div>
-          <a-textarea v-model:value="sampleIds" :rows="5" :placeholder="chosen?.layout_type==='structured_form'?'填写一个样品 ID':'样品 ID，多个用逗号或换行分隔，导出台账可留空'" />
+      <a-drawer :open="detailOpen" width="min(960px, 100vw)" :title="chosen?.name || '基础台账'" @close="closeDetail" :closable="!busy&&!saving" :mask-closable="!busy&&!saving">
+        <template #extra v-if="chosen&&manage">
+          <a-space>
+            <a-popconfirm :title="chosen.enabled?'确认停用此模板？':'确认启用此模板？'" @confirm="configure(true)">
+              <a-button :disabled="busy||saving">{{chosen.enabled?'停用':'启用'}}</a-button>
+            </a-popconfirm>
+            <a-button type="primary" :disabled="busy||saving" @click="edit">编辑模板</a-button>
+          </a-space>
+        </template>
+        <a-tabs v-model:activeKey="detailTab">
+          <a-tab-pane v-if="chosen" key="details" tab="模板详情">
+            <a-descriptions bordered :column="2" size="small">
+              <a-descriptions-item label="模板名称">{{chosen.name}}</a-descriptions-item>
+              <a-descriptions-item label="状态"><a-tag :color="chosen.enabled?'green':'default'">{{chosen.enabled?'启用':'停用'}}</a-tag></a-descriptions-item>
+              <a-descriptions-item label="关联流程">{{chosen.workflow_name}} <span v-if="chosen.workflow_number">V{{chosen.workflow_number}}</span></a-descriptions-item>
+              <a-descriptions-item label="办理节点">{{chosen.target_node_name||chosen.target_node_key}}</a-descriptions-item>
+              <a-descriptions-item label="模板版本">V{{chosen.version}}</a-descriptions-item>
+              <a-descriptions-item label="用途">{{modeLabels[chosen.mode]||chosen.mode}}</a-descriptions-item>
+              <a-descriptions-item label="工作簿类型">{{chosen.layout_type==='structured_form'?'结构化表单':'列表模板'}}</a-descriptions-item>
+              <a-descriptions-item label="模板文件">{{chosen.uploaded?'已上传工作簿':'系统模板'}}</a-descriptions-item>
+            </a-descriptions>
+            <h3 class="excel-section-title">字段映射</h3>
+            <a-table size="small" :columns="mappingColumns" :data-source="chosen.columns_json||[]" row-key="column_key" :pagination="false">
+              <template #bodyCell="{column,record}">
+                <template v-if="column.key==='header'">{{record.header_label}}</template>
+                <template v-else-if="column.key==='field'">{{record.field_label || record.field_key}}</template>
+                <a-tag v-else-if="column.key==='permission'" :color="record.is_editable?'blue':'default'">{{record.is_key_column?'主键 · 只读':record.is_editable?'可填写':'只读'}}</a-tag>
+              </template>
+            </a-table>
+          </a-tab-pane>
+          <a-tab-pane v-if="!chosen || (chosen.enabled && (canImport || canDownload))" key="transfer" tab="导入导出">
+      <div class="excel-transfer-grid">
+        <a-card v-if="canDownload || (!chosen && canExport)" :bordered="false" class="work-card">
+          <h3>下载工作簿</h3>
+          <a-select v-if="chosen && nodeOptions.length>1" v-model:value="nodeKey" :options="nodeOptions" allow-clear placeholder="选择办理节点" style="width:100%;margin-bottom:12px"/>
+          <a-form layout="vertical" v-if="chosen?.mode!=='batch_create'"><a-form-item label="样品 ID"><a-textarea v-model:value="sampleIds" :rows="4" :placeholder="chosen?.layout_type==='structured_form'?'填写一个样品 ID':chosen?'多个用逗号或换行分隔':'多个用逗号或换行分隔，导出台账可留空'" /></a-form-item></a-form>
           <a-space wrap class="panel-actions">
-            <a-button v-if="can(permissionCode.sampleExportXlsx)" type="primary" :loading="busy" @click="exportFile('ledger')">导出台账 XLSX</a-button>
-            <a-button v-if="chosen?can([permissionCode.excelTemplateDownload,permissionCode.sampleExportXlsx]):can(permissionCode.sampleImportXlsx)" :disabled="busy || chosen?.enabled===false || (!sampleIds.trim() && chosen?.mode!=='batch_create')" @click="exportFile('template')">下载模板</a-button>
+            <a-button v-if="!chosen && canExport" type="primary" :loading="busy" @click="exportFile('ledger')">导出台账 XLSX</a-button>
+            <a-button v-if="canDownload" :disabled="busy || chosen?.enabled===false || ((!sampleIds.trim() && chosen?.mode!=='batch_create'))" @click="exportFile('template')">下载模板</a-button>
           </a-space>
 
         </a-card>
-        <a-card :bordered="false" class="work-card">
-          <div class="panel-heading"><span>02</span><div><h3>预检并导入</h3></div></div>
-          <div v-if="chosen?.mode==='batch_create' && can(permissionCode.sampleImportXlsx) && fileFields.length">
+        <a-card v-if="canImport" :bordered="false" class="work-card">
+          <h3>上传并导入</h3>
+          <div v-if="chosen?.mode==='batch_create' && fileFields.length">
             <p>新样品附件 · 上传后将标识填入模板对应列，24 小时内提交。</p>
-            <a-select v-model:value="attachmentField" :options="fileFields" style="width:240px" placeholder="选择附件字段" @change="attachmentId=''"/>
-            <input type="file" :disabled="!attachmentField || saving" @change="uploadAttachment"/>
+            <a-space wrap><a-select v-model:value="attachmentField" :options="fileFields" style="width:180px" placeholder="选择附件字段" @change="attachmentId=''"/>
+            <a-button :disabled="!attachmentField || saving || busy" :loading="saving" @click="$refs.attachmentFile.click()">上传附件</a-button><input ref="attachmentFile" hidden type="file" @change="uploadAttachment"/></a-space>
             <a-typography-paragraph v-if="attachmentId" copyable>{{attachmentId}}</a-typography-paragraph>
             <a-divider/>
           </div>
-          <input v-if="can(permissionCode.sampleImportXlsx)" :disabled="busy||chosen?.enabled===false" type="file" accept=".xlsx" @change="selectFile" />
-          <span v-else>当前账号没有导入权限</span>
+          <a-button :disabled="busy||chosen?.enabled===false" @click="$refs.importFile.click()" :loading="busy">选择 Excel 文件</a-button><input ref="importFile" hidden type="file" accept=".xlsx" @change="selectFile" />
           <span v-if="importState.fileName" class="field-hint">{{ importState.fileName }}</span>
           <template v-if="preview">
             <a-descriptions size="small" :column="3" class="preview-summary"><a-descriptions-item label="总行数">{{ preview.total }}</a-descriptions-item><a-descriptions-item label="通过">{{ preview.passed }}</a-descriptions-item><a-descriptions-item label="失败">{{ preview.failed }}</a-descriptions-item></a-descriptions>
@@ -245,16 +361,29 @@ export default defineComponent({
           <template v-else-if="column.key === 'warnings'">{{ record.warnings.join(' / ') || '—' }}</template>
         </template>
       </data-table>
-      <data-table title="我的导入导出记录" :rows="history" :columns="historyColumns" :pagination="{pageSize:10}">
-        <template #actions><a-button @click="loadHistory">刷新</a-button></template>
-        <template #bodyCell="{column,record}">
-          <template v-if="column.key==='action'">{{({'excel.exportTemplate':'下载模板','excel.ledger':'导出台账','excel.preview':'导入预检','excel.commit':'确认导入','excel.previewImport':'导入预检','excel.commitImport':'确认导入'})[record.action]}}</template>
-          <template v-else-if="column.key==='job'">
-            <a-button type="link" v-if="record.hasReceipt && can(permissionCode.sampleImportXlsx)" @click="receipt(record.object_id,record.template_id)">下载回执 · {{record.object_id}}</a-button>
-            <span v-else>{{record.object_id || '—'}}</span>
-          </template>
-          <template v-else-if="column.key==='time'">{{new Date(record.created_at).toLocaleString()}}</template>
-        </template>
-      </data-table>
+          </a-tab-pane>
+        </a-tabs>
+      </a-drawer>
+      <a-drawer v-if="editing" :open="!!editing" width="min(780px, 100vw)" title="编辑模板" :closable="!saving" :mask-closable="!saving" @close="!saving&&(editing=undefined)">
+        <template #footer><a-space style="display:flex;justify-content:flex-end"><a-button :disabled="saving" @click="editing=undefined">取消</a-button><a-button type="primary" :loading="saving" :disabled="editLoading" @click="configure(false)">保存新版本</a-button></a-space></template>
+        <a-form layout="vertical">
+          <a-form-item label="模板名称" required><a-input v-model:value="editing.name" :maxlength="128"/></a-form-item>
+          <a-form-item label="流程版本"><a-select :value="editing.workflow_version_id" :options="workflowOptions" :loading="editLoading" :disabled="editLoading||saving" @change="selectWorkflowVersion" /></a-form-item>
+          <a-form-item label="办理节点" required><a-select v-model:value="editing.target_node_key" :options="editNodeOptions" :disabled="editLoading||saving" /></a-form-item>
+          <a-form-item label="更新工作簿" :extra="editing.layout_type==='list_table'?'使用本人下载的当前模板更新表头及列宽。':'使用本人下载的当前模板更新列宽。'">
+            <a-space><a-button :disabled="saving" @click="$refs.sourceFile.click()">选择 XLSX 文件</a-button><span>{{source?.name||'未选择文件'}}</span></a-space>
+            <input ref="sourceFile" hidden type="file" accept=".xlsx" @change="selectSource" />
+          </a-form-item>
+          <a-form-item v-if="editing.layout_type==='list_table'" label="字段映射">
+            <a-table size="small" :columns="mappingColumns" :data-source="editing.columns_json||[]" row-key="column_key" :pagination="false">
+              <template #bodyCell="{column,record}">
+                <a-input v-if="column.key==='header'" v-model:value="record.header_label" :maxlength="128" />
+                <a-select v-else-if="column.key==='field'" v-model:value="record.field_key" :options="editFieldOptions" show-search option-filter-prop="label" :disabled="record.is_key_column||editLoading||saving" style="width:100%" />
+                <a-checkbox v-else-if="column.key==='permission'" v-model:checked="record.is_editable" :disabled="record.is_key_column">可填写</a-checkbox>
+              </template>
+            </a-table>
+          </a-form-item>
+        </a-form>
+      </a-drawer>
     </div>`,
 });
