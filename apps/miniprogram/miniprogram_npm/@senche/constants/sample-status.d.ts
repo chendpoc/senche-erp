@@ -41,7 +41,7 @@ export declare const preparationLabels: {
     readonly reselect: "待重新初筛";
     readonly eliminated: "选品淘汰";
 };
-export declare function preparationLabel(status: keyof typeof preparationLabels, canReady?: boolean): "待初筛" | "初筛通过 · 准备中" | "待上会" | "待重新初筛" | "选品淘汰" | "待确认上会" | "";
+export declare function preparationLabel(status: keyof typeof preparationLabels, canReady?: boolean): "待初筛" | "初筛通过 · 准备中" | "待上会" | "待重新初筛" | "选品淘汰" | "初筛通过" | "";
 export declare const meetingDecisionLabels: {
     readonly keep_sample: "留样";
     readonly selected: "定品";
@@ -100,3 +100,34 @@ export interface IntakeRow {
     form?: IntakeProgress['forms'][number];
 }
 export declare function intakeRows(p: IntakeProgress, review?: string): IntakeRow[];
+export declare const inventoryStatusLabels: {
+    readonly not_stocked: "未入库";
+    readonly stored: "已入库";
+};
+export declare const inventoryStatusOptions: any;
+interface SampleListStatus {
+    selectionLabel?: string;
+    selectionStage?: string;
+    meetingOutcome?: string | null;
+    intake?: {
+        label: string;
+    } | null;
+    preparationStatus?: keyof typeof preparationLabels;
+    preparationLabel?: string;
+    reviewStatus?: keyof typeof sampleReviewLabels;
+    inventoryStatus?: string;
+}
+export declare function sampleListStage(sample: SampleListStatus): string;
+export declare const meetingOutcomeLabels: {
+    readonly selected: "产品会通过（定品）";
+    readonly returned: "产品会打回";
+    readonly keep_sample: "产品会留样";
+    readonly eliminated: "产品会淘汰";
+};
+export declare function sampleStageMatches(sample: SampleListStatus, filter: string): boolean;
+export declare function sampleListStageOptions(samples: SampleListStatus[], selected?: string): any[];
+export declare function sampleReceiptCandidate(sample: {
+    status: string;
+    selectionStage?: string;
+}): any;
+export {};

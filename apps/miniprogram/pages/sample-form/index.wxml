@@ -185,7 +185,7 @@
             </button>
           </view>
           <button
-            wx:if="{{form.images.length < 9 && section.name !== '未分类图片'}}"
+            wx:if="{{form.images.length < 9 && section.name !== '未分类图片' && section.name !== '检测报告'}}"
             class="add-photo"
             data-kind="{{section.name}}"
             bindtap="chooseImages"
@@ -204,14 +204,14 @@
     <view class="form-card">
       <view
         class="form-heading"
-      ><text>办公附件</text><text class="muted small">{{form.documents.length || 0}} / 10</text></view>
-      <view class="muted small">Excel、Word、PPT、PDF · 每个文件最多 10 MB</view>
+      ><text>文件附件</text><text class="muted small">{{form.documents.length || 0}} / 10</text></view>
+      <view class="muted small">Office、PDF；检测报告也支持图片文件 · 每个文件最多 10 MB</view>
       <view
         wx:for="{{form.documents}}"
         wx:key="index"
         class="field"
       >
-        <text style="flex:1;word-break:break-all">{{item.name}}</text>
+        <text style="flex:1;word-break:break-all">{{item.kind ? item.kind + ' · ' : ''}}{{item.name}}</text>
         <button
           size="mini"
           bindtap="removeDocument"
@@ -223,7 +223,12 @@
         wx:if="{{!form.documents || form.documents.length < 10}}"
         bindtap="chooseDocuments"
         disabled="{{saving || selectingSheet}}"
-      >从微信会话选择文件</button>
+      >上传办公附件</button>
+      <button
+        wx:if="{{!form.documents || form.documents.length < 10}}"
+        data-kind="report"
+        bindtap="chooseDocuments"
+        disabled="{{saving || selectingSheet}}">上传检测报告</button>
     </view>
     <view class="form-card">
       <view class="form-heading"><text>规格与供货信息</text></view>

@@ -29,6 +29,9 @@ test(
       assert.equal(initial.hasDraftChanges, false);
       assert.equal(initial.roleCounts.warehouse_manager, 0);
       const seed = initial.draft;
+      const originalSeed = (await pool.query("SELECT snapshot FROM senche.wf_definition_version WHERE id='standard-sample-v21/1'")).rows[0].snapshot;
+      assert.ok(seed.nodes.find(n => n.node_key === 'N5_PRODUCT_MEETING').allowed_actions.includes('reject'));
+      assert.ok(seed.transitions.some(e => e.from === 'N5_PRODUCT_MEETING' && e.to === 'N4_CONFIRM_MEETING' && e.rework));
       const first = { id, draft: graphObject.parse(seed), expectedVersion: initial.version };
       await assert.rejects(run('publish', first, true), /INVALID_ARGUMENT/);
       await pool.query(
@@ -78,7 +81,7 @@ test(
           "SELECT snapshot FROM senche.wf_instance i JOIN senche.wf_definition_version v ON v.id=i.definition_version_id WHERE i.id='inst'",
         )
       ).rows[0].snapshot;
-      assert.deepEqual(old, seed);
+      assert.deepEqual(old, originalSeed);
       async function reject(change: (d: WorkflowDraft) => void) {
         const d = structuredClone(draft);
         change(d);

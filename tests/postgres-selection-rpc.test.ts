@@ -25,12 +25,12 @@ test(
           {"field_key":"field_name","type":"short_text","label":"名称","validation":{"required":true},"storage_target":"extra:field_name"}]}'::jsonb
         FROM senche.wf_form_schema WHERE id IN ('contract','quote');
       INSERT INTO senche.wf_definition_version(id,definition_id,number,snapshot)
-        SELECT 'test-flow',definition_id,2,jsonb_set(snapshot,'{nodes}',(
+        SELECT 'test-flow',definition_id,number+1,jsonb_set(snapshot,'{nodes}',(
           SELECT jsonb_agg(CASE WHEN n->>'node_key'='N4_CONFIRM_MEETING' THEN n||'{"form_bindings":[
             {"title":"合同","scope":"sample","form_version_id":"contract","required":true,"role_id":"warehouse_manager"},
             {"title":"报价","scope":"sample","form_version_id":"quote","required":true,"role_id":"warehouse_manager"}]}'::jsonb ELSE n END)
           FROM jsonb_array_elements(snapshot->'nodes') n))
-        FROM senche.wf_definition_version WHERE id='standard-sample-v21/1';
+        FROM senche.wf_definition_version WHERE id=(SELECT active_version_id FROM senche.wf_definition WHERE id='standard-sample-v21');
       INSERT INTO senche.biz_sample(id,code,name,status,owner_id,review_status) VALUES ('rpc','rpc','样品','N4_CONFIRM_MEETING','system-bootstrap','approved');
       INSERT INTO senche.wf_instance(id,sample_id,definition_version_id,status,state,configured_flow,current_node_key)
       VALUES ('i','rpc','test-flow','active','{"activeNodes":["N4_CONFIRM_MEETING"],"completedNodes":["N1_SUBMIT","N2_WAREHOUSE_IN","N3_SAMPLE_AUDIT","N4_PRE_PRICING"]}',true,'N4_CONFIRM_MEETING');
@@ -200,6 +200,8 @@ test(
         ).rows[0].leaked,
         false,
       );
+      const returned = await run({ sampleId: 'rpc', nodeKey: 'N5_PRODUCT_MEETING', expectedVersion: updated!.expectedVersion, actionType: 'reject', payload: {}, comment: '补充检测报告' }, 'meeting-return');
+      assert.equal(returned?.nodeKey, 'N4_CONFIRM_MEETING');
       await db.query("UPDATE senche.sys_user_access_token SET revoked_at=now() WHERE id='manager'");
       await assert.rejects(rpc(), /UNAUTHORIZED|FORBIDDEN|SESSION_REVOKED/);
     });

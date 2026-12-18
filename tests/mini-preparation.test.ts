@@ -64,7 +64,7 @@ test('only an actionable preparation shows the confirmation prompt, never a meet
   const { preparationLabel } = require('../apps/miniprogram/miniprogram_npm/@senche/constants/sample-status.js');
   assert.equal(preparationLabel('unselected'), '待初筛');
   assert.equal(preparationLabel('preparing', false), '初筛通过 · 准备中');
-  assert.equal(preparationLabel('preparing', true), '待确认上会');
+  assert.equal(preparationLabel('preparing', true), '初筛通过');
   assert.equal(preparationLabel('ready'), '待上会');
   assert.equal(preparationLabel('reselect', true), '待重新初筛');
   assert.equal(preparationLabel('eliminated'), '选品淘汰');

@@ -1,4 +1,18 @@
 <view class="meeting">
+  <view class="meeting-header">
+    <button
+      wx:if="{{isDetail}}"
+      class="meeting-back"
+      size="mini"
+      bindtap="returnToList">返回列表</button>
+    <text
+      wx:else
+      class="meeting-title">样品列表</text>
+    <button
+      class="meeting-exit"
+      size="mini"
+      bindtap="exit">退出演示</button>
+  </view>
   <view
     wx:if="{{loading}}"
     class="empty"
@@ -23,16 +37,24 @@
           mode="aspectFit"
         /></swiper-item>
     </swiper>
+    <view
+      wx:else
+      class="photo-empty">暂无样品实拍</view>
     <view class="name">{{sample.name}}</view>
     <view class="fact"><text>产品编码</text>{{sample.code}}</view>
     <view class="fact"><text>分类</text>{{sample.category || '—'}}</view>
     <view class="fact"><text>规格参数</text>{{sample.spec || '—'}}</view>
+    <view class="meeting-qr"><text class="meeting-qr-title">样品二维码</text>
+      <sample-qr
+        payload="{{sample.qrPayload}}"
+        size="160" />
+    </view>
   </view>
   <block wx:else>
     <view
       wx:if="{{!cards.length}}"
       class="empty"
-    >暂无样品</view>
+    >暂无演示样品</view>
     <view
       wx:for="{{cards}}"
       wx:key="id"

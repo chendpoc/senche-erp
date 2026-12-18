@@ -407,13 +407,13 @@
           wx:if="{{sample.documents.length}}"
           class="panel material-card"
         >
-          <view>办公附件</view>
+          <view>文件附件</view>
           <button
             wx:for="{{sample.documents}}"
             wx:key="index"
             bindtap="previewDocument"
             data-index="{{index}}"
-          >{{item.name}}</button>
+          >{{item.kind ? item.kind + ' · ' : ''}}{{item.name}}</button>
         </view>
         <view
           wx:if="{{sample.sheet}}"
@@ -835,7 +835,7 @@
       class="footer-actions"
     >
       <t-button
-        wx:if="{{sample.canEdit && (sample.status === 'pending' || sample.canReceive || sample.canConfirm)}}"
+        wx:if="{{sample.canEdit && !sample.deleted && (sample.status === 'pending' || sample.selectionStage === 'N4_CONFIRM_MEETING' || sample.canReceive || sample.canConfirm)}}"
         variant="outline"
         bind:tap="edit"
         disabled="{{busy || flowBusy || onsiteBusy}}"

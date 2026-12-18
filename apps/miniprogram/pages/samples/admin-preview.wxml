@@ -47,7 +47,8 @@
           <view class="archive-id">
             <text class="archive-name">{{quickSample.name}}</text>
             <text>批次编号 · {{quickSample.code}}</text>
-            <text wx:if="{{quickSample.reviewLabel}}">{{quickSample.reviewLabel}}{{quickSample.preparationLabel ? ' · ' + quickSample.preparationLabel : ''}}</text>
+            <text wx:if="{{quickSample.stageLabel}}">{{quickSample.stageLabel}}</text>
+            <text wx:if="{{quickSample.archived}}">已归档</text>
             <text wx:if="{{quickSample.tracking}}">{{quickSample.tracking}}</text>
           </view>
           <text class="status {{quickSample.status}}">{{quickSample.statusLabel}}</text>

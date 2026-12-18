@@ -109,10 +109,16 @@ Page(guardPage({
     if (!this.data.admin) return;
     return withSubmitLock(this, async () => {
       try {
-        await warehouse.maintainShelf(command);
+        const result = await warehouse.maintainShelf(command);
         if (this.gone) return;
-        this.setData({ edit: '', removing: null });
+        const id = result?.id || command.id;
+        if (!id) throw new Error('未收到新增货架的确认结果，请核对后重试');
         await this.refresh();
+        if (this.gone) return;
+        const row = this.data.shelves.find(item => item.id === id);
+        if (!this.data.admin || this.data.error || (command.operation === 'remove' ? Boolean(row) : row?.name !== command.name))
+          throw new Error('货架写入结果未能回读，请刷新核对');
+        this.setData({ edit: '', removing: null });
         toast('货架已更新');
       } catch (error) {
         if (this.gone) return;

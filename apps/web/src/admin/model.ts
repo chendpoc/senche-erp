@@ -5,6 +5,7 @@ export interface Sample {
   receiptForm?: BatchFormTemplate | null;
   inspectionForm?: BatchFormTemplate | null;
   selectionStage?: string;
+  meetingOutcome?: 'selected' | 'returned' | 'keep_sample' | 'eliminated' | null;
   selectionVersion?: number;
   selectionLabel?: string;
   preparationStatus?: keyof typeof preparationLabels;
@@ -51,7 +52,7 @@ export interface Sample {
     referencePrice?: number;
     productImages?: string[];
     photoKinds?: string[];
-    documents?: { name: string; fileId: string }[];
+    documents?: { name: string; fileId: string; kind?: '检测报告' }[];
     parameters?: string;
     factoryEndorsement?: string;
     qualifications?: string[];

@@ -1,9 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.receiptQr = exports.meetingDecisionLabels = exports.preparationLabels = exports.sampleReviewLabels = exports.onsitePhaseLabels = exports.onsitePhase = exports.sampleStatusLabels = exports.sampleStatus = exports.deliveryMode = void 0;
+exports.meetingOutcomeLabels = exports.inventoryStatusOptions = exports.inventoryStatusLabels = exports.receiptQr = exports.meetingDecisionLabels = exports.preparationLabels = exports.sampleReviewLabels = exports.onsitePhaseLabels = exports.onsitePhase = exports.sampleStatusLabels = exports.sampleStatus = exports.deliveryMode = void 0;
 exports.preparationLabel = preparationLabel;
 exports.receiptLabel = receiptLabel;
 exports.intakeRows = intakeRows;
+exports.sampleListStage = sampleListStage;
+exports.sampleStageMatches = sampleStageMatches;
+exports.sampleListStageOptions = sampleListStageOptions;
+exports.sampleReceiptCandidate = sampleReceiptCandidate;
 exports.deliveryMode = {
     courier: 'courier',
     onsite: 'onsite',
@@ -45,7 +49,7 @@ exports.preparationLabels = {
     eliminated: '选品淘汰',
 };
 function preparationLabel(status, canReady = false) {
-    return status === 'preparing' && canReady ? '待确认上会' : exports.preparationLabels[status] ?? '';
+    return status === 'preparing' && canReady ? '初筛通过' : exports.preparationLabels[status] ?? '';
 }
 exports.meetingDecisionLabels = {
     keep_sample: '留样',
@@ -101,4 +105,42 @@ function intakeRows(p, review) {
             button: confirm ? (review === 'pending' ? '去审核' : '去入库') : failed ? '复检或关单' : '去质检' });
     }
     return rows;
+}
+exports.inventoryStatusLabels = {
+    not_stocked: '未入库', stored: '已入库',
+};
+exports.inventoryStatusOptions = Object.entries(exports.inventoryStatusLabels).map(([value, label]) => ({ value, label }));
+function sampleListStage(sample) {
+    if (sample.selectionStage === 'N4_CONFIRM_MEETING')
+        return '初筛通过';
+    return sample.selectionLabel || sample.intake?.label ||
+        sample.preparationLabel || (sample.preparationStatus ? exports.preparationLabels[sample.preparationStatus] : '') ||
+        (sample.reviewStatus ? exports.sampleReviewLabels[sample.reviewStatus] : '') || '';
+}
+const standardSampleStages = [
+    '买手建档', '待完善资料', '待收样', '待质检', '质检不合格', '待入库审核', '待入库',
+    '资质审核', '核价初筛', '初筛通过', '待上会', '定品后专项填报', '留样池（挂起）',
+    '淘汰', '总办排期', '下单审批', '已批准下单', '未批准下单',
+];
+exports.meetingOutcomeLabels = {
+    selected: '产品会通过（定品）', returned: '产品会打回', keep_sample: '产品会留样', eliminated: '产品会淘汰',
+};
+function sampleStageMatches(sample, filter) {
+    if (!filter)
+        return true;
+    if (filter.startsWith('meeting:'))
+        return sample.meetingOutcome === filter.slice('meeting:'.length);
+    return sampleListStage(sample) === filter;
+}
+function sampleListStageOptions(samples, selected = '') {
+    const labels = [...new Set([...standardSampleStages, ...samples.map(sampleListStage), selected.startsWith('meeting:') ? '' : selected].filter(Boolean))];
+    return [
+        ...labels.map(label => ({ value: label, label })),
+        ...Object.entries(exports.meetingOutcomeLabels).map(([value, label]) => ({ value: 'meeting:' + value, label })),
+    ];
+}
+// General receiving lists include the first intake stage; later follow-up receipts open from the sample.
+function sampleReceiptCandidate(sample) {
+    return sample.selectionStage ? sample.selectionStage === 'N2_WAREHOUSE_IN' :
+        ['pending', 'transit', 'stored', 'sealed'].includes(sample.status);
 }

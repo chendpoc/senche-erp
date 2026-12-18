@@ -52,7 +52,7 @@ export const preparationLabels = {
 } as const;
 
 export function preparationLabel(status: keyof typeof preparationLabels, canReady = false) {
-  return status === 'preparing' && canReady ? '待确认上会' : preparationLabels[status] ?? '';
+  return status === 'preparing' && canReady ? '初筛通过' : preparationLabels[status] ?? '';
 }
 
 export const meetingDecisionLabels = {
@@ -140,4 +140,58 @@ export function intakeRows(p: IntakeProgress, review?: string): IntakeRow[] {
       button: confirm ? (review === 'pending' ? '去审核' : '去入库') : failed ? '复检或关单' : '去质检' });
   }
   return rows;
+}
+
+export const inventoryStatusLabels = {
+  not_stocked: '未入库', stored: '已入库',
+} as const;
+
+export const inventoryStatusOptions = Object.entries(inventoryStatusLabels).map(([value, label]) => ({ value, label }));
+
+interface SampleListStatus {
+  selectionLabel?: string;
+  selectionStage?: string;
+  meetingOutcome?: string | null;
+  intake?: { label: string } | null;
+  preparationStatus?: keyof typeof preparationLabels;
+  preparationLabel?: string;
+  reviewStatus?: keyof typeof sampleReviewLabels;
+  inventoryStatus?: string;
+}
+
+export function sampleListStage(sample: SampleListStatus): string {
+  if (sample.selectionStage === 'N4_CONFIRM_MEETING') return '初筛通过';
+  return sample.selectionLabel || sample.intake?.label ||
+    sample.preparationLabel || (sample.preparationStatus ? preparationLabels[sample.preparationStatus] : '') ||
+    (sample.reviewStatus ? sampleReviewLabels[sample.reviewStatus] : '') || '';
+}
+
+const standardSampleStages = [
+  '买手建档', '待完善资料', '待收样', '待质检', '质检不合格', '待入库审核', '待入库',
+  '资质审核', '核价初筛', '初筛通过', '待上会', '定品后专项填报', '留样池（挂起）',
+  '淘汰', '总办排期', '下单审批', '已批准下单', '未批准下单',
+];
+
+export const meetingOutcomeLabels = {
+  selected: '产品会通过（定品）', returned: '产品会打回', keep_sample: '产品会留样', eliminated: '产品会淘汰',
+} as const;
+
+export function sampleStageMatches(sample: SampleListStatus, filter: string) {
+  if (!filter) return true;
+  if (filter.startsWith('meeting:')) return sample.meetingOutcome === filter.slice('meeting:'.length);
+  return sampleListStage(sample) === filter;
+}
+
+export function sampleListStageOptions(samples: SampleListStatus[], selected = '') {
+  const labels = [...new Set([...standardSampleStages, ...samples.map(sampleListStage), selected.startsWith('meeting:') ? '' : selected].filter(Boolean))];
+  return [
+    ...labels.map(label => ({ value: label, label })),
+    ...Object.entries(meetingOutcomeLabels).map(([value, label]) => ({ value: 'meeting:' + value, label })),
+  ];
+}
+
+// General receiving lists include the first intake stage; later follow-up receipts open from the sample.
+export function sampleReceiptCandidate(sample: { status: string; selectionStage?: string }) {
+  return sample.selectionStage ? sample.selectionStage === 'N2_WAREHOUSE_IN' :
+    ['pending', 'transit', 'stored', 'sealed'].includes(sample.status);
 }

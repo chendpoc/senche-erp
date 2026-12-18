@@ -1,1 +1,7 @@
-{"navigationStyle":"default","navigationBarTitleText":"产品会演示"}
+{
+  "navigationStyle": "default",
+  "navigationBarTitleText": "产品会演示",
+  "usingComponents": {
+    "sample-qr": "/components/sample-qr/index"
+  }
+}

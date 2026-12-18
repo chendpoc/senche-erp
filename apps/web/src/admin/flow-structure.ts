@@ -181,7 +181,10 @@ export function diagram(
         source,
         target,
         type: 'smoothstep',
-        label: labels[target] ?? e.label,
+        label:
+          e.rework && e.from === 'N5_PRODUCT_MEETING' && e.to === 'N4_CONFIRM_MEETING'
+            ? '打回重新上会'
+            : (labels[target] ?? e.label),
         data: { index: i, insert: !readonly && canInsert(d, i) },
       },
     ];

@@ -69,7 +69,7 @@ Page(guardPage({
     this.getOpenerEventChannel().emit('categoryPicked', this.data.current);
     wx.navigateBack();
   },
-  startAdd() { this.openEdit('add', this.data.current); },
+  startAdd() { this.openEdit('add', null); },
   openEdit(operation: string, node: CategoryNode | null) {
     if (this.data.picking || !this.data.allowed || this.data.busy) return;
     this.editNode = node;
@@ -110,10 +110,22 @@ Page(guardPage({
     if (!this.data.allowed || this.data.picking) return;
     return withSubmitLock(this, async () => {
       try {
-        await api.maintainCategory(command);
+        const result = await api.maintainCategory(command);
         if (this.gone) return;
-        this.setData({ edit: '', removing: null });
+        const id = result?.id || command.id;
+        if (!id) throw new Error('未收到新增分类的确认结果，请核对后重试');
+        if (command.operation === 'add' && command.parentId) {
+          const expanded = new Set(this.data.expanded);
+          for (let parent = this.nodes.find(node => node.id === command.parentId); parent;
+            parent = this.nodes.find(node => node.id === parent.parentId)) expanded.add(parent.id);
+          this.setData({ expanded: [...expanded] });
+        }
         await this.refresh();
+        if (this.gone) return;
+        const row = this.nodes.find(node => node.id === id);
+        if (!this.data.allowed || this.data.error || (command.operation === 'remove' ? Boolean(row) : row?.name !== command.name))
+          throw new Error('分类写入结果未能回读，请刷新核对');
+        this.setData({ edit: '', removing: null });
         toast('分类已更新');
       } catch (error) {
         if (this.gone) return;

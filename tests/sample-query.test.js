@@ -37,7 +37,7 @@ function fixture() {
   };
 }
 
-function harness(t, read) {
+function harness(t, read, remote = false) {
   const navigations = [];
   const toasts = [];
   let camera;
@@ -52,6 +52,9 @@ function harness(t, read) {
     scanCode: (options) => { camera = options; },
     stopPullDownRefresh: () => { refreshEnds += 1; },
   };
+  const previousCloud = warehouse.isCloud;
+  warehouse.isCloud = remote;
+  t.after(() => { warehouse.isCloud = previousCloud; });
   t.mock.method(warehouse, 'getSnapshot', read);
   const audit = t.mock.method(warehouse, 'recordCameraScan', async () => ({}));
   t.after(() => {
@@ -464,4 +467,59 @@ test('receipt QR opens the exact receipt even beyond the loaded sample list', as
   page.scanCode();
   await camera().success({ result: 'senche://receipt/batch-2' });
   assert.deepEqual(navigations, ['/pages/sample-detail/index?id=another&receiptId=batch-2']);
+});
+
+test('selection stage and inventory filters are independent and match the displayed labels', async (t) => {
+  const snapshot = fixture();
+  Object.assign(snapshot.samples[0], { selectionLabel: '待上会', inventoryStatus: 'stored' });
+  Object.assign(snapshot.samples[1], { selectionLabel: '待上会', inventoryStatus: 'not_stocked' });
+  Object.assign(snapshot.samples[2], { selectionStage: 'N4_CONFIRM_MEETING', selectionLabel: '待确认上会', inventoryStatus: 'stored' });
+  const { page } = harness(t, async () => snapshot);
+  await page.onShow();
+  page.onStageChange(select(page.data.stageOptions.findIndex(option => option.value === '待上会')));
+  assert.deepEqual(ids(page), ['s/1?x=y', '2']);
+  page.onStatusChange(select(page.data.statusOptions.findIndex(option => option.value === 'stored')));
+  assert.deepEqual(ids(page), ['s/1?x=y']);
+  assert.equal(page.data.cards[0].stageLabel, '待上会');
+  assert.equal(page.data.cards[0].statusLabel, '已入库');
+  page.onStageChange(select(page.data.stageOptions.findIndex(option => option.value === '初筛通过')));
+  assert.deepEqual(ids(page), ['3']);
+  assert.equal(page.data.cards[0].stageLabel, '初筛通过');
+});
+
+
+test('cloud quick query submits only completed input to the API and paginates returned matches', async t => {
+  const options = { user: { id:'admin', role:'admin' }, categories: [], shelves: [], owners: [] };
+  const requests = [];
+  t.mock.method(warehouse, 'quickQueryOptions', async () => options);
+  t.mock.method(warehouse, 'querySamples', async (filters, page) => {
+    requests.push({ filters: { ...filters }, page });
+    return { samples: [{ id: 'query-' + page, name: '茶杯', code: 'QC-' + page, inventoryStatus: 'stored' }], hasMore: page === 1 };
+  });
+  const { page } = harness(t, async () => { throw new Error('must not load all samples'); }, true);
+  await page.onShow();
+  page.onKeywordChange(select('茶'));
+  page.onKeywordChange(select('茶杯'));
+  page.onStageChange(select(page.data.stageOptions.findIndex(option => option.value === 'meeting:returned')));
+  assert.deepEqual(requests, []);
+  await page.submitQuery(select('茶杯'));
+  assert.equal(requests[0].filters.keyword, '茶杯');
+  assert.equal(requests[0].filters.stage, 'meeting:returned');
+  assert.deepEqual(ids(page), ['query-1']);
+  await page.onReachBottom();
+  assert.deepEqual(requests.map(call => call.page), [1, 2]);
+  assert.deepEqual(ids(page), ['query-1','query-2']);
+});
+
+test('quick query service sends filters and eliminated outcome directly to the authorized API', async t => {
+  const server = require('../apps/miniprogram/services/server-api.ts');
+  t.mock.method(server, 'hasPerm', () => true);
+  const calls = [];
+  t.mock.method(server, 'call', async path => { calls.push(path); return { rows: [], hasMore: false }; });
+  await warehouse.querySamples({keyword:'水杯',stage:'meeting:returned',status:'stored',shelf:'s1',owner:'u1'}, 2);
+  const path = new URL('https://test.invalid/' + calls[0]);
+  assert.equal(path.pathname, '/samples');
+  assert.deepEqual(Object.fromEntries(path.searchParams), {page:'2',pageSize:'50',keyword:'水杯',inventoryStatus:'stored',stageLabel:'meeting:returned',shelfId:'s1',ownerId:'u1'});
+  await warehouse.querySamples({keyword:'',stage:'meeting:eliminated'}, 1);
+  assert.match(calls.at(-1), /^samples\/pool\?/);
 });

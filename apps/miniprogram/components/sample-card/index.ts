@@ -5,6 +5,7 @@ type CardSample = {
   images?: string[];
   status?: string;
   statusLabel?: string;
+  inventoryLabel?: string;
   receipt?: object;
   arrivalSummary?: { actualArrivalQty?: number; declaredQty?: number; closedShortageQty?: number | null };
   units?: { status: string; shelfName?: string }[];
@@ -29,7 +30,7 @@ Component({
         arrival?.closedShortageQty === null && arrival.actualArrivalQty === arrival.declaredQty;
       const shelfText = shelves.length > 1 ? '多货位 · 查看详情' : shelves.length === 1 ? '货位：' + shelves[0] : '';
       this.setData({
-        compactStatus: fullyReceived ? '已签收入库' : sample.statusLabel || '',
+        compactStatus: sample.inventoryLabel || (fullyReceived ? '已签收入库' : sample.statusLabel || ''),
         shelfText,
       });
     },

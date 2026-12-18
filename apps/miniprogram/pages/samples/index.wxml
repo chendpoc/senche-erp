@@ -108,12 +108,32 @@
             aria-label="筛选样品状态"
           >
             <view class="buyer-filter {{status ? 'buyer-filter-active' : ''}}">
-              <text>{{status ? '状态：' + statuses[statusIndex].label : '全部状态'}}</text>
+              <text class="buyer-filter-label">{{status ? statuses[statusIndex].label : '全部入库状态'}}</text>
               <t-icon
                 name="chevron-down"
                 size="12"
               />
             </view>
+          </picker>
+          <picker
+            range="{{stageOptions}}"
+            range-key="label"
+            value="{{stageIndex}}"
+            bindchange="pickStage"
+            aria-label="筛选业务阶段">
+            <view class="buyer-filter {{stage ? 'buyer-filter-active' : ''}}"><text class="buyer-filter-label">{{stageOptions[stageIndex].label}}</text><t-icon
+                name="chevron-down"
+                size="12" /></view>
+          </picker>
+          <picker
+            wx:if="{{access.archive}}"
+            range="{{archiveScopes}}"
+            value="{{archiveScopeIndex}}"
+            bindchange="pickArchiveScope"
+            aria-label="筛选归档状态">
+            <view class="buyer-filter {{archiveScopeIndex ? 'buyer-filter-active' : ''}}"><text class="buyer-filter-label">{{archiveScopes[archiveScopeIndex]}}</text><t-icon
+                name="chevron-down"
+                size="12" /></view>
           </picker>
           <picker
             range="{{relations}}"
@@ -130,10 +150,6 @@
           wx:if="{{user.role === 'admin' || access.categories || access.shelves}}"
           class="admin-library-actions"
         >
-          <button
-            class="buyer-button link"
-            bindtap="toggleHistory"
-          >{{includeArchived ? '隐藏归档' : '含归档查询'}}</button>
           <navigator
             wx:if="{{access.categories}}"
             url="/pages/categories/index"
@@ -150,7 +166,7 @@
           >样品快查</navigator>
           <button
             class="buyer-button admin-add-sample"
-            wx:if="{{access.create}}"
+            wx:if="{{access.create && archiveScopeIndex !== 1}}"
             bindtap="addSample"
           >
             <t-icon
@@ -170,7 +186,7 @@
           class="row between buyer-applied"
         >
           <text wx:if="{{shelfId}}">货架：{{shelfLabel}}</text>
-          <text wx:else>{{styleRows.length}} 款 · {{filtered.length}} 条匹配批次</text>
+          <text wx:else>{{filtered.length}} 条匹配样品</text>
           <button
             class="buyer-button link"
             bindtap="resetFilters"
@@ -190,7 +206,7 @@
           />
           <block wx:if="{{expandedType === item.id}}">
             <t-button
-              wx:if="{{item.selectable}}"
+              wx:if="{{item.selectable && archiveScopeIndex !== 1 && access.create}}"
               variant="outline"
               size="small"
               data-id="{{item.id}}"
@@ -208,7 +224,7 @@
           </block>
         </block>
         <view
-          wx:if="{{individualBatches.length}}"
+          wx:if="{{styleRows.length && individualBatches.length}}"
           class="buyer-applied"
         >按批次查看</view>
         <sample-card
@@ -275,7 +291,7 @@
       class="workbench-tab"
     >
       <view class="summary">
-        <view><text>样品总数</text><view class="metric">{{counts.total}}</view></view>
+        <view><text>未归档样品</text><view class="metric">{{counts.total}}</view></view>
         <view
           bindtap="showStatus"
           data-status="not_stocked"
@@ -310,9 +326,10 @@
       <view class="section-title">待处理</view>
       <view class="panel action-list">
         <view
+          wx:if="{{user.canReceive || user.canConfirm}}"
           class="menu-row"
           bindtap="receive"
-        ><text class="grow">待签收入库</text><text class="badge">{{pendingReceive.length}}</text><t-icon
+        ><text class="grow">待收样 / 待入库</text><text class="badge">{{pendingReceive.length}}</text><t-icon
             name="chevron-right"
             size="16"
           /></view>
@@ -327,6 +344,7 @@
         <view
           wx:for="{{tasks}}"
           wx:key="id"
+          wx:if="{{item.sampleId}}"
           class="menu-row"
           data-id="{{item.id}}"
           bindtap="taskOpen"
@@ -334,129 +352,6 @@
             name="chevron-right"
             size="16"
           /></view>
-      </view>
-      <view class="section-title">库存与台账</view>
-      <view class="panel action-list">
-        <navigator
-          wx:if="{{access.export}}"
-          class="menu-row"
-          url="/pages/sample-export/index"
-        >Excel 模板与台账<t-icon
-            name="chevron-right"
-            size="16"
-          /></navigator>
-        <view
-          class="menu-row"
-          bindtap="toggleTypes"
-        >分类库存<t-icon
-            name="{{typesVisible ? 'chevron-up' : 'chevron-down'}}"
-            size="16"
-          /></view>
-        <block wx:if="{{typesVisible}}">
-          <view
-            wx:for="{{types}}"
-            wx:key="id"
-            class="menu-row muted"
-          >{{item.name}}<text>{{item.stockQuantity}} 件</text></view>
-          <view
-            wx:if="{{!types.length}}"
-            class="menu-row muted"
-          >暂无分类</view>
-        </block>
-        <view
-          class="menu-row"
-          bindtap="toggleShelves"
-        >货架查询<t-icon
-            name="{{shelvesVisible ? 'chevron-up' : 'chevron-down'}}"
-            size="16"
-          /></view>
-        <block wx:if="{{shelvesVisible}}">
-          <view
-            wx:if="{{!shelves.length}}"
-            class="menu-row muted"
-          >暂无货架</view>
-          <view
-            wx:for="{{shelves}}"
-            wx:key="id"
-            class="menu-row"
-            data-id="{{item.id}}"
-            bindtap="openShelf"
-          >
-            <view class="shelf-symbol">
-              <t-icon
-                name="view-module"
-                size="24"
-              />
-            </view>
-            <view class="grow">
-              <view>{{item.name}}</view>
-              <view class="muted small">{{item.code}}</view>
-            </view>
-            <text class="muted">{{item.stockQuantity}} 件在库</text>
-            <t-icon
-              name="chevron-right"
-              size="18"
-            />
-          </view>
-        </block>
-      </view>
-      <view class="section-title">管理</view>
-      <view
-        wx:if="{{user.role === 'admin' || access.members}}"
-        class="panel action-list"
-      >
-        <view
-          wx:if="{{sensitivePolicy}}"
-          class="menu-row"
-          bindtap="toggleSensitiveLock"
-        >
-          <text class="grow">保密资料查看</text>
-          <text class="link">{{sensitivePolicy.locked ? '已暂停' : '按原授权'}}</text>
-        </view>
-        <view
-          wx:if="{{numberPrefixes}}"
-          class="menu-row link"
-          bindtap="editNumberPrefix"
-        >
-          <text class="grow">编号规则</text>
-          <text>修改新建编号前缀</text>
-        </view>
-        <view
-          class="menu-row link"
-          wx:if="{{access.members}}"
-          bindtap="manageUsers"
-        >成员管理 / 工作交接</view>
-        <view
-          class="menu-row link"
-          bindtap="unclaimed"
-        >登记未知包裹待认领</view>
-        <view
-          wx:for="{{unclaimedExceptions}}"
-          wx:key="id"
-          wx:if="{{!item.sampleId && item.status === 'open'}}"
-          class="menu-row"
-          data-id="{{item.id}}"
-          bindtap="claimParcel"
-        >
-          <view class="grow">待认领：{{item.note}}<view class="muted small">{{item.parcelId}}</view></view>
-          <text class="link">关联寄样</text>
-        </view>
-        <view
-          class="menu-row link"
-          bindtap="toggleArchive"
-        >{{archiveVisible ? '收起' : '查看'}}归档样品</view>
-        <view wx:if="{{archiveVisible}}">
-          <view
-            wx:for="{{archivedSamples}}"
-            wx:key="id"
-            class="menu-row"
-            data-id="{{item.id}}"
-            bindtap="openSample"
-          >
-            <view class="grow">{{item.name}} · {{item.code}}</view>
-            <text>在库 {{item.stockQuantity}}</text>
-          </view>
-        </view>
       </view>
     </view>
     <view
@@ -507,13 +402,21 @@
             size="16"
           /></navigator>
         <navigator
-          wx:if="{{!user.canWorkbench && access.export}}"
+          wx:if="{{access.export}}"
           class="menu-row"
           url="/pages/sample-export/index"
         >Excel 模板与台账<t-icon
             name="chevron-right"
             size="16"
           /></navigator>
+        <view
+          wx:if="{{access.members}}"
+          class="menu-row"
+          bindtap="manageUsers">
+          <text class="grow">成员管理 / 工作交接</text><t-icon
+            name="chevron-right"
+            size="16" />
+        </view>
         <view
           class="menu-row"
           bindtap="showLogs"

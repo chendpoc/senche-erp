@@ -61,8 +61,8 @@ require('../apps/miniprogram/pages/samples/index.ts');
 
 function screen(role: string, tab = 'library') {
   return visibleTags(home, {
-    ...definition.data, access: { meeting: true, create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin' },
-    user: { id: 'user', name: '测试员', role, canWorkbench: role === 'admin' }, tab, loading: false, isCloud: true,
+    ...definition.data, access: { meeting: true, create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin', archive: role === 'admin', export: role === 'admin' },
+    user: { id: 'user', name: '测试员', role, canWorkbench: role === 'admin', canReceive: role === 'admin' }, tab, loading: false, isCloud: true,
     filtered: [sample], styleRows: [{ id: 'type', count: 1 }], expandedType: 'type', expandedBatches: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
   });
 }
@@ -83,13 +83,16 @@ for (const role of ['admin', 'buyer']) {
     for (const action of ['openScan', 'search', 'openCategories', 'pickStatus', 'pickRelation', 'toggleStyle', 'addSample']) {
       assert.ok(bound(tags, action), `missing library action: ${action}`);
     }
-    for (const action of ['receive', 'showLogs', 'toggleHistory']) assert.equal(bound(tags, action), role === 'admin', action);
+    for (const action of ['receive', 'showLogs', 'pickArchiveScope']) assert.equal(bound(tags, action), role === 'admin', action);
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.ok(!bound(tags, action), action);
     assert.ok(!bound(tags, 'findCode'), 'inventory overview must stay off the library home');
     assert.equal(screen(role, 'profile').some(tag => tag.attrs.url === '/pages/meeting/index'), role === 'admin');
     const workbench = screen(role, 'workbench');
     assert.equal(bound(workbench, 'findCode'), role === 'admin');
-    for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.equal(bound(workbench, action), role === 'admin', action);
+    for (const action of ['manageUsers', 'unclaimed', 'toggleArchive', 'toggleTypes', 'toggleShelves']) assert.ok(!bound(workbench, action), action);
+    assert.equal(bound(screen(role, 'profile'), 'manageUsers'), role === 'admin');
+    assert.equal(screen(role, 'profile').some(tag => tag.attrs.url === '/pages/sample-export/index'), role === 'admin');
+    assert.ok(!workbench.some(tag => tag.attrs.url === '/pages/sample-export/index'));
   });
 }
 
@@ -165,19 +168,20 @@ test('compact cards distinguish original submitter, quantity and archived physic
   assert.match(cardText(true, false), /最初提交人/);
   assert.match(cardText(true, false), /17/);
   assert.doesNotMatch(cardText(true, false), /已归档/);
-  assert.match(cardText(true, true), /已归档.*库存/);
+  assert.match(cardText(true, true), /已归档/);
   assert.match(cardText(false, false), /现负责人/);
   assert.doesNotMatch(cardText(false, true), /最初提交人|已归档/);
 });
 
-test('cloud profiles omit the admission shortcut while workbench membership management stays role-specific', () => {
+test('cloud profiles omit the admission shortcut and keep membership management role-specific', () => {
   for (const role of ['buyer', 'admin']) {
     const tags = visibleTags(home, { ...definition.data, isCloud: true, user: { id: 'member', role }, tab: 'profile', loading: false });
     assert.equal(bound(tags, 'authorizePhone'), false);
     assert.equal(bound(tags, 'switchRole'), false);
     assert.ok(bound(tags, 'showMine'));
     assert.ok(bound(tags, 'showLogs'));
-    assert.equal(bound(screen(role, 'workbench'), 'manageUsers'), role === 'admin');
+    assert.equal(bound(screen(role, 'profile'), 'manageUsers'), role === 'admin');
+    assert.ok(!bound(screen(role, 'workbench'), 'manageUsers'));
   }
   const gate = { ...definition.data, isCloud: true, user: {}, loading: false, accessDenied: true };
   const button = visibleTags(home, gate).find(({ attrs }) => attrs.bindtap === 'openAdmission');
@@ -189,7 +193,7 @@ test('cloud profiles omit the admission shortcut while workbench membership mana
 });
 
 test('workbench inventory and tasks are mounted inside their tab and absent from the cloud profile', () => {
-  const task = { id: 'task-probe', title: '待办探针' };
+  const task = { id: 'task-probe', title: '待办探针', sampleId: 'sample' };
   const type = { id: 'type-probe', name: '库存探针' };
   for (const role of ['buyer', 'admin']) {
     const scope = { ...definition.data, isCloud: true, user: { id: 'member', role, canWorkbench: role === 'admin' }, loading: false,
@@ -248,10 +252,13 @@ test('style lookup separates specifications, selects a specific batch and applie
   selectRelation(2);
   assert.deepEqual(batchIds(), ['b']);
   selectRelation(0);
-  page.toggleHistory();
+  page.pickArchiveScope({ detail: { value: 1 } });
   assert.deepEqual(batchIds(), ['a','b']);
   page.data.user.role = 'admin';
-  page.toggleHistory();
+  page.data.access.archive = true;
+  page.pickArchiveScope({ detail: { value: 1 } });
+  assert.deepEqual(batchIds(), ['d']);
+  page.pickArchiveScope({ detail: { value: 2 } });
   assert.deepEqual(batchIds(), ['a','b','d']);
   const api = require('../apps/miniprogram/services/warehouse-api');
   t.mock.method(api, 'getSample', async id => ({ sample: archived, user: page.data.user }));

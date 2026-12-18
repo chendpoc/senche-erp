@@ -149,7 +149,7 @@ function evidenceFile(fileId, mime, index) {
 }
 
 async function openSheetDocument(file, active) {
-  if (file.url && /\.(png|jpe?g)$/i.test(file.name)) {
+  if (file.url && /\.(png|jpe?g|webp)$/i.test(file.name)) {
     if (active()) wx.previewImage({ urls: [file.url] });
     return;
   }

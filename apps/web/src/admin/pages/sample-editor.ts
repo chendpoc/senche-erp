@@ -1,6 +1,11 @@
 import { computed, defineComponent, reactive, ref, watch } from 'vue';
 import { message, TreeSelect } from 'ant-design-vue';
-import { officeMime, permissionCode, samplePhotoKinds } from '@senche/constants';
+import {
+  officeMime,
+  reportAttachmentMime,
+  permissionCode,
+  samplePhotoKinds,
+} from '@senche/constants';
 import { request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Sample } from '../model.ts';
@@ -18,7 +23,7 @@ export default defineComponent({
   setup(props, { emit }) {
     const busy = ref(false),
       visible = ref(true),
-      documents = ref<{ name: string; fileId: string }[]>([]),
+      documents = ref<{ name: string; fileId: string; kind?: '检测报告' }[]>([]),
       uploading = ref(0),
       photoKinds = ref<string[]>([]),
       images = ref<string[]>([]),
@@ -71,26 +76,34 @@ export default defineComponent({
       { immediate: true },
     );
     const creating = computed(() => !props.sample);
-    async function upload(file: File, target: 'images' | 'qualifications' | 'documents') {
+    async function upload(
+      file: File,
+      target: 'images' | 'qualifications' | 'documents' | 'report',
+    ) {
       if (busy.value) return false;
       uploading.value++;
       try {
-        if (target === 'documents') {
+        if (target === 'documents' || target === 'report') {
+          const formats = target === 'report' ? reportAttachmentMime : officeMime;
           const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
           if (
-            !Object.hasOwn(officeMime, ext) ||
+            !Object.hasOwn(formats, ext) ||
             file.size > 10485760 ||
             !file.size ||
             file.name.length > 180
           )
-            throw new Error('请选择 10 MB 以内的 Office 或 PDF 文件');
-          if (documents.value.length + uploading.value > 10) throw new Error('最多 10 个办公附件');
+            throw new Error('请选择 10 MB 以内的有效报告或附件文件');
+          if (documents.value.length + uploading.value > 10) throw new Error('最多 10 个文件附件');
           const fileId = await uploadAttachment(
             file,
             props.sample?.id,
-            officeMime[ext as keyof typeof officeMime],
+            reportAttachmentMime[ext as keyof typeof reportAttachmentMime],
           );
-          documents.value.push({ fileId, name: file.name });
+          documents.value.push({
+            fileId,
+            name: file.name,
+            ...(target === 'report' ? { kind: '检测报告' as const } : {}),
+          });
         } else {
           const objectKey = await uploadAttachment(file, props.sample?.id);
           (target === 'images' ? images : qualifications).value.push(objectKey);
@@ -186,7 +199,7 @@ export default defineComponent({
       creating,
       images,
       photoKinds,
-      samplePhotoKinds,
+      samplePhotoKinds: samplePhotoKinds.filter((kind) => kind !== '检测报告'),
       documents,
       qualifications,
       upload,
@@ -227,10 +240,10 @@ export default defineComponent({
               </a-select>
             </div>
           </a-form-item>
-          <a-form-item label="办公附件">
+          <a-form-item label="文件附件">
             <a-upload accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'documents')"><a-button>上传文件</a-button></a-upload>
-            <span class="field-hint">Office、PDF，每个不超过 10 MB，最多 10 个</span>
-            <div v-for="(doc,i) in documents" :key="i">{{ doc.name }} <a-button type="link" :disabled="busy" @click="documents.splice(i,1)">移除</a-button></div>
+            <a-upload accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,.jpg,.jpeg,.png,.webp" multiple :show-upload-list="false" :before-upload="file => upload(file, 'report')"><a-button>上传检测报告</a-button></a-upload><span class="field-hint">每个不超过 10 MB，最多 10 个</span>
+            <div v-for="(doc,i) in documents" :key="i">{{ doc.kind ? doc.kind + " · " : "" }}{{ doc.name }} <a-button type="link" :disabled="busy" @click="documents.splice(i,1)">移除</a-button></div>
           </a-form-item>
           <a-form-item label="资质附件"><a-upload accept="image/jpeg,image/png,image/webp,application/pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'qualifications')"><a-button>上传资质</a-button></a-upload><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
           <a-form-item v-if="!creating && !sample?.verified && canVerify" label="人工核实"><a-checkbox v-model:checked="form.verified">保存时标记为“已核实”</a-checkbox></a-form-item>
