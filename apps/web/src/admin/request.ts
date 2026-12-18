@@ -126,7 +126,11 @@ export async function request<T = unknown>(url: string, config: RequestOptions =
     ).join('');
   const body =
     config.data instanceof Blob
-      ? [config.data.type, await digest(await config.data.arrayBuffer())]
+      ? [
+          config.data instanceof File ? config.data.name : undefined,
+          config.data.type,
+          await digest(await config.data.arrayBuffer()),
+        ]
       : (config.data ?? {});
   const fingerprint = await digest(
     new TextEncoder().encode(JSON.stringify(canonical([url, method, body, config.params ?? {}]))),

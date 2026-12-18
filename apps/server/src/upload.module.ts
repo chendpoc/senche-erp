@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { permissionCode, errorCode, officeMime } from '@senche/constants';
-import { Body, Controller, Get, Inject, Module, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Module, Post, Query, Req, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthError } from '@senche/database/auth';
 import { documentFormat, imageFormat } from '@senche/database/image-format';
@@ -27,6 +28,33 @@ function validateBytes(bytes: Buffer, mime: string) {
   const document = documentFormat(bytes);
   if (!document || mime !== officeMime[document])
     throw new AuthError(errorCode.invalidArgument, '文件内容与类型不匹配', 400);
+}
+
+function uploadName(req: AuthRequest) {
+  const value = req.get('x-file-name');
+  if (!value) return undefined;
+  try {
+    const name = decodeURIComponent(value);
+    if (name.length <= 255 && !/[\\/\p{Cc}]/u.test(name)) return name;
+  } catch {
+    // Invalid percent encoding.
+  }
+  throw new AuthError(errorCode.invalidArgument, '文件名无效', 400);
+}
+
+const extensions = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', ...officeMime };
+
+function downloadName(mime: string, name?: string) {
+  const extension = Object.entries(extensions).find(([, type]) => type === mime)?.[0] ?? 'bin';
+  const suffix = name?.split('.').pop()?.toLowerCase();
+  if (
+    name &&
+    name.lastIndexOf('.') > 0 &&
+    !/[\\/\p{Cc}\u202a-\u202e]/u.test(name) &&
+    (suffix === extension || (extension === 'jpg' && suffix === 'jpeg'))
+  )
+    return name;
+  return '附件.' + extension;
 }
 
 @Controller('attachments')
@@ -57,8 +85,10 @@ class UploadController {
     const spec = parsed.data;
     const bytes = body;
     validateBytes(bytes, spec.mime);
+    const originalName = uploadName(req);
     const allocated = await this.service.run(req, 'uploads.allocate', {
       mime: spec.mime,
+      ...(originalName ? { original_name: originalName } : {}),
       bytes: bytes.length,
       sample_id: spec.sampleId ?? null,
       content_digest: createHash('sha256').update(bytes).digest('hex'),
@@ -92,17 +122,48 @@ class UploadController {
       throw error;
     }
   }
-  @Get('url')
-  async url(@Req() req: AuthRequest, @Query('key') key: unknown) {
+  private async authorize(req: AuthRequest, key: unknown) {
     const parsed = downloadKey.safeParse(key);
     if (!parsed.success) throw new AuthError(errorCode.invalidArgument, '附件标识无效', 400);
     const checked = await this.service.run(req, 'uploads.download', { object_key: parsed.data });
     return {
+      key: parsed.data,
+      metadata: z
+        .object({ mime: z.string(), bytes: z.number(), original_name: z.string().optional() })
+        .passthrough()
+        .parse(checked.data),
+    };
+  }
+
+  @Get('download')
+  async download(@Req() req: AuthRequest, @Query('key') key: unknown, @Res() res: Response) {
+    const file = await this.authorize(req, key);
+    if (!this.storage.read) throw new AuthError(errorCode.unavailable, '文件读取失败', 503);
+    const name = downloadName(file.metadata.mime, file.metadata.original_name);
+    const encoded = encodeURIComponent(name).replace(
+      /['()*]/g,
+      (c) => '%' + c.charCodeAt(0).toString(16),
+    );
+    const bytes = await this.storage.read(file.key);
+    res
+      .set({
+        'Content-Type': file.metadata.mime,
+        'Content-Disposition': `attachment; filename*=UTF-8''${encoded}`,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      })
+      .send(bytes);
+  }
+
+  @Get('url')
+  async url(@Req() req: AuthRequest, @Query('key') key: unknown) {
+    const file = await this.authorize(req, key);
+    return {
       ok: true,
       data: {
-        url: await this.storage.temporaryUrl(parsed.data, 300),
+        url: await this.storage.temporaryUrl(file.key, 300),
         expires_in: 300,
-        ...(checked.data as object),
+        ...file.metadata,
       },
     };
   }
