@@ -843,8 +843,6 @@ Page(guardPage({
     }
     if (!this.data.progressiveIntake && (!Array.isArray(form.category) || !form.category.length)) return '请选择样品分类';
     if (!Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1) return '寄样数量应为正整数';
-    // 新建规格档案必须有可辨认规格：否则同名档案无法由人核对
-    if (!this.data.progressiveIntake && !this.data.id && this.data.intent === 'createNew' && !form.spec.trim()) return '请填写可辨认规格（如容量、尺寸或型号）';
     if (!this.data.progressiveIntake && !form.supplier.trim()) return '请填写厂家名称';
     if (!this.data.progressiveIntake && form.deliveryMode !== 'onsite' && !form.trackingNo.trim()) return '请填写快递单号';
     if (form.cost && (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0)) return '成本应为不小于 0 的金额';

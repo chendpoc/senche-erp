@@ -14,6 +14,8 @@
     "selling-card": "/components/selling-card/index",
     "sample-timeline": "/components/sample-timeline/index",
     "schema-form": "/components/schema-form/index",
-    "workflow-task": "/components/workflow-task/index"
+    "workflow-task": "/components/workflow-task/index",
+    "t-tabs": "tdesign-miniprogram/tabs/tabs",
+    "t-tab-panel": "tdesign-miniprogram/tab-panel/tab-panel"
   }
 }

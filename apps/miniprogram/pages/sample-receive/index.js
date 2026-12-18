@@ -7,6 +7,40 @@ const { toast, backToList, guardPage } = require('../../services/page-utils');
 const NOT_LANDED = new Set(['REJECTED', 'INVITE_REQUIRED', 'ACCOUNT_DISABLED', 'MEMBERSHIP', 'IDENTITY', 'SETUP', 'ACTION', 'CAPACITY']);
 const blank = (value) => value === '' || value === null || value === undefined || String(value).trim() === '';
 
+function batchDraft(template, previous) {
+  if (previous?.version === (template?.id || '')) return previous;
+  return {
+    version: template?.id || '', title: template?.title || '', files: [],
+    fields: (template?.fields || []).map(field => ({
+      key: field.field_key, label: field.label, type: field.type,
+      min: field.validation?.min, max: field.validation?.max,
+      required: Boolean(field.validation?.required), placeholder: field.validation?.placeholder || '请输入',
+      options: (field.validation?.options || []).map(option => typeof option === 'string' ? { value: option, label: option } : option),
+      value: field.type === 'multi_select' ? [] : '',
+    })),
+  };
+}
+
+function batchPayload(draft) {
+  if (!draft) return {};
+  const formValues = {};
+  for (const field of draft.fields) {
+    if (blank(field.value)) {
+      if (field.required) throw new Error('请填写' + field.label);
+      continue;
+    }
+    const numeric = ['number', 'decimal'].includes(field.type);
+    if (numeric && !Number.isFinite(Number(field.value))) throw new Error(field.label + '请填写数字');
+    if (numeric && field.min != null && Number(field.value) < field.min) throw new Error(field.label + '不能小于' + field.min);
+    if (numeric && field.max != null && Number(field.value) > field.max) throw new Error(field.label + '不能大于' + field.max);
+    formValues[field.key] = numeric ? Number(field.value) : field.value;
+  }
+  return {
+    ...(draft.version ? { formVersionId: draft.version, formValues } : {}),
+    ...(draft.files.length ? { evidenceFiles: draft.files.map(file => file.fileId) } : {}),
+  };
+}
+
 // 入库核验窗的弹层行为：打开、关闭、取消/确认、键盘高度与数量步进。
 // 小程序页面脚本保持单文件——仓库没有跨文件 `.ts` require 的解析约定（Node 与
 // 开发者工具规则不同），所以这段页面逻辑留在同文件，由 tests/receipt-sheet.test.ts 覆盖。
@@ -108,6 +142,7 @@ Page(guardPage({
     if (!state.user.canReceive && !state.user.canConfirm) { this.onAdmissionLost(); return; }
     if (this.receivingMember && this.receivingMember !== state.user.id) this.onAdmissionLost();
     this.receivingMember = state.user.id;
+    this.templates = new Map(state.samples.map(row => [row.id, row.intake || row]));
     this.review = new Map(state.samples.map(row => [row.id, row.reviewStatus]));
     const waiting = state.samples.filter(sample => sample.pendingInboundQuantity > 0 &&
       (!this.sampleId || sample.id === this.sampleId));
@@ -131,6 +166,7 @@ Page(guardPage({
     const previous = this.data.entries;
     const stale = [];
     const entries = detailed.map(result => result.sample).map((sample) => {
+      this.templates.set(sample.id, sample.intake || sample);
       const old = previous.find((entry) => entry.id === sample.id);
       const shelf = old ? state.shelves.find((row) => row.id === old.shelfId) : null;
       const expectedQuantity = Number(sample.remainingQuantity) > 0 ? sample.remainingQuantity : null;
@@ -138,6 +174,7 @@ Page(guardPage({
       if (tooMany) stale.push(`${sample.name}：待收量已变化，请重新核对`);
       if (old && old.shelfId && !shelf) stale.push(`${sample.name}：原选货架已不可用，请重新选择`);
       return {
+        draft: batchDraft((sample.intake || sample).receiptForm, old?.draft),
         visible: true, id: sample.id, name: sample.name, code: sample.code, submitterName: sample.submitterName, expectedQuantity,
         parcelText: (sample.parcel ? sample.parcel.carrier + ' ' + sample.parcel.trackingNo : ''),
         quantity: old && !tooMany ? old.quantity : '',
@@ -206,7 +243,14 @@ Page(guardPage({
     if (invalid) return this.fail(`${invalid.name}：本次实收应为 1 至 ${invalid.expectedQuantity ?? 10000} 的整数`);
     const withoutNote = entries.filter((entry) => entry.expectedQuantity != null && Number(entry.quantity) !== entry.expectedQuantity).find((entry) => blank(entry.note));
     if (withoutNote) return this.fail(`${withoutNote.name}：数量与待收不一致，请填写差异说明`);
-    const rows = entries.map((entry) => ({
+    if (this.data.uploading) return this.fail('请等待附件上传完成');
+    const forms = [];
+    for (const entry of entries) {
+      try { forms.push(batchPayload(entry.draft)); }
+      catch (error) { return this.fail(entry.name + '：' + error.message); }
+    }
+    const rows = entries.map((entry, index) => ({
+      ...forms[index],
       id: entry.id, name: entry.name, code: entry.code, expectedQuantity: entry.expectedQuantity ?? Number(entry.quantity),
       quantity: Number(entry.quantity), shelfId: entry.shelfId, shelfName: entry.shelfName,
       note: blank(entry.note) ? '' : String(entry.note).trim(),
@@ -232,6 +276,8 @@ Page(guardPage({
       const result = await api.registerReceipts(pending.rows.map(row => ({
         id: row.id, quantity: row.quantity, expectedQuantity: row.expectedQuantity,
         shelfId: row.shelfId, note: row.note,
+        ...(row.formVersionId ? { formVersionId: row.formVersionId, formValues: row.formValues } : {}),
+        ...(row.evidenceFiles ? { evidenceFiles: row.evidenceFiles } : {}),
       })), pending.commandId);
       if (!this.unloaded && this.data.pending === pending) this.registered(result);
     } catch (error) {
@@ -241,7 +287,7 @@ Page(guardPage({
   registered(rows) {
     this.verifyToken += 1;
     const batches = rows.map(row => ({
-      ...row, batchLabel: receiptLabel(row.state || 'pending', row.outcome === null ? null : row.outcome || ''), reviewStatus: row.reviewStatus || this.review.get(row.id) || '', name: row.name || this.data.entries.find(item => item.id === row.id)?.name || row.id,
+      ...row, draft: batchDraft(this.templates?.get(row.id)?.inspectionForm), batchLabel: receiptLabel(row.state || 'pending', row.outcome === null ? null : row.outcome || ''), reviewStatus: row.reviewStatus || this.review.get(row.id) || '', name: row.name || this.data.entries.find(item => item.id === row.id)?.name || row.id,
       shelfName: this.data.shelves.find(item => item.id === row.shelfId)?.name || '',
     }));
     this.setData({ phase: 'registered', receiptBatches: batches, receivedCount: rows.length, saving: false, error: '' });
@@ -254,6 +300,7 @@ Page(guardPage({
     try {
       const { sample, receipts } = await api.getSample(id);
       if (this.unloaded || token !== this.snapshotToken) return;
+      this.templates.set(id, sample.intake || sample);
       const batches = receipts.filter(row => ['pending', 'late'].includes(row.state));
       if (!batches.length) return this.fail('批次状态已变化，请刷新');
       this.setData({ choices: batches.map(row => ({
@@ -281,6 +328,44 @@ Page(guardPage({
       [`receiptBatches[${index}].shelfName`]: shelf.name,
     });
   },
+  batchField(event) {
+    const { group, index, field } = event.currentTarget.dataset;
+    const item = this.data[group][index].draft.fields[field];
+    const input = event.detail.value;
+    const value = item.type === 'select' ? item.options[Number(input)].value : input;
+    const updated = item.type === 'select' ? { ...item, selectedIndex: Number(input), display: item.options[Number(input)].label, value } : { ...item, value };
+    this.setData({ [group + '[' + index + '].draft.fields[' + field + ']']: updated });
+  },
+  removeFile(event) {
+    const { group, index, file } = event.currentTarget.dataset;
+    const files = this.data[group][index].draft.files.filter((_, i) => i !== file);
+    this.setData({ [group + '[' + index + '].draft.files']: files });
+  },
+  async addFile(event) {
+    if (this.data.uploading || this.data.saving || !this.data.canReceive) return;
+    const { group, index } = event.currentTarget.dataset;
+    const row = this.data[group][index];
+    const owner = api.draftOwner();
+    const active = () => !owner || this.unloaded || owner !== api.draftOwner() ? -1 : this.data[group].findIndex(
+      item => item.id === row.id && item.receiptBatchId === row.receiptBatchId && item.draft.version === row.draft.version);
+    if (row.draft.files.length >= 12) return;
+    this.setData({ uploading: true, error: '' });
+    try {
+      const result = await new Promise((success, fail) => wx.chooseMessageFile({ count: 1, type: 'all', success, fail }));
+      const file = result.tempFiles[0];
+      if (!file || !/\.(pdf|xlsx?|docx?|jpe?g|png)$/i.test(file.name)) throw new Error('请选择 PDF、Excel、Word、JPG 或 PNG');
+      if (active() < 0) return;
+      const fileId = await api.uploadFlowFile(file, row.id);
+      const current = active();
+      if (current < 0) return;
+      const files = [...this.data[group][current].draft.files, { fileId, name: file.name }];
+      this.setData({ [group + '[' + current + '].draft.files']: files });
+    } catch (error) {
+      if (!this.unloaded && !error.errMsg?.includes('cancel')) this.fail(error.message || '附件上传失败');
+    } finally {
+      if (!this.unloaded) this.setData({ uploading: false });
+    }
+  },
   inspectionReason(event) {
     this.setData({ [`receiptBatches[${event.currentTarget.dataset.index}].reason`]: event.detail.value });
   },
@@ -288,15 +373,22 @@ Page(guardPage({
     const { index, outcome } = event.currentTarget.dataset;
     const row = this.data.receiptBatches[index];
     if (!row || row.finished || !this.data.allowed || !this.data.canReceive || this.data.saving || this.data.phase !== 'registered') return;
+    if (this.data.uploading) return this.fail('请等待附件上传完成');
+    let form;
+    try {
+      const closeOnly = outcome === 'closed' && !row.draft?.fields.some(field => !blank(field.value));
+      form = batchPayload(closeOnly ? { fields: [], files: row.draft?.files || [] } : row.draft);
+    }
+    catch (error) { return this.fail(error.message); }
     const reason = (row.reason || '').trim();
     if (outcome !== 'passed' && !reason) return this.fail('请填写不合格或关单原因');
     const token = this.snapshotToken;
     this.setData({ saving: true, error: '' });
     try {
-      const result = await api.inspectReceipt(row.receiptBatchId, row.version, outcome, reason);
+      const result = await api.inspectReceipt(row.receiptBatchId, row.version, outcome, reason, form);
       if (token !== this.snapshotToken || this.unloaded) return;
       this.setData({ receiptBatches: this.data.receiptBatches.map(item => item.receiptBatchId === row.receiptBatchId
-        ? { ...item, version: result.version, outcome, batchLabel: receiptLabel(item.state || 'pending', outcome), finished: outcome === 'closed', reason: '' } : item) });
+        ? { ...item, draft: batchDraft(this.templates?.get(row.id)?.inspectionForm), version: result.version, outcome, batchLabel: receiptLabel(item.state || 'pending', outcome), finished: outcome === 'closed', reason: '' } : item) });
     } catch (error) {
       if (token === this.snapshotToken && !this.unloaded) this.fail(error.message || '请重新打开批次核对质检结果');
     } finally { if (!this.unloaded) this.setData({ saving: false }); }
@@ -307,7 +399,7 @@ Page(guardPage({
     if (!row || row.finished || !this.data.allowed || !this.data.canConfirm || this.data.saving || this.data.phase !== 'registered') return;
     if (row.outcome !== 'passed') return this.fail('本批次须先质检合格');
     if (row.reviewStatus !== 'approved' && !(row.reviewStatus === 'pending' && this.data.canApprove))
-      return this.fail('首次入库须先送审并由有审核权的管理员确认');
+      return this.fail('首次入库请联系管理员审核');
     const token = this.snapshotToken;
     this.setData({ saving: true, error: '' });
     try {

@@ -137,7 +137,22 @@ function previewPhotoGroup(sections, index) {
   const current = group?.rows.find((row) => row.index === index)?.src;
   if (current) wx.previewImage({ current, urls: group.rows.map((row) => row.src).filter(Boolean) });
 }
+const fileExtensions = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf', 'application/msword': 'doc',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+};
+
+function evidenceFile(fileId, mime, index) {
+  const type = fileExtensions[mime];
+  return { fileId, name: '附件 ' + (index + 1) + (type ? '.' + type : '') };
+}
+
 async function openSheetDocument(file, active) {
+  if (file.url && /\.(png|jpe?g)$/i.test(file.name)) {
+    if (active()) wx.previewImage({ urls: [file.url] });
+    return;
+  }
   const filePath = file.url ? await new Promise((resolve, reject) => wx.downloadFile({
     url: file.url, success(r) {
       if (r.statusCode === 200) resolve(r.tempFilePath);
@@ -149,7 +164,7 @@ async function openSheetDocument(file, active) {
     filePath, fileType: file.name.split('.').pop().toLowerCase(), success: resolve, fail: reject,
   }));
 }
-Object.assign(module.exports, { PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument });
+Object.assign(module.exports, { PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, evidenceFile });
 
 // Older snapshots expose only the two-level picker. Matching the seed IDs also preserves a
 // selection when the client sees the first snapshot from an upgraded warehouse.

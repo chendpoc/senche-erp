@@ -121,3 +121,39 @@ test("shared logistics previews required fields and drops hidden branch changes"
   await form.submit();
   assert.deepEqual(calls[0].payload, { picked_fulfilment: "destination", destination_address: "目的仓" });
 });
+
+test("shared bound form uploads material, keeps its revision and reads submission history", async t => {
+  const { form, calls } = await setup(t, {
+    shared: true, nodeKey: "next",
+    boundForms: [{
+      nodeKey: "start", taskId: "task-1", formVersionId: "proof", formRevision: 3,
+      title: "凭证单", required: true, allowedActions: ["submit"],
+      fields: [{ field_key: "proof", label: "凭证", type: "file", permission: "editable" }],
+      history: [{ revision: 3, actorName: "经办人", values: { proof: "cloud://s/old.doc" } }],
+    }],
+  });
+  assert.equal(form.data.forms[0].statusLabel, "已提交");
+  Object.assign(form.data, { nodeKey: "start", formVersionId: "proof", taskId: "task-1" });
+  await form.load();
+  assert.equal(form.data.actionLabel, "提交修改");
+  assert.equal(form.data.history[0].actor, "经办人");
+  assert.equal(form.data.history[0].values[0].value, "已上传");
+  form.triggerEvent = () => {};
+  api.draftOwner.mock.mockImplementation(() => "owner");
+  t.mock.method(api, "callAction", async (action, args) => {
+    assert.equal(action, "uploads.download");
+    assert.deepEqual(args, [{ object_key: "cloud://s/old.doc" }]);
+    return { url: "https://signed.example/report", mime: "application/msword", object_key: "cloud://s/old.doc" };
+  });
+  let type;
+  global.wx.downloadFile = ({ success }) => success({ statusCode: 200, tempFilePath: "temp" });
+  global.wx.openDocument = ({ fileType, success }) => { type = fileType; success(); };
+  await form.openFile({ currentTarget: { dataset: { file: form.data.history[0].values[0].files[0] } } });
+  assert.equal(type, "doc");
+  global.wx.chooseMessageFile = ({ success }) => success({ tempFiles: [{ name: "报价.docx", path: "local" }] });
+  t.mock.method(api, "uploadFlowFile", async (file, sampleId) => "cloud://" + sampleId + "/" + file.name);
+  await form.attach({ currentTarget: { dataset: { index: 0 } } });
+  await form.submit();
+  assert.deepEqual(calls, [{ sampleId: "s", nodeKey: "start", actionType: "submit", formVersionId: "proof",
+    taskId: "task-1", formRevision: 3, expectedVersion: 7, payload: { proof: "cloud://s/报价.docx" }, comment: "" }]);
+});

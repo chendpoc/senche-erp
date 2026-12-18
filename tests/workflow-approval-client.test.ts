@@ -15,7 +15,6 @@ type DetailPage = {
   };
   assignReceiptShelf(event: { currentTarget: { dataset: { id: string } }; detail: { value: number } }): Promise<void>;
   refresh(): Promise<void>;
-  submitReview(): Promise<void>;
   loadFlowProgress(): Promise<void>;
   loadDatasetRows(): Promise<void>;
   clearDetail(): void;
@@ -97,19 +96,23 @@ test('sample detail displays dataset values and discards a response after access
   assert.deepEqual(page.data.datasetRows, []);
 });
 
-test('买手送审只提交当前样品版本，重复点击和已送审不再发起请求', async () => {
-  const { page, toasts } = fixture(true, async () => null);
-  const submissions: unknown[][] = [];
-  require(apiPath).submitReview = async (...args: unknown[]) => { submissions.push(args); };
-  Object.assign(page.data.sample, { reviewStatus: 'draft', version: 7 });
-  page.refresh = async () => { page.data.sample.reviewStatus = 'pending'; };
-  await page.submitReview();
-  assert.equal(submissions.length, 0);
-  page.data.sample.canSubmitReview = true;
-  await Promise.all([page.submitReview(), page.submitReview()]);
-  await page.submitReview();
-  assert.deepEqual(submissions, [['sample-1', 7]]);
-  assert.deepEqual(toasts, ['样品已提交，等待审核']);
+test('详情默认展示当前任务，样品建档后无需买手送审，收样与复检记录各自回读', async () => {
+  const { page } = fixture(true, async () => null);
+  require(apiPath).getSample = async () => ({
+    sample: { id: 'sample-1', name: '样品', status: 'pending', reviewStatus: 'pending' },
+    receipts: [{ id: 'receipt-a', quantity: 2, inspections: [
+      { outcome: 'failed', reason: '破损', evidenceFiles: ['cloud://proof.jpg'] },
+      { outcome: 'passed', evidenceFiles: ['cloud://report'], evidenceMime: { 'cloud://report': 'application/pdf' } },
+    ] }],
+  });
+  await page.refresh();
+  const { tab, receipts } = page.data as typeof page.data & {
+    tab: string; receipts: { forms: { note: string; files: { fileId: string; name: string }[] }[] }[];
+  };
+  assert.equal(tab, 'tasks');
+  assert.equal('submitReview' in page, false);
+  assert.equal(receipts[0].forms[1].note, '破损');
+  assert.deepEqual(receipts[0].forms[2].files[0], { fileId: 'cloud://report', name: '附件 1.pdf' });
 });
 
 test('详情补货位仅对已确认且无货位的寄样提交一次归属变更', async () => {

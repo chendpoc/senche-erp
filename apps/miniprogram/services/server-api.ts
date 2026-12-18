@@ -97,7 +97,6 @@ function actionRequest(path, options) {
   if (pathname === 'inbound/preparation' && method === 'POST') return result('inbound.preparation.save');
   if (pathname === 'inbound/receipts' && method === 'GET') return result('inbound.batches');
   if (pathname === 'inbound/receipts' && method === 'POST') return result('inbound.receipts');
-  if (pathname === 'inbound/submit-review' && method === 'POST') return result('inbound.submitReview');
   if (pathname === 'inbound/inspect' && method === 'POST') return result('inbound.inspect');
   if (pathname === 'inbound/assign-shelf' && method === 'POST') return result('inbound.assignShelf');
   if (pathname === 'inbound/confirm' && method === 'POST') return result('inbound.confirm');
