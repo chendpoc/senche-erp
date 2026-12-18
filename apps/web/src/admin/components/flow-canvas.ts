@@ -107,7 +107,7 @@ export default defineComponent({
   template: `
     <div class="sc-flow" :class="{'sc-flow-read':readonly}">
       <vue-flow ref="view" :nodes="scene.nodes" :edges="edges" :nodes-draggable="false" :nodes-connectable="false" :elements-selectable="false"
-        :delete-key-code="null" :min-zoom="0.18" :max-zoom="1.8" :default-viewport="{x:0,y:0,zoom:1}" @nodes-initialized="fit">
+        :delete-key-code="null" :min-zoom="0.18" :max-zoom="1.8" fit-view-on-init>
         <template #node-step="{data,id}">
           <handle :position="Position.Top" type="target"/>
           <button type="button" :disabled="readonly" class="sc-step" :class="[data.state,{chosen:id===active,invalid:data.issue}]" @click="select(id)">
