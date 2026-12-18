@@ -20,6 +20,7 @@ type Instance = {
   id: string;
   definition_id: string;
   graph: FlowDefinition;
+  form_values?: Record<string, Values>;
   state: State;
   current_node_key: string;
   status: string;
@@ -41,7 +42,8 @@ export const ownerTask = (t: Task, actor: Actor, roles: string[]) =>
 export async function contexts(tx: Tx, ids: string[]) {
   const instances = (
     await tx.query<Omit<Instance, 'graph' | 'definition_id'> & { sample_id: string; version_id: string }>(
-      'SELECT id,sample_id,state,current_node_key,status,definition_version_id AS version_id FROM wf_instance WHERE configured_flow AND deleted_at IS NULL AND sample_id=ANY($1::text[])',
+      `SELECT id,sample_id,state,current_node_key,status,definition_version_id AS version_id,
+        selection_form_values(id) AS form_values FROM wf_instance WHERE configured_flow AND deleted_at IS NULL AND sample_id=ANY($1::text[])`,
       [ids],
     )
   ).rows;
@@ -128,7 +130,12 @@ export function decodeFlowContexts(data: {
   return instances.map((i) => {
     const binding = bindings.get(i.version_id)!,
       sample = byId.get(i.sample_id)!;
-    const values = readFieldValues([...binding.forms.values()], sample);
+    const values = binding.definition_id === selectionDefinitionId
+      ? {
+          ...readFieldValues([binding.forms.get('standard-sample-form/1') ?? emptyForm], sample),
+          ...i.form_values?.$standard,
+        }
+      : readFieldValues([...binding.forms.values()], sample);
     if ([standardDefinitionId,selectionDefinitionId].includes(binding.definition_id))
       Object.assign(values, {
         owner_id: sample.owner_id,
@@ -160,6 +167,12 @@ export async function context(tx: Tx, id: string) {
 }
 
 export type Context = Awaited<ReturnType<typeof contexts>>[number];
+
+export function nodeValues(c: Context, n: NodeConfig) {
+  if (c.instance.definition_id !== selectionDefinitionId || !n.form_version_id ||
+      n.form_version_id === 'standard-sample-form/1') return c.values;
+  return c.instance.form_values?.[n.node_key] ?? {};
+}
 
 export function form(c: Context, n: NodeConfig) {
   const schema = n.form_version_id

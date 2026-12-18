@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { imageFormat } from "./image-format.ts";
+import { documentFormat, imageFormat } from "./image-format.ts";
 import { fail } from "./flow-fields.ts";
 
 export type AttachmentUpload = (path: string, data: Buffer) => Promise<string>;
@@ -19,11 +19,9 @@ export async function uploadFormAttachment(
     fail("FILE_INVALID", "附件内容或大小无效");
   const extension = fileName.toLowerCase().split(".").pop() ?? "";
   const format = imageFormat(bytes);
-  const isImage = format !== undefined && format === (extension === 'jpeg' ? 'jpg' : extension);
-  const document =
-    (extension === "pdf" && bytes.toString("ascii", 0, 5) === "%PDF-") ||
-    (["xlsx", "docx"].includes(extension) &&
-      bytes.subarray(0, 4).equals(Buffer.from("504b0304", "hex")));
+  const isImage = (format === "jpg" || format === "png") && format === (extension === 'jpeg' ? 'jpg' : extension);
+  const document = ["pdf", "doc", "docx", "xls", "xlsx"].includes(extension) &&
+    documentFormat(bytes) === extension;
   if (!isImage && !(document && type === "file"))
     fail("FILE_INVALID", "不支持的附件格式");
   if (!upload) fail("FILE_UNAVAILABLE", "文件服务未配置", 409);

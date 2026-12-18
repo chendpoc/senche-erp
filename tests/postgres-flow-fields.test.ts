@@ -237,7 +237,8 @@ test('V2.1 accepts the entered unit price without a BOM or calculated totals, le
     contexts, actor: {userId:'user',clientScope:'web'},roleIds:['warehouse_manager'],
     permissions:['sample:list:view','workflow:node:submit'], history:[],
   }, {sampleId:'s',nodeKey,actionType:'submit',expectedVersion:1,payload});
-  assert.deepEqual(plan.extra, payload);
+  assert.deepEqual(plan.extra, {});
+  assert.deepEqual(plan.values, payload);
   contexts.versions[0].definition_id = 'standard-sample-v1';
   assert.equal(decodeFlowContexts(contexts)[0].forms.get(node.form_version_id), snapshot);
 });

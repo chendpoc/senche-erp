@@ -22,7 +22,8 @@ import {
 import { checkSelectionCommand, selectionNext } from './selection.ts';
 import { selectionDefinitionId, standardDefinitionId, standardPricing } from '../flow-preset.ts';
 import { live, operation, permission, parse } from './policy.ts';
-import { ownerTask, context, form, node, selectNode, type Context } from './context.ts';
+import { boundRows, checkRequiredForms, submittedFormIds, type BoundRow } from './bound-forms.ts';
+import { nodeValues, ownerTask, context, form, node, selectNode, type Context } from './context.ts';
 import { view } from './queries.ts';
 import { outgoing, activate } from './activation.ts';
 
@@ -48,12 +49,19 @@ async function prepare(
     const raw = p.payload[field.field_key],
       ids = Array.isArray(raw) ? raw : raw ? [raw] : [];
     const known = await tx.query(
-      'SELECT file_id FROM wf_field_attachment WHERE sample_id=$1 AND node_key=$2 AND field_key=$3 AND file_id=ANY($4::text[])',
-      [p.sampleId, p.nodeKey, field.field_key, ids],
+      `SELECT DISTINCT id FROM unnest($1::text[]) id
+      WHERE flow_file_allowed($2,$3,$4,$5,$6,$7,$8,id,false)`,
+      [ids, actor.userId, p.sampleId, task.id, p.nodeKey, n.form_version_id, field.field_key, field.type],
     );
     if (known.rowCount !== new Set(ids).size) fail('FILE_FORBIDDEN', '附件不属于此样品字段', 403);
   }
-  return planAction(c, n, task, p, evaluated, partial);
+  const rows =
+    c.instance.definition_id === selectionDefinitionId &&
+    !partial &&
+    (n.form_bindings?.length || n.node_key === 'N8_CEO_APPROVE')
+      ? await boundRows(tx, c)
+      : [];
+  return planAction(c, n, task, p, evaluated, partial, rows, access.roleIds);
 }
 
 export function evaluateCommand(
@@ -75,7 +83,7 @@ export function evaluateCommand(
   const evaluated = evaluateFieldPermissions(
     n,
     p.skip ? { fields: [] } : f,
-    c.values,
+    nodeValues(c, n),
     p.payload,
     p.actionType,
     access.roleIds,
@@ -94,6 +102,8 @@ export function planAction(
   p: z.infer<typeof operation>,
   evaluated: ReturnType<typeof evaluateFieldPermissions>,
   partial = false,
+  rows: BoundRow[] = [],
+  roles: string[] = [],
 ) {
   const computed = computeFieldPatches([...c.forms.values()], evaluated.values);
   const values = computed.values,
@@ -112,6 +122,9 @@ export function planAction(
   const advance =
     ['submit', 'approve', 'reject'].includes(p.actionType) ||
     (p.actionType === 'supplement' && n.auto_advance_when_complete && evaluated.complete);
+  const selection = c.instance.definition_id === selectionDefinitionId;
+  if (selection && !partial && advance && !p.skip && p.actionType !== 'reject')
+    checkRequiredForms(n, rows, roles);
   const next =
     !partial && advance ? selectionNext(c, p, values, outgoing(c, n, values, p.actionType === 'reject')) : [];
   return {
@@ -121,12 +134,15 @@ export function planAction(
     task,
     complete: evaluated.complete,
     values,
-    extra,
+    boundSubmissions: selection && n.node_key === 'N8_CEO_APPROVE' ? submittedFormIds(rows) : undefined,
+    extra: selection ? {} : extra,
     diffs,
-    columns: {
-      ...evaluated.sampleColumnUpdates,
-      ...computed.sampleColumnUpdates,
-    },
+    columns: selection
+      ? {}
+      : {
+          ...evaluated.sampleColumnUpdates,
+          ...computed.sampleColumnUpdates,
+        },
     next,
   };
 }
@@ -219,7 +235,12 @@ export function transition(plan: ReturnType<typeof planAction>) {
   }
   const submission =
     selection && (p.actionType === 'reject' || n.node_key === 'N8_CEO_APPROVE')
-      ? { ...p.payload, snapshot: values, skippedNodes: state.skippedNodes, returnNodeKeys: p.returnNodeKeys }
+      ? {
+          ...p.payload,
+          snapshot: { ...values, forms: c.instance.form_values, boundSubmissions: plan.boundSubmissions },
+          skippedNodes: state.skippedNodes,
+          returnNodeKeys: p.returnNodeKeys,
+        }
       : p.payload;
   return { returned, taskStatus, submission };
 }
