@@ -143,6 +143,37 @@ test('成员邀请原子核销、身份冲突、撤权和审计', { skip: !proce
     );
     await admin('create', exportPreset);
     assert.ok((await join(exportCode, 'report-user')).access.some((r) => r.id === 'sample:export:xlsx'));
+    // A removed member can join again only with a fresh invitation.
+    const identity = token();
+    const returning = { ...mini, identity, source: identity, union: token() };
+    const originalInvite = token();
+    await create(originalInvite);
+    const original = await join(originalInvite, '', returning);
+    await pool.query('UPDATE senche.sys_user SET deleted_at=now() WHERE id=$1', [original.user.id]);
+    assert.equal((await pool.query(
+      'SELECT count(*)::int AS count FROM senche.sys_user_identity WHERE user_id=$1 AND deleted_at IS NULL',
+      [original.user.id],
+    )).rows[0].count, 0);
+    const principal = () => pool.query('SELECT senche.native_principal_v1($1,$2,$3,$4)', [
+      testWorkspaceId, returning.appid, identity, returning.union,
+    ]);
+    await assert.rejects(principal(), /INVITE_REQUIRED/);
+    assert.equal((await join(originalInvite, '', returning)).denied, 'INVITE_EXHAUSTED');
+    const fresh = token();
+    await create(fresh, 2);
+    const attempts = await Promise.all([join(fresh, '', returning), join(fresh, '', returning)]);
+    const joined = attempts.find((r) => r.user);
+    assert.ok(joined);
+    assert.notEqual(joined.user.id, original.user.id);
+    assert.equal(attempts.filter((r) => r.denied === 'ACCOUNT_EXISTS').length, 1);
+    assert.equal(joined.access[0].role_id, 'internal_buyer');
+    await principal();
+    await pool.query("UPDATE senche.sys_user SET status='disabled' WHERE id=$1", [joined.user.id]);
+    await assert.rejects(principal(), /ACCOUNT_DISABLED/);
+    assert.equal((await join(fresh, '', returning)).denied, 'ACCOUNT_DISABLED');
+    assert.equal((await pool.query(
+      'SELECT used FROM senche.member_invite WHERE digest=$1', [fresh],
+    )).rows[0].used, 1);
     const last = token();
     await create(last);
     await pool.query("UPDATE senche.sys_user SET status='disabled' WHERE id='system-bootstrap'");
