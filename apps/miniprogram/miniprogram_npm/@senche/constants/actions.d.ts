@@ -1,6 +1,5 @@
 export declare const actionName: {
     readonly inboundAssignShelf: "inbound.assignShelf";
-    readonly inboundSubmitReview: "inbound.submitReview";
     readonly inboundInspect: "inbound.inspect";
     readonly inboundBatches: "inbound.batches";
     readonly inboundClaim: "inbound.claim";
@@ -110,6 +109,7 @@ export declare const warehouseAction: {
     readonly checkRelease: "checkRelease";
     readonly workflowGetRuntime: "workflow.getRuntime";
     readonly workflowComplete: "workflow.complete";
+    readonly uploadsDownload: "uploads.download";
     readonly workflowCurrentNode: "workflow.currentNode";
     readonly workflowExecuteAction: "workflow.executeAction";
     readonly workflowListTasks: "workflow.listTasks";

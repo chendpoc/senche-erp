@@ -402,12 +402,6 @@ for (const gateway of [false, true])
         assert.equal((await detail()).reconciliation, undefined);
         assert.equal((await detail()).shelfId, null);
         assert.equal((await detail()).verified, false);
-        const review = await post(
-          'inbound/submit-review',
-          { sampleId, version: (await detail()).version },
-          { cookie, 'x-idempotency-key': randomUUID() },
-        );
-        assert.ok(review.body.ok, review.body.code);
         const inspection = await post(
           'inbound/inspect',
           {

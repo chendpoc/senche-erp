@@ -49,14 +49,31 @@ export declare const meetingDecisionLabels: {
 };
 export declare function receiptLabel(state: string, outcome?: string | null): string;
 export declare const receiptQr: (id: string) => string;
+export interface BatchFormTemplate {
+    id: string;
+    title: string;
+    fields: {
+        field_key: string;
+        label: string;
+        type: 'short_text' | 'long_text' | 'number' | 'decimal' | 'date' | 'select' | 'multi_select';
+        validation?: {
+            required?: boolean;
+            min?: number;
+            max?: number;
+            options?: string[];
+            placeholder?: string;
+        };
+    }[];
+}
 export interface IntakeProgress {
+    receiptForm?: BatchFormTemplate | null;
+    inspectionForm?: BatchFormTemplate | null;
     label: string;
     ready: boolean;
     missing?: string[] | null;
     categoryRequired: boolean;
     waitingForOthers: boolean;
     edit: boolean;
-    submit: boolean;
     receive: boolean;
     confirm: boolean;
     forms: {
@@ -77,7 +94,7 @@ export interface IntakeRow {
     title: string;
     status: string;
     done: boolean;
-    action?: 'edit' | 'submit' | 'form' | 'receive' | 'inspect' | 'confirm';
+    action?: 'edit' | 'form' | 'receive' | 'inspect' | 'confirm';
     button?: string;
     batchId?: string;
     form?: IntakeProgress['forms'][number];

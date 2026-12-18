@@ -40,13 +40,6 @@ class InboundController {
     return this.service.run(req, actionName.inboundAssignShelf, input);
   }
 
-  @Post('submit-review')
-  @HttpCode(200)
-  @ApiHeader({ name: httpHeader.idempotencyKey, required: true })
-  submitReview(@Req() req: AuthRequest, @Body() input: Record<string, unknown>) {
-    return this.service.run(req, actionName.inboundSubmitReview, input);
-  }
-
   @Post('inspect')
   @HttpCode(200)
   @ApiHeader({ name: httpHeader.idempotencyKey, required: true })

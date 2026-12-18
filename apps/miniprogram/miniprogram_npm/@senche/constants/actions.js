@@ -3,7 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.warehouseAction = exports.webAction = exports.actionName = void 0;
 exports.actionName = {
     inboundAssignShelf: 'inbound.assignShelf',
-    inboundSubmitReview: 'inbound.submitReview',
     inboundInspect: 'inbound.inspect',
     inboundBatches: 'inbound.batches',
     inboundClaim: 'inbound.claim',
@@ -112,6 +111,7 @@ exports.warehouseAction = {
     checkRelease: 'checkRelease',
     workflowGetRuntime: 'workflow.getRuntime',
     workflowComplete: 'workflow.complete',
+    uploadsDownload: 'uploads.download',
     workflowCurrentNode: 'workflow.currentNode',
     workflowExecuteAction: 'workflow.executeAction',
     workflowListTasks: 'workflow.listTasks',

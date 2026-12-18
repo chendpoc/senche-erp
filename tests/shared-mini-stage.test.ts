@@ -401,3 +401,19 @@ test('selection gateway keeps unexpected snapshot failures private', async () =>
   );
   assert.deepEqual(result, { ok: false, status: 503, code: 'UNAVAILABLE', message: '暂时无法连接仓库，请重试' });
 });
+
+test('mini signs only the attachment authorized by the storage RPC', async () => {
+  const file = 'cloud://' + env + '.bucket/material/office';
+  const download = (request: typeof fetch) => sharedMiniStage(
+    { action: 'uploads.download', args: [{ object_key: file }] }, ctx, workspace, 'service-key', secret,
+    request, undefined, async keys => {
+      assert.deepEqual(keys, [file]);
+      return new Map([[file, 'https://storage.example.invalid/office']]);
+    },
+  );
+  const metadata = { object_key: file, mime: 'application/msword', bytes: 40 };
+  assert.deepEqual(await download(async () => Response.json(metadata)), {
+    ok: true, data: { ...metadata, url: 'https://storage.example.invalid/office' },
+  });
+  assert.equal((await download(async () => Response.json({ message: 'FORBIDDEN' }, { status: 403 }))).ok, false);
+});
