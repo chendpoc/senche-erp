@@ -97,6 +97,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     await pool.query(await sharedMigration('125_office_uploads.sql'));
 
     await pool.query(await sharedMigration('126_form_downloads.sql'));
+    await pool.query(await sharedMigration('127_attachment_names.sql'));
     const admin = 'trusted-cross-client-admin';
     const buyer = 'trusted-cross-client-buyer';
     const incoming = (owner: string) => `excel/${workspace}/incoming/${owner}/1770000000000-${randomUUID()}.xlsx`;
@@ -267,7 +268,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     await assert.rejects(tryUpload('senche-erp', stagedPhoto(buyer, 'sample-' + photoSampleId), buyer, buyer), { code: '42501' });
     const buyerEdit = await photo(otherUser, 'reserveSamplePhoto', ['native-photo-update-1', photoSampleId, buyerScope]);
     assert.equal(!buyerEdit.ok && buyerEdit.code, 'FORBIDDEN');
-    const secondPhoto = await attach(mini, adminScope, 'native-photo-update-1', photoSampleId, 'ffd8ff123456');
+    const secondPhoto = await attach(mini, adminScope, 'native-photo-update-1', photoSampleId, 'ffd8ff123456', '样品.正面.JPEG');
     const workbook = new (createRequire(new URL('../packages/database/package.json', import.meta.url))('exceljs').Workbook)();
     workbook.addWorksheet('验收').addRow(['测试']);
     const document = await attach(mini, adminScope, 'native-document-update-1', photoSampleId, Buffer.from(await workbook.xlsx.writeBuffer()).toString('hex'), '验收.xlsx');
@@ -275,6 +276,8 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       mini, workspace, config.apiKey, config.phoneSecret, request, undefined,
       async keys => new Map(keys.map(key => [key, 'https://fixture.invalid/office'])));
     assert.ok(opened.ok, JSON.stringify(opened));
+    assert.equal((opened.data as { original_name: string }).original_name, '验收.xlsx');
+
     assert.equal((opened.data as { mime: string }).mime, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     const report = await attach(mini, adminScope, 'native-report-update-1', photoSampleId, '89504e470d0a1a0a654321', '报告.png');
     const documents = [{ name: '验收.xlsx', fileId: document }, { name: '报告.png', fileId: report, kind: '检测报告' }];
@@ -387,6 +390,16 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       workspace, access_hash: hash(web.accessToken), client: 'web', operation,
       input, request_key: null, fingerprint: null,
     }, config.apiKey, request);
+    const webName = async (key: string) => {
+      const result = await webRead('uploads.download', { object_key: key });
+      assert.ok(result.ok, JSON.stringify(result));
+      return (result.body as { original_name?: string }).original_name;
+    };
+    assert.equal(await webName(secondPhoto), '样品.正面.JPEG');
+    assert.equal(await webName(document), '验收.xlsx');
+    // Simulate an older upload that only kept its filename in sample metadata.
+    await pool.query('UPDATE senche.biz_material_upload SET original_name=NULL WHERE object_key=$1', [document]);
+    assert.equal(await webName(document), '验收.xlsx');
     const initialPreparation = await webRead('inbound.preparation.list', { sampleId });
     assert.ok(initialPreparation.ok, JSON.stringify(initialPreparation));
     assert.equal((initialPreparation.body as { status: string }).status, 'unselected');

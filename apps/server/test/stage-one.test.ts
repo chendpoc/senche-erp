@@ -139,6 +139,10 @@ for (const gateway of [false, true])
         throw new AuthError('UNAVAILABLE', 'test lost response after commit', 503);
       };
       const storage: NativeStorage = {
+        read: async (id) => {
+          assert.ok(files.has(id));
+          return Buffer.from([0xff, 0xd8, 0xff, 1]);
+        },
         upload: async (path) => {
           const fileId = 'cloud://fixtures/' + path;
           uploads += 1;
@@ -287,10 +291,17 @@ for (const gateway of [false, true])
           key = randomUUID(),
           mime = 'image/jpeg',
           auth = bearer,
+          name = '产品 + 报价.正面.JPEG',
         ) => {
           const res = await fetch(base + '/api/attachments', {
             method: 'POST',
-            headers: { origin, 'content-type': mime, 'x-idempotency-key': key, ...auth },
+            headers: {
+              origin,
+              ...(name ? { 'x-file-name': encodeURIComponent(name) } : {}),
+              'content-type': mime,
+              'x-idempotency-key': key,
+              ...auth,
+            },
             body,
           });
           return { res, body: await res.json() };
@@ -302,6 +313,21 @@ for (const gateway of [false, true])
         const fileId = upload.body.data.object_key;
         assert.match(fileId, /^cloud:\/\/fixtures\/material\//);
         assert.ok(files.has(fileId));
+        const download = await fetch(
+          base + '/api/attachments/download?key=' + encodeURIComponent(fileId),
+          { headers: bearer },
+        );
+        assert.equal(download.status, 200);
+        assert.equal(
+          decodeURIComponent(download.headers.get('content-disposition')!),
+          "attachment; filename*=UTF-8''产品 + 报价.正面.JPEG",
+        );
+        assert.equal(download.headers.get('content-type'), 'image/jpeg');
+        assert.equal(
+          (await fetch(base + '/api/attachments/download?key=' + encodeURIComponent(fileId)))
+            .status,
+          401,
+        );
         assert.equal((await uploadFile(image, uploadKey)).body.data.object_key, fileId);
         assert.equal(uploads, 1);
         assert.equal(
@@ -347,6 +373,31 @@ for (const gateway of [false, true])
         allowed.set(image);
         assert.ok((await uploadFile(allowed)).body.ok);
         assert.equal((await uploadFile(new Uint8Array(limit + 1))).res.status, 413);
+        for (const [name, expected] of [
+          ['报价 (含税) 100%.PDF', '报价 (含税) 100%.PDF'],
+          ['', '附件.pdf'],
+          ['不匹配.exe', '附件.pdf'],
+        ]) {
+          const uploaded = await uploadFile(
+            new TextEncoder().encode('%PDF-1.4'),
+            randomUUID(),
+            'application/pdf',
+            bearer,
+            name,
+          );
+          assert.ok(uploaded.body.ok, uploaded.body.code);
+          const result = await fetch(
+            base +
+              '/api/attachments/download?key=' +
+              encodeURIComponent(uploaded.body.data.object_key),
+            { headers: bearer },
+          );
+          assert.equal(result.status, 200);
+          assert.equal(
+            decodeURIComponent(result.headers.get('content-disposition')!),
+            "attachment; filename*=UTF-8''" + expected,
+          );
+        }
         for (const [resource, fields] of [
           ['suppliers', { id: 'http-factory', name: 'Factory' }],
           ['categories', { id: 'http-cat', name: 'HTTP', codePrefix: 'HTTP' }],

@@ -13,7 +13,7 @@ import {
   sampleReviewLabels,
   sampleListStage,
 } from '@senche/constants';
-import { ApiError, request, uploadAttachment } from '../../request/admin-api.ts';
+import { ApiError, download, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import { batchStatus, inboundBlocker } from '../pending-receipts.ts';
 import { samplePages } from '../sample-pages.ts';
@@ -587,12 +587,9 @@ export default defineComponent({
     }
     async function downloadAttachment(fileId: string) {
       try {
-        const result = await request<{ url: string }>('attachments/url', {
-          params: { key: fileId },
-        });
-        window.open(result.url, '_blank', 'noopener,noreferrer');
+        await download('attachments/download', { key: fileId }, '附件');
       } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '附件地址获取失败');
+        message.error(cause instanceof Error ? cause.message : '附件下载失败');
       }
     }
     watch(
@@ -961,7 +958,7 @@ export default defineComponent({
                   <a-empty v-if="!workspace.attachments.length" description="暂无附件" />
                   <div v-for="(file, i) in workspace.attachments" :key="file.id" class="attachment-row">
                     <a-tag>{{ attachmentLabels[i] }}</a-tag><span>附件 {{i+1}}</span>
-                    <a-button type="link" @click="downloadAttachment(file.fileId)">查看</a-button>
+                    <a-button type="link" @click="downloadAttachment(file.fileId)">下载</a-button>
                   </div>
                 </a-tab-pane>
               </a-tabs>

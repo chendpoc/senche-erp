@@ -21,7 +21,7 @@ const requestIdSchema = z.string().regex(/^[A-Za-z0-9-]{16,96}$/);
 const sampleIdSchema = z.string().regex(/^[A-Za-z0-9_-]{0,160}$/);
 const scopeSchema = z.object({ id: z.string(), memberId: z.string(), accountId: z.string() });
 const reserveArgs = z.tuple([requestIdSchema, sampleIdSchema, scopeSchema]);
-const finalizeArgs = z.tuple([requestIdSchema, sampleIdSchema, scopeSchema, z.string().max(512), z.string().max(180).optional()]);
+const finalizeArgs = z.tuple([requestIdSchema, sampleIdSchema, scopeSchema, z.string().max(512), z.string().max(255).optional()]);
 const allocation = z.object({ id: z.string().min(1), status: z.enum(['pending', 'ready']), object_key: z.string().optional() });
 
 export async function sharedNativePhoto(
@@ -104,7 +104,7 @@ export async function sharedNativePhoto(
     const attemptKey = 'photo-' + createHash('sha256').update(JSON.stringify([requestId, sampleId, contentDigest])).digest('hex');
     stage = 'allocate';
     const allocated = await send('uploads.allocate', {
-      mime, bytes: bytes.length,
+      mime, bytes: bytes.length, ...(documentName ? { original_name: documentName } : {}),
       sample_id: sampleId || null, content_digest: contentDigest,
     }, attemptKey);
     if (!allocated.ok) return allocated;

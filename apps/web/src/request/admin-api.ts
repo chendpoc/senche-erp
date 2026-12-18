@@ -105,7 +105,7 @@ export async function uploadAttachment(file: File, sampleId?: string, mime = fil
     method: 'POST',
     data: file,
     params: { sampleId },
-    headers: { 'Content-Type': mime },
+    headers: { 'Content-Type': mime, 'X-File-Name': encodeURIComponent(file.name) },
   });
   return result.object_key;
 }

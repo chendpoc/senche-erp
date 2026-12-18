@@ -138,5 +138,7 @@ test('image report files retain their image MIME and reject an incompatible file
   assert.equal(!invalid.ok && invalid.code, 'INVALID_ARGUMENT');
   const result = await call('finalizeSamplePhoto', [requestId, sampleId, scope, grant.data.fileId, '报告.png']);
   assert.ok(result.ok);
-  assert.equal(calls.find(item => item.operation === 'uploads.allocate')?.input.mime, 'image/png');
+  const allocated = calls.find(item => item.operation === 'uploads.allocate');
+  assert.equal(allocated?.input.mime, 'image/png');
+  assert.equal(allocated?.input.original_name, '报告.png');
 });
