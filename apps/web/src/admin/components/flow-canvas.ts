@@ -121,6 +121,7 @@ export default defineComponent({
         <template #edge-insert="edge">
           <base-edge :path="path(edge)[0]" :marker-end="edge.markerEnd"/>
           <edge-label-renderer>
+            <span v-if="edge.label" class="sc-edge-label" :style="{transform:'translate(-50%, -100%) translate('+path(edge)[1]+'px,'+(path(edge)[2]-20)+'px)'}">{{edge.label}}</span>
             <button type="button" class="sc-insert nodrag nopan" aria-label="插入步骤" :style="{transform:'translate(-50%, -50%) translate('+path(edge)[1]+'px,'+path(edge)[2]+'px)'}" @click="$emit('insert',edge.data.index)">+</button>
           </edge-label-renderer>
         </template>

@@ -1,6 +1,8 @@
 import { graphlib, layout } from '@dagrejs/dagre';
 import {
   createNode,
+  actionLabels,
+  type ConfigTransition,
   type ConfigNode,
   type WorkflowDraft,
   type PublishedForm,
@@ -35,12 +37,12 @@ export function canInsert(d: WorkflowDraft, index: number) {
 }
 export function insertStep(d: WorkflowDraft, index: number, special: boolean) {
   if (!canInsert(d, index)) throw Error('此处不能新增步骤');
-  const { from, to } = d.transitions[index];
+  const { from, to, label: edgeLabel } = d.transitions[index];
   const first = createNode(special ? 'parallel_fork' : 'task', d.nodes);
   first.title = special ? '专项填报' : '新增办理';
   first.assignee_policy = { kind: 'role', id: 'warehouse_manager' };
   d.nodes.push(first);
-  d.transitions[index] = { from, to: first.node_key };
+  d.transitions[index] = { from, to: first.node_key, ...(edgeLabel ? { label: edgeLabel } : {}) };
   let last = first;
   if (special) {
     last = createNode('parallel_join', d.nodes);
@@ -147,6 +149,20 @@ const labels: Record<string, string> = {
   END: '批准',
   END_DECLINED: '不批准',
 };
+export function transitionLabel(edge: ConfigTransition, node?: ConfigNode) {
+  if (edge.label) return edge.label;
+  if (edge.rework)
+    return edge.from === 'N5_PRODUCT_MEETING' && edge.to === 'N4_CONFIRM_MEETING'
+      ? '打回重新上会'
+      : '退回';
+  if (node?.kind === 'parallel_join') return '齐套';
+  if (node?.kind === 'parallel_fork') return '自动分派';
+  if (edge.from === 'END_KEEP') return edge.to === 'SELECTED_FORK' ? '转定品' : '转淘汰';
+  if (['N5_PRODUCT_MEETING', 'N8_CEO_APPROVE'].includes(edge.from) && labels[edge.to])
+    return labels[edge.to];
+  const action = node?.allowed_actions.find((a) => a === 'approve' || a === 'submit');
+  return action ? actionLabels[action] : '';
+}
 export function diagram(
   d: { nodes: Card[]; transitions: WorkflowDraft['transitions']; completedNodes?: string[] },
   readonly: boolean,
@@ -181,10 +197,10 @@ export function diagram(
         source,
         target,
         type: 'smoothstep',
-        label:
-          e.rework && e.from === 'N5_PRODUCT_MEETING' && e.to === 'N4_CONFIRM_MEETING'
-            ? '打回重新上会'
-            : (labels[target] ?? e.label),
+        label: transitionLabel(
+          e,
+          d.nodes.find((n) => n.node_key === e.from),
+        ),
         data: { index: i, insert: !readonly && canInsert(d, i) },
       },
     ];

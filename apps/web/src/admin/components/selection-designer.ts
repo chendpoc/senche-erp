@@ -9,19 +9,21 @@ import {
 } from '../config-model.ts';
 import {
   members,
+  transitionLabel,
   insertStep,
   deleteStep,
   supportsBatchFields,
   validateStructure,
 } from '../flow-structure.ts';
 import FlowCanvas from './flow-canvas.ts';
+import ConfigFormPreview from './config-form-preview.ts';
 
 const roles = [
   { value: 'warehouse_manager', label: '管理员' },
   { value: 'internal_buyer', label: '内部买手' },
 ];
 export default defineComponent({
-  components: { FlowCanvas },
+  components: { FlowCanvas, ConfigFormPreview },
   props: {
     draft: { type: Object as () => WorkflowDraft, required: true },
     forms: { type: Array as () => PublishedForm[], required: true },
@@ -38,6 +40,7 @@ export default defineComponent({
     const canvas = ref(),
       editable = ref(false),
       edit = ref<WorkflowDraft>(),
+      editBase = ref<WorkflowDraft>(),
       selected = ref(''),
       active = ref(''),
       tab = ref('forms');
@@ -52,7 +55,16 @@ export default defineComponent({
     const current = computed(() => edit.value?.nodes.find((n) => n.node_key === active.value));
     const formsById = computed(() => new Map(props.forms.map((f) => [f.id, f])));
     const options = computed(() =>
-      props.forms.map((f) => ({ value: f.id, label: f.name + ' · v' + f.number })),
+      props.forms.map((f) => ({
+        value: f.id,
+        label:
+          f.name +
+          ' · V' +
+          f.number +
+          (props.forms.some((other) => other.schemaId === f.schemaId && other.number > f.number)
+            ? ''
+            : '（最新）'),
+      })),
     );
     const batchSlots = [
       {
@@ -115,6 +127,50 @@ export default defineComponent({
         issue: issues.value.some((i) => i.nodeKey === n.node_key),
       })),
     );
+    const outgoing = computed(() => {
+      const node = current.value;
+      if (!node || !edit.value) return [];
+      const graph = edit.value;
+      const join =
+        group.value?.kind === 'parallel_fork'
+          ? graph.nodes.find(
+              (n) =>
+                n.kind === 'parallel_join' &&
+                graph.transitions.some((e) => e.from === node.node_key && e.to === n.node_key),
+            )
+          : undefined;
+      return graph.transitions
+        .filter((edge) => edge.from === node.node_key || edge.from === join?.node_key)
+        .map((edge) => ({
+          edge,
+          label: transitionLabel(
+            edge,
+            graph.nodes.find((n) => n.node_key === edge.from),
+          ),
+          target: graph.nodes.find((n) => n.node_key === edge.to)?.title ?? edge.to,
+          type: edge.rework
+            ? '退回'
+            : edge.from === join?.node_key
+              ? '齐套后流转'
+              : edge.when || (edge.fallback && node.kind === 'decision')
+                ? '条件分流'
+                : node.kind === 'parallel_fork'
+                  ? '自动分派'
+                  : '继续办理',
+        }));
+    });
+    const shownTransitions = computed(() =>
+      props.draft.transitions.map((edge) => {
+        const pending = edit.value?.transitions.find(
+          (item) => item.from === edge.from && item.to === edge.to,
+        );
+        return pending ? { ...edge, label: pending.label } : edge;
+      }),
+    );
+    function setLabel(edge: WorkflowDraft['transitions'][number], label: string) {
+      if (label.trim()) edge.label = label;
+      else delete edge.label;
+    }
     function refresh() {
       emit('refresh');
     }
@@ -126,22 +182,25 @@ export default defineComponent({
     });
     onUnmounted(() => window.removeEventListener('focus', refresh));
     function choose(key: string) {
+      if (props.busy) return;
+      if (active.value && key && active.value !== key && editBase.value && rows.value.length)
+        edit.value = JSON.parse(JSON.stringify(editBase.value));
       active.value = key;
       previewId.value = '';
     }
     function close() {
       edit.value = undefined;
+      editBase.value = undefined;
       selected.value = '';
       choose('');
     }
     function open(key: string, d = JSON.parse(JSON.stringify(props.draft)) as WorkflowDraft) {
       if (props.busy) return;
-      if (edit.value) {
-        message.info('请先确定或取消当前修改');
-        return;
-      }
+      if (edit.value && selected.value === key) return;
       selected.value = key;
+      active.value = '';
       edit.value = d;
+      editBase.value = JSON.parse(JSON.stringify(d));
       tab.value = 'forms';
       choose(
         rows.value.find((n) => !n.form_version_id)?.node_key ?? rows.value[0]?.node_key ?? key,
@@ -154,7 +213,7 @@ export default defineComponent({
           n.kind === 'parallel_fork' &&
           members(props.draft, n.node_key).some((t) => t.node_key === key),
       );
-      if (edit.value) return message.info('请先确定或取消当前修改');
+      if (props.busy) return;
       open(fork?.node_key ?? key);
       choose(key);
     }
@@ -243,6 +302,9 @@ export default defineComponent({
       addBinding,
       preview,
       fields,
+      outgoing,
+      shownTransitions,
+      setLabel,
       actionLabels,
       roles,
       categories,
@@ -271,7 +333,7 @@ export default defineComponent({
     </template>
   </a-alert>
   <div :class="{'sc-workflow':edit}">
-    <flow-canvas ref="canvas" :nodes="nodes" :transitions="draft.transitions" :editable="editable&&!edit&&!busy" :selected="selected" @select="open" @insert="insertAt=$event"/>
+    <flow-canvas ref="canvas" :nodes="nodes" :transitions="shownTransitions" :editable="editable&&!edit&&!busy" :selected="selected" @select="open" @insert="insertAt=$event"/>
     <aside class="sc-config" v-if="group&&current">
       <h3>{{group.title}}</h3>
       <a-input v-if="group.node_key.startsWith('node_')" v-model:value="group.title" :maxlength="128"/>
@@ -291,24 +353,19 @@ export default defineComponent({
                 {{categories.find(c=>c.id===cat)?.name||'失效类别'}}
                 <a-button type="link" @click="previewId=id">预览</a-button>
                 <a-button type="link" danger @click="delete current.category_forms[cat];previewId=''">移除</a-button>
-                <a-select v-model:value="current.category_forms[cat]" :options="options" @change="previewId=$event"/>
+                <a-select v-model:value="current.category_forms[cat]" :options="options" show-search option-filter-prop="label" @change="previewId=$event"/>
               </div>
               <a-select placeholder="添加品类" :value="null" :options="categories.filter(c=>!(c.id in current.category_forms)).map(c=>({value:c.id,label:c.name}))" @change="addCategory"/>
               其他类别通用 <a-button type="link" @click="previewId=''">预览</a-button>
             </template>
-            <a-select :value="current.form_version_id" :options="options" placeholder="请选择已发布表单" allow-clear @change="bind"/>
-            <template v-if="preview">
-              <h4>表单内容预览 · {{preview.name}} v{{preview.number}}</h4>
-              <a href="#/forms" target="_blank" rel="noopener" v-if="!preview.schemaId">去编辑表单 ↗</a>
-              <a v-else :href="'#/forms?edit='+encodeURIComponent(preview.schemaId)" target="_blank" rel="noopener">去编辑表单 ↗</a>
-              <p v-for="f in fields" :key="f.field_key">{{f.label}}<b v-if="f.validation?.required" style="color:#c52a26">*</b> <a-tag v-if="f.excel_column_key">Excel</a-tag></p>
-            </template>
+            <a-select :value="current.form_version_id" :options="options" placeholder="请选择已发布表单" show-search option-filter-prop="label" allow-clear @change="bind"/>
+            <config-form-preview v-if="preview" :form="preview" :fields="fields" />
           </template>
           <template v-else-if="active==='N2_WAREHOUSE_IN'">
             <section v-for="slot in batchSlots" :key="slot.key">
               <h4>{{slot.title}}</h4><p>{{slot.fixed}}</p>
-              <a-select v-model:value="current[slot.key]" :options="batchOptions" placeholder="添加填空项（选填）" allow-clear/>
-              <p v-for="f in formsById.get(current[slot.key])?.snapshot.fields" :key="f.field_key">{{f.label}}{{f.validation?.required?' *':''}}</p>
+              <a-select v-model:value="current[slot.key]" :options="batchOptions" placeholder="添加填空项（选填）" show-search option-filter-prop="label" allow-clear/>
+              <config-form-preview v-if="formsById.has(current[slot.key])" :form="formsById.get(current[slot.key])" :fields="formsById.get(current[slot.key]).snapshot.fields" />
             </section>
           </template>
           <a-tag v-else>系统固定（不可删）</a-tag>
@@ -320,17 +377,30 @@ export default defineComponent({
               <a-input v-model:value="binding.title" :maxlength="128" placeholder="表单名称"/>
               <a-select v-model:value="binding.role_id" :options="roles" placeholder="填写角色"/>
               <a-checkbox v-model:checked="binding.required">必填</a-checkbox>
-              <a-popover placement="left"><template #content><p v-for="f in formsById.get(binding.form_version_id)?.snapshot.fields" :key="f.field_key">{{f.label}}{{f.validation?.required?' *':''}}</p></template><a-button type="link">预览</a-button></a-popover>
+              <a-collapse v-if="formsById.has(binding.form_version_id)" ghost><a-collapse-panel key="preview" header="表单预览"><config-form-preview :form="formsById.get(binding.form_version_id)" :fields="formsById.get(binding.form_version_id).snapshot.fields" /></a-collapse-panel></a-collapse>
             </a-card>
             <a-select :value="null" :options="bindingOptions" placeholder="添加已发布表单" @change="addBinding" show-search option-filter-prop="label"/>
           </template>
         </a-tab-pane>
         <a-tab-pane key="rules" :tab="rows.length?'流转与规则':'办理与动作'">
+          <template v-if="rows.length">
+            <a-radio-group :value="active" @change="choose($event.target.value)">
+              <a-radio-button v-for="r in rows" :key="r.node_key" :value="r.node_key">{{r.title}}</a-radio-button>
+            </a-radio-group>
+          </template>
           <p v-if="group.node_key==='SELECTED_FORK'">五项齐套后进入排期。管理员可填写原因跳过未完成且未判失败的专项。退回时仅重开指定项。</p>
           <p v-else-if="rows.length">各专项提交后继续办理。</p>
           <p v-else-if="active==='END_KEEP'">管理员可在原样品转定品或转淘汰。</p>
           <p v-else-if="active==='N8_CEO_APPROVE'">管理员可批准、退回修改或不批准。批准后结束选品。</p>
-          <p v-else>{{current.allowed_actions.map(a=>actionLabels[a]).join('、')||'流程结束'}}</p>
+          <a-table v-if="outgoing.length" :data-source="outgoing" :pagination="false" size="small" :row-key="r=>r.edge.from+'-'+r.edge.to">
+            <a-table-column title="动作名称" key="name"><template #default="{record}"><a-input :value="record.edge.label" :placeholder="record.label" :maxlength="128" @update:value="value=>setLabel(record.edge,value)" /></template></a-table-column>
+            <a-table-column title="动作类型" data-index="type" />
+            <a-table-column title="流向" data-index="target" />
+          </a-table>
+          <a-list v-if="current.allowed_actions.some(a=>a==='supplement'||a==='update')" size="small" :data-source="current.allowed_actions.filter(a=>a==='supplement'||a==='update')">
+            <template #renderItem="{item}"><a-list-item>{{actionLabels[item]}}<a-tag>当前节点</a-tag></a-list-item></template>
+          </a-list>
+          <a-empty v-if="!outgoing.length&&!current.allowed_actions.length" description="流程结束" />
         </a-tab-pane>
       </a-tabs>
       <template v-if="current.assignee_policy.kind==='role'">

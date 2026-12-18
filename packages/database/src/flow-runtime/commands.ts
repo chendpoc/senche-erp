@@ -36,6 +36,9 @@ async function prepare(
   excelSupplement = false,
 ) {
   const p = parse(operation, input);
+  if (p.actionType === 'update') {
+    await assertSampleAccess(tx, actor, permissionCode.sampleListView, p.sampleId, write ? 'update' : 'share');
+  }
   await assertSampleAccess(tx, actor, permission[p.actionType], p.sampleId, write ? 'update' : 'share');
   const c = await context(tx, p.sampleId);
   if (!c) fail('INSTANCE_MISSING', '流程实例不存在', 404);

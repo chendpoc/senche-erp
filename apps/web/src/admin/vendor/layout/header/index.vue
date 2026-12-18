@@ -14,33 +14,30 @@
         <LayoutBreadcrumb />
       </Space>
     </div>
-    <Dropdown
-      v-model:open="accountOpen"
-      placement="bottomRight"
-      :trigger="['click']"
-      :get-popup-container="accountContainer"
-    >
-      <button
-        ref="accountTrigger"
-        type="button"
-        class="header-account"
-        aria-haspopup="menu"
-        :aria-label="'账号菜单，' + userInfo.name"
-        :aria-expanded="accountOpen"
-      >
-        <Avatar :alt="userInfo.username"><UserOutlined /></Avatar>
-        <span class="account-name">{{ userInfo.name }}</span>
-      </button>
-      <template #overlay>
-        <Menu @keydown.esc="closeAccount">
-          <Menu.Item key="logout"
-            ><button type="button" @click="doLogout">
-              <PoweroffOutlined /> 退出登录
-            </button></Menu.Item
-          >
-        </Menu>
-      </template>
-    </Dropdown>
+    <div class="header-account-container">
+      <Dropdown v-model:open="accountOpen" placement="bottomRight" :trigger="['click']">
+        <button
+          ref="accountTrigger"
+          type="button"
+          class="header-account"
+          aria-haspopup="menu"
+          :aria-label="'账号菜单，' + userInfo.name"
+          :aria-expanded="accountOpen"
+        >
+          <Avatar :alt="userInfo.username"><UserOutlined /></Avatar>
+          <span class="account-name">{{ userInfo.name }}</span>
+        </button>
+        <template #overlay>
+          <Menu @keydown.esc="closeAccount">
+            <Menu.Item key="logout"
+              ><button type="button" @click="doLogout">
+                <PoweroffOutlined /> 退出登录
+              </button></Menu.Item
+            >
+          </Menu>
+        </template>
+      </Dropdown>
+    </div>
   </Layout.Header>
 </template>
 
@@ -69,7 +66,6 @@ const userInfo = computed(() => userStore.userInfo);
 
 const accountOpen = ref(false);
 const accountTrigger = ref<HTMLButtonElement>();
-const accountContainer = (trigger: HTMLElement) => trigger.parentElement!;
 const closeAccount = () => {
   accountOpen.value = false;
   accountTrigger.value?.focus();
@@ -100,6 +96,12 @@ const doLogout = () => {
   height: var(--app-header-height);
   padding: 0 20px;
   background: #fff;
+}
+
+.header-account-container {
+  flex: 0 0 auto;
+  margin-left: auto;
+  line-height: normal;
 }
 
 button {
