@@ -143,6 +143,17 @@ test(
       await assert.rejects(run('start', 2, 'submit'), {
         code: 'FIELD_REQUIRED',
       });
+      for (const action of [previewFlowAction, executeFlowAction]) {
+        await assert.rejects(
+          transaction(db, async (tx) => {
+            await tx.query("UPDATE sys_role_menu SET deleted_at=now() WHERE menu_id='sample:list:view'");
+            return action(tx, actor, {
+              sampleId: 's', nodeKey: 'start', expectedVersion: 2, actionType: 'update', payload: { note: 'hidden' },
+            });
+          }),
+          { code: 'FORBIDDEN' },
+        );
+      }
       await assert.rejects(run('start', 2, 'update', { buyer_id: 'hacker' }), {
         code: 'FIELD_HIDDEN',
       });
