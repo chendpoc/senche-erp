@@ -282,6 +282,7 @@ export default defineComponent({
     }
     return {
       canvas,
+      fit: () => canvas.value?.fit(),
       editable,
       edit,
       selected,
