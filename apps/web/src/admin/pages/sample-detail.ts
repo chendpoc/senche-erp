@@ -4,8 +4,10 @@ import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
 import {
   receiptQr,
+  officeMime,
   intakeRows,
   type IntakeRow,
+  type BatchFormTemplate,
   permissionCode,
   preparationLabels,
   sampleReviewLabels,
@@ -30,6 +32,7 @@ import FlowCanvas from '../components/flow-canvas.ts';
 import SamplePreparation from '../components/sample-preparation.ts';
 import X6FlowCanvas, { type X6Node } from '../components/x6-flow-canvas.ts';
 import SampleTimeline from '../components/sample-timeline.ts';
+import BatchFields from '../components/batch-fields.ts';
 import SampleWorkflowForm from '../components/sample-workflow-form.ts';
 import SampleEditor from './sample-editor.ts';
 
@@ -41,6 +44,7 @@ export default defineComponent({
     SamplePreparation,
     SampleTimeline,
     SampleWorkflowForm,
+    BatchFields,
     SampleEditor,
   },
   setup() {
@@ -63,12 +67,18 @@ export default defineComponent({
       shelves = ref<Option[]>([]),
       suppliers = ref<Option[]>([]),
       users = ref<Option[]>([]);
+    const newFields = () => ({
+      formValues: {} as Record<string, unknown>,
+      evidenceFiles: [] as string[],
+    });
+    const inspectionFields = reactive(newFields());
+    const fileNames = reactive<Record<string, string>>({});
     const newReceipt = () => ({
       quantity: 1,
       state: 'pending',
       note: '',
       trackingNumber: '',
-      evidenceFiles: [] as string[],
+      ...newFields(),
     });
     const receive = reactive(newReceipt());
     const closureReason = ref(''),
@@ -103,6 +113,16 @@ export default defineComponent({
     );
     const can = session.can;
     const view = ref('task');
+    const formTab = ref('');
+    watch(
+      () => workflow.value?.boundForms,
+      (forms) => {
+        if (!forms?.some((f) => f.taskId + ':' + f.formVersionId === formTab.value)) {
+          formTab.value = forms?.length ? forms[0].taskId + ':' + forms[0].formVersionId : '';
+          if (!forms?.length && view.value === 'forms') view.value = 'task';
+        }
+      },
+    );
     const canViewPreparation = computed(
       () =>
         !workspace.value?.blind &&
@@ -331,13 +351,30 @@ export default defineComponent({
         message.error(cause instanceof Error ? cause.message : '快递查询失败');
       }
     }
-    async function evidence(file: File) {
-      if (busy.value || receive.evidenceFiles.length >= 12) return false;
+    async function evidence(file: File, target: ReturnType<typeof newFields>) {
+      if (busy.value || target.evidenceFiles.length >= 12) return false;
+      const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+      if (
+        !['pdf', 'xls', 'xlsx', 'doc', 'docx', 'jpg', 'jpeg', 'png'].includes(ext) ||
+        !file.size ||
+        file.size > 10485760
+      ) {
+        message.warning('请选择 10 MB 以内的 PDF、Excel、Word、JPG 或 PNG 文件');
+        return false;
+      }
+      const files = target.evidenceFiles;
       busy.value = 'upload';
       const current = revision;
       try {
-        const key = await uploadAttachment(file);
-        if (current === revision) receive.evidenceFiles.push(key);
+        const key = await uploadAttachment(
+          file,
+          sampleId.value,
+          officeMime[ext as keyof typeof officeMime] ?? file.type,
+        );
+        if (current === revision && files === target.evidenceFiles && !files.includes(key)) {
+          files.push(key);
+          fileNames[key] = file.name;
+        }
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '凭证上传失败');
       } finally {
@@ -346,14 +383,13 @@ export default defineComponent({
       return false;
     }
     async function inventory(
-      action: 'inspect' | 'review' | 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
+      action: 'inspect' | 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
       body: object,
     ) {
       if (busy.value || !sample.value) return;
       const current = revision;
       const path = {
         inspect: 'inbound/inspect',
-        review: 'inbound/submit-review',
         receive: 'inbound/receipts',
         confirm: 'inbound/confirm',
         claim: 'inbound/claim',
@@ -372,7 +408,6 @@ export default defineComponent({
         message.success(
           {
             inspect: '已保存质检结果',
-            review: '已提交审核',
             receive: '已登记收样',
             confirm: '已确认入库',
             move: '移库完成',
@@ -395,21 +430,31 @@ export default defineComponent({
           });
         }
         await initialLoad();
-        if (
-          current === revision &&
-          (action === 'receive' || action === 'claim') &&
-          stockActions.value.some((o) => o.value === 'confirm')
-        )
-          stockAction.value = 'confirm';
+        if (current === revision && ['receive', 'claim', 'inspect', 'confirm'].includes(action))
+          view.value = 'task';
       } catch (cause) {
         if (current === revision) await operationFailed(cause, '库存操作失败');
       } finally {
         if (current === revision) busy.value = '';
       }
     }
+    function complete(
+      template: BatchFormTemplate | null | undefined,
+      values: Record<string, unknown>,
+    ) {
+      const missing = template?.fields.filter(
+        (f) => f.validation?.required && !String(values[f.field_key] ?? '').trim(),
+      );
+      if (!missing?.length) return true;
+      message.warning('请填写' + missing.map((f) => f.label).join('、'));
+      return false;
+    }
     function submitReceive() {
+      if (!complete(receiptForm.value, receive.formValues)) return;
       return inventory('receive', {
         ...receive,
+        formVersionId: receiptForm.value?.id,
+        formValues: receiptForm.value ? receive.formValues : undefined,
         sampleId: sampleId.value,
         trackingNumber: receive.trackingNumber.trim() || undefined,
         note: receive.note || undefined,
@@ -439,7 +484,14 @@ export default defineComponent({
     function submitConfirm() {
       confirmSubmitted.value = true;
       const batch = selectedBatch.value;
-      if (!batch || confirmBlocker.value || Object.keys(confirmErrors.value).length) return;
+      if (
+        !batch ||
+        confirmBlocker.value ||
+        workspace.value?.missingFields?.length ||
+        sample.value?.intake?.ready === false ||
+        Object.keys(confirmErrors.value).length
+      )
+        return;
       return inventory('confirm', {
         receiptBatchId: batch.id,
         version: batch.version,
@@ -453,6 +505,12 @@ export default defineComponent({
         ? intakeRows(sample.value.intake, sample.value.reviewStatus)
         : [],
     );
+    const receiptForm = computed(
+      () => sample.value?.intake?.receiptForm ?? sample.value?.receiptForm,
+    );
+    const inspectionForm = computed(
+      () => sample.value?.intake?.inspectionForm ?? sample.value?.inspectionForm,
+    );
     const inspection = ref<Receipt>();
     const outcome = ref('');
     const reason = ref('');
@@ -460,16 +518,27 @@ export default defineComponent({
       const current = sample.value;
       if (!current || busy.value) return;
       if (row.action === 'edit') return edit();
-      if (row.action === 'submit')
-        return inventory('review', { sampleId: current.id, version: current.version });
       if (row.action === 'inspect') {
         inspection.value = pendingBatches.value.find((b) => b.id === row.batchId);
+        Object.assign(inspectionFields, newFields());
         outcome.value = reason.value = '';
         return;
       }
       if (row.action === 'form') {
-        view.value = 'task';
-        if (!row.form?.formVersionId) await loadWorkflow(row.form?.nodeKey);
+        if (row.form?.formVersionId) {
+          if (
+            !workflow.value?.boundForms?.some(
+              (f) => f.taskId === row.form?.taskId && f.formVersionId === row.form?.formVersionId,
+            )
+          ) {
+            return message.warning('当前无法打开此表单，请刷新后重试');
+          }
+          formTab.value = row.form.taskId + ':' + row.form.formVersionId;
+          view.value = 'forms';
+        } else {
+          view.value = 'task';
+          await loadWorkflow(row.form?.nodeKey);
+        }
       } else if (row.action === 'receive' || row.action === 'confirm') {
         view.value = 'inventory';
         stockAction.value = row.action;
@@ -489,9 +558,14 @@ export default defineComponent({
     function inspect() {
       const batch = inspection.value;
       if (!batch || !outcome.value || (outcome.value !== 'passed' && !reason.value.trim())) return;
+      const template = outcome.value === 'closed' ? undefined : inspectionForm.value;
+      if (!complete(template, inspectionFields.formValues)) return;
       return inventory('inspect', {
         receiptBatchId: batch.id,
         version: batch.version,
+        ...inspectionFields,
+        formVersionId: template?.id,
+        formValues: template ? inspectionFields.formValues : undefined,
         outcome: outcome.value,
         reason: outcome.value === 'passed' ? undefined : reason.value.trim(),
       });
@@ -551,13 +625,17 @@ export default defineComponent({
           initialLoad().then(async () => {
             if (sampleId.value !== id) return;
             if (
-              stockActions.value.length &&
-              (route.hash === '#inventory' || sample.value?.selectionStage === 'N2_WAREHOUSE_IN')
-            )
+              route.hash === '#receive' &&
+              stockActions.value.some((a) => a.value === 'receive')
+            ) {
               view.value = 'inventory';
-            else if (!workflow.value && !workflowError.value) view.value = 'info';
+              stockAction.value = 'receive';
+            } else if (stockActions.value.length && route.hash === '#inventory')
+              view.value = 'inventory';
+            else if (!checklist.value.length && !workflow.value && !workflowError.value)
+              view.value = 'info';
             await nextTick();
-            if (route.hash === '#inventory')
+            if (view.value === 'inventory')
               document.getElementById('inventory')?.scrollIntoView({ block: 'center' });
           });
           loadReferences();
@@ -574,6 +652,9 @@ export default defineComponent({
       sample,
       checklist,
       intakeAction,
+      formTab,
+      receiptForm,
+      inspectionForm,
       inspection,
       reason,
       outcome,
@@ -632,6 +713,8 @@ export default defineComponent({
       findParcels,
       tracking,
       evidence,
+      inspectionFields,
+      fileNames,
       timelinePage,
       view,
       stockAction,
@@ -649,6 +732,7 @@ export default defineComponent({
       displaySampleStatus,
       formatSampleTime,
       receiptQr,
+      officeMime,
       batchColumns: [
         { title: '批次', key: 'id', width: 210 },
         { title: '数量', key: 'quantity', width: 70 },
@@ -692,35 +776,25 @@ export default defineComponent({
         </a-alert>
         <a-spin v-if="!workspace && loading" class="detail-loading" />
         <template v-if="workspace && sample">
-          <a-card v-if="checklist.length" :bordered="false" size="small" title="入库前准备">
-            <template #extra><a-tag color="blue">{{sample.intake.label}}</a-tag></template>
-            <a-list size="small" :data-source="checklist">
-              <template #renderItem="{item}">
-                <a-list-item>
-                  <a-space wrap><strong>{{item.title}}</strong><a-tag :color="item.done ? 'green' : 'orange'">{{item.status}}</a-tag></a-space>
-                  <template #actions v-if="item.action"><a-button type="link" size="small" :disabled="!!busy || loading || workflowLoading" @click="intakeAction(item)">{{item.button}}</a-button></template>
-                </a-list-item>
-              </template>
-            </a-list>
-          </a-card>
           <a-modal :open="!!inspection" :title="'寄样质检 · ' + inspection?.id.slice(-8) + ' · ' + inspection?.quantity + ' 件'"
             @cancel="inspection=undefined" ok-text="保存质检结果" :confirm-loading="busy==='inspect'" @ok="inspect"
-            :ok-button-props="{disabled:!outcome || (outcome!=='passed' && !reason.trim())}">
+            :ok-button-props="{disabled:!!busy || !outcome || (outcome!=='passed' && !reason.trim())}">
             <a-form layout="vertical">
               <a-form-item label="质检结果" required><a-radio-group v-model:value="outcome">
                 <a-radio value="passed">合格</a-radio><a-radio value="failed">不合格</a-radio>
                 <a-radio v-if="inspection?.inspections?.at(-1)?.outcome==='failed'" value="closed">关单</a-radio>
               </a-radio-group></a-form-item>
               <a-form-item v-if="outcome && outcome!=='passed'" label="原因" required><a-textarea v-model:value="reason" :maxlength="500"/></a-form-item>
+                <batch-fields :fields="outcome==='closed'?[]:inspectionForm?.fields" :values="inspectionFields.formValues" :files="inspectionFields.evidenceFiles" :names="fileNames" :busy="!!busy" :upload="file=>evidence(file,inspectionFields)" @change="(k,v)=>inspectionFields.formValues[k]=v" @remove="inspectionFields.evidenceFiles.splice($event,1)" @open="downloadAttachment" />
             </a-form>
           </a-modal>
-          <a-card :bordered="false" class="flow-card">
-            <div class="panel-title"><div><h3>选品进度</h3></div>
+          <a-collapse class="flow-card" :bordered="false"><a-collapse-panel key="progress" header="选品进度">
+            <div class="panel-title">
               <a-space class="flow-legend"><a-tag color="green">已完成</a-tag><a-tag color="blue">当前阶段</a-tag><a-tag>未到达</a-tag></a-space>
             </div>
             <flow-canvas v-if="sample.selectionStage" readonly :completed-nodes="workspace.flow.completedNodes" :nodes="x6Nodes" :transitions="workspace.flow.transitions" />
             <x6-flow-canvas v-else readonly :nodes="x6Nodes" :transitions="workspace.flow.transitions" />
-          </a-card>
+          </a-collapse-panel></a-collapse>
           <div class="sample-detail-grid">
             <a-card :bordered="false" class="timeline-card">
               <div class="panel-title"><div><h3>操作记录</h3></div></div>
@@ -731,16 +805,34 @@ export default defineComponent({
               <a-card :bordered="false" class="work-card" id="inventory">
               <a-tabs v-model:activeKey="view">
                 <a-tab-pane key="task" tab="当前任务">
-                  <a-spin :spinning="workflowLoading && !workflow">
+          <a-card v-if="checklist.length" :bordered="false" size="small" title="入库前资料">
+            <template #extra><a-tag color="blue">{{sample.intake.label}}</a-tag></template>
+            <a-list size="small" :data-source="checklist">
+              <template #renderItem="{item}">
+                <a-list-item>
+                  <a-space wrap><strong>{{item.title}}</strong><a-tag :color="item.done ? 'green' : 'orange'">{{item.status}}</a-tag></a-space>
+                  <template #actions v-if="item.action"><a-button type="link" size="small" :disabled="!!busy || loading || workflowLoading" @click="intakeAction(item)">{{item.button}}</a-button></template>
+                </a-list-item>
+              </template>
+            </a-list>
+          </a-card>
+                  <a-spin v-if="!checklist.length || sample.selectionStage!=='N2_WAREHOUSE_IN' || workflowError || sample.intake?.forms.some(f=>!f.formVersionId)" :spinning="workflowLoading && !workflow">
                 <a-space v-if="workflow?.activeNodes?.length > 1" class="task-choices" wrap>
                   <a-button v-for="task in workflow.activeNodes" :key="task.nodeKey" :type="task.nodeKey===workflow.nodeKey?'primary':'default'" :disabled="!!busy || workflowLoading" @click="loadWorkflow(task.nodeKey)">{{task.title}}{{task.status==="ready" ? " · 已完成" : ""}}</a-button>
                 </a-space>
-                <a-button v-if="sample.selectionStage==='N2_WAREHOUSE_IN' && stockActions.length && !sample.intake?.forms?.length" type="primary" @click="view='inventory'">办理收样与入库</a-button>
-                <a-alert v-else-if="workflowError"  type="warning" show-icon :message="workflowError" />
+                <a-alert v-if="workflowError"  type="warning" show-icon :message="workflowError" />
                 <sample-workflow-form v-else-if="workflow" :sample-id="sampleId" :workflow="workflow"
-                  :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" @run="runWorkflow" />
+                  :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" @run="runWorkflow" @open="downloadAttachment" />
                 <a-empty v-else description="暂无待办任务" />
                   </a-spin>
+                </a-tab-pane>
+                <a-tab-pane v-if="workflow?.boundForms?.length" key="forms" :tab="'流程表单 ('+workflow.boundForms.length+')'">
+                  <a-tabs v-model:activeKey="formTab" size="small">
+                    <a-tab-pane v-for="b in workflow.boundForms" :key="b.taskId+':'+b.formVersionId" :tab="b.title+' · '+(b.history?.length?'已提交':b.formRevision?'草稿':'待填写')">
+                      <sample-workflow-form :id="'bound-'+b.taskId+'-'+b.formVersionId" :sample-id="sampleId" :workflow="{...b,shared:true,expectedVersion:workflow.expectedVersion}"
+                        :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" @run="runWorkflow" @open="downloadAttachment"/>
+                    </a-tab-pane>
+                  </a-tabs>
                 </a-tab-pane>
                 <a-tab-pane key="info" tab="样品信息">
                 <div class="panel-title"><div><h3>基础信息</h3></div>
@@ -785,14 +877,17 @@ export default defineComponent({
                     <a-form-item label="实收件数" required><a-input-number v-model:value="receive.quantity" :min="1" :max="10000" /></a-form-item>
                     <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[{ value: 'pending', label: '已收样待质检' }, { value: 'late', label: '补到待上架' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
                     <a-form-item label="运单"><a-input v-model:value="receive.trackingNumber" :placeholder="sample.trackingNumber||'选填'" /></a-form-item>
-                    <a-upload :show-upload-list="false" :before-upload="evidence" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="busy==='upload'">上传凭证 ({{ receive.evidenceFiles.length }})</a-button></a-upload>
+
                     <a-form-item label="备注"><a-input v-model:value="receive.note" :maxlength="500" /></a-form-item>
-                    <a-button type="primary" html-type="submit" :loading="busy === 'receive'">登记收样</a-button>
+                <batch-fields :fields="receiptForm?.fields" :values="receive.formValues" :files="receive.evidenceFiles" :names="fileNames" :busy="!!busy" :upload="file=>evidence(file,receive)" @change="(k,v)=>receive.formValues[k]=v" @remove="receive.evidenceFiles.splice($event,1)" @open="downloadAttachment" />
+                    <a-button type="primary" html-type="submit" :disabled="!!busy" :loading="busy === 'receive'">登记收样</a-button>
                   </a-form>
                 </div>
                 <div v-if="stockAction === 'confirm'" class="stock-form">
 
-                  <a-alert v-if="workspace.missingFields?.length" type="warning" :message="'请先补齐 '+workspace.missingFields.join('、')" />
+                  <a-alert v-if="workspace.missingFields?.length || sample.intake?.ready===false" type="warning" :message="workspace.missingFields?.length?'请先补齐 '+workspace.missingFields.join('、'):'请先补齐入库资料'">
+                    <template #action><a-button size="small" @click="view='task'">查看缺项</a-button></template>
+                  </a-alert>
                   <a-alert v-if="confirmBlocker" type="warning" :message="confirmBlocker" />
                   <a-form layout="vertical" class="form-grid" @submit.prevent="submitConfirm">
                     <a-form-item :help="confirmErrors.receiptBatchId" :validate-status="confirmErrors.receiptBatchId ? 'error' : undefined" label="收样批次" required><a-select v-model:value="confirm.receiptBatchId"  @change="confirm.manufacturedOn=confirm.expiresOn=''" :options="pendingBatches.map(row => ({ value: row.id, label: batchStatus(row)+' · '+row.quantity+' 件 · '+formatSampleTime(row.receivedAt)+' · '+row.id.slice(-8) }))" /></a-form-item>
@@ -831,6 +926,19 @@ export default defineComponent({
                 </a-tab-pane>
                 <a-tab-pane key="batches" :tab="'收样批次 (' + workspace.batches.length + ')'">
                 <a-table :columns="batchColumns" :data-source="workspace.batches" :pagination="false" :scroll="{ x: 720 }" size="small" row-key="id">
+                  <template #expandedRowRender="{record}">
+                    <a-descriptions size="small" title="收样登记" :column="2">
+                      <a-descriptions-item label="实收件数">{{record.quantity}}</a-descriptions-item>
+                      <a-descriptions-item label="备注">{{record.note||'—'}}</a-descriptions-item>
+                      <a-descriptions-item v-for="f in record.formVersionId===receiptForm?.id?receiptForm?.fields:[]" :key="f.field_key" :label="f.label">{{record.formValues?.[f.field_key] ?? '—'}}</a-descriptions-item>
+                    </a-descriptions>
+                    <a-descriptions v-for="(r,index) in record.inspections" :key="r.revision" size="small" :title="'寄样质检 · 第 '+(index+1)+' 次'" :column="2">
+                      <a-descriptions-item label="质检结果">{{({passed:'合格',failed:'不合格',closed:'关单'})[r.outcome]}}</a-descriptions-item>
+                      <a-descriptions-item v-if="r.reason" label="原因">{{r.reason}}</a-descriptions-item>
+                      <a-descriptions-item v-for="f in r.formVersionId===inspectionForm?.id?inspectionForm?.fields:[]" :key="f.field_key" :label="f.label">{{r.formValues?.[f.field_key] ?? '—'}}</a-descriptions-item>
+                      <a-descriptions-item v-if="r.evidenceFiles?.length" label="附件"><a-button v-for="(file,i) in r.evidenceFiles" :key="file" type="link" @click="downloadAttachment(file)">附件 {{i+1}}</a-button></a-descriptions-item>
+                    </a-descriptions>
+                  </template>
                   <template #bodyCell="{ column, record }">
                     <template v-if="column.key === 'id'"><span>{{ record.id.slice(-8) }}</span>
                       <a-popover v-if="record.state !== 'voided'" trigger="click" :title="'批次 ' + record.id.slice(-8) + ' · ' + record.quantity + ' 件'">

@@ -15,7 +15,7 @@ export default defineComponent({
     users: { type: Array as () => Option[], required: true },
     busy: { type: Boolean, default: false },
   },
-  emits: ['run'],
+  emits: ['run', 'open'],
   setup(props, { emit }) {
     const projected = ref<WorkflowField[]>();
     const fields = computed(() => projected.value ?? props.workflow.fields);
@@ -85,7 +85,11 @@ export default defineComponent({
       { immediate: true },
     );
     function writable(field: WorkflowField) {
-      return !skip.value && canWriteWorkflowField(field, action.value);
+      return (
+        !!props.workflow.allowedActions.length &&
+        !skip.value &&
+        canWriteWorkflowField(field, action.value)
+      );
     }
     function mark(field: WorkflowField) {
       if (!writable(field)) return;
@@ -151,7 +155,9 @@ export default defineComponent({
         }));
     }
     function display(field: WorkflowField) {
-      const value = draft[field.field_key];
+      return formatValue(field, draft[field.field_key]);
+    }
+    function formatValue(field: WorkflowField, value: unknown) {
       if (Array.isArray(value)) return value.join('、') || '—';
       if (value === null || value === undefined || value === '') return '—';
       if (typeof value === 'object') return JSON.stringify(value);
@@ -198,10 +204,12 @@ export default defineComponent({
     }
     async function upload(file: File, field: WorkflowField) {
       if (props.busy || uploading.value || !writable(field)) return false;
-      if (file.size > 2 * 1024 * 1024) {
-        message.warning('请选择不超过 2 MiB 的附件');
+      const limit = props.workflow.shared ? 10 : 2;
+      if (!file.size || file.size > limit * 1024 * 1024) {
+        message.warning('请选择不超过 ' + limit + ' MB 的附件');
         return false;
       }
+      const token = generation;
       uploading.value = field.field_key;
       try {
         const result = props.workflow.shared
@@ -220,6 +228,7 @@ export default defineComponent({
                 contentBase64: await fileBase64(file),
               },
             });
+        if (token !== generation) return false;
         draft[field.field_key] = result.fileId;
         changes[field.field_key] = result.fileId;
         message.success('附件已上传，提交表单后生效');
@@ -246,13 +255,16 @@ export default defineComponent({
       mark,
       options,
       display,
+      formatValue,
       run,
       upload,
       actionLabel: (a: WorkflowAction) =>
         props.workflow.formVersionId
           ? a === 'update'
             ? '保存草稿'
-            : '提交附表'
+            : props.workflow.history?.length
+              ? '保存修改'
+              : '提交表单'
           : approval.value && a === 'approve'
             ? '提交审批结果'
             : v21.value && props.workflow.nodeKey === 'N4_CONFIRM_MEETING' && a === 'submit'
@@ -277,23 +289,24 @@ export default defineComponent({
         </a-form-item>
         <div v-if="!skip" class="form-grid">
           <a-form-item v-for="field in fields" :key="field.field_key" :label="field.label" :required="field.required">
-            <span v-if="!writable(field)" class="readonly-field">{{ display(field) }}</span>
+            <a-button v-if="!writable(field) && ['file','image'].includes(field.type) && draft[field.field_key]" type="link" @click="$emit('open',draft[field.field_key])">查看附件</a-button>
+            <span v-else-if="!writable(field)" class="readonly-field">{{ display(field) }}</span>
             <a-select v-else-if="field.type === 'select' || field.type === 'reference'" v-model:value="draft[field.field_key]"
               :options="options(field)" show-search option-filter-prop="label" placeholder="请选择" @change="mark(field)" />
             <a-select v-else-if="field.type === 'multi_select'" v-model:value="draft[field.field_key]" mode="multiple"
               :options="options(field)" placeholder="请选择" @change="mark(field)" />
             <a-input v-else-if="field.type === 'date'" v-model:value="draft[field.field_key]" type="date" @change="mark(field)" />
-            <a-textarea v-else-if="field.type === 'long_text'" v-model:value="draft[field.field_key]" :rows="3" @input="mark(field)" />
+            <a-textarea v-else-if="field.type === 'long_text'" v-model:value="draft[field.field_key]" :placeholder="field.validation?.placeholder" :rows="3" @input="mark(field)" />
             <a-input-number v-else-if="field.type === 'number' || field.type === 'decimal'" v-model:value="draft[field.field_key]"
               :min="field.validation?.min" :max="field.validation?.max" style="width: 100%" @change="mark(field)" />
             <div v-else-if="field.type === 'image' || field.type === 'file'" class="workflow-upload">
-              <a-upload :accept="field.type === 'image' ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,application/pdf,.xlsx,.docx'"
+              <a-upload :accept="field.type === 'image' ? 'image/jpeg,image/png,image/webp' : workflow.shared ? '.jpg,.jpeg,.png,.pdf,.xls,.xlsx,.doc,.docx' : '.jpg,.jpeg,.png,.pdf,.xlsx,.docx'"
                 :show-upload-list="false" :before-upload="file => upload(file, field)">
                 <a-button :loading="uploading === field.field_key">{{ display(field) === '—' ? '选择附件' : '更换附件' }}</a-button>
               </a-upload>
-              <span v-if="display(field) !== '—'" class="field-hint">{{ display(field) }}</span>
+              <a-button v-if="draft[field.field_key]" type="link" @click="$emit('open',draft[field.field_key])">查看附件</a-button>
             </div>
-            <a-input v-else v-model:value="draft[field.field_key]" @input="mark(field)" />
+            <a-input v-else v-model:value="draft[field.field_key]" :placeholder="field.validation?.placeholder" @input="mark(field)" />
           </a-form-item>
         </div>
         <a-form-item v-if="needsReason" label="操作原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
@@ -302,15 +315,23 @@ export default defineComponent({
         </a-button>
 
       </a-form>
-      <template v-if="workflow.formVersionId">
-        <details v-for="r in workflow.history" :key="r.revision">
-          <summary>版本 {{r.revision}} · {{r.actorName || r.actorId}} · {{new Date(r.at).toLocaleString()}}</summary>
-          <div v-for="f in workflow.fields" :key="f.field_key">{{f.label}}　{{r.values[f.field_key] ?? '—'}}</div>
-          <div v-for="d in r.changes" :key="d.field_key">{{d.field_key}}　{{d.old_value ?? '—'}} → {{d.new_value ?? '—'}}</div>
-        </details>
-      </template>
-      <sample-workflow-form v-for="b in workflow.boundForms" :id="'bound-' + b.taskId + '-' + b.formVersionId" :key="b.nodeKey + ':' + b.formVersionId"
-        :sample-id="sampleId" :workflow="b" :categories="categories" :shelves="shelves"
-        :users="users" :busy="busy" @run="$emit('run',$event)"/>
+      <a-collapse v-if="workflow.history?.some(r=>workflow.formVersionId || r.nodeKey===workflow.nodeKey)" ghost>
+        <a-collapse-panel key="history" header="填写记录">
+          <template v-if="workflow.formVersionId">
+            <a-descriptions v-for="r in workflow.history" :key="r.revision" size="small" :column="2" :title="(r.actorName||'填写人')+' · '+new Date(r.at).toLocaleString()">
+              <a-descriptions-item v-for="f in workflow.fields" :key="f.field_key" :label="f.label">
+                <a-button v-if="['image','file'].includes(f.type)&&r.values[f.field_key]" type="link" @click="$emit('open',r.values[f.field_key])">查看附件</a-button>
+                <span v-else>{{formatValue(f,r.values[f.field_key])}}</span>
+              </a-descriptions-item>
+            </a-descriptions>
+          </template>
+          <template v-else>
+            <a-descriptions v-for="r in workflow.history.filter(row=>row.nodeKey===workflow.nodeKey)" :key="r.id" size="small" :column="1" :title="new Date(r.at).toLocaleString()">
+              <a-descriptions-item v-for="d in r.field_diffs" :key="d.field_key" :label="workflow.fields.find(f=>f.field_key===d.field_key)?.label">{{d.old_value??'—'}} → {{d.new_value??'—'}}</a-descriptions-item>
+              <a-descriptions-item v-if="r.comment" label="备注">{{r.comment}}</a-descriptions-item>
+            </a-descriptions>
+          </template>
+        </a-collapse-panel>
+      </a-collapse>
     </div>`,
 });

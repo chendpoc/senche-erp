@@ -83,3 +83,26 @@ test("并行专项仍在活动列表时按实例完成记录计数，退回后�
   assert.equal(one?.formName, "已齐套 1/2 项");
   assert.equal(progress([])?.formName, "已齐套 0/2 项");
 });
+
+test("收样和质检各选独立模板，关联表单不可与模板重复", () => {
+  const d = sample();
+  const n = d.nodes[1];
+  n.form_version_id = "main";
+  n.receipt_form_version_id = "receipt";
+  n.inspection_form_version_id = "inspect";
+  n.form_bindings = [{ scope: "sample", title: "包装资料", form_version_id: "pack", role_id: "internal_buyer", required: true }];
+  const forms = ["main", "receipt", "inspect", "pack"].map((id) => ({
+    id, name: id, number: 1, snapshot: { fields: [
+      {field_key: "note", label: "说明", type: "short_text" as const, storage_target: "extra:note", excel_column_key: "note"}
+    ] }
+  }));
+  const problems = () => validateStructure(d, forms, {}).filter((i) => i.nodeKey === n.node_key);
+  assert.deepEqual(problems(), []);
+  n.inspection_form_version_id = "pack";
+  assert.match(problems()[0].message, /重复/);
+  n.inspection_form_version_id = "inspect";
+  forms[2].snapshot.fields[0].storage_target = "column:name";
+  assert.match(problems()[0].message, /收样和质检/);
+  n.receipt_form_version_id = "removed";
+  assert.match(problems()[0].message, /已发布/);
+});

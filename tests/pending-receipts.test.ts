@@ -25,7 +25,7 @@ test('first inbound requires approval and each receipt requires its own latest p
   const passed = { revision: 1, outcome: 'passed' as const, actorId: 'one', recordedAt: '', reason: '' };
   const failed = { ...passed, revision: 2, outcome: 'failed' as const, reason: '破损' };
   const inspected = { inspections: [passed] };
-  assert.match(inboundBlocker('draft', inspected, true), /提交/);
+  assert.match(inboundBlocker('draft', inspected, true), /核对/);
   assert.match(inboundBlocker('pending', inspected, false), /审核权/);
   assert.equal(inboundBlocker('pending', inspected, true), '');
   assert.equal(inboundBlocker('approved', inspected, false), '');
@@ -49,13 +49,16 @@ import { intakeRows, type IntakeProgress } from '../packages/constants/src/sampl
 
 test('入库前准备按表单、批次和权限给出下一步，关单不会成为入库操作', () => {
   const p: IntakeProgress = {
-    label:'待完善资料', ready:false, edit:true, receive:true, confirm:true, submit:false,
+    label:'待完善资料', ready:false, edit:true, receive:true, confirm:true,
     categoryRequired:true, missing:['产品图片'], waitingForOthers:true,
     forms:[{title:'包装',required:true,done:false,nodeKey:'N2_WAREHOUSE_IN',taskId:'t',formVersionId:'f'}],
     batches:[{id:'one',quantity:1,outcome:'failed'},{id:'two',quantity:2,outcome:'passed'}],
   };
   const rows = intakeRows(p,'pending');
   assert.equal(rows.find(r=>r.action==='edit')?.status,'缺少产品图片');
+  assert.equal(rows[0].button,'编辑样品');
+  assert.doesNotMatch(JSON.stringify(rows),/送审|提交审核/);
+  assert.equal(intakeRows({...p,categoryRequired:false},'pending')[0].action,'edit');
   assert.equal(rows.find(r=>r.action==='form')?.form?.taskId,'t');
   assert.equal(rows.find(r=>r.batchId==='one')?.button,'复检或关单');
   assert.ok(!rows.some(r=>r.action==='confirm'));

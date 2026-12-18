@@ -1,7 +1,9 @@
-import type { IntakeProgress, preparationLabels } from '@senche/constants';
+import type { BatchFormTemplate, IntakeProgress, preparationLabels } from '@senche/constants';
 
 export interface Sample {
   intake?: IntakeProgress;
+  receiptForm?: BatchFormTemplate | null;
+  inspectionForm?: BatchFormTemplate | null;
   selectionStage?: string;
   selectionVersion?: number;
   selectionLabel?: string;
@@ -109,14 +111,19 @@ export interface SampleTimelineEvent {
   detail: unknown;
   comment?: string;
 }
-export interface Inspection {
+interface BatchSubmission {
+  formVersionId?: string | null;
+  formValues?: Record<string, unknown>;
+  evidenceFiles?: string[];
+}
+export interface Inspection extends BatchSubmission {
   revision: number;
   outcome: 'passed' | 'failed' | 'closed';
   reason: string;
   recordedAt: string;
   actorId: string;
 }
-export interface SampleBatch {
+export interface SampleBatch extends BatchSubmission {
   inspections?: Inspection[];
   id: string;
   sampleId: string;
@@ -129,7 +136,6 @@ export interface SampleBatch {
   shelfId?: string;
   trackingNumber?: string;
   note?: string;
-  evidenceFiles?: string[];
   receivedByName?: string;
   confirmedByName?: string;
 }
@@ -161,7 +167,13 @@ export interface WorkflowField {
   value: unknown;
   required?: boolean;
   options?: string[];
-  validation?: { required?: boolean; min?: number; max?: number; options?: string[] };
+  validation?: {
+    required?: boolean;
+    placeholder?: string;
+    min?: number;
+    max?: number;
+    options?: string[];
+  };
   reference?: 'biz_category' | 'biz_shelf' | 'biz_supplier' | 'sys_user';
 }
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'supplement' | 'update';
