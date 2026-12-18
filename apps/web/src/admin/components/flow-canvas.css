@@ -156,3 +156,42 @@
     width: min(100%, 440px);
   }
 }
+
+.sc-edge-label {
+  position: absolute;
+  white-space: nowrap;
+  padding: 4px 8px;
+  background: #fff;
+  color: #475569;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.config-form-preview {
+  padding: 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fafafa;
+  margin: 12px 0;
+}
+.config-preview-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.config-preview-heading a {
+  margin-left: auto;
+}
+.config-preview-meta {
+  display: block;
+  color: #667085;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.config-form-preview .ant-select {
+  margin-bottom: 0;
+}
+.config-form-preview .ant-form-item {
+  margin-bottom: 16px;
+}

@@ -66,6 +66,8 @@ test(
       const task = draft.nodes.find((n) => n.node_key === key)!;
       await pool.query("INSERT INTO senche.biz_category(id,name) VALUES('test-cat','测试品类')");
       task.category_forms = { 'test-cat': form.id };
+      draft.transitions[index].label = '进入新增办理';
+      draft.transitions.find((e) => e.from === 'N5_PRODUCT_MEETING')!.label = '评审结论';
       const next = graphObject.parse(draft);
       validateFlowTopology(next, forms);
       const saved = await run(
@@ -75,6 +77,7 @@ test(
       );
       assert.equal((await run('detail', { id })).hasDraftChanges, true);
       await run('publish', { id, draft: next, expectedVersion: saved.version }, true);
+      assert.equal((await run('detail', { id })).draft.transitions[index].label, '进入新增办理');
       assert.equal((await run('detail', { id })).hasDraftChanges, false);
       const old = (
         await pool.query(
@@ -93,7 +96,9 @@ test(
           /INVALID_ARGUMENT/,
         );
       }
-      await reject((d) => d.transitions.push({ from: 'N2_WAREHOUSE_IN', to: 'END' }));
+      await reject((d) => d.transitions.push({ from: 'N2_WAREHOUSE_IN', to: 'END', label: '伪造路径' }));
+      await reject((d) => d.transitions.push({ ...d.transitions[0], label: '重复路径' }));
+      await reject((d) => { d.transitions[0].label = '过'.repeat(129); });
       await reject((d) => {
         d.nodes.find((n) => n.node_key === 'N8_CEO_APPROVE')!.assignee_policy.id = 'internal_buyer';
       });
