@@ -89,13 +89,11 @@ const states: Record<string, string> = {
   approved: '审核通过',
   incomplete: '资质不全',
   supplier: '供应商关联',
-  spec: '规格参数',
-  price: '参考价格',
   photo: '产品图片',
   credentials: '资质附件',
 };
 const options = (keys: string[]) => keys.map((value) => ({ value, label: states[value] }));
-const inbound = options(['supplier', 'spec', 'price', 'photo', 'credentials']);
+const inbound = options(['supplier', 'photo', 'credentials']);
 const risks = options(['normal', 'risky', 'blacklisted']);
 const reviews = options(['pending', 'approved', 'incomplete']);
 const decisions = options(['approved', 'risky', 'incomplete']);

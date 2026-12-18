@@ -15,6 +15,7 @@ async function receiptPage(role = 'admin', samples, options = {}) {
   const originalPage = globalThis.Page;
   const originalWx = globalThis.wx;
   const received = [];
+  const inspections = [];
   const pagePath = require.resolve('../apps/miniprogram/pages/sample-receive/index');
   let page;
   globalThis.wx = { showToast() {} };
@@ -24,14 +25,16 @@ async function receiptPage(role = 'admin', samples, options = {}) {
       data: structuredClone(definition.data),
       setData(patch) {
         for (const [key, value] of Object.entries(patch)) {
-          const rowField = /^entries\[(\d+)\]\.(\w+)$/.exec(key);
-          if (rowField) this.data.entries[rowField[1]][rowField[2]] = value;
-          else this.data[key] = value;
+          const path = key.replace(/\[(\d+)\]/g, '.$1').split('.');
+          const last = path.pop();
+          path.reduce((obj, field) => obj[field], this.data)[last] = value;
         }
       },
     };
   };
   require.cache[warehouse] = { exports: {
+    draftOwner: () => "test",
+    uploadFlowFile: async (file, id) => "cloud://" + id + "/" + file.name,
     async getSnapshot() {
       return {
         user: { role, name: '测试员', canReceive: role === 'admin', canApprove: role === 'admin', canConfirm: role === 'admin' || role === 'delegated' },
@@ -47,7 +50,8 @@ async function receiptPage(role = 'admin', samples, options = {}) {
       return rows.map((row, index) => ({ ...row, receiptBatchId: 'receipt-' + index, version: 1 }));
     },
     async inboundPreview() { return []; },
-    async inspectReceipt(id, version, outcome) {
+    async inspectReceipt(id, version, outcome, reason, form) {
+      inspections.push({ id, version, outcome, reason, form });
       assert.ok(id);
       assert.ok(['passed', 'failed', 'closed'].includes(outcome));
       return { version: version + 1 };
@@ -61,7 +65,7 @@ async function receiptPage(role = 'admin', samples, options = {}) {
     require(pagePath);
     page.onLoad(options);
     await page.onShow();
-    return { page, received, restore, changeRole(next) { role = next; } };
+    return { page, received, inspections, restore, changeRole(next) { role = next; } };
   } catch (error) {
     restore();
     throw error;
@@ -97,7 +101,9 @@ test('receipt popup binds visibility, editors, dismissal and confirmation', () =
   assert.match(component, /triggerEvent\("visible-change",\s*\{\s*visible:\s*(?:false|!1),\s*trigger:\s*"overlay"/);
 
   assert.match(list, /bind:tap="openReceiptSheet"/);
-  assert.doesNotMatch(list, /t-stepper|t-textarea|openShelf/);
+  assert.doesNotMatch(list.slice(list.indexOf('class="panel parcel-search"')), /t-stepper|t-textarea|openShelf/);
+  assert.match(list, /group: 'receiptBatches'/);
+  assert.match(sheet, /group: 'entries'/);
   assert.match(sheet, /<view\b[^>]*\bwx:if="{{dialogVisible}}"[^>]*\bclass="receipt-sheet\b/);
   assert.match(sheet, /<view\b[^>]*\bid="receipt-close"[^>]*\bbind:tap="dialogClose"/);
   assert.match(sheet, /<t-stepper[\s\S]*bind:change="stepQuantity"/);
@@ -319,4 +325,46 @@ test('registration and retry retain the server decision that a batch arrived aft
   const retry = await api.receiptResult('test', rows);
   assert.equal(retry.phase, 'registered');
   assert.equal(retry.result[0].state, 'late');
+});
+
+test('收样、质检分别提交冻结模板、数值和附件，复检不复用前次结论', async t => {
+  const { page, received, inspections, restore } = await receiptPage('admin', [{
+    id: 's', name: '茶样', reviewStatus: 'pending', status: 'transit', remainingQuantity: 1,
+    intake: {
+      receiptForm: { id: 'receive', fields: [{ field_key: 'weight', label: '净重', type: 'decimal', validation: { required: true } }] },
+      inspectionForm: { id: 'inspect', fields: [{ field_key: 'color', label: '色泽', type: 'select', validation: { required: true, options: ['深', '浅'] } }] },
+    },
+  }], { id: 's' });
+  t.after(restore);
+  page.openReceiptSheet();
+  page.fillExpected(tapRow(0));
+  await page.dialogAction(confirm);
+  assert.match(page.data.error, /净重/);
+  const input = (group, value) => page.batchField({ currentTarget: { dataset: { group, index: 0, field: 0 } }, detail: { value } });
+  const add = (group, name) => {
+    globalThis.wx.chooseMessageFile = ({ success }) => success({ tempFiles: [{ name }] });
+    return page.addFile({ currentTarget: { dataset: { group, index: 0 } } });
+  };
+  input('entries', '1.5');
+  await add('entries', '清单.xlsx');
+  await page.dialogAction(confirm);
+  assert.equal(received[0].rows[0].formVersionId, 'receive');
+  assert.deepEqual(received[0].rows[0].formValues, { weight: 1.5 });
+  assert.deepEqual(received[0].rows[0].evidenceFiles, ['cloud://s/清单.xlsx']);
+  const inspect = outcome => page.inspect({ currentTarget: { dataset: { index: 0, outcome } } });
+  await inspect('passed');
+  assert.match(page.data.error, /色泽/);
+  input('receiptBatches', '1');
+  await add('receiptBatches', '记录.exe');
+  assert.match(page.data.error, /请选择/);
+  await add('receiptBatches', '报告.pdf');
+  page.inspectionReason({ ...tapRow(0), detail: { value: '颜色偏浅' } });
+  await inspect('failed');
+  assert.deepEqual(inspections[0].form, { formVersionId: 'inspect', formValues: { color: '浅' }, evidenceFiles: ['cloud://s/报告.pdf'] });
+  assert.equal(inspections[0].reason, '颜色偏浅');
+  assert.deepEqual(page.data.receiptBatches[0].draft.files, []);
+  input('receiptBatches', '0');
+  await inspect('passed');
+  assert.deepEqual(inspections[1].form, { formVersionId: 'inspect', formValues: { color: '深' } });
+  assert.equal(inspections[1].version, 2);
 });

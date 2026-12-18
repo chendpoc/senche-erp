@@ -43,6 +43,8 @@ export interface ConfigNode {
     routes?: Record<string, string>;
   };
   form_version_id?: string | null;
+  receipt_form_version_id?: string;
+  inspection_form_version_id?: string;
   category_forms?: Record<string, string>;
   form_bindings?: {
     scope: 'sample';

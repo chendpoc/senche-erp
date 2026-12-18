@@ -1,3 +1,90 @@
+<template name="batch-fields">
+  <t-cell-group title="{{draft.title}}">
+    <block
+      wx:for="{{draft.fields}}"
+      wx:key="key"
+    >
+      <picker
+        wx:if="{{item.type === 'date' || item.type === 'select'}}"
+        mode="{{item.type === 'date' ? 'date' : 'selector'}}"
+        range="{{item.options}}"
+        range-key="label"
+        value="{{item.type === 'date' ? item.value : item.selectedIndex || 0}}"
+        data-group="{{group}}"
+        data-index="{{rowIndex}}"
+        data-field="{{index}}"
+        bindchange="batchField"
+      >
+        <t-cell
+          title="{{item.label}}"
+          required="{{item.required}}"
+          note="{{item.display || item.value || '请选择'}}"
+          arrow
+        />
+      </picker>
+      <block wx:elif="{{item.type === 'multi_select'}}">
+        <t-cell
+          title="{{item.label}}"
+          required="{{item.required}}"
+        />
+        <t-checkbox-group
+          options="{{item.options}}"
+          value="{{item.value}}"
+          data-group="{{group}}"
+          data-index="{{rowIndex}}"
+          data-field="{{index}}"
+          bind:change="batchField"
+        />
+      </block>
+      <t-textarea
+        wx:elif="{{item.type === 'long_text'}}"
+        label="{{item.label + (item.required ? ' *' : '')}}"
+        placeholder="{{item.placeholder}}"
+        value="{{item.value}}"
+        data-group="{{group}}"
+        data-index="{{rowIndex}}"
+        data-field="{{index}}"
+        bind:change="batchField"
+      />
+      <t-input
+        wx:else
+        label="{{item.label + (item.required ? ' *' : '')}}"
+        placeholder="{{item.placeholder}}"
+        type="{{item.type === 'number' || item.type === 'decimal' ? 'digit' : 'text'}}"
+        value="{{item.value}}"
+        data-group="{{group}}"
+        data-index="{{rowIndex}}"
+        data-field="{{index}}"
+        bind:change="batchField"
+      />
+    </block>
+    <t-cell
+      wx:for="{{draft.files}}"
+      wx:key="fileId"
+      title="{{item.name}}"
+    >
+      <t-button
+        slot="right-icon"
+        size="small"
+        variant="text"
+        disabled="{{uploading || saving}}"
+        data-group="{{group}}"
+        data-index="{{rowIndex}}"
+        data-file="{{index}}"
+        bind:tap="removeFile"
+      >移除</t-button>
+    </t-cell>
+    <t-cell
+      wx:if="{{draft.files.length < 12}}"
+      title="{{uploading ? '正在上传' : '添加附件'}}"
+      description="PDF、Excel、Word、JPG、PNG"
+      arrow
+      data-group="{{group}}"
+      data-index="{{rowIndex}}"
+      bind:click="addFile"
+    />
+  </t-cell-group>
+</template>
 <view class="sample-page receive-page">
   <view
     wx:if="{{loading}}"
@@ -41,12 +128,17 @@
       <view>{{item.batchLabel}}</view>
       <block wx:if="{{!item.finished}}">
         <block wx:if="{{canReceive}}">
-          <input
+          <template
+            is="batch-fields"
+            data="{{draft: item.draft, group: 'receiptBatches', rowIndex: index, uploading: uploading, saving: saving}}"
+          />
+          <t-textarea
+            label="质检说明"
             placeholder="不合格或关单须填写原因"
             maxlength="500"
             value="{{item.reason}}"
             data-index="{{index}}"
-            bindinput="inspectionReason"
+            bind:change="inspectionReason"
           />
           <t-button
             size="small"
@@ -88,7 +180,7 @@
             data-index="{{index}}"
             bind:tap="confirmInbound"
           >{{item.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</t-button>
-          <view wx:else>首次入库须先送审并由有审核权的管理员确认</view>
+          <view wx:else>首次入库请联系管理员审核</view>
         </block>
         <navigator
           class="link"
@@ -425,6 +517,10 @@
                   bind:keyboardheightchange="receiptKeyboardChange"
                 />
               </view>
+              <template
+                is="batch-fields"
+                data="{{draft: item.draft, group: 'entries', rowIndex: index, uploading: uploading, saving: saving}}"
+              />
             </view>
           </block>
           <view class="receipt-operator">入库执行人：<text>{{receiver}}</text></view>

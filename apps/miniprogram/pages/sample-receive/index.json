@@ -9,6 +9,10 @@
     "t-popup": "tdesign-miniprogram/popup/popup",
     "t-radio": "tdesign-miniprogram/radio/radio",
     "t-radio-group": "tdesign-miniprogram/radio-group/radio-group",
-    "t-stepper": "tdesign-miniprogram/stepper/stepper"
+    "t-stepper": "tdesign-miniprogram/stepper/stepper",
+    "t-input": "tdesign-miniprogram/input/input",
+    "t-cell": "tdesign-miniprogram/cell/cell",
+    "t-cell-group": "tdesign-miniprogram/cell-group/cell-group",
+    "t-checkbox-group": "tdesign-miniprogram/checkbox-group/checkbox-group"
   }
 }

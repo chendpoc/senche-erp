@@ -169,7 +169,7 @@ export function configPage(domain: 'form' | 'workflow') {
     },
     template: `
     <div class="page-stack">
-      <page-header kicker="CONFIGURATION" :title="form?'表单管理':'流程配置'" description="保存草稿不影响线上办理。发布生成独立版本，历史版本保持只读。">
+      <page-header kicker="CONFIGURATION" :title="form?'表单管理':'流程配置'">
         <a-button type="primary" @click="open()">+ 新增{{title}}</a-button>
         <a-input-search v-model:value="keyword" allow-clear placeholder="按名称筛选" style="width:200px"/>
         <a-button @click="refresh" :loading="busy">刷新</a-button>

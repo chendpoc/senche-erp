@@ -109,7 +109,7 @@ export default defineComponent({
   template: `
     <div class="config-three-column form-designer">
       <aside class="config-palette" aria-label="表单控件库">
-        <h3>控件库</h3><p>点选添加，或拖到中间画布</p>
+        <h3>控件库</h3>
         <button v-for="type in library" :key="type" type="button" class="config-palette-item" draggable="true"
           @click="add(type)" @dragstart="event => event.dataTransfer?.setData('text/plain', type)">
           {{ fieldTypeLabels[type] }}
@@ -134,7 +134,7 @@ export default defineComponent({
             <a-input v-else-if="field.type==='date'" type="date" />
             <a-select v-else-if="['select','multi_select'].includes(field.type)" :mode="field.type==='multi_select'?'multiple':undefined"
               :placeholder="field.validation?.placeholder || '请选择'" :options="(field.validation?.options || []).map(value=>({value,label:value}))" />
-            <a-button v-else>选择文件</a-button>
+            <a-button v-else disabled>{{field.type==='image'?'添加图片':'添加附件'}}</a-button>
           </div>
         </article>
       </section>

@@ -77,6 +77,17 @@ export function deleteStep(d: WorkflowDraft, key: string) {
   d.transitions = d.transitions.filter((e) => !drop.has(e.from) && !drop.has(e.to));
   d.transitions.push({ ...before[0], to: after[0].to });
 }
+export function supportsBatchFields(form: PublishedForm) {
+  return form.snapshot.fields.every(
+    (f) =>
+      f.storage_target.startsWith('extra:') &&
+      !['file', 'image', 'reference'].includes(f.type) &&
+      !f.conditional_rules?.length &&
+      !('computed' in f && f.computed) &&
+      !('pattern' in (f.validation ?? {})),
+  );
+}
+
 export function validateStructure(
   d: WorkflowDraft,
   forms: PublishedForm[],
@@ -93,19 +104,28 @@ export function validateStructure(
       !n.form_version_id
     )
       fail('未关联表单');
-    if (
-      [
-        ...(n.form_version_id ? [n.form_version_id] : []),
-        ...Object.values(n.category_forms ?? {}),
-      ].some((id) => !ids.has(id))
-    )
-      fail('请补齐有效的已发布表单');
+    const batch = [n.receipt_form_version_id, n.inspection_form_version_id].filter(
+      (id): id is string => !!id,
+    );
+    const main = new Set([
+      ...(n.form_version_id ? [n.form_version_id] : []),
+      ...Object.values(n.category_forms ?? {}),
+    ]);
+    const attached = [...main, ...batch, ...(n.form_bindings ?? []).map((b) => b.form_version_id)];
+    if (attached.some((id) => !ids.has(id))) fail('请补齐有效的已发布表单');
+    if (new Set(attached).size !== attached.length) fail('同一节点不可重复挂载表单版本');
+    if (batch.some((id) => forms.some((f) => f.id === id && !supportsBatchFields(f))))
+      fail('收样和质检只能添加文字、数字、日期、选项');
     if (
       n.assignee_policy.kind === 'role' &&
       counts[n.assignee_policy.id ?? ''] === 0 &&
       n.allowed_actions.length
     )
       fail('办理角色没有在职成员');
+    for (const binding of n.form_bindings ?? []) {
+      if (!binding.title.trim() || !binding.role_id) fail('请填写关联表单名称和办理角色');
+      if (counts[binding.role_id] === 0) fail(binding.title + '没有在职办理人');
+    }
     const next = members(d, n.node_key);
     if (
       n.kind !== 'end' &&

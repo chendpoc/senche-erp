@@ -208,10 +208,18 @@ export function validateFlowTopology(input: unknown, forms: ReadonlyMap<string, 
     const categoryIds = Object.values(n.category_forms ?? {});
     if (categoryIds.some(id => !forms.has(id)) || (categoryIds.length && !form))
       fail('FORM_VERSION_INVALID', '请检查类别表单与其他类别通用表单');
+    for (const id of [n.receipt_form_version_id, n.inspection_form_version_id]) {
+      if (!id) continue;
+      const template = forms.get(id);
+      if (n.node_key !== 'N2_WAREHOUSE_IN' || !template) fail('FORM_VERSION_INVALID', '请在收样入库节点选择已发布的表单');
+      if (template.fields.some(f => !f.storage_target.startsWith('extra:') || f.computed ||
+        f.conditional_rules?.length || f.validation?.pattern || ['file','image','reference'].includes(f.type)))
+        errors('收样和质检表仅支持文本、数字、日期和选项，附件请使用表内上传入口');
+    }
     const ids = formVersionIds(n);
     if (new Set(ids).size !== ids.length) errors('同一节点不可重复挂载表单版本');
     for (const binding of n.form_bindings ?? []) {
-      if (!n.allowed_actions.length || isBlindReviewNode(n.node_key)) errors('附表仅支持非盲审人工节点');
+      if (n.node_key === 'N1_SUBMIT' || !n.allowed_actions.length || isBlindReviewNode(n.node_key)) errors('附表仅支持非盲审人工节点');
       if (binding.role_id === 'external_buyer') errors('外部买手不能办理内部附表');
       const bound = forms.get(binding.form_version_id);
       if (!bound) fail('FORM_VERSION_INVALID', '附表版本不存在');

@@ -7,15 +7,31 @@ const api = require('../../services/warehouse-api');
 const { toast, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
 const onsiteSlotKey = (scope, sampleId) => 'senche.onsite.v1:' + scope + ':' + sampleId;
-const { prompt, guardPage, photoSections, openSheetDocument } = require('../../services/page-utils');
+const { prompt, guardPage, photoSections, openSheetDocument, evidenceFile } = require('../../services/page-utils');
+function batchHistory(row, intake) {
+  const render = (entry, template, title) => ({
+    title, at: entry.recordedAt || '', note: entry.reason || entry.note || '',
+    fields: (template?.fields || []).filter(field => Object.hasOwn(entry.formValues || {}, field.field_key)).map(field => {
+      const value = entry.formValues[field.field_key];
+      const label = v => field.validation?.options?.find(option => option.value === v)?.label || v;
+      return { label: field.label, value: Array.isArray(value) ? value.map(label).join('、') : label(value) };
+    }),
+    files: (entry.evidenceFiles || []).map((fileId, index) => evidenceFile(fileId, entry.evidenceMime?.[fileId], index)),
+  });
+  const outcomes = { passed: '合格', failed: '不合格', closed: '关单' };
+  return [render(row, intake?.receiptForm, '收样登记'), ...(row.inspections || []).map((inspection, index) =>
+    render(inspection, intake?.inspectionForm, '第 ' + (index + 1) + ' 次质检 · ' + outcomes[inspection.outcome]))];
+}
+
 Page(guardPage({
-  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'archive', user: {}, logs: [], busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [{ value: 'archive', label: '档案详情' }, { value: 'progress', label: '流程进度' }, { value: 'logistics', label: '物流流转' }, { value: 'history', label: '操作记录' }],
+  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'tasks', user: {}, logs: [], busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [],
     onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
   onUnload() { this.unloaded = true; },
   onLoad(options) {
     this.id = options.id;
     this.receiptId = options.receiptId;
     this.unitId = options.unitId || '';
+    if (this.unitId || this.receiptId) this.setData({ tab: 'archive' });
     this.showCreatedQr = options.saved === 'created';
     if (options.saved) toast('样品资料已保存');
   },
@@ -62,7 +78,7 @@ Page(guardPage({
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
     result.canDownloadWorkbook = api.hasPerm?.('excel:template:download', result) || api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
     result.receipts = (result.receipts || sample.receipts || []).map(row => ({
-      ...row, batchNumber: row.id.slice(-8), scanned: row.id === this.receiptId,
+      ...row, forms: batchHistory(row, sample.intake || sample), batchNumber: row.id.slice(-8), scanned: row.id === this.receiptId,
     }));
     if (this.receiptId) result.receipts.sort((a,b) => Number(b.scanned) - Number(a.scanned));
     const timeline = [];
@@ -91,7 +107,10 @@ Page(guardPage({
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, nodeFlow: Boolean(api.workflowReady?.()), presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [{value:'archive',label:'档案详情'}, {value:'progress',label:'流程进度'}].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: !sample.logisticsVisible && this.data.tab === 'logistics' ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    this.setData({ ...result, nodeFlow: Boolean(api.workflowReady?.()), presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [
+      ...(!sample.deleted ? [{ value: 'tasks', label: '当前任务' }] : []),
+      { value: 'progress', label: '流程表单' }, { value: 'archive', label: '样品资料' },
+    ].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: (sample.deleted && this.data.tab === 'tasks') || (!sample.logisticsVisible && this.data.tab === 'logistics') ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
     if (this.receiptId && result.receipts[0]?.scanned) {
       wx.nextTick(() => wx.pageScrollTo({ selector: '#scanned-receipt', duration: 0 }));
       this.receiptId = '';
@@ -115,7 +134,7 @@ Page(guardPage({
     this.detailScope = '';
     this.pendingDetail = null;
     this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
-    this.setData({ loading: false, presentationMode: false, error: '', sample: null, photoSections: [], user: {}, units: [], receipts: [], shelves: [],
+    this.setData({ loading: false, presentationMode: false, error: '', sample: null, photoSections: [], intakeRows: [], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
       logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
       onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
@@ -161,7 +180,7 @@ Page(guardPage({
     }
   },
   changeTab(e) {
-    const tab = e.currentTarget.dataset.tab;
+    const tab = e.currentTarget.dataset.tab || e.detail.value;
     this.setData({ tab });
     if (tab === 'progress' && !this.data.sample?.onsiteProgress) void this.loadFlowProgress();
   },
@@ -363,7 +382,6 @@ Page(guardPage({
     const row = this.data.intakeRows?.[event.currentTarget.dataset.index];
     if (!row?.action || this.detailHidden || this.data.busy || this.data.retryWrite) return;
     const id = encodeURIComponent(this.id);
-    if (row.action === 'submit') return this.submitReview();
     if (row.action === 'edit') return this.edit();
     if (row.action === 'receive') return this.receive();
     if (row.action === 'form') {
@@ -372,16 +390,6 @@ Page(guardPage({
       return wx.navigateTo({ url: '/pages/sample-form/index?id=' + id + '&nodeKey=' + encodeURIComponent(f.nodeKey) + binding });
     }
     if (row.batchId) wx.navigateTo({ url: '/pages/sample-receive/index?id=' + id + '&receiptId=' + encodeURIComponent(row.batchId) });
-  },
-  submitReview() {
-    const sample = this.data.sample;
-    if (this.detailHidden || !sample?.canSubmitReview || sample.deleted || sample.reviewStatus !== 'draft') return;
-    return this.withWrite(async () => {
-      await api.submitReview(sample.id, sample.version);
-      if (this.unloaded || this.detailHidden || sample !== this.data.sample) return;
-      toast('样品已提交，等待审核');
-      await this.refresh();
-    });
   },
   assignReceiptShelf(event) {
     const { sample, receipts, shelves } = this.data;
@@ -514,7 +522,8 @@ Page(guardPage({
   async previewDocument(event) {
     const revision = this.refreshRevision;
     const active = () => !this.unloaded && revision === this.refreshRevision;
-    const doc = this.data.sample.documents[event.currentTarget.dataset.index];
+    const fileId = event.currentTarget.dataset.file;
+    const doc = fileId ? { fileId, name: event.currentTarget.dataset.name } : this.data.sample.documents[event.currentTarget.dataset.index];
     try {
       const result = await api.getSample(this.id);
       const url = result.documentUrls?.[doc.fileId];

@@ -1,3 +1,4 @@
+import { planBoundForm, projectBoundForms, type BoundRow } from './flow-runtime/bound-forms.ts';
 import { decodeFlowContexts, node } from './flow-runtime/context.ts';
 import { operation, parse } from './flow-runtime/policy.ts';
 import { projectFlow } from './flow-runtime/queries.ts';
@@ -7,6 +8,7 @@ import { selectionDefinitionId } from './flow-preset.ts';
 import { denied, type Actor } from './rbac-access.ts';
 
 type Snapshot = {
+  boundRows?: BoundRow[];
   contexts: Parameters<typeof decodeFlowContexts>[0];
   actor: Actor;
   roleIds: string[];
@@ -29,15 +31,16 @@ function context(snapshot: Snapshot) {
 
 export function selectionView(snapshot: Snapshot, key?: string, preview?: unknown) {
   const c = context(snapshot);
+  let previewValues;
   if (preview !== undefined) {
     const p = parse(operation, preview);
     if (p.formVersionId || p.skip || p.nodeKey !== key) denied();
     const { evaluated } = evaluateCommand(c, snapshot.actor, snapshot, p, true);
-    c.values = evaluated.values;
+    previewValues = evaluated.values;
   }
   return {
-    ...projectFlow(c, snapshot.actor, snapshot, snapshot.history, key),
-    boundForms: [],
+    ...projectFlow(c, snapshot.actor, snapshot, snapshot.history, key, previewValues),
+    boundForms: projectBoundForms(c, snapshot.actor, snapshot, snapshot.boundRows ?? []),
   };
 }
 
@@ -45,9 +48,10 @@ export function selectionView(snapshot: Snapshot, key?: string, preview?: unknow
 export function selectionPlan(snapshot: Snapshot, input: unknown) {
   const c = context(snapshot);
   const p = parse(operation, input);
-  if (p.formVersionId) denied();
+  if (p.formVersionId)
+    return planBoundForm(c, snapshot.actor, snapshot, snapshot.boundRows ?? [], input).change;
   const { n, task, evaluated } = evaluateCommand(c, snapshot.actor, snapshot, p);
-  const plan = planAction(c, n, task, p, evaluated);
+  const plan = planAction(c, n, task, p, evaluated, false, snapshot.boundRows, snapshot.roleIds);
   const { returned, taskStatus, submission } = transition(plan);
   const tasks: { node: string; user: string | null; role: string | null }[] = [];
   const completed: string[] = [];

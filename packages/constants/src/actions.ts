@@ -1,6 +1,5 @@
 export const actionName = {
   inboundAssignShelf: 'inbound.assignShelf',
-  inboundSubmitReview: 'inbound.submitReview',
   inboundInspect: 'inbound.inspect',
   inboundBatches: 'inbound.batches',
   inboundClaim: 'inbound.claim',
@@ -113,6 +112,7 @@ export const warehouseAction = {
   checkRelease: 'checkRelease',
   workflowGetRuntime: 'workflow.getRuntime',
   workflowComplete: 'workflow.complete',
+  uploadsDownload: 'uploads.download',
   workflowCurrentNode: 'workflow.currentNode',
   workflowExecuteAction: 'workflow.executeAction',
   workflowListTasks: 'workflow.listTasks',

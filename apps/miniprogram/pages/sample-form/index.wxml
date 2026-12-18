@@ -250,7 +250,7 @@
         wx:if="{{!progressiveIntake || id}}"
         class="field"
       >
-        <text class="field-label">可辨认规格{{!progressiveIntake && intent === 'createNew' ? '（新建必填）' : ''}}</text>
+        <text class="field-label">规格（选填）</text>
         <input
           disabled="{{!!draftTypeId}}"
           data-field="spec"

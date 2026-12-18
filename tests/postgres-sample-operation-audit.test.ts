@@ -51,11 +51,7 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     const passed = await act('inbound.inspect', { ...batch, version: failed.version, outcome: 'passed' }, 'pass');
     const history = (await act('inbound.batches', { sampleId: 'sample' })).rows[0].inspections;
     assert.deepEqual(history.map((row: { outcome: string }) => row.outcome), ['failed', 'passed']);
-    await assert.rejects(act('inbound.confirm', { ...batch, version: passed.version }, 'draft'), /INVALID_ARGUMENT/);
-    await db.query(`INSERT INTO senche.sys_user(id,name,dept_id,status) VALUES ('operator','仓管','root','active');
-      INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('op','operator','warehouse_operator')`);
-    await assert.rejects(act('inbound.submitReview', {sampleId:'sample',version:detail.sample.version},'op-submit','operator'), /FORBIDDEN/);
-    await act('inbound.submitReview', { sampleId: 'sample', version: detail.sample.version }, 'submit', 'buyer');
+    assert.equal(detail.sample.reviewStatus, 'pending');
     const first = { ...batch, version: passed.version };
     await assert.rejects(act('inbound.confirm', first, 'default', 'buyer'), /FORBIDDEN/);
     await db.query("UPDATE senche.sys_user_role SET inbound_confirm=true WHERE id='buyer-role'");
@@ -74,7 +70,7 @@ test('receipt and confirmation notes appear in the sample workspace timeline onc
     }, 'confirm-once');
     assert.equal(confirmed.audit.shelfId, null);
     detail = await act('samples.detail', { id: 'sample', workspace: 'true' });
-    assert.equal(detail.timeline.length, 6);
+    assert.equal(detail.timeline.length, 5);
     assert.equal(detail.timeline[0].action, 'inbound.confirm');
     assert.equal(detail.timeline[0].detail.shelfId, null);
     assert.equal(detail.sample.status, 'stored');

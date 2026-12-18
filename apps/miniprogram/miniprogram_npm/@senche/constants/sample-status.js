@@ -73,16 +73,11 @@ exports.receiptQr = receiptQr;
 // Both clients render the same actor-scoped checklist. Never infer a pass from a missing inspection.
 function intakeRows(p, review) {
     const rows = [];
-    const draft = review === 'draft';
     const missing = p.missing || [];
-    rows.push({ title: '样品建档', status: draft ? '待送审' : '已送审', done: !draft,
-        action: p.submit && p.ready ? 'submit' : undefined, button: '提交审核' });
-    if (p.categoryRequired) {
-        const canEdit = p.edit && missing.some(name => name !== '品类编码前缀');
-        rows.push({ title: '品类资料', done: !missing.length,
-            status: missing.length ? '缺少' + missing.join('、') : '已齐全',
-            action: canEdit ? 'edit' : undefined, button: '去补充' });
-    }
+    const canEdit = p.edit && missing.some(name => name !== '品类编码前缀');
+    rows.push({ title: '样品基础信息', done: !missing.length,
+        status: missing.length ? '缺少' + missing.join('、') : p.missing ? '已齐全' : '已建档',
+        action: canEdit ? 'edit' : undefined, button: '编辑样品' });
     for (const form of p.forms) {
         rows.push({ title: form.title + (form.required ? '' : '（选填）'), form, done: form.done,
             status: form.done ? '已提交' : '未填写', action: 'form', button: form.done ? '查看' : '去填写' });
@@ -97,10 +92,10 @@ function intakeRows(p, review) {
     }
     for (const batch of p.batches) {
         const passed = batch.outcome === 'passed', failed = batch.outcome === 'failed';
-        const confirm = passed && p.ready && p.confirm && !draft;
+        const confirm = passed && p.ready && p.confirm;
         rows.push({ title: '批次 ' + batch.id.slice(-8) + ' · ' + batch.quantity + ' 件',
             batchId: batch.id, done: passed,
-            status: failed ? '质检不合格' : !passed ? '待质检' : !p.ready || draft ? '质检合格' :
+            status: failed ? '质检不合格' : !passed ? '待质检' : !p.ready ? '质检合格' :
                 review === 'pending' ? '质检合格 · 待入库审核' : '质检合格 · 待入库',
             action: confirm ? 'confirm' : !passed && p.receive ? 'inspect' : undefined,
             button: confirm ? (review === 'pending' ? '去审核' : '去入库') : failed ? '复检或关单' : '去质检' });

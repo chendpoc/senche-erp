@@ -39,10 +39,11 @@ function mapSample(row) {
     tags: row.tags || [], verified: row.verified === true, verifiedAt: row.verifiedAt, verifiedBy: row.verifiedBy,
     carrier: row.carrier || '', trackingNo: row.trackingNumber || '', version: row.version,
     canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
+    receiptForm: row.receiptForm, inspectionForm: row.inspectionForm,
     intake: row.intake || null, reviewLabel: row.intake ? '' : sampleReviewLabels[row.reviewStatus] || '',
     selectionVersion: row.selectionVersion, selectionStage: row.selectionStage, selectionLabel: row.selectionLabel,
     preparationLabel: preparationLabels[row.preparationStatus] || '',
-    reviewStatus: row.reviewStatus, canSubmitReview: row.reviewStatus === 'draft' && server.hasPerm(permissionCode.sampleRecordCreate) && server.hasPerm(permissionCode.workflowNodeSubmit),
+    reviewStatus: row.reviewStatus,
     canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canLocation: server.hasPerm(permissionCode.sampleLocationUpdate),
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
@@ -72,13 +73,14 @@ async function samplePages(path) {
     if (result.hasMore === false || result.rows.length < 200) return { rows };
   }
 }
-async function receiptRows(sampleId) {
+async function receiptRows(sampleId, documentUrls) {
   const rows = [];
   const seen = new Set();
   const path = 'inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=200';
   let after = '';
   for (;;) {
     const result = await server.call(path + (after ? '&after=' + encodeURIComponent(after) : ''));
+    Object.assign(documentUrls, result.photoUrls);
     rows.push(...result.rows);
     if (result.rows.length < 200) break;
     after = result.rows[result.rows.length - 1].id;
@@ -172,8 +174,9 @@ async function getSnapshot() {
   return state;
 }
 async function getSample(sampleId) {
+  const documentUrls = {};
   const [row, receipts] = await Promise.all([
-    server.call('samples/' + encodeURIComponent(sampleId)), receiptRows(sampleId),
+    server.call('samples/' + encodeURIComponent(sampleId)), receiptRows(sampleId, documentUrls),
   ]);
   const sample = withReceiptSummary(mapSample(row), receipts);
   const user = currentUser();
@@ -185,7 +188,7 @@ async function getSample(sampleId) {
   }
   const shelves = snapshot?.shelves ?? (row.stockByShelf?.length || (sample.canLocation && receipts.some(item => item.state === 'confirmed' && !item.shelfId))
     ? (await server.call('master/shelves/lookup')).rows : []);
-  return { ...sample, sample, documentUrls: row.photoUrls || {}, user, logs, shelves, units: [], receipts };
+  return { ...sample, sample, documentUrls: { ...row.photoUrls, ...documentUrls }, user, logs, shelves, units: [], receipts };
 }
 function createBody(fields) {
   return {
@@ -230,7 +233,8 @@ async function registerReceipts(rows, commandId) {
   const result = [];
   for (const row of rows) {
     const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + ':' + row.id,
-      body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending' } });
+      body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending',
+        formVersionId: row.formVersionId, formValues: row.formValues, evidenceFiles: row.evidenceFiles } });
     result.push({ id: row.id, receiptBatchId: receipt.id, state: receipt.state, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
       expectedQuantity: row.expectedQuantity, manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn });
   }
@@ -382,9 +386,8 @@ const api = {
   ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
   getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
   savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
-  submitReview: (sampleId, version) => server.call('inbound/submit-review', { method: 'POST', body: { sampleId, version } }),
-  inspectReceipt: (receiptBatchId, version, outcome, reason) =>
-    server.call('inbound/inspect', { method: 'POST', body: { receiptBatchId, version, outcome, reason: reason || undefined } }),
+  inspectReceipt: (receiptBatchId, version, outcome, reason, form = {}) =>
+    server.call('inbound/inspect', { method: 'POST', body: { ...form, receiptBatchId, version, outcome, reason: reason || undefined } }),
   assignReceiptShelf: (receiptBatchId, version, shelfId) =>
     server.call('inbound/assign-shelf', { method: 'POST', body: { receiptBatchId, version, shelfId } }),
   logout: () => server.logout(),

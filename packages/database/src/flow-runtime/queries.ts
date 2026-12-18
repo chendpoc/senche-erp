@@ -10,7 +10,7 @@ import type { TransactionContext as Tx } from '../database.ts';
 import { accessibleSampleIds, loadAccess, type Actor } from '../rbac-access.ts';
 import { computeFieldPatches, fail, projectFields, type Values, type FieldDiff } from '../flow-fields.ts';
 import { live, permission, parse } from './policy.ts';
-import { ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
+import { nodeValues, ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
 
 export async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
   const access = await loadAccess(tx, actor.userId, actor.clientScope);
@@ -30,12 +30,13 @@ export function projectFlow(
   access: { roleIds: string[]; permissions: string[] },
   history: Record<string, unknown>[],
   key?: string,
+  previewValues?: Values,
 ) {
   const n = selectNode(c, actor, access.roleIds, key);
   const fields = projectFields(
     n,
     form(c, n),
-    computeFieldPatches([...c.forms.values()], c.values).values,
+    previewValues ?? computeFieldPatches([...c.forms.values()], nodeValues(c, n)).values,
     access.roleIds,
   );
   const visible = new Set(fields.map((f) => f.field_key));
@@ -90,7 +91,7 @@ export function projectFlow(
       at: r.created_at,
       comment: blind ? null : r.comment,
       field_diffs:
-        v21 && !assigned && access.roleIds.includes('external_buyer')
+        v21 && (r.node_id !== n.node_key || (!assigned && access.roleIds.includes('external_buyer')))
           ? []
           : (r.field_diffs as FieldDiff[]).filter((d) => visible.has(d.field_key)),
     })),

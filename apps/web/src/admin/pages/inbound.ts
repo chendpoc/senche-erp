@@ -123,15 +123,13 @@ export default defineComponent({
       await selectSample(sample.id, claimed.id);
     }
     async function submitReceive() {
-      if (receiving.value) return;
+      if (receiving.value || receive.sampleId) return;
       receiving.value = true;
       try {
         const saved = await request<Receipt>('inbound/receipts', {
           method: 'POST',
           body: {
-            ...(receive.sampleId
-              ? { sampleId: receive.sampleId }
-              : { trackingNumber: receive.trackingNumber }),
+            trackingNumber: receive.trackingNumber,
             quantity: receive.quantity,
             state: receive.state,
             note: receive.note || undefined,
@@ -227,24 +225,27 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <page-header kicker="TWO-STEP INBOUND" title="收样与入库" description="先记录实物到达，再独立确认入库，两个动作分别留痕。">
+      <page-header kicker="TWO-STEP INBOUND" title="收样与入库">
         <a-button @click="load(); selectSample(confirm.sampleId)" :disabled="confirming || receiving">刷新</a-button>
       </page-header>
       <div class="two-column">
         <a-card :bordered="false" class="work-card">
-          <div class="panel-heading"><span>01</span><div><h3>收样登记</h3><p>可关联已提报样品，或先登记未认领快递。</p></div></div>
+          <div class="panel-heading"><span>01</span><div><h3>收样登记</h3></div></div>
           <a-form layout="vertical" @submit.prevent="submitReceive">
             <a-form-item label="关联样品"><a-select v-model:value="receive.sampleId" allow-clear show-search option-filter-prop="label"
               :options="samples.map(row => ({ value: row.id, label: row.name + ' / ' + row.code }))" placeholder="选择样品；不选则按快递登记" /></a-form-item>
-            <a-form-item v-if="!receive.sampleId" label="快递单号" required><a-input v-model:value="receive.trackingNumber" placeholder="输入未认领包裹单号" /></a-form-item>
+            <router-link v-if="receive.sampleId" :to="{ name:'SampleDetail',params:{id:receive.sampleId},hash:'#receive' }">填写收样登记表</router-link>
+            <template v-else>
+            <a-form-item label="快递单号" required><a-input v-model:value="receive.trackingNumber" placeholder="输入未认领包裹单号" /></a-form-item>
             <a-form-item label="实收件数" required><a-input-number v-model:value="receive.quantity" :min="1" :max="10000" /></a-form-item>
-            <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[{ value: 'pending', label: '已收样待入库' }, { value: 'late', label: '补到待上架' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
+            <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[{ value: 'pending', label: '已收样待质检' }, { value: 'late', label: '补到待上架' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
             <a-form-item label="收样备注"><a-textarea v-model:value="receive.note" :rows="3" /></a-form-item>
             <a-button type="primary" html-type="submit" :loading="receiving" :disabled="!session.can(permissionCode.inboundReceive)">登记收样</a-button>
+            </template>
           </a-form>
         </a-card>
         <a-card :bordered="false" class="work-card">
-          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3><p>选择样品和待入库批次，核对实收件数后确认。</p></div></div>
+          <div class="panel-heading"><span>02</span><div><h3>确认入库</h3></div></div>
           <a-form layout="vertical" @submit.prevent="submitConfirm">
             <a-form-item label="待入库样品" required>
               <a-select :value="confirm.sampleId" @change="id => selectSample(id)" show-search allow-clear option-filter-prop="label"

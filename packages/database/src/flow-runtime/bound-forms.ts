@@ -1,49 +1,80 @@
 import { z } from 'zod';
-import { randomUUID } from "node:crypto";
-import { permissionCode } from "@senche/constants";
-import type { TransactionContext as Tx } from "../database.ts";
-import {
-  assertSampleAccess,
-  conflict,
-  denied,
-  loadAccess,
-  type Actor,
-} from "../rbac-access.ts";
+import { randomUUID } from 'node:crypto';
+import { permissionCode } from '@senche/constants';
+import type { TransactionContext as Tx } from '../database.ts';
+import { assertSampleAccess, conflict, denied, loadAccess, type Actor } from '../rbac-access.ts';
 import {
   evaluateFieldPermissions,
+  fail,
+  type Values,
   projectFields,
   validateFlowReferences,
   type NodeConfig,
   type FormSchema,
-} from "../flow-fields.ts";
-import { isBlindReviewNode } from "../projection/blind-review.ts";
-import { context, selectNode, type Context } from "./context.ts";
-import { operation, parse, permission } from "./policy.ts";
+} from '../flow-fields.ts';
+import { isBlindReviewNode } from '../projection/blind-review.ts';
+import { context, selectNode, type Context } from './context.ts';
+import { operation, parse, permission } from './policy.ts';
+import { selectionDefinitionId } from '../flow-preset.ts';
 
-// A return creates a new task. Never count a prior task's submission for this round.
-async function bindings(tx: Tx, c: Context) {
-  const nodes = c.instance.graph.nodes.filter((n) => n.form_bindings?.length);
-  if (!nodes.length) return [];
-  const result = await tx.query<{ id: string; node_id: string }>(
-    `SELECT DISTINCT ON (node_id) id,node_id FROM wf_task
-      WHERE instance_id=$1 AND node_id=ANY($2::text[]) AND deleted_at IS NULL
-      ORDER BY node_id,created_at DESC,id DESC`,
-    [c.instance.id, nodes.map((n) => n.node_key)],
+type Access = { permissions: string[]; roleIds: string[] };
+export type BoundRow = {
+  submission_id: string | null;
+  task_id: string;
+  node_id: string;
+  form_id: string;
+  snapshot: FormSchema;
+  revision: number | null;
+  action_type: string | null;
+  actor_id: string;
+  actor_name: string;
+  created_at: string;
+  values_json: Values;
+  field_diffs: unknown[];
+};
+
+export async function boundRows(tx: Tx, c: Context): Promise<BoundRow[]> {
+  if (!c.instance.graph.nodes.some((n) => n.form_bindings?.length)) return [];
+  return (await tx.query('SELECT flow_bound_rows($1) AS rows', [c.instance.id])).rows[0].rows;
+}
+
+function bindings(c: Context, rows: BoundRow[]) {
+  return c.instance.graph.nodes.flatMap((n) =>
+    (n.form_bindings ?? []).flatMap((b) => {
+      const history = rows.filter((r) => r.node_id === n.node_key && r.form_id === b.form_version_id);
+      return history.length ? [{ n, b, history, latest: history[0] }] : [];
+    }),
   );
-  return result.rows.flatMap((task) => {
-    const n = c.nodes.get(task.node_id)!;
-    return n.form_bindings!.map((b) => ({ taskId: task.id, n, b }));
-  });
+}
+
+export function checkRequiredForms(n: NodeConfig, rows: BoundRow[], roles: string[]) {
+  const pending = n.form_bindings?.filter(
+    (b) =>
+      b.required &&
+      !rows.some(
+        (r) => r.node_id === n.node_key && r.form_id === b.form_version_id && r.action_type === 'submit',
+      ),
+  );
+  if (!pending?.length) return;
+  const titles = pending.filter((b) => roles.includes(b.role_id)).map((b) => b.title);
+  fail('FIELD_REQUIRED', titles.length ? '请先提交' + titles.join('、') : '请等待其他负责人提交必填表单');
+}
+
+export function submittedFormIds(rows: BoundRow[]) {
+  const ids = new Map<string, string>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.task_id, row.form_id]);
+    if (row.action_type === 'submit' && row.submission_id && !ids.has(key)) ids.set(key, row.submission_id);
+  }
+  return [...ids.values()];
 }
 
 function policy(n: NodeConfig, form: FormSchema): NodeConfig {
   return {
     ...n,
-    allowed_actions: ["submit", "update"],
+    allowed_actions: ['submit', 'update'],
     role_permissions: {},
-    field_permissions: Object.fromEntries(
-      form.fields.map((f) => [f.field_key, "editable" as const]),
-    ),
+    field_permissions: Object.fromEntries(form.fields.map((f) => [f.field_key, 'editable' as const])),
   };
 }
 
@@ -53,119 +84,114 @@ export async function boundViews(
   actor: Actor,
   access: Awaited<ReturnType<typeof loadAccess>>,
 ) {
-  if (isBlindReviewNode(selectNode(c, actor, access.roleIds).node_key))
-    return [];
-  const visible = (await bindings(tx, c)).filter(({ b }) =>
-    access.roleIds.includes(b.role_id),
-  );
-  if (!visible.length) return [];
-  const rows = await tx.query(
-    `SELECT t.id AS task_id,v.id AS form_id,v.snapshot,s.revision,s.action_type,s.values_json,s.field_diffs,
-       s.actor_id,u.name AS actor_name,s.created_at FROM unnest($1::text[], $2::text[]) AS b(task_id,form_id)
-       JOIN wf_task t ON t.id=b.task_id JOIN wf_form_version v ON v.id=b.form_id
-       LEFT JOIN wf_bound_submission s ON s.task_id=t.id AND s.form_version_id=v.id LEFT JOIN sys_user u ON u.id=s.actor_id ORDER BY s.revision DESC`,
-    [visible.map((r) => r.taskId), visible.map((r) => r.b.form_version_id)],
-  );
-  return visible.map(({ n, b, taskId }) => {
-    const history = rows.rows.filter(
-      (r) => r.task_id === taskId && r.form_id === b.form_version_id,
-    );
-    const latest = history[0];
-    const form = latest.snapshot as FormSchema;
-    const submitted = history.some((r) => r.action_type === "submit");
-    const canEdit = access.permissions.includes(permission.update);
-    const actions = policy(n, form).allowed_actions.filter(
-      (a) =>
-        access.permissions.includes(permission[a]) &&
-        (!submitted || (a === "submit" && canEdit)),
-    );
-    return {
-      nodeKey: n.node_key,
-      formVersionId: b.form_version_id,
-      taskId,
-      formRevision: latest.revision ?? 0,
-      title: b.title,
-      required: b.required,
-      fields: projectFields(
-        policy(n, form),
-        form,
-        latest.values_json ?? {},
-        access.roleIds,
-      ),
-      allowedActions: actions,
-      history: history
-        .filter((r) => r.action_type === "submit")
-        .map((r) => ({
-          revision: r.revision,
-          actorId: r.actor_id,
-          actorName: r.actor_name,
-          at: r.created_at,
-          values: r.values_json,
-          changes: r.field_diffs,
-        })),
-    };
-  });
+  return projectBoundForms(c, actor, access, await boundRows(tx, c));
 }
 
-export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
-  const p = parse(operation.extend({
-    taskId:z.string().min(1),
-    formRevision:z.number().int().nonnegative(),
-  }), input);
-  if (p.actionType !== "submit" && p.actionType !== "update") denied();
-  await assertSampleAccess(
-    tx,
-    actor,
-    permissionCode.sampleListView,
-    p.sampleId,
-    "update",
-  );
-  await assertSampleAccess(tx, actor, permission[p.actionType], p.sampleId);
-  const c = await context(tx, p.sampleId);
-  if (!c) denied();
+export function projectBoundForms(c: Context, actor: Actor, access: Access, rows: BoundRow[]) {
+  if (
+    isBlindReviewNode(selectNode(c, actor, access.roleIds).node_key) ||
+    access.roleIds.some((id) => ['pricing_food', 'pricing_nonfood', 'quality_control'].includes(id))
+  )
+    return [];
+  return bindings(c, rows)
+    .filter(({ b }) => access.roleIds.includes(b.role_id))
+    .map(({ n, b, history, latest }) => {
+      const taskId = latest.task_id;
+      const form = latest.snapshot as FormSchema;
+      const started = latest.revision !== null;
+      const final = latest.action_type === 'submit';
+      const canEdit = access.permissions.includes(permission.update);
+      const actions =
+        c.instance.definition_id === selectionDefinitionId && c.instance.status !== 'active'
+          ? []
+          : policy(n, form).allowed_actions.filter(
+              (a) =>
+                access.permissions.includes(permission[a]) &&
+                (!started || canEdit) &&
+                (!final || a === 'submit'),
+            );
+      return {
+        nodeKey: n.node_key,
+        formVersionId: b.form_version_id,
+        taskId,
+        formRevision: latest.revision ?? 0,
+        title: b.title,
+        required: b.required,
+        fields: projectFields(policy(n, form), form, latest.values_json ?? {}, access.roleIds),
+        allowedActions: actions,
+        history: history
+          .filter((r) => r.action_type === 'submit')
+          .map((r) => ({
+            revision: r.revision,
+            actorId: r.actor_id,
+            actorName: r.actor_name,
+            at: r.created_at,
+            values: r.values_json,
+            changes: r.field_diffs,
+          })),
+      };
+    });
+}
 
-  const access = await loadAccess(tx, actor.userId, actor.clientScope);
-  if (isBlindReviewNode(selectNode(c, actor, access.roleIds).node_key))
-    denied();
-  const match = (await bindings(tx, c)).find(
-    ({ n, b }) =>
-      n.node_key === p.nodeKey &&
-      b.form_version_id === p.formVersionId &&
-      access.roleIds.includes(b.role_id),
+export function planBoundForm(c: Context, actor: Actor, access: Access, rows: BoundRow[], input: unknown) {
+  const p = parse(
+    operation.extend({
+      taskId: z.string().min(1),
+      formRevision: z.number().int().nonnegative(),
+    }),
+    input,
   );
-  if (!match) denied();
-  const { taskId, n, b } = match;
-  // The locked sample serializes writes, but only this task and form own the revision.
-  if (taskId !== p.taskId) conflict();
-  const row = (
-    await tx.query(
-      `SELECT v.snapshot,s.values_json,s.revision,s.action_type FROM wf_form_version v
-      LEFT JOIN wf_bound_submission s ON s.form_version_id=v.id AND s.task_id=$1
-      WHERE v.id=$2 ORDER BY s.revision DESC LIMIT 1`,
-      [taskId, b.form_version_id],
-    )
-  ).rows[0];
-  if ((row.revision ?? 0) !== p.formRevision) conflict();
-  if (row.action_type === "submit") {
-    if (p.actionType !== "submit") denied();
-    await assertSampleAccess(tx, actor, permission.update, p.sampleId);
-  }
-  const form = row.snapshot as FormSchema;
+  if (p.skip || p.returnNodeKeys || c.sample.id !== p.sampleId) denied();
+  const visible = projectBoundForms(c, actor, access, rows).find(
+    (f) => f.nodeKey === p.nodeKey && f.formVersionId === p.formVersionId,
+  );
+  if (!visible || !visible.allowedActions.includes(p.actionType)) denied();
+  if (visible.taskId !== p.taskId || visible.formRevision !== p.formRevision) conflict();
+  const { n, latest } = bindings(c, rows).find(
+    ({ latest: r }) => r.task_id === p.taskId && r.form_id === p.formVersionId,
+  )!;
+  const form = latest.snapshot;
   const result = evaluateFieldPermissions(
     policy(n, form),
     form,
-    row.values_json ?? {},
+    latest.values_json ?? {},
     p.payload,
     p.actionType,
     access.roleIds,
   );
+  return {
+    p,
+    form,
+    change: {
+      taskId: p.taskId,
+      formId: visible.formVersionId,
+      formRevision: p.formRevision,
+      action: p.actionType,
+      values: result.values,
+      diffs: result.field_diffs,
+    },
+  };
+}
+
+export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
+  const { sampleId } = parse(operation, input);
+  await assertSampleAccess(tx, actor, permissionCode.sampleListView, sampleId, 'update');
+  const c = await context(tx, sampleId);
+  if (!c) denied();
+  const access = await loadAccess(tx, actor.userId, actor.clientScope);
+  const { p, form, change } = planBoundForm(c, actor, access, await boundRows(tx, c), input);
+  await assertSampleAccess(tx, actor, permission[p.actionType], sampleId);
+  if (p.formRevision) await assertSampleAccess(tx, actor, permission.update, sampleId);
   await validateFlowReferences(tx, form, p.payload);
-  for (const field of form.fields.filter(f => ['file','image'].includes(f.type))) {
+  for (const field of form.fields.filter((f) => ['file', 'image'].includes(f.type))) {
     const value = p.payload[field.field_key];
     if (!value) continue;
     const ids = Array.isArray(value) ? value : [value];
-    const found = await tx.query('SELECT file_id FROM wf_bound_attachment WHERE task_id=$1 AND form_version_id=$2 AND field_key=$3 AND file_id=ANY($4::text[])',
-      [taskId,b.form_version_id,field.field_key,ids]);
+    const found = await tx.query(
+      `SELECT DISTINCT id FROM unnest($1::text[]) id
+      WHERE flow_file_allowed($2,$3,$4,$5,$6,$7,$8,id,true)`,
+      [ids, actor.userId, sampleId, p.taskId, p.nodeKey, p.formVersionId, field.field_key, field.type],
+    );
     if (found.rowCount !== new Set(ids).size) denied();
   }
   await tx.query(
@@ -174,18 +200,15 @@ export async function saveBoundForm(tx: Tx, actor: Actor, input: unknown) {
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [
       randomUUID(),
-      taskId,
-      b.form_version_id,
-      (row.revision ?? 0) + 1,
+      p.taskId,
+      p.formVersionId,
+      p.formRevision + 1,
       p.actionType,
       actor.userId,
-      JSON.stringify(result.values),
-      JSON.stringify(result.field_diffs),
+      JSON.stringify(change.values),
+      JSON.stringify(change.diffs),
     ],
   );
-  await tx.query(
-    "UPDATE biz_sample SET version=version+1,updated_at=now() WHERE id=$1",
-    [p.sampleId],
-  );
+  await tx.query('UPDATE biz_sample SET version=version+1,updated_at=now() WHERE id=$1', [p.sampleId]);
   return { sampleId: p.sampleId, expectedVersion: c.sample.version + 1 };
 }

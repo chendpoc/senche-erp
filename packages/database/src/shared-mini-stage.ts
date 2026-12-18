@@ -35,6 +35,8 @@ const photoMaterial = z.object({
     documents: z.array(z.object({ fileId: z.string() })).optional(),
   }),
 });
+const evidence = z.object({ evidenceFiles: z.array(z.string()).optional() });
+const receiptEvidence = z.array(evidence.extend({ inspections: z.array(evidence).nullish() }));
 const samplePage = z.looseObject({ rows: z.array(z.unknown()) });
 const ledgerRows = z.array(z.record(z.string(), z.unknown()));
 const ledgerQuery = z.record(z.string(), z.unknown());
@@ -59,11 +61,18 @@ function photoIds(row: unknown, thumbnailOnly: boolean) {
     const index = parsed.data.material.photoKinds?.indexOf('样品实拍') ?? -1;
     if (index > 0 && images[index]) refs.push(images[index]);
   }
+  if (!thumbnailOnly && row && typeof row === 'object') {
+    const batches = receiptEvidence.safeParse('batches' in row ? row.batches : 'rows' in row ? row.rows : []);
+    if (batches.success) for (const batch of batches.data) {
+      refs.push(...batch.evidenceFiles ?? []);
+      for (const inspection of batch.inspections ?? []) refs.push(...inspection.evidenceFiles ?? []);
+    }
+  }
   return refs.filter(fileId => fileId.startsWith(`cloud://${targetEnvironment}.`));
 }
 
 async function presentSamplePhotos(action: string, body: object, signPhotoUrls: SignPhotoUrls) {
-  const page = action === 'samples.detail' ? undefined : samplePage.safeParse(body);
+  const page = action === 'samples.detail' || action === 'inbound.batches' ? undefined : samplePage.safeParse(body);
   if (page && !page.success) return body;
   const rows = page?.data.rows ?? [body];
   const refs = rows.map(row => photoIds(row, page !== undefined));
@@ -246,13 +255,22 @@ export async function sharedMiniStage(
   }
   if (!reply.ok) return reply;
   if (!reply.body || typeof reply.body !== 'object' || Array.isArray(reply.body)) return failure('UNAVAILABLE');
+  if (event.action === 'uploads.download') {
+    const checked = z.object({ object_key: z.string().startsWith(`cloud://${targetEnvironment}.`),
+      mime: z.string(), bytes: z.coerce.number() }).safeParse(reply.body);
+    if (!checked.success || !signPhotoUrls) return failure('UNAVAILABLE');
+    const file = checked.data.object_key;
+    const url = await signPhotoUrls([file]).then(urls => urls.get(file)).catch(() => undefined);
+    if (!url) return failure('UNAVAILABLE');
+    return { ok: true as const, data: { ...checked.data, url } };
+  }
   if (event.action === 'excel.ledgerWorkbook') {
     const rows = z.object({ rows: ledgerRows }).safeParse(reply.body);
     if (!rows.success) return failure('UNAVAILABLE');
     const { buildLedgerWorkbook } = await import('./excel-ledger.ts');
     return { ok: true as const, data: { fileName: '样品台账.xlsx', base64: (await buildLedgerWorkbook(rows.data.rows)).toString('base64') } };
   }
-  if (signPhotoUrls && ['samples.list', 'samples.pool', 'samples.detail'].includes(event.action)) {
+  if (signPhotoUrls && ['samples.list', 'samples.pool', 'samples.detail', 'inbound.batches'].includes(event.action)) {
     return { ok: true as const, data: await presentSamplePhotos(event.action, reply.body, signPhotoUrls) };
   }
   return { ok: true as const, data: reply.body };

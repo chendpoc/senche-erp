@@ -94,7 +94,6 @@ test(
         });
         return { receiptBatchId: id, version: result.version, shelfId: 'shelf' };
       };
-      await command(admin, 'submitReview', { sampleId: 'sample', version: pending.version });
       const base = await inspected(receipt.id, claimed.version);
       await assert.rejects(
         command(admin, 'confirm', {
@@ -225,8 +224,7 @@ test(
         { id: 'cat', version: 1, inboundForms: ['spec'] },
       ]);
       const preview = await command(admin, 'batches', { sampleId: 'sample' });
-      assert.deepEqual(preview.missingFields, ['产品规格参数']);
-      await assert.rejects(command(admin, 'confirm', payload), /INVALID_ARGUMENT/);
+      assert.deepEqual(preview.missingFields, []);
       const snapshot = async () =>
         (
           await client.query('SELECT form_data FROM biz_inbound_snapshot WHERE receipt_id=$1', [
@@ -268,7 +266,6 @@ test(
       assert.equal(registered.remainingQuantity, 20);
       assert.equal(registered.receivedQuantity, 0);
       assert.deepEqual(registered.stockByShelf, []);
-      await command(admin, 'submitReview', { sampleId: 'hundred', version: registered.version });
       await confirm(first);
       assert.equal((await summary()).pendingInboundQuantity, 50);
       await confirm(second);

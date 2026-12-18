@@ -6,7 +6,7 @@
 
 page { background: #f4f4f5; color: #171a21; }
 .sample-page { padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); }
-.detail-summary, .detail-links, .tab-row, .panel {
+.detail-summary, .detail-links, .panel {
   box-sizing: border-box;
   margin-bottom: 12px;
   border: 1rpx solid #e1e2e6;
@@ -39,10 +39,6 @@ page { background: #f4f4f5; color: #171a21; }
 .detail-link t-icon { color: #0052d9; }
 .detail-link t-icon:last-child, .action-hint { color: #727789; }
 .action-hint { font-size: 24rpx; }
-.tab-row { overflow: hidden; }
-.tab-item { position: relative; border: 0; padding: 8px 0; color: #454958; }
-.tab-item.active { border: 0; color: #0052d9; }
-.tab-item.active::after { content: ''; position: absolute; bottom: 0; left: 35%; width: 30%; height: 4rpx; border-radius: 2rpx; background: #0052d9; }
 .detail-facts { overflow: hidden; padding: 0; }
 .facts-heading { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fafbfc; font-size: 24rpx; font-weight: 600; }
 .facts-heading::before { content: ''; display: block; width: 6rpx; height: 24rpx; border-radius: 3rpx; background: #0052d9; }

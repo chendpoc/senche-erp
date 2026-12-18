@@ -1,16 +1,27 @@
+<template name="file-links">
+  <t-button
+    wx:for="{{files}}"
+    wx:key="*this"
+    theme="primary"
+    variant="text"
+    size="small"
+    data-file="{{item}}"
+    bind:tap="openFile"
+  >查看附件{{files.length > 1 ? index + 1 : ''}}</t-button>
+</template>
 <view class="node-form">
   <view wx:if="{{!loaded}}">正在读取节点表单…</view>
   <view wx:elif="{{runtime}}">
     <view class="heading">{{runtime.title || '流程已完成'}}</view>
     <t-cell-group theme="card">
       <t-cell
-        wx:for="{{runtime.boundForms}}"
-        wx:key="formVersionId"
+        wx:for="{{forms}}"
+        wx:key="identity"
         data-node="{{item.nodeKey}}"
         data-task="{{item.taskId}}"
         data-form="{{item.formVersionId}}"
         title="{{item.title}}"
-        note="{{item.required ? '必填' : '选填'}}"
+        note="{{item.statusLabel}}"
         arrow
         bind:click="edit"
       />
@@ -54,7 +65,7 @@
       </block>
     </t-cell-group>
     <t-cell-group
-      wx:if="{{!skip && fields.length}}"
+      wx:if="{{!currentOnly && !skip && fields.length}}"
       theme="card"
     >
       <block
@@ -115,6 +126,10 @@
           data-index="{{index}}"
           bind:change="change"
         />
+        <template
+          is="file-links"
+          data="{{files: item.files}}"
+        />
       </block>
     </t-cell-group>
     <t-picker
@@ -153,14 +168,14 @@
         theme="primary"
         block
         loading="{{busy}}"
-        disabled="{{busy}}"
+        disabled="{{busy || uploading}}"
         bind:tap="submit"
       >{{skip ? '确认跳过' : actionLabel}}</t-button>
       <t-button
         wx:if="{{!formVersionId}}"
         block
         variant="outline"
-        disabled="{{busy}}"
+        disabled="{{busy || uploading}}"
         bind:tap="saveDraft"
       >保存草稿</t-button>
     </view>
@@ -175,13 +190,19 @@
         wx:for="{{item.values}}"
         wx:for-item="field"
         wx:key="key"
-      >{{field.label}} · {{field.value}}</view>
+      >
+        {{field.label}} · {{field.value}}
+        <template
+          is="file-links"
+          data="{{files: field.files}}"
+        />
+      </view>
       <text wx:if="{{item.comment}}">{{item.comment}}</text>
       <view
         wx:for="{{item.changes}}"
         wx:for-item="diff"
         wx:key="key"
-      >{{diff.key}} · {{diff.text}}</view>
+      >{{diff.label}} · {{diff.text}}</view>
     </view>
   </view>
   <view wx:elif="{{!error}}">此样品尚未启动流程。</view>

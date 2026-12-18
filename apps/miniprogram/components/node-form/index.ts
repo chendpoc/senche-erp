@@ -1,5 +1,6 @@
 const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const api = require("../../services/warehouse-api");
+const { evidenceFile, openSheetDocument } = require("../../services/page-utils");
 const choiceLabels = { direct:'工厂直发', destination:'目的仓', jd:'京东物流', third_party:'三方物流', text:'文本', file:'附件', selected:'定品', eliminated:'淘汰', keep_sample:'留样', order:'批准下单', decline:'不批准', yes:'是', no:'否' };
 const labels = {
   supplement: "补录空项",
@@ -25,14 +26,28 @@ const canChange = (field, action) => {
       (field.permission === "fill_once" && action === "submit"))
   );
 };
+function fileList(field, value) {
+  if (!["image", "file"].includes(field.type) || empty(value)) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function displayValue(field, value) {
+  if (empty(value)) return "—";
+  if (["image", "file"].includes(field?.type)) return "已上传";
+  const options = field?.options || field?.validation?.options || [];
+  const label = item => options.find(o => o.value === item)?.label || choiceLabels[item] || String(item);
+  return Array.isArray(value) ? value.map(label).join("、") : label(value);
+}
 Component({
-  properties: { sampleId: String, nodeKey: String, taskId: String, formVersionId: String, editable: Boolean },
+  properties: { sampleId: String, nodeKey: String, taskId: String, formVersionId: String, editable: Boolean, currentOnly: Boolean },
   data: {
     runtime: null,
     fields: [],
     pickerField: null, pickerIndex: -1,
     history: [],
     actions: [],
+    forms: [],
+    uploading: false,
     action: "",
     comment: "",
     skip: false, returnNodeKeys: [], targeted:false, needsReason:false,
@@ -58,6 +73,7 @@ Component({
       this.setData({
         runtime: null,
         fields: [],
+        forms: [],
         history: [],
         actions: [],
         error: "",
@@ -75,7 +91,7 @@ Component({
         const binding = this.data.formVersionId && view?.boundForms?.find((form) =>
           form.taskId === this.data.taskId && form.formVersionId === this.data.formVersionId && form.nodeKey === this.data.nodeKey);
         if (this.data.formVersionId && !binding) throw new Error("此附表当前不可查看");
-        const runtime = binding ? { ...binding, expectedVersion: view.expectedVersion, instanceId: view.instanceId } : view;
+        const runtime = binding ? { ...binding, shared: view.shared, expectedVersion: view.expectedVersion, instanceId: view.instanceId } : view;
         if (!runtime) {
           this.setData({ loaded: true });
           return;
@@ -85,7 +101,8 @@ Component({
         );
         const actions = runtime.allowedActions.map((id) => ({
           id, value: id,
-          label: binding && id === "submit" ? "提交附表" :
+          label: binding && id === "submit" ? (binding.history.length ? "提交修改" : "提交表单") :
+            binding && id === "update" ? "暂存" :
             runtime.nodeKey === "N4_CONFIRM_MEETING" && id === "submit" ? "确认上会" :
             runtime.definitionId === "standard-sample-v21" && runtime.nodeKey === "N8_CEO_APPROVE" && id === "approve" ? "提交审批结果" :
             labels[id] || id,
@@ -104,22 +121,31 @@ Component({
           const draft = wx.getStorageSync(this.slot);
           if (draft && typeof draft === "object") this.changes = draft;
         }
-        const history = runtime.history.map((row) => ({
+        const history = (this.data.currentOnly ? [] : runtime.history).map((row) => ({
           ...row,
           id: binding ? row.revision : row.id,
           actor: row.actorName || row.actorId,
-          values: binding ? runtime.fields.map((f) => ({ key: f.field_key, label: f.label, value: String(row.values[f.field_key] ?? "—") })) : [],
-          actionLabel: labels[row.actionType] || row.actionType,
+          values: binding ? runtime.fields.map((f) => ({
+            key: f.field_key, label: f.label,
+            value: displayValue(f, row.values[f.field_key]), files: fileList(f, row.values[f.field_key]),
+          })) : [],
+          actionLabel: binding ? "提交" : labels[row.actionType] || row.actionType,
           sourceLabel:({excel_import:"Excel 导入",web:"Web 后台",miniprogram:"微信小程序"})[row.sourceClient] || "",
-          changes: (row.changes || row.field_diffs || []).map((diff) => ({
+          changes: (binding ? [] : row.changes || row.field_diffs || []).map((diff) => ({
             key: diff.field_key,
+            label: runtime.fields.find(field => field.field_key === diff.field_key)?.label || "内容",
             text:
-              String(diff.old_value ?? "空") +
+              displayValue(runtime.fields.find(field => field.field_key === diff.field_key), diff.old_value) +
               " → " +
-              String(diff.new_value ?? "空"),
+              displayValue(runtime.fields.find(field => field.field_key === diff.field_key), diff.new_value),
           })),
         }));
-        this.setData({ runtime, actions, action, history, loaded: true });
+        const forms = (runtime.boundForms || []).filter(form => !this.data.currentOnly ||
+          (form.allowedActions.length && !form.history.length)).map(form => ({
+          ...form, identity: form.taskId + "/" + form.formVersionId,
+          statusLabel: form.history.length ? "已提交" : form.formRevision ? "已暂存" : form.required ? "待填写" : "选填",
+        }));
+        this.setData({ runtime, forms, actions, action, history, loaded: true });
         this.renderFields();
         if (Object.keys(this.changes).length) this.scheduleProjection();
       } catch (e) {
@@ -145,9 +171,8 @@ Component({
             ...f,
             options,
             value,
-            display: Array.isArray(value)
-              ? value.join("、")
-              : options.find(o => o.value === value)?.label ?? String(value ?? ""),
+            display: empty(value) ? "" : displayValue(f, value),
+            files: fileList(f, value),
             writable: !this.data.skip && this.data.editable && canChange(f, this.data.action),
           };
         });
@@ -256,9 +281,28 @@ Component({
         }
       }, 250);
     },
+    async openFile(event) {
+      const fileId = event.currentTarget.dataset.file;
+      const request = this.request;
+      const owner = api.draftOwner();
+      const active = () => request === this.request && owner === api.draftOwner();
+      if (!owner || !fileId || this.data.uploading) return;
+      this.triggerEvent("picker", { active: true });
+      try {
+        const file = await api.callAction(warehouseAction.uploadsDownload, [{ object_key: fileId }]);
+        if (!active()) return;
+        if (!file?.url || file.object_key !== fileId) throw new Error("附件不可用");
+        await openSheetDocument({ ...evidenceFile(fileId, file.mime, 0), url: file.url }, active);
+      } catch (error) {
+        if (active()) wx.showToast({ title: error.message || "附件打开失败", icon: "none" });
+      } finally {
+        this.triggerEvent("picker", { active: false });
+      }
+    },
     async attach(event) {
       const field = this.data.fields[Number(event.currentTarget.dataset.index)];
-      if (!field?.writable || this.data.busy) return;
+      if (!field?.writable || this.data.busy || this.data.uploading) return;
+      this.setData({ uploading: true });
       const owner = api.draftOwner();
       this.triggerEvent("picker", { active: true });
       const request = this.request;
@@ -270,12 +314,14 @@ Component({
         }>((resolve, reject) =>
           wx.chooseMessageFile({
             count: 1,
-            type: field.type === "image" ? "image" : "file",
+            type: field.type === "image" ? "image" : "all",
             success: (r) => resolve(r.tempFiles[0]),
             fail: reject,
           }),
         );
-        if (!file || file.size > 2 * 1024 * 1024)
+        if (!file || !/\.(pdf|xlsx?|docx?|jpe?g|png)$/i.test(file.name))
+          throw new Error("请选择 PDF、Excel、Word、JPG 或 PNG");
+        if (!this.data.runtime.shared && file.size > 2 * 1024 * 1024)
           throw new Error("请选择不超过 2 MiB 的附件");
         if (this.data.runtime.shared) {
           if (!owner || owner !== api.draftOwner() || request !== this.request) return;
@@ -320,6 +366,7 @@ Component({
         if (request === this.request)
           this.setData({ error: e.message || "附件选择失败" });
       } finally {
+        if (this.request) this.setData({ uploading: false });
         this.triggerEvent("picker", { active: false });
       }
     },
@@ -332,7 +379,7 @@ Component({
       wx.showToast({ title: "草稿已存本机", icon: "none" });
     },
     async submit() {
-      if (this.data.busy || !this.data.action) return;
+      if (this.data.busy || this.data.uploading || !this.data.action) return;
       const request = this.request;
       const { runtime, action, comment, skip, needsReason, targeted, returnNodeKeys } = this.data;
       if (needsReason && !comment.trim()) return this.setData({ error: "请填写原因" });

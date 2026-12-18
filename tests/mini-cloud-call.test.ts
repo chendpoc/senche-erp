@@ -70,7 +70,6 @@ test('cloud call maps every mini program REST route to its stage action', async 
     ['samples/reassign', { method: 'POST', body: { fromUserId: 'a', toUserId: 'b', samples: [{ id: 'sample', version: 2 }] } }, 'samples.reassign', [{ fromUserId: 'a', toUserId: 'b', samples: [{ id: 'sample', version: 2 }] }, 'test-key']],
     ['inbound/receipts?sampleId=sample%2Done&limit=200', undefined, 'inbound.batches', [{ sampleId: 'sample-one', limit: 200 }]],
     ['inbound/receipts', { method: 'POST', body: { sampleId: 'sample', quantity: 1 } }, 'inbound.receipts', [{ sampleId: 'sample', quantity: 1 }, 'test-key']],
-    ['inbound/submit-review', { method: 'POST', body: { sampleId: 'sample', version: 1 } }, 'inbound.submitReview', [{ sampleId: 'sample', version: 1 }, 'test-key']],
     ['inbound/preparation?sampleId=sample%2Done', undefined, 'inbound.preparation.list', [{sampleId:'sample-one'}]],
     ['inbound/preparation', {method:'POST',body:{sampleId:'sample-one',action:'ready'}}, 'inbound.preparation.save', [{sampleId:'sample-one',action:'ready'},'test-key']],
     ['inbound/inspect', { method: 'POST', body: { receiptBatchId: 'receipt', version: 1, outcome: 'failed', reason: '破损' } }, 'inbound.inspect', [{ receiptBatchId: 'receipt', version: 1, outcome: 'failed', reason: '破损' }, 'test-key']],
@@ -552,4 +551,47 @@ test('mini preserves business messages and attaches trace IDs to server failures
   await assert.rejects(server.call("workflow/execute", { method: "POST", auth: false, body: {} }), {
     message: '服务不可用（排查编号 platform-id）', code: 'UNAVAILABLE', status: 503, traceId: 'platform-id',
   });
+});
+
+test('batch forms use independent inbound commands and recover signed evidence URLs on read', async t => {
+  const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
+  delete require.cache[apiPath];
+  const writes: unknown[] = [];
+  const file = 'cloud://unit-test/material/uuid';
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
+        const reply = (body: unknown) => ({ result: { ok: true, data: body } });
+        switch (data.action) {
+          case 'auth.mpSession': return reply(sessionData());
+          case 'samples.detail': return reply({ id: 's', receiptForm: { id: 'r' }, inspectionForm: { id: 'i' } });
+          case 'inbound.batches': return reply({
+            rows: [{ id: 'b', state: 'confirmed', quantity: 1, evidenceFiles: [file] }],
+            photoUrls: { [file]: 'https://signed.example/uuid' },
+          });
+          default:
+            writes.push({ action: data.action, body: JSON.parse(JSON.stringify(data.args[0])) });
+            return reply({ id: 'b', version: 1 });
+        }
+      },
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [apiPath, configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  const api = require(apiPath);
+  const receipt = { formVersionId: 'r', formValues: { weight: 0 }, evidenceFiles: [file] };
+  const inspection = { formVersionId: 'i', formValues: { color: ['深'] } };
+  await api.registerReceipts([{ id: 's', quantity: 1, ...receipt }], 'register');
+  await api.inspectReceipt('b', 1, 'passed', '', inspection);
+  assert.deepEqual(writes, [
+    { action: 'inbound.receipts', body: { sampleId: 's', quantity: 1, state: 'pending', ...receipt } },
+    { action: 'inbound.inspect', body: { receiptBatchId: 'b', version: 1, outcome: 'passed', ...inspection } },
+  ]);
+  const detail = await api.getSample('s');
+  assert.equal(detail.documentUrls[file], 'https://signed.example/uuid');
+  assert.equal(detail.sample.receiptForm.id, 'r');
+  assert.equal(detail.sample.inspectionForm.id, 'i');
 });

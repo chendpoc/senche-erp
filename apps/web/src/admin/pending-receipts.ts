@@ -40,7 +40,7 @@ export function inboundBlocker(
   canApprove: boolean,
 ) {
   if (status === 'pending' && !canApprove) return '首次入库需由有审核权的管理员办理';
-  if (status !== 'pending' && status !== 'approved') return '请先提交样品审核';
+  if (status !== 'pending' && status !== 'approved') return '无法核对入库审核状态，请刷新';
   if (batch && !batch.inspections) return '无法核对本批质检记录';
   const outcome = batch?.inspections?.at(-1)?.outcome;
   if (outcome === 'failed') return '本批质检不合格，请复检或关单';

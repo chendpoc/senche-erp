@@ -70,7 +70,9 @@ test(
       )).rows[0].progress;
       assert.equal((await progress()).label, '待收样');
       await query(`UPDATE biz_category SET inbound_forms='["spec"]' WHERE id='cat'`);
-      assert.deepEqual((await progress()).missing, ['产品规格参数']);
+      assert.deepEqual((await progress()).missing, []);
+      await query(`UPDATE biz_category SET inbound_forms='["credentials"]' WHERE id='cat'`);
+      assert.deepEqual((await progress()).missing, ['资质附件']);
       await query(`UPDATE biz_category SET inbound_forms='[]' WHERE id='cat'`);
       const receipt = await inbound('inbound.receipts', {
         sampleId: 'sample',

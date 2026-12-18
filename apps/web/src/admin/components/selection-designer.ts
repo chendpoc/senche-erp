@@ -7,7 +7,13 @@ import {
   type ValidationIssue,
   type WorkflowDraft,
 } from '../config-model.ts';
-import { members, insertStep, deleteStep, validateStructure } from '../flow-structure.ts';
+import {
+  members,
+  insertStep,
+  deleteStep,
+  supportsBatchFields,
+  validateStructure,
+} from '../flow-structure.ts';
 import FlowCanvas from './flow-canvas.ts';
 
 const roles = [
@@ -47,6 +53,49 @@ export default defineComponent({
     const formsById = computed(() => new Map(props.forms.map((f) => [f.id, f])));
     const options = computed(() =>
       props.forms.map((f) => ({ value: f.id, label: f.name + ' · v' + f.number })),
+    );
+    const batchSlots = [
+      {
+        key: 'receipt_form_version_id',
+        title: '收样登记',
+        fixed: '实收件数、到货状态、运单、备注、附件',
+      },
+      { key: 'inspection_form_version_id', title: '寄样质检', fixed: '质检结果、原因、附件' },
+    ];
+    const batchOptions = computed(() =>
+      options.value.filter((o) => supportsBatchFields(formsById.value.get(o.value)!)),
+    );
+    function addBinding(id: string) {
+      const node = current.value;
+      if (!node || !id) return;
+      (node.form_bindings ??= []).push({
+        scope: 'sample',
+        title: formsById.value.get(id)!.name,
+        form_version_id: id,
+        role_id: 'internal_buyer',
+        required: true,
+      });
+    }
+    const bindingOptions = computed(() =>
+      options.value.filter((o) => {
+        const n = current.value;
+        return (
+          n &&
+          n.form_version_id !== o.value &&
+          n.receipt_form_version_id !== o.value &&
+          n.inspection_form_version_id !== o.value &&
+          formsById.value
+            .get(o.value)
+            ?.snapshot.fields.every(
+              (f) =>
+                !f.conditional_rules?.length &&
+                !('computed' in f && f.computed) &&
+                f.storage_target.startsWith('extra:'),
+            ) &&
+          !Object.values(n.category_forms ?? {}).includes(o.value) &&
+          !n.form_bindings?.some((b) => b.form_version_id === o.value)
+        );
+      }),
     );
     const preview = computed(() =>
       formsById.value.get(previewId.value || current.value?.form_version_id || ''),
@@ -122,6 +171,8 @@ export default defineComponent({
       if (next.nodes.some((n) => !n.title.trim())) return message.warning('请填写步骤名称');
       if (next.nodes.some((n) => Object.values(n.category_forms ?? {}).includes('')))
         return message.warning('请选择类别对应的表单');
+      if (next.nodes.some((n) => n.form_bindings?.some((b) => !b.title.trim())))
+        return message.warning('请填写关联表单名称');
       if (await props.save(next)) {
         const key = selected.value;
         close();
@@ -186,6 +237,10 @@ export default defineComponent({
       nodes,
       formsById,
       options,
+      batchSlots,
+      batchOptions,
+      bindingOptions,
+      addBinding,
       preview,
       fields,
       actionLabels,
@@ -249,7 +304,26 @@ export default defineComponent({
               <p v-for="f in fields" :key="f.field_key">{{f.label}}<b v-if="f.validation?.required" style="color:#c52a26">*</b> <a-tag v-if="f.excel_column_key">Excel</a-tag></p>
             </template>
           </template>
+          <template v-else-if="active==='N2_WAREHOUSE_IN'">
+            <section v-for="slot in batchSlots" :key="slot.key">
+              <h4>{{slot.title}}</h4><p>{{slot.fixed}}</p>
+              <a-select v-model:value="current[slot.key]" :options="batchOptions" placeholder="添加填空项（选填）" allow-clear/>
+              <p v-for="f in formsById.get(current[slot.key])?.snapshot.fields" :key="f.field_key">{{f.label}}{{f.validation?.required?' *':''}}</p>
+            </section>
+          </template>
           <a-tag v-else>系统固定（不可删）</a-tag>
+          <template v-if="current.allowed_actions.length && !['N1_SUBMIT','N6B_PRICING_BOM','N6C_QC_AUDIT'].includes(active)">
+            <a-divider>关联表单</a-divider>
+            <a href="#/forms" target="_blank" rel="noopener">管理表单 ↗</a>
+            <a-card v-for="(binding,i) in current.form_bindings" :key="binding.form_version_id" size="small" :title="formsById.get(binding.form_version_id)?.name || '表单已失效'">
+              <template #extra><a-button type="link" danger @click="current.form_bindings.splice(i,1)">移除</a-button></template>
+              <a-input v-model:value="binding.title" :maxlength="128" placeholder="表单名称"/>
+              <a-select v-model:value="binding.role_id" :options="roles" placeholder="填写角色"/>
+              <a-checkbox v-model:checked="binding.required">必填</a-checkbox>
+              <a-popover placement="left"><template #content><p v-for="f in formsById.get(binding.form_version_id)?.snapshot.fields" :key="f.field_key">{{f.label}}{{f.validation?.required?' *':''}}</p></template><a-button type="link">预览</a-button></a-popover>
+            </a-card>
+            <a-select :value="null" :options="bindingOptions" placeholder="添加已发布表单" @change="addBinding" show-search option-filter-prop="label"/>
+          </template>
         </a-tab-pane>
         <a-tab-pane key="rules" :tab="rows.length?'流转与规则':'办理与动作'">
           <p v-if="group.node_key==='SELECTED_FORK'">五项齐套后进入排期。管理员可填写原因跳过未完成且未判失败的专项。退回时仅重开指定项。</p>

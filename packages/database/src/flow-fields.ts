@@ -129,6 +129,8 @@ export const nodeObject = z.strictObject({
     routes: z.record(versionKey, versionKey).optional(),
   }),
   form_version_id: versionKey.nullish(),
+  receipt_form_version_id: versionKey.optional(),
+  inspection_form_version_id: versionKey.optional(),
   category_forms: z.record(versionKey,versionKey).optional(),
   form_bindings: z.array(z.strictObject({
     form_version_id: versionKey,
@@ -159,7 +161,14 @@ export const graphObject = z.strictObject({
     .max(512),
 });
 export function formVersionIds(n: NodeConfig) {
-  return [...new Set(Object.values(n.category_forms ?? {}).filter(id => id !== n.form_version_id)), ...(n.form_version_id ? [n.form_version_id] : []), ...(n.form_bindings ?? []).map(b => b.form_version_id)];
+  const batch = [n.receipt_form_version_id, n.inspection_form_version_id];
+  const main = new Set(Object.values(n.category_forms ?? {}));
+  if (n.form_version_id) main.add(n.form_version_id);
+  return [
+    ...main,
+    ...batch.filter((id): id is string => !!id),
+    ...(n.form_bindings ?? []).map(b => b.form_version_id),
+  ];
 }
 export type NodeConfig = z.infer<typeof nodeObject>;
 export type FlowDefinition = z.infer<typeof graphObject>;

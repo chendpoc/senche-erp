@@ -96,6 +96,7 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     await pool.query(await sharedMigration('124_private_staging.sql'));
     await pool.query(await sharedMigration('125_office_uploads.sql'));
 
+    await pool.query(await sharedMigration('126_form_downloads.sql'));
     const admin = 'trusted-cross-client-admin';
     const buyer = 'trusted-cross-client-buyer';
     const incoming = (owner: string) => `excel/${workspace}/incoming/${owner}/1770000000000-${randomUUID()}.xlsx`;
@@ -270,6 +271,11 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const workbook = new (createRequire(new URL('../packages/database/package.json', import.meta.url))('exceljs').Workbook)();
     workbook.addWorksheet('验收').addRow(['测试']);
     const document = await attach(mini, adminScope, 'native-document-update-1', photoSampleId, Buffer.from(await workbook.xlsx.writeBuffer()).toString('hex'), '验收.xlsx');
+    const opened = await sharedMiniStage({ action: 'uploads.download', args: [{ object_key: document }] },
+      mini, workspace, config.apiKey, config.phoneSecret, request, undefined,
+      async keys => new Map(keys.map(key => [key, 'https://fixture.invalid/office'])));
+    assert.ok(opened.ok, JSON.stringify(opened));
+    assert.equal((opened.data as { mime: string }).mime, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     const documents = [{ name: '验收.xlsx', fileId: document }];
     const invalidKinds = await sharedMiniStage({ action: 'samples.update', args: [{
       id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto], photoKinds: [],
@@ -307,11 +313,6 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     assert.ok(receipt.ok, JSON.stringify(receipt));
     const batch = receipt.data as { receiptBatchId: string; state: string; version: number };
     assert.equal(batch.state, 'pending');
-    const { rows: [review] } = await pool.query('SELECT version FROM senche.biz_sample WHERE id=$1', [sampleId]);
-    const submitted = await sharedMiniStage(
-      { action: 'inbound.submitReview', args: [{ sampleId, version: review.version }, 'mini-review'] },
-      mini, workspace, config.apiKey, config.phoneSecret, request);
-    assert.ok(submitted.ok, JSON.stringify(submitted));
     const inspection = await sharedMiniStage(
       { action: 'inbound.inspect', args: [{ receiptBatchId: batch.receiptBatchId, version: batch.version, outcome: 'passed' }, 'mini-inspect'] },
       mini, workspace, config.apiKey, config.phoneSecret, request);

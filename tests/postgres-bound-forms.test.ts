@@ -5,6 +5,7 @@ import {
   createTestSample,
   withIsolatedPg,
 } from "./helpers/postgres.ts";
+import { uploadFormAttachment } from "../packages/database/src/flow-attachment.ts";
 import { migrate } from "../packages/database/src/migrate.ts";
 import { transaction } from "../packages/database/src/database.ts";
 import {
@@ -160,7 +161,7 @@ test(
         "SELECT senche.stage_material_v1('65bfcd63b4754c74','system-bootstrap','web',$1,$2,$3,$4) AS data",
         ['inbound.' + op, input, op, 'a'.repeat(64)],
       )).rows[0].data;
-      await inbound('submitReview', {sampleId:'s',version:5});
+      assert.equal((await db.query("SELECT review_status FROM senche.biz_sample WHERE id='s'")).rows[0].review_status,'pending');
       const batch = await inbound('receipts', {sampleId:'s',quantity:1});
       await inbound('inspect', {receiptBatchId:batch.id,version:1,outcome:'passed'});
       await assert.rejects(inbound('confirm', {receiptBatchId:batch.id,version:2}), /INVALID_ARGUMENT/);
@@ -208,3 +209,13 @@ test(
     });
   },
 );
+
+test('workflow attachments check the actual Office stream against the extension', async () => {
+  for (const [stream,extension] of [['WordDocument','doc'],['Workbook','xls']]) {
+    const bytes = Buffer.concat([Buffer.from('d0cf11e0a1b11ae1','hex'),Buffer.from(stream+'\0','utf16le')]);
+    const send = (ext:string) => uploadFormAttachment('file','表单.'+ext,bytes.toString('base64'),'workflow',
+      async path => 'cloud://fixture/'+path);
+    assert.ok((await send(extension)).fileId.endsWith('.'+extension));
+    await assert.rejects(send(extension==='doc'?'xls':'doc'),{code:'FILE_INVALID'});
+  }
+});
