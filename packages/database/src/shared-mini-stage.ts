@@ -257,7 +257,7 @@ export async function sharedMiniStage(
   if (!reply.body || typeof reply.body !== 'object' || Array.isArray(reply.body)) return failure('UNAVAILABLE');
   if (event.action === 'uploads.download') {
     const checked = z.object({ object_key: z.string().startsWith(`cloud://${targetEnvironment}.`),
-      mime: z.string(), bytes: z.coerce.number() }).safeParse(reply.body);
+      mime: z.string(), original_name: z.string().optional(), bytes: z.coerce.number() }).safeParse(reply.body);
     if (!checked.success || !signPhotoUrls) return failure('UNAVAILABLE');
     const file = checked.data.object_key;
     const url = await signPhotoUrls([file]).then(urls => urls.get(file)).catch(() => undefined);

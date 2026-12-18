@@ -425,8 +425,7 @@ const api = {
     const memberId = server.currentUser()?.id;
     if (!memberId) throw new Error('请重新登录');
     const scope = { id: config.workspaceId, memberId, accountId: memberId };
-    const documentName = /\.(jpg|jpeg|png)$/i.test(file.name) ? undefined : file.name;
-    return server.uploadPhoto({filePath:file.path, sampleId, scope, documentName});
+    return server.uploadPhoto({ filePath: file.path, sampleId, scope, documentName: file.name });
   },
   flowRequest: async (action, input) => {
     if (action === 'qrcode.resolve') return resolveCode(input.code, input.mode === 'presentation').then(result => result.resolved);

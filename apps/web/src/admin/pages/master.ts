@@ -2,7 +2,7 @@ import { computed, defineComponent, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
-import { ApiError, request, uploadAttachment } from '../../request/admin-api.ts';
+import { ApiError, download, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page } from '../model.ts';
 import { statusLabel } from '../model.ts';
@@ -242,8 +242,7 @@ export default defineComponent({
     }
     async function preview(key: string) {
       try {
-        const { url } = await request<{ url: string }>('attachments/url', { params: { key } });
-        window.open(url, '_blank', 'noopener,noreferrer');
+        await download('attachments/download', { key: key }, '附件');
       } catch (error) {
         message.error(error instanceof Error ? error.message : '文件读取失败');
       }
@@ -420,7 +419,7 @@ export default defineComponent({
             <a-descriptions-item label="风险状态">{{states[detail.riskStatus]}}</a-descriptions-item>
             <a-descriptions-item label="资质状态">{{states[detail.reviewStatus]}}</a-descriptions-item>
             <a-descriptions-item label="资质附件" :span="2"><span v-if="!detail.qualifications?.length">暂无附件</span>
-              <a-button type="link" v-for="(key,i) in detail.qualifications" :key="key" @click="preview(key)">查看或下载附件 {{i+1}}</a-button></a-descriptions-item>
+              <a-button type="link" v-for="(key,i) in detail.qualifications" :key="key" @click="preview(key)">下载附件 {{i+1}}</a-button></a-descriptions-item>
           </template>
         </a-descriptions>
       </a-card>
