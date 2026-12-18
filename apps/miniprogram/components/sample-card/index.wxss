@@ -76,5 +76,4 @@
 }
 .compact-submitter { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compact-quantity { white-space: nowrap; }
-.archived-stock { color: #875007; font-size: 22rpx; line-height: 1.4; }
-.progress-label { color: #345b91; font-size: 12px; line-height: 1.5; }
+.status-tags { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }

@@ -104,6 +104,7 @@ Component({
           label: binding && id === "submit" ? (binding.history.length ? "提交修改" : "提交表单") :
             binding && id === "update" ? "暂存" :
             runtime.nodeKey === "N4_CONFIRM_MEETING" && id === "submit" ? "确认上会" :
+            runtime.nodeKey === "N5_PRODUCT_MEETING" && id === "reject" ? "打回重新上会" :
             runtime.definitionId === "standard-sample-v21" && runtime.nodeKey === "N8_CEO_APPROVE" && id === "approve" ? "提交审批结果" :
             labels[id] || id,
         }));

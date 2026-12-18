@@ -1,4 +1,5 @@
 const { deliveryMode, sampleStatus } = require('../../miniprogram_npm/@senche/constants/sample-status');
+const { officeMime, reportAttachmentMime } = require('../../miniprogram_npm/@senche/constants/upload');
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const { catalogOptions } = require('../../services/page-utils');
@@ -571,7 +572,7 @@ Page(guardPage({
       progressiveIntake: state.progressiveIntake === true, suppliers: state.suppliers || [],
       user, unavailable: false, checkingAccess: false, types, typeIndex, typeLabel: types[typeIndex].name, draftTypeId: options.typeId || '', firstBatch: Boolean(options.first), intent: form.typeId ? 'useExisting' : (options.first || state.progressiveIntake ? 'createNew' : ''),
       locked: Boolean(options.id && !['onsite', 'pending'].includes(form.status)), form, photoPreviews: form.imageUrls || form.images,
-      photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images),
+      photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images).filter(group => group.name !== '检测报告' || group.rows.length),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
       pending: renderPending(slot), pendingHint, createPaused: Boolean(state.createPaused), stale: false,
       categoryLabel: selected?.label || '', error: lostSelection ? '原分类已不可用，请重新选择' : '',
@@ -757,21 +758,23 @@ Page(guardPage({
       if (!this.unloaded) this.setData({ scanningTracking: false });
     }
   },
-  chooseDocuments() {
+  chooseDocuments(event) {
     if (this.data.saving || this.data.selectingSheet) return;
     const existing = this.data.form.documents || [];
+    const kind = event?.currentTarget?.dataset?.kind === 'report' ? '检测报告' : '';
+    const allowed = kind ? reportAttachmentMime : officeMime;
     if (existing.length >= 10) return;
     this.setData({ selectingSheet: true });
     wx.chooseMessageFile({
-      count: 10 - existing.length, type: 'file', extension: ['pdf','doc','docx','xls','xlsx','ppt','pptx'],
+      count: 10 - existing.length, type: kind ? 'all' : 'file', extension: Object.keys(allowed),
       success: ({ tempFiles }) => {
         if (this.unloaded || this.formDenied) return;
-        if (tempFiles.some(file => !file.size || file.size > 10485760 || file.name.length > 180 ||
-          !/[.](pdf|docx?|xlsx?|pptx?)$/i.test(file.name))) {
-          pageToast(this, '请选用 10 MB 以内的 Office 或 PDF 文件');
+        if (tempFiles.some(file => !file.size || file.size > 10485760 || !file.name || file.name.length > 180 ||
+          !Object.hasOwn(allowed, file.name.split('.').pop().toLowerCase()))) {
+          pageToast(this, kind ? '请选用 10 MB 以内的 PDF、Office 或图片文件' : '请选用 10 MB 以内的 Office 或 PDF 文件');
           return;
         }
-        this.setData({ 'form.documents': existing.concat(tempFiles.map(file => ({ name: file.name, path: file.path }))) });
+        this.setData({ 'form.documents': existing.concat(tempFiles.map(file => ({ name: file.name, path: file.path, ...(kind ? { kind } : {}) }))) });
         this.markDirty();
       },
       fail: err => { if (!this.unloaded && !/cancel/.test(err.errMsg)) pageToast(this, '请选择微信会话中的文件'); },
@@ -785,7 +788,7 @@ Page(guardPage({
   },
   chooseImages(event) {
     const kind = event?.currentTarget?.dataset?.kind || PHOTO_KINDS[0];
-    if (!PHOTO_KINDS.includes(kind)) return;
+    if (!PHOTO_KINDS.includes(kind) || kind === '检测报告') return;
     if (this.data.selectingImages || this.data.saving || this.data.form.images.length >= 9) return;
     this.setData({ selectingImages: true });
     wx.chooseMedia({ count: 9 - this.data.form.images.length, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['original'],
@@ -813,7 +816,7 @@ Page(guardPage({
   previewImage(e) { previewPhotoGroup(this.data.photoSections, e.currentTarget.dataset.index); },
   updatePhotos(images, kinds, previews) {
     this.setData({ 'form.images': images, 'form.imageKinds': kinds, photoPreviews: previews,
-      photoSections: photoSections(images, kinds, previews) });
+      photoSections: photoSections(images, kinds, previews).filter(group => group.name !== '检测报告' || group.rows.length) });
     this.markDirty();
   },
   removeImage(e) {
@@ -889,7 +892,7 @@ Page(guardPage({
               if (this.unloaded || this.formDenied) return;
               const fileId = file.fileId || await api.uploadPhoto({ filePath: file.path, documentName: file.name,
                 requestId: this.data.requestId, sampleId: this.data.id, scope: this.data.workspace });
-              documents.push({ fileId, name: file.name });
+              documents.push({ fileId, name: file.name, ...(file.kind ? { kind: file.kind } : {}) });
             }
             base.documents = documents;
           } catch (error) {

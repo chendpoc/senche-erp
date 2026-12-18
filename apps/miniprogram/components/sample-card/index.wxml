@@ -26,16 +26,30 @@
     <view class="body compact-body">
       <view class="compact-heading">
         <text class="name">{{sample.name}}</text>
-        <text
-          wx:if="{{adminView}}"
-          class="status {{sample.status}}"
-        >{{compactStatus}}</text>
       </view>
       <text class="code">{{sample.code}}</text>
-      <view
-        wx:if="{{sample.reviewLabel && !sample.deleted}}"
-        class="progress-label"
-      >{{sample.reviewLabel}}{{sample.preparationLabel ? ' · ' + sample.preparationLabel : ''}}</view>
+      <view class="status-tags">
+        <t-tag
+          wx:if="{{sample.stageLabel || (sample.reviewLabel && !sample.deleted)}}"
+          size="small"
+          variant="light"
+          theme="primary">{{sample.stageLabel || (sample.reviewLabel + (sample.preparationLabel ? ' · ' + sample.preparationLabel : ''))}}</t-tag>
+        <t-tag
+          wx:if="{{sample.meetingLabel}}"
+          size="small"
+          variant="light"
+          theme="{{sample.meetingOutcome === 'returned' ? 'warning' : 'default'}}">{{sample.meetingLabel}}</t-tag>
+        <t-tag
+          wx:if="{{adminView && sample.deleted}}"
+          size="small"
+          variant="light"
+          theme="default">已归档</t-tag>
+        <t-tag
+          wx:if="{{compactStatus}}"
+          size="small"
+          variant="light"
+          theme="{{(sample.inventoryStatus || sample.status) === 'stored' ? 'success' : 'warning'}}">{{compactStatus}}</t-tag>
+      </view>
       <view
         wx:if="{{adminView}}"
         class="admin-card-details"
@@ -47,16 +61,12 @@
         wx:else
         class="compact-owner"
       >买手：{{sample.ownerName}}</text>
-      <text
-        wx:if="{{adminView && sample.deleted}}"
-        class="archived-stock"
-      >已归档档案 · 当前实物库存仍保留</text>
+
     </view>
     <view
-      wx:if="{{!adminView}}"
+      wx:if="{{!adminView && shelfText}}"
       class="compact-meta"
     >
-      <text class="status {{sample.status}}">{{compactStatus}}</text>
       <text
         wx:if="{{shelfText}}"
         class="compact-shelf"

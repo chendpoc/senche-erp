@@ -25,6 +25,9 @@
       <t-search
         value="{{filters.keyword}}"
         placeholder="搜索名称、编号、品牌或运单号"
+        action="{{remote ? '查询' : ''}}"
+        bind:action-click="submitQuery"
+        bind:submit="submitQuery"
         clearable
         bind:change="onKeywordChange"
       />
@@ -90,6 +93,15 @@
           </view>
         </picker>
         <picker
+          range="{{stageOptions}}"
+          range-key="label"
+          value="{{stageIndex}}"
+          bindchange="onStageChange">
+          <view class="query-filter {{filters.stage ? 'is-active' : ''}}"><text class="query-filter-label">{{stageOptions[stageIndex].label}}</text><t-icon
+              name="chevron-down"
+              size="16" /></view>
+        </picker>
+        <picker
           range="{{shelfOptions}}"
           range-key="label"
           value="{{shelfIndex}}"
@@ -136,23 +148,29 @@
       </view>
     </view>
     <view class="row between query-summary">
-      <text class="muted">共 {{cards.length}} 条样品</text>
+      <text class="muted">{{remote && !queried ? '输入条件后点击查询' : remote ? '已加载 ' + cards.length + ' 条样品' : '共 ' + cards.length + ' 条样品'}}</text>
       <t-button
-        wx:if="{{isFiltered && cards.length}}"
+        wx:if="{{isFiltered}}"
         size="small"
         variant="text"
         bind:tap="resetFilters"
       >清除筛选</t-button>
     </view>
     <view
-      wx:if="{{!cards.length}}"
+      wx:if="{{queryError}}"
+      class="panel empty"><text>{{queryError}}</text><t-button bind:tap="submitQuery">重试</t-button></view>
+    <view
+      wx:elif="{{queryPending && !cards.length}}"
+      class="loading">正在查询…</view>
+    <view
+      wx:elif="{{!cards.length}}"
       class="panel empty"
     >
       <t-icon
         name="{{isFiltered ? 'search' : 'folder'}}"
         size="36"
       />
-      <view class="empty-title">{{isFiltered ? '没有符合条件的样品' : '暂无样品'}}</view>
+      <view class="empty-title">{{remote && !queried ? '请输入查询条件' : '没有符合条件的样品'}}</view>
       <view
         wx:if="{{isFiltered}}"
         class="query-retry"
@@ -201,7 +219,20 @@
           class="muted query-meta"
         >{{item.onsiteQuantities}}</view>
         <view class="query-tags">
-          <text class="status {{item.status}}">{{item.statusLabel}}</text>
+          <t-tag
+            wx:if="{{item.stageLabel && item.inventoryLabel}}"
+            size="small"
+            variant="light"
+            theme="primary">{{item.stageLabel}}</t-tag>
+          <t-tag
+            wx:if="{{item.meetingLabel}}"
+            size="small"
+            variant="light"
+            theme="default">{{item.meetingLabel}}</t-tag>
+          <t-tag
+            size="small"
+            variant="light"
+            theme="{{(item.inventoryStatus || item.status) === 'stored' ? 'success' : 'warning'}}">{{item.statusLabel}}</t-tag>
           <text
             wx:if="{{item.archived}}"
             class="status query-archived"
@@ -214,5 +245,11 @@
         size="20"
       />
     </view>
+    <view
+      wx:if="{{remote && hasMore}}"
+      class="query-retry"><t-button
+        variant="outline"
+        loading="{{queryPending}}"
+        bind:tap="onReachBottom">加载更多</t-button></view>
   </block>
 </view>

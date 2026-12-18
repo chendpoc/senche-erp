@@ -7,10 +7,13 @@ test('snapshot counts live pieces separately from records and confirmed receipts
     id: String(i), categoryId: 'cat', status: 'stored', material: { quantity: 20 }, receivedQuantity: quantity + 1,
     stockByShelf: [{ shelfId: 'A', quantity }],
   }));
+  let archivePermission = false;
+  const archived = [{ id: 'archive', categoryId: 'cat', status: 'stored', archivedAt: '2026-12-18', material: { quantity: 4 }, receivedQuantity: 4, stockByShelf: [{ shelfId: 'A', quantity: 4 }] }];
   const server = {
     roleIds: () => ['super_admin'], currentUser: () => ({ id: 'admin' }),
-    hasPerm: () => false, permissions: () => [],
+    hasPerm: (code: string) => archivePermission && code === 'sample:record:delete', permissions: () => [],
     call: async (route: string) => {
+      if (route.startsWith('samples/pool?')) return { rows: archived };
       if (route.startsWith('samples?')) return { rows };
       if (route === 'samples/0') return rows[0];
       if (route.startsWith('inbound/')) return { rows: [{ state: 'confirmed', quantity: 11 }] };
@@ -46,4 +49,10 @@ test('snapshot counts live pieces separately from records and confirmed receipts
   assert.equal(sample.stockQuantity, 10);
   assert.equal(sample.stockQuantity, state.samples[0].stockQuantity);
   assert.equal(sample.remainingQuantity, 9);
+  archivePermission = true;
+  const withArchived = await api.getSnapshot();
+  assert.equal(withArchived.counts.total, 3);
+  assert.equal(withArchived.counts.stock, 27);
+  assert.equal(withArchived.shelves[0].stockQuantity, 22);
+  assert.equal(withArchived.archivedSamples[0].id, 'archive');
 });

@@ -1,7 +1,7 @@
 const server = require('./server-api');
 const config = require('../config/cloudbase');
 const { permissionCode } = require('../miniprogram_npm/@senche/constants/permissions');
-const { deliveryMode, sampleReviewLabels, preparationLabels } = require('../miniprogram_npm/@senche/constants/sample-status');
+const { deliveryMode, sampleReviewLabels, preparationLabels, inventoryStatusLabels, inventoryStatusOptions, sampleListStage, meetingOutcomeLabels } = require('../miniprogram_npm/@senche/constants/sample-status');
 
 let snapshot;
 const unsupported = () => { throw Object.assign(new Error('该操作已移出当前样品台账范围'), { code: 'ACTION_UNKNOWN', status: 400 }); }
@@ -23,12 +23,12 @@ function mapSample(row) {
   const material = row.material || {};
   const images = material.productImages || [];
   const imageUrls = images.map(fileId => row.photoUrls?.[fileId] || (fileId.startsWith('cloud://') ? '' : fileId));
-  const category = snapshot?.categories?.find(item => item.id === row.categoryId);
+  const category = snapshot?.categoryNodes?.find(item => item.id === row.categoryId) || snapshot?.categories?.find(item => item.id === row.categoryId);
   const shelf = snapshot?.shelves?.find(item => item.id === row.shelfId);
   return {
     id: row.id, code: row.productCode || row.code, productCode: row.productCode, qrCode: row.qrCode,
     name: row.name, status: row.status, deliveryMode: row.deliveryMode, categoryId: row.categoryId,
-    category: category ? [category.name] : [], typeId: row.categoryId, typeCode: category?.codePrefix || category?.code || '',
+    category: category?.path || (category ? [category.name] : []), typeId: row.categoryId, typeCode: category?.codePrefix || category?.code || '',
     submitterId: row.submitterId || '', ownerId: row.ownerId || '', submitterName: row.submitterName || row.submitterId || '', ownerName: row.ownerName || row.ownerId || '',
     supplierId: row.supplierId, supplier: row.supplier || snapshot?.suppliers?.find(item => item.id === row.supplierId)?.name || '',
     quantity: material.quantity ?? 0, cost: material.referencePrice, spec: material.parameters || '',
@@ -41,7 +41,8 @@ function mapSample(row) {
     canEdit: server.hasPerm(permissionCode.sampleRecordUpdate), canReceive: server.hasPerm(permissionCode.inboundReceive),
     receiptForm: row.receiptForm, inspectionForm: row.inspectionForm,
     intake: row.intake || null, reviewLabel: row.intake ? '' : sampleReviewLabels[row.reviewStatus] || '',
-    selectionVersion: row.selectionVersion, selectionStage: row.selectionStage, selectionLabel: row.selectionLabel,
+    meetingOutcome: row.meetingOutcome, meetingLabel: meetingOutcomeLabels[row.meetingOutcome],
+    selectionVersion: row.selectionVersion, selectionStage: row.selectionStage, selectionLabel: row.selectionStage ? sampleListStage(row) : row.selectionLabel,
     preparationLabel: preparationLabels[row.preparationStatus] || '',
     reviewStatus: row.reviewStatus,
     canConfirm: server.hasPerm(permissionCode.inboundConfirm),
@@ -49,7 +50,7 @@ function mapSample(row) {
     canShip: false, canDelete: server.hasPerm(permissionCode.sampleRecordDelete),
     canVerify: server.hasPerm(permissionCode.sampleVerify) && ['stored', 'sealed'].includes(row.status),
     deleted: Boolean(row.archivedAt), archived: Boolean(row.archivedAt),
-    inventoryStatus, statusLabel: row.intake?.label || (inventoryStatus === 'stored' ? '已入库' : '未入库'),
+    inventoryStatus, inventoryLabel: inventoryStatusLabels[inventoryStatus], stageLabel: sampleListStage(row), statusLabel: row.intake?.label || (inventoryStatus === 'stored' ? '已入库' : '未入库'),
     pendingInboundQuantity: row.pendingInboundQuantity, stockedQuantity: row.stockedQuantity,
     quarantinedQuantity: row.quarantinedQuantity,
     receivedQuantity, stockByShelf,
@@ -72,6 +73,31 @@ async function samplePages(path) {
     }
     if (result.hasMore === false || result.rows.length < 200) return { rows };
   }
+}
+async function quickQueryOptions() {
+  await server.startSession();
+  const user = currentUser();
+  const [categories, shelves, owners] = await Promise.all([
+    server.call('master/categories/lookup'),
+    server.call('master/shelves/lookup'),
+    server.hasPerm(permissionCode.sysUserManage) ? server.call('rbac/users?pageSize=200') : Promise.resolve({ rows: [] }),
+  ]);
+  const categoryNodes = categoryTree(categories.rows);
+  snapshot = { categories: categories.rows, categoryNodes, shelves: shelves.rows };
+  return { user, categories: categoryNodes, shelves: shelves.rows, owners: owners.rows };
+}
+async function querySamples(filters, page = 1) {
+  const pageSize = 50;
+  const query = { page, pageSize, keyword: filters.keyword?.trim(), inventoryStatus: filters.status, stageLabel: filters.stage,
+    shelfId: filters.shelf, ownerId: filters.owner, categoryId: filters.type };
+  const url = (path, params) => path + '?' + Object.entries(params).filter(([,value]) => value !== undefined && value !== '').map(([key,value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value)).join('&');
+  const archivedOnly = ['淘汰', 'meeting:eliminated'].includes(filters.stage);
+  const requests = archivedOnly ? [] : [server.call(url('samples', query))];
+  if (server.hasPerm(permissionCode.sampleRecordDelete) && (archivedOnly || (!filters.type && (filters.shelf || query.keyword)))) {
+    requests.push(server.call(url('samples/pool', archivedOnly || filters.shelf ? query : { ...query, keyword: '', exactCode: query.keyword })));
+  }
+  const pages = await Promise.all(requests);
+  return { samples: pages.flatMap(result => result.rows.map(mapSample)), hasMore: pages.some(result => result.hasMore ?? result.rows.length === pageSize) };
 }
 async function receiptRows(sampleId, documentUrls) {
   const rows = [];
@@ -111,6 +137,26 @@ function withReceiptSummary(sample, receipts) {
  * 拉取工作台快照。分类原始 parentId 允许为 null，页面选择器统一经 catalogOptions 归一化。
  * @returns {Promise<WarehouseSnapshot>}
  */
+function categoryTree(categories) {
+  const byId = new Map(categories.map(row => [row.id, row]));
+  const children = new Map();
+  for (const row of categories) {
+    const parentId = byId.has(row.parentId) ? row.parentId : '';
+    const group = children.get(parentId) || [];
+    group.push({ ...row, parentId });
+    children.set(parentId, group);
+  }
+  const nodes = [];
+  function append(parentId, parentPath) {
+    for (const row of children.get(parentId) || []) {
+      const path = [...parentPath, row.name];
+      nodes.push({ ...row, label: path.join(' / '), path, hasChildren: children.has(row.id) });
+      append(row.id, path);
+    }
+  }
+  append('', []);
+  return nodes;
+}
 async function getSnapshot() {
   const [samplePage, categories, suppliers, shelves] = await Promise.all([
     samplePages('samples'),
@@ -121,16 +167,22 @@ async function getSnapshot() {
   const user = currentUser();
   if (!server.hasPerm(permissionCode.sampleRecordCreate)) clearPrivateSlots(user.id);
   if (!user.sensitiveView) sanitizePrivateSlots(user.id);
-  const base = { categories: categories.rows, suppliers: suppliers.rows };
+  const categoryNodes = categoryTree(categories.rows);
+  const base = { categories: categories.rows, categoryNodes, suppliers: suppliers.rows };
   const shelfRows = shelves.rows.map(shelf => ({ ...shelf, count: 0, stockQuantity: 0 }));
   snapshot = { ...base, shelves: shelfRows };
   const samples = samplePage.rows.map(mapSample);
+  const archivePage = server.hasPerm(permissionCode.sampleRecordDelete)
+    ? await samplePages('samples/pool') : { rows: [] };
+  const archivedSamples = archivePage.rows.map(mapSample);
+  const stockSamples = samples.concat(archivedSamples);
+  const categoryHasSamples = new Set(stockSamples.map(sample => sample.categoryId));
   const stockByCategory = new Map();
-  for (const sample of samples) {
+  for (const sample of stockSamples) {
     stockByCategory.set(sample.categoryId, (stockByCategory.get(sample.categoryId) || 0) + sample.stockQuantity);
   }
   const shelfIndex = new Map(shelfRows.map(shelf => [shelf.id, shelf]));
-  for (const sample of samples) {
+  for (const sample of stockSamples) {
     for (const item of sample.stockByShelf) {
       const shelf = shelfIndex.get(item.shelfId);
       if (!shelf) continue;
@@ -138,14 +190,11 @@ async function getSnapshot() {
       shelf.stockQuantity += item.quantity;
     }
   }
-  let archivedSamples = [];
-  if (server.hasPerm(permissionCode.sampleRecordDelete))
-    archivedSamples = (await samplePages('samples/pool')).rows.map(mapSample);
   let logs = [];
   if (server.hasPerm(permissionCode.auditLogView)) {
     const audit = await server.call('audit?pageSize=50');
     logs = audit.rows.map(row => ({ id: row.id, sampleId: row.objectId || '', action: row.action,
-      text: row.action, time: row.createdAt, actor: row.actorName || row.actorId || '' }));
+      text: row.action === 'workflow.meetingReturnUpgrade' ? '启用产品会打回' : row.action, time: row.createdAt, actor: row.actorName || row.actorId || '' }));
   }
   const state = {
     progressiveIntake: true,
@@ -155,19 +204,19 @@ async function getSnapshot() {
       stockQuantity: stockByCategory.get(category.id) || 0,
       ...category, spec: '', selectable: true, archived: false, visibility: 'public', ownerId: user.id,
     })),
-    categoryNodes: categories.rows.map(category => ({ ...category, label: category.name, path: [category.name] })),
+    categoryNodes: categoryNodes.map(node => ({ ...node, hasSamples: categoryHasSamples.has(node.id) })),
     logs, counts: {
       total: samples.length, pending: samples.filter(sample => sample.status === 'pending').length,
       transit: samples.filter(sample => sample.status === 'transit').length,
       stored: samples.filter(sample => sample.inventoryStatus === 'stored').length,
       notStocked: samples.filter(sample => sample.inventoryStatus === 'not_stocked').length,
       mine: samples.filter(sample => sample.ownerId === user.id).length,
-      stockVisible: samplePage.rows.every(row => Array.isArray(row.stockByShelf)),
-      stock: samples.reduce((sum, sample) => sum + sample.stockQuantity, 0),
+      stockVisible: samplePage.rows.concat(archivePage.rows).every(row => Array.isArray(row.stockByShelf)),
+      stock: stockSamples.reduce((sum, sample) => sum + sample.stockQuantity, 0),
     },
     workspace: { id: config.workspaceId, memberId: user.id, accountId: user.id },
     createProtocol: 2, presentationMode: false, batchGroups: [], typesMap: {}, tasks: [],
-    statuses: [{ value: '', label: '全部' }, { value: 'not_stocked', label: '未入库' }, { value: 'stored', label: '已入库' }],
+    statuses: [{ value: '', label: '全部入库状态' }, ...inventoryStatusOptions],
     parcels: [], unclaimedExceptions: [], createPaused: false,
   };
   snapshot = state;
@@ -183,7 +232,7 @@ async function getSample(sampleId) {
   let logs = [];
   if (server.hasPerm(permissionCode.auditLogView)) {
     const audit = await server.call('audit?objectId=' + encodeURIComponent(sampleId) + '&pageSize=100');
-    logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action,
+    logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action === 'workflow.meetingReturnUpgrade' ? '启用产品会打回' : item.action,
       time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
   const shelves = snapshot?.shelves ?? (row.stockByShelf?.length || (sample.canLocation && receipts.some(item => item.state === 'confirmed' && !item.shelfId))
@@ -198,7 +247,7 @@ function createBody(fields) {
       ? { carrier: fields.carrier, trackingNumber: fields.trackingNo } : {}),
     material: {
       quantity: Number(fields.quantity), referencePrice: fields.cost === '' || fields.cost === undefined ? undefined : Number(fields.cost),
-      ...(Array.isArray(fields.documents) ? { documents: fields.documents.map(({ name, fileId }) => ({ name, fileId })) } : {}),
+      ...(Array.isArray(fields.documents) ? { documents: fields.documents.map(({ name, fileId, kind }) => ({ name, fileId, ...(kind ? { kind } : {}) })) } : {}),
       ...(Array.isArray(fields.photoKinds) ? { photoKinds: fields.photoKinds } : {}),
       productImages: fields.images || [], parameters: fields.spec ?? '',
       factoryEndorsement: fields.factoryEndorsement ?? undefined, qualifications: fields.qualifications || [],
@@ -260,10 +309,14 @@ async function maintainCategory(command) {
   return server.call('master/categories/' + command.id, { method: 'DELETE', body: { version: current.version } });
 }
 async function maintainShelf(command) {
-  const body = { name: command.name, code: command.code || command.name.toUpperCase().replace(/[^A-Z0-9_-]/g, '-').slice(0, 64) };
-  if (command.operation === 'add') return server.call('master/shelves', { method: 'POST', body });
+  if (command.operation === 'add') {
+    const name = command.name.trim();
+    const code = command.code || (/^[A-Za-z0-9_.:-]{1,64}$/.test(name) ? name.toUpperCase()
+      : 'S-' + Array.from(name).reduce((hash, char) => Math.imul(hash ^ char.codePointAt(0), 16777619) >>> 0, 2166136261).toString(36).toUpperCase());
+    return server.call('master/shelves', { method: 'POST', body: { name, code } });
+  }
   const current = await server.call('master/shelves/' + command.id);
-  if (command.operation === 'rename') return server.call('master/shelves/' + command.id, { method: 'PATCH', body: { ...body, version: current.version } });
+  if (command.operation === 'rename') return server.call('master/shelves/' + command.id, { method: 'PATCH', body: { name: command.name, version: current.version } });
   return server.call('master/shelves/' + command.id, { method: 'DELETE', body: { version: current.version } });
 }
 async function resolveCode(code, presentation = false) {
@@ -365,22 +418,25 @@ async function meetingSamples(id) {
   const names = new Map(categories.rows.map(item => [item.id, item.name]));
   const cards = [];
   for (const row of rows) {
-    if (row.archivedAt || row.reviewStatus !== 'approved' ||
-        (row.selectionStage ? row.selectionMeetingReady !== true : row.preparationStatus !== 'ready')) continue;
+    const ready = row.selectionStage
+      ? row.selectionStage === 'N5_PRODUCT_MEETING' && row.selectionMeetingReady === true
+      : row.reviewStatus === 'approved' && row.preparationStatus === 'ready';
+    if (row.archivedAt || !ready) continue;
     const material = row.material || {};
     const photos = (material.productImages || []).map((key, i) =>
-      material.photoKinds?.[i] === '样品实拍' ? row.photoUrls?.[key] : null).filter(Boolean);
+      material.photoKinds?.[i] === '样品实拍' ? (row.photoUrls?.[key] || (!key.startsWith('cloud://') ? key : '')) : null).filter(Boolean);
     cards.push({
       id: row.id, name: row.name, code: row.productCode || row.code,
       category: names.get(row.categoryId) || '', spec: material.parameters || '',
       photos: id ? photos : photos.slice(0, 1), status: 'ready',
+      ...(id ? { qrPayload: row.qrCode || row.productCode || row.code || '' } : {}),
     });
   }
   if (id && !cards.length) throw new Error('样品不在演示范围内');
   return cards;
 }
 const api = {
-  meetingSamples,
+  meetingSamples, quickQueryOptions, querySamples,
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
   ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
@@ -478,10 +534,6 @@ const api = {
     }
     return { ids };
   },
-  openUnclaimedParcel: async fields => server.call('inbound/receipts', { method: 'POST', body: {
-    trackingNumber: fields.trackingNo, quantity: 1, state: 'pending', note: fields.note || undefined } }),
-  linkParcelException: async (receiptBatchId, sampleId) => server.call('inbound/claim', { method: 'POST', body: {
-    receiptBatchId, sampleId, version: 1 } }),
   addSampleNote: async (sampleId, note, requestId) => {
     const current = await getSample(sampleId);
     return server.call('samples/' + sampleId, { method: 'PATCH', key: requestId, body: { version: current.version,

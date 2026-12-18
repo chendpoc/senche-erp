@@ -3,31 +3,31 @@ import { computed, defineComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
-import { permissionCode, preparationLabels, sampleReviewLabels } from '@senche/constants';
+import {
+  permissionCode,
+  inventoryStatusOptions,
+  inventoryStatusLabels,
+  sampleListStage,
+  sampleListStageOptions,
+  sampleStageMatches,
+  meetingOutcomeLabels,
+} from '@senche/constants';
 import { request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page, Receipt, Sample } from '../model.ts';
-import { statusColor, statusLabel } from '../model.ts';
+import { statusColor } from '../model.ts';
 import SampleEditor from './sample-editor.ts';
 import PageHeader from '../components/page-header.ts';
 import DataTable from '../components/data-table.ts';
-import { displaySampleStatus, formatSampleTime } from '../sample-format.ts';
+import { formatSampleTime } from '../sample-format.ts';
 
-const statusOptions = [
-  { value: 'review_pending', label: '待审核' },
-  { value: 'pending', label: '待收样' },
-  { value: 'transit', label: '运输中' },
-  { value: 'stored', label: '已入库' },
-  { value: 'sealed', label: '已封存' },
-  { value: 'onsite', label: '现场提报' },
-];
 const blindRoles = new Set(['pricing_food', 'pricing_nonfood', 'quality_control']);
 
 export default defineComponent({
   components: { SampleEditor, PageHeader, DataTable },
   setup() {
     const router = useRouter();
-    const rows = ref<Sample[]>([]),
+    const sourceRows = ref<Sample[]>([]),
       shelves = ref<Option[]>([]),
       categories = ref<Option[]>([]),
       suppliers = ref<Option[]>([]),
@@ -43,7 +43,8 @@ export default defineComponent({
       reassignVisible = ref(false);
     const filters = reactive({
       keyword: '',
-      status: undefined as string | undefined,
+      stage: undefined as string | undefined,
+      inventory: undefined as string | undefined,
       categoryId: undefined as string | undefined,
       supplierId: undefined as string | undefined,
       submitterId: undefined as string | undefined,
@@ -53,6 +54,14 @@ export default defineComponent({
       fromUserId: '',
       toUserId: '',
     });
+    const statusOptions = computed(() => sampleListStageOptions(sourceRows.value, filters.stage));
+    const rows = computed(() =>
+      sourceRows.value.filter(
+        (row) =>
+          sampleStageMatches(row, filters.stage || '') &&
+          (!filters.inventory || row.inventoryStatus === filters.inventory),
+      ),
+    );
     const can = session.can;
     const blind = computed(
       () =>
@@ -69,7 +78,7 @@ export default defineComponent({
         : []),
       { title: '产品编码', key: 'productCode', width: 180 },
       { title: '品类', key: 'category', width: 140 },
-      { title: '当前阶段 / 状态', key: 'status', width: 140 },
+      { title: '业务阶段 / 入库状态', key: 'status', width: 170 },
       { title: '实收 / 申报', key: 'progress', width: 180 },
       ...(!blind.value ? [{ title: '待入库 / 在库', key: 'stock', width: 140 }] : []),
       ...(!blind.value ? [{ title: '负责人', key: 'owner', width: 150 }] : []),
@@ -98,7 +107,8 @@ export default defineComponent({
     watch(
       () => [
         filters.keyword,
-        filters.status,
+        filters.stage,
+        filters.inventory,
         filters.categoryId,
         filters.supplierId,
         filters.submitterId,
@@ -109,10 +119,16 @@ export default defineComponent({
       ],
       () => {
         currentPage.value = 1;
+        selectedKeys.value = [];
       },
     );
     function query() {
       currentPage.value = 1;
+      if (
+        can(permissionCode.sampleRecordDelete) &&
+        ['淘汰', 'meeting:eliminated'].includes(filters.stage || '')
+      )
+        pool.value = true;
       return load();
     }
     function changePage(page: number) {
@@ -125,14 +141,13 @@ export default defineComponent({
       queryError.value = '';
       try {
         const path = pool.value ? 'samples/pool' : 'samples';
-        const { categoryId, supplierId, keyword, status, ownerId, submitterId, from, to } = filters;
+        const { categoryId, supplierId, keyword, ownerId, submitterId, from, to } = filters;
         const data = await samplePages((page, pageSize) =>
           request<Page<Sample>>(path, {
             params: {
               categoryId,
               supplierId,
               keyword,
-              status,
               ownerId,
               submitterId,
               from,
@@ -146,7 +161,7 @@ export default defineComponent({
           }),
         );
         if (current !== revision) return;
-        rows.value = data;
+        sourceRows.value = data;
         if (!blind.value) {
           const known = new Map(owners.value.map((row) => [row.id, row]));
           for (const row of data) {
@@ -158,7 +173,7 @@ export default defineComponent({
         selectedKeys.value = [];
       } catch (cause) {
         if (current !== revision) return;
-        rows.value = [];
+        sourceRows.value = [];
         selectedKeys.value = [];
         queryError.value = cause instanceof Error && cause.message ? cause.message : '样品加载失败';
       } finally {
@@ -168,7 +183,8 @@ export default defineComponent({
     function reset() {
       Object.assign(filters, {
         keyword: '',
-        status: undefined,
+        stage: undefined,
+        inventory: undefined,
         categoryId: undefined,
         supplierId: undefined,
         submitterId: undefined,
@@ -301,10 +317,11 @@ export default defineComponent({
       selectedRows,
       can,
       blind,
-      preparationLabels,
-      sampleReviewLabels,
+      sampleListStage,
+      meetingOutcomeLabels,
+      inventoryStatusLabels,
+      inventoryStatusOptions,
       statusColor,
-      statusLabel,
       statusOptions,
       ownerOptions,
       tableScroll: { x: 1500 },
@@ -318,7 +335,6 @@ export default defineComponent({
       reassign,
       toggle,
       progressPercent,
-      displaySampleStatus,
       formatSampleTime,
     };
   },
@@ -333,7 +349,8 @@ export default defineComponent({
       <a-card :bordered="false" class="filter-card">
         <a-form layout="inline" aria-label="样品筛选" @submit.prevent="query">
           <a-form-item label="关键字"><a-input v-model:value="filters.keyword" name="keyword" allow-clear placeholder="样品名 / 产品编码" /></a-form-item>
-          <a-form-item label="当前阶段"><a-select v-model:value="filters.status" name="status" allow-clear placeholder="全部状态" :options="statusOptions" /></a-form-item>
+          <a-form-item label="当前阶段"><a-select v-model:value="filters.stage" name="stage" allow-clear placeholder="全部阶段" :options="statusOptions" /></a-form-item>
+          <a-form-item label="入库状态"><a-select v-model:value="filters.inventory" name="inventory" allow-clear placeholder="全部入库状态" :options="inventoryStatusOptions" /></a-form-item>
           <a-form-item label="品类"><a-select v-model:value="filters.categoryId" name="categoryId" allow-clear placeholder="全部品类" :options="categories.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
           <a-form-item v-if="!blind && can(permissionCode.sysUserManage)" label="原提报人"><a-select v-model:value="filters.submitterId" allow-clear show-search option-filter-prop="label" placeholder="全部提报人" :options="ownerOptions" /></a-form-item>
           <a-form-item v-if="!blind" label="负责人"><a-select v-model:value="filters.ownerId" name="ownerId" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" :options="ownerOptions" /></a-form-item>
@@ -353,7 +370,7 @@ export default defineComponent({
           <template v-else-if="column.key === 'sample'"><a-button type="link" class="sample-name-link" @click="open(record)">{{ record.name }}</a-button><code>{{ record.code }}</code></template>
           <template v-else-if="column.key === 'productCode'"><code>{{ record.productCode || record.code }}</code></template>
           <template v-else-if="column.key === 'category'">{{ record.categoryName || record.categoryId || '—' }}</template>
-          <template v-else-if="column.key === 'status'"><a-tag v-if="record.reviewStatus && !record.intake" :color="record.reviewStatus==='pending' ? 'orange' : undefined">{{sampleReviewLabels[record.reviewStatus]}}</a-tag><a-tag v-if="record.intake || record.selectionLabel" color="blue">{{record.intake?.label || record.selectionLabel}}</a-tag><a-tag v-else-if="record.preparationStatus" color="blue">{{preparationLabels[record.preparationStatus]}}</a-tag><a-tag :color="statusColor[displaySampleStatus(record)]">{{ statusLabel[displaySampleStatus(record)] || displaySampleStatus(record) }}</a-tag></template>
+          <template v-else-if="column.key === 'status'"><a-space wrap :size="4"><a-tag v-if="sampleListStage(record)" color="blue">{{sampleListStage(record)}}</a-tag><a-tag v-if="record.meetingOutcome" :color="record.meetingOutcome==='returned' ? 'orange' : undefined">{{meetingOutcomeLabels[record.meetingOutcome]}}</a-tag><a-tag v-if="record.inventoryStatus" :color="statusColor[record.inventoryStatus]">{{ inventoryStatusLabels[record.inventoryStatus] }}</a-tag></a-space></template>
           <template v-else-if="column.key === 'progress'"><div v-if="record.actualReceivedQuantity != null" class="batch-progress"><a-progress :percent="progressPercent(record)" :show-info="false" size="small" /><span>{{ record.actualReceivedQuantity }} / {{ record.expectedQuantity ?? record.material?.quantity ?? '—' }}</span></div><span v-else>—</span></template>
           <template v-else-if="column.key === 'stock'">{{record.pendingInboundQuantity ?? '—'}} / {{record.currentStockQuantity ?? '—'}}</template>
           <template v-else-if="column.key === 'owner'">{{ record.ownerName || record.ownerId || '—' }}</template>

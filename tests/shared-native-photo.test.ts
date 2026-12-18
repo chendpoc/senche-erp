@@ -129,3 +129,14 @@ test('office uploads reject a renamed file before allocation', async () => {
   assert.equal(result.code, 'INVALID_ARGUMENT');
   assert.equal(calls.some(item => item.operation === 'uploads.allocate'), false);
 });
+
+test('image report files retain their image MIME and reject an incompatible file extension', async () => {
+  const { call, calls } = fixture();
+  const grant = await call('reserveSamplePhoto', [requestId, sampleId, scope]);
+  assert.ok(grant.ok);
+  const invalid = await call('finalizeSamplePhoto', [requestId, sampleId, scope, grant.data.fileId, '报告.pdf']);
+  assert.equal(!invalid.ok && invalid.code, 'INVALID_ARGUMENT');
+  const result = await call('finalizeSamplePhoto', [requestId, sampleId, scope, grant.data.fileId, '报告.png']);
+  assert.ok(result.ok);
+  assert.equal(calls.find(item => item.operation === 'uploads.allocate')?.input.mime, 'image/png');
+});

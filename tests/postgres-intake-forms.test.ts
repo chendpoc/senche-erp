@@ -15,11 +15,11 @@ test('receipt templates bind to the sample version and reinspection preserves in
             "storage_target":"extra:field_score","validation":{"required":true,"min":0,"max":100}}]}'::jsonb
           FROM senche.wf_form_schema WHERE id IN ('receive','qc');
         INSERT INTO senche.wf_definition_version(id,definition_id,number,snapshot)
-          SELECT 'batch-flow',definition_id,2,jsonb_set(snapshot,'{nodes}',(
+          SELECT 'batch-flow',definition_id,number+1,jsonb_set(snapshot,'{nodes}',(
             SELECT jsonb_agg(CASE WHEN n->>'node_key'='N2_WAREHOUSE_IN' THEN n||
               '{"receipt_form_version_id":"receive","inspection_form_version_id":"qc"}'::jsonb ELSE n END)
             FROM jsonb_array_elements(snapshot->'nodes') n))
-          FROM senche.wf_definition_version WHERE id='standard-sample-v21/1';
+          FROM senche.wf_definition_version WHERE id=(SELECT active_version_id FROM senche.wf_definition WHERE id='standard-sample-v21');
         INSERT INTO senche.biz_sample(id,code,name,status,owner_id) VALUES ('a','a','样品','N2_WAREHOUSE_IN','system-bootstrap');
         INSERT INTO senche.wf_instance(id,sample_id,definition_version_id,status,state,configured_flow,current_node_key)
           VALUES ('i','a','batch-flow','active','{"activeNodes":["N2_WAREHOUSE_IN"]}',true,'N2_WAREHOUSE_IN');

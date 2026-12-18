@@ -11,6 +11,7 @@ import {
   permissionCode,
   preparationLabels,
   sampleReviewLabels,
+  sampleListStage,
 } from '@senche/constants';
 import { ApiError, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
@@ -663,8 +664,10 @@ export default defineComponent({
         let position = 0,
           documentIndex = 0;
         return workspace.value?.attachments.map((file) => {
-          if (file.kind === 'document')
-            return sample.value?.material?.documents?.[documentIndex++]?.name || '办公附件';
+          if (file.kind === 'document') {
+            const doc = sample.value?.material?.documents?.[documentIndex++];
+            return doc ? [doc.kind, doc.name].filter(Boolean).join(' · ') : '文件附件';
+          }
           if (file.kind === 'product')
             return sample.value?.material?.photoKinds?.[position++] || '未分类图片';
           return file.kind === 'qualification'
@@ -726,6 +729,7 @@ export default defineComponent({
       downloadAttachment,
       preparationLabels,
       sampleReviewLabels,
+      sampleListStage,
       statusColor,
       statusLabel,
       batchStatus,
@@ -847,7 +851,7 @@ export default defineComponent({
                   <a-descriptions-item label="产品编码">{{ sample.productCode || sample.code }}</a-descriptions-item>
                   <a-descriptions-item label="品类">{{ sample.categoryName || sample.categoryId || '—' }}</a-descriptions-item>
                   <a-descriptions-item v-if="sample.reviewStatus" label="样品审核">{{sampleReviewLabels[sample.reviewStatus]}}</a-descriptions-item>
-                  <a-descriptions-item v-if="sample.selectionLabel" label="选品进度">{{sample.selectionLabel}}</a-descriptions-item>
+                  <a-descriptions-item v-if="sample.selectionLabel" label="选品进度">{{sampleListStage(sample)}}</a-descriptions-item>
                   <a-descriptions-item v-else-if="sample.preparationStatus" label="选品进度">{{preparationLabels[sample.preparationStatus]}}</a-descriptions-item>
                   <a-descriptions-item label="收样状态"><a-tag :color="statusColor[displaySampleStatus(sample)]">{{ statusLabel[displaySampleStatus(sample)] || displaySampleStatus(sample) }}</a-tag></a-descriptions-item>
                   <a-descriptions-item v-if="sample.inventoryStatus" label="库存状态">{{statusLabel[sample.inventoryStatus]}}</a-descriptions-item>

@@ -1,4 +1,4 @@
-const { receiptLabel } = require('../../miniprogram_npm/@senche/constants/sample-status');
+const { receiptLabel, sampleReceiptCandidate } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
 const api = require('../../services/warehouse-api');
 const { toast, backToList, guardPage } = require('../../services/page-utils');
@@ -148,7 +148,7 @@ Page(guardPage({
       (!this.sampleId || sample.id === this.sampleId));
     const candidates = state.samples.filter(sample =>
       state.user.canReceive && (this.sampleId ? sample.id === this.sampleId
-        : ['pending', 'transit', 'stored', 'sealed'].includes(sample.status)));
+        : sampleReceiptCandidate(sample)));
     let detailed;
     try {
       detailed = !state.receiptTotalsReady && typeof api.getSample === 'function'

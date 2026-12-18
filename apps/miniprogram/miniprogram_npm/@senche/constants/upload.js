@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.officeMime = exports.uploadLimit = exports.samplePhotoKinds = exports.storageBucket = void 0;
+exports.reportAttachmentMime = exports.officeMime = exports.uploadLimit = exports.samplePhotoKinds = exports.storageBucket = void 0;
 exports.storageBucket = 'senche-erp';
 exports.samplePhotoKinds = ['样品实拍', '包装', '标签', '资质', '检测报告'];
 exports.uploadLimit = {
@@ -15,3 +15,4 @@ exports.officeMime = {
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
+exports.reportAttachmentMime = { ...exports.officeMime, jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };

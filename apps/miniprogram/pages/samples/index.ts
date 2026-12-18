@@ -2,6 +2,7 @@ const { shelfStock } = require('../../services/shelf-stock');
 const { withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const api = require('../../services/warehouse-api');
+const { sampleListStage, sampleListStageOptions, sampleStageMatches, sampleReceiptCandidate } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, resumableScan, withScanIntent, takeRedirectedScan, detailQuery } = require('../../services/page-utils');
 
 type PickerEvent = { detail: { value: string | number } };
@@ -27,13 +28,14 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 
 Page(guardPage({
   data: {
-    access: { categories: false, shelves: false, members: false, export: false, create: false },
+    access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false },
     accessDenied: false, error: '',
-    presentationMode: false, typesVisible: false, shelvesVisible: false,
+    presentationMode: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
-    keyword: '', status: '', relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], includeArchived: false, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
+    keyword: '', status: '', stage: '', stageIndex: 0, stageOptions: [{ value: '', label: '全部阶段' }], relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], archiveScopeIndex: 0, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
+    archiveScopes: ['未归档', '已归档', '全部样品'],
     categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
-    sensitivePolicy: null, numberPrefixes: null, scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [], unclaimedExceptions: [], archiveVisible: false,
+    scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [],
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }, { value: 'onsite', label: '现场提报 · 未入库' }],
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
@@ -48,7 +50,7 @@ Page(guardPage({
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     // Keep the active camera lookup while the native scanner is in the foreground.
     this.setData({ loading: true, scanVisible: false, categoryVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
-      pendingReceive: [], logs: [], logsVisible: false, archiveVisible: false });
+      pendingReceive: [], logs: [], logsVisible: false });
   },
   async onShow() { this.libraryHidden = false; await this.refresh(); },
   onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; this.cameraLookup = null; },
@@ -64,10 +66,10 @@ Page(guardPage({
     this.activeLookup = null;
     this.pendingCamera = null;
     this.cameraLookup = null;
-    this.setData({ user: {}, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
-      counts: {}, shelves: [], types: [], parcels: [], unclaimedExceptions: [], pendingReceive: [], workspace: null,
-      scanVisible: false, categoryVisible: false, logsVisible: false, archiveVisible: false, tab: 'library',
-      keyword: '', relationIndex: 0, includeArchived: false, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
+    this.setData({ user: {}, access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false }, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
+      counts: {}, shelves: [], types: [], parcels: [], pendingReceive: [], workspace: null,
+      scanVisible: false, categoryVisible: false, logsVisible: false, tab: 'library',
+      keyword: '', stage: '', stageIndex: 0, stageOptions: [{ value: '', label: '全部阶段' }], relationIndex: 0, archiveScopeIndex: 0, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
       categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }],
       loading: false, accessDenied: isAdmissionDenied(failure.code),
       error: failure.message || '无法连接云仓库' });
@@ -99,8 +101,8 @@ Page(guardPage({
     const admin = state.user.role === 'admin';
     const access = { meeting: state.user.canWorkbench && allowed(permissionCode.samplePresentationView, false), tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false) || allowed(permissionCode.sampleImportXlsx, false),
-      create: allowed(permissionCode.sampleRecordCreate, true) };
-    const candidates = state.user.canWorkbench ? state.samples.filter(sample => ['pending', 'transit', 'stored', 'sealed'].includes(sample.status)) : [];
+      create: allowed(permissionCode.sampleRecordCreate, true), archive: allowed(permissionCode.sampleRecordDelete, admin) };
+    const candidates = state.user.canWorkbench && state.user.canReceive ? state.samples.filter(sampleReceiptCandidate) : [];
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
     if (!state.receiptTotalsReady && typeof api.getSample === 'function') {
       try {
@@ -112,7 +114,10 @@ Page(guardPage({
         return;
       }
     }
-    this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], sensitivePolicy: state.sensitivePolicy || null, numberPrefixes: state.numberPrefixes || null, error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    const pendingInbound = state.user.canWorkbench && (state.user.canReceive || state.user.canConfirm)
+      ? state.samples.filter(sample => sample.pendingInboundQuantity > 0) : [];
+    pendingReceive = [...new Map([...pendingReceive, ...pendingInbound].map(sample => [sample.id, sample])).values()];
+    this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
       tab: this.data.tab === 'workbench' && !state.user.canWorkbench ? 'library' : this.data.tab });
     if (this.data.shelfId) {
@@ -139,12 +144,15 @@ Page(guardPage({
     await this.finishCamera();
   },
   applyFilters() {
-    const { samples, keyword, status, categoryOptions, categoryIndex, relationIndex, user, shelfId } = this.data;
+    const { samples, keyword, status, stage, categoryOptions, categoryIndex, relationIndex, user, shelfId } = this.data;
     const query = keyword.trim().toLowerCase();
     const category = (categoryOptions[categoryIndex] || categoryOptions[0]).path;
-    const includeHistory = user.role === 'admin' && (this.data.includeArchived || shelfId);
-    const source = includeHistory ? samples.concat(this.data.archivedSamples || []) : samples;
-    const eligible = source.filter(s => (!status || (s.inventoryStatus || s.status) === status) &&
+    const archiveScopeIndex = this.data.access.archive ? this.data.archiveScopeIndex : 0;
+    const archived = this.data.archivedSamples || [];
+    const source = archiveScopeIndex === 1 ? archived : archiveScopeIndex === 2 ? samples.concat(archived) : samples;
+    const stageOptions = [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(source, stage)];
+    const stageIndex = Math.max(0, stageOptions.findIndex(option => option.value === stage));
+    const eligible = source.filter(s => sampleStageMatches(s, stage) && (!status || (s.inventoryStatus || s.status) === status) &&
       (relationIndex !== 1 || s.submitterId === user.id) && (relationIndex !== 2 || s.ownerId === user.id) &&
       category.every((c, i) => s.category[i] === c) &&
       (!shelfId || shelfStock(s, shelfId).length > 0));
@@ -171,11 +179,11 @@ Page(guardPage({
     for (const sample of individualBatches) matchingIds.add(sample.id);
     const filtered = eligible.filter(s => matchingIds.has(s.id));
     const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
-    const filters = [category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
-      relationIndex && this.data.relations[relationIndex], this.data.includeArchived && '含归档', shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
+    const filters = [stage && '阶段「' + stageOptions[stageIndex].label + '」', category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
+      relationIndex && this.data.relations[relationIndex], archiveScopeIndex && this.data.archiveScopes[archiveScopeIndex], shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
     const emptySummary = [filters.join('、'), query ? '未找到匹配「' + keyword.trim() + '」的样品记录（共 0 条）' : '共 0 条样品记录'].filter(Boolean).join('，');
     const categoryLabel = category.length ? '分类：' + category[category.length - 1] : '全部分类';
-    this.setData({ filtered, styleRows, individualBatches, expandedType: expandedBatches.length ? this.data.expandedType : '', expandedBatches, statusIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
+    this.setData({ filtered, styleRows, individualBatches, expandedType: expandedBatches.length ? this.data.expandedType : '', expandedBatches, statusIndex, stageIndex, stageOptions, archiveScopeIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
   },
   changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
   setTab(tab: 'library' | 'workbench' | 'profile') {
@@ -184,6 +192,12 @@ Page(guardPage({
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
   search(e) { this.setData({ keyword: e.detail.value }); this.applyFilters(); },
+  pickStage(e: PickerEvent) {
+    const stage = this.data.stageOptions[Number(e.detail.value)]?.value || '';
+    const archiveScopeIndex = this.data.access.archive && ['淘汰', 'meeting:eliminated'].includes(stage) ? 1 : this.data.archiveScopeIndex;
+    this.setData({ stage, archiveScopeIndex });
+    this.applyFilters();
+  },
   pickStatus(e: PickerEvent) {
     const selected = this.data.statuses[Number(e.detail.value)];
     if (!selected) return;
@@ -203,15 +217,16 @@ Page(guardPage({
     this.applyFilters();
   },
   pickRelation(e: PickerEvent) { this.setData({ relationIndex: Number(e.detail.value) }); this.applyFilters(); },
-  toggleHistory() {
-    if (this.data.user.role !== 'admin') return;
-    this.setData({ includeArchived: !this.data.includeArchived }); this.applyFilters();
+  pickArchiveScope(e: PickerEvent) {
+    const index = Number(e.detail.value);
+    if (!this.data.access.archive || !this.data.archiveScopes[index]) return;
+    this.setData({ archiveScopeIndex: index }); this.applyFilters();
   },
   toggleStyle(e) {
     const id = e.currentTarget.dataset.id;
     this.setData({ expandedType: this.data.expandedType === id ? '' : id }); this.applyFilters();
   },
-  resetFilters() { this.setData({ keyword: '', status: '', relationIndex: 0, includeArchived: false, categoryIndex: 0, shelfId: '', shelfLabel: '' }); this.applyFilters(); },
+  resetFilters() { this.setData({ keyword: '', status: '', stage: '', relationIndex: 0, archiveScopeIndex: 0, categoryIndex: 0, shelfId: '', shelfLabel: '' }); this.applyFilters(); },
   openLibrarySample(e) {
     if (this.data.user.role !== 'admin') return this.openSample(e);
     return this.loadQuickSample(e.detail?.id || e.currentTarget.dataset.id);
@@ -230,7 +245,7 @@ Page(guardPage({
       }
       const privateVisible = this.data.user.sensitiveView === true && user.sensitiveView === true && sample.sensitiveVisible === true;
       this.setData({ quickSample: {
-        name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.statusLabel,
+        name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.inventoryLabel || sample.statusLabel, archived: Boolean(sample.archived || sample.deleted), stageLabel: sampleListStage(sample),
         reviewLabel: sample.reviewLabel, preparationLabel: sample.preparationLabel,
         image: (sample.imageUrls || [])[0] || sample.thumbnailUrl || '',
         tracking: sample.logisticsVisible && sample.trackingNo ? [sample.carrier, sample.trackingNo].filter(Boolean).join(' · ') : '',
@@ -253,7 +268,7 @@ Page(guardPage({
   addSample() { wx.navigateTo({ url: '/pages/sample-form/index?first=1' }); },
   appendBatch(e) {
     const id = e.currentTarget.dataset.id;
-    if (this.data.expandedType === id && this.data.styleRows.some(row => row.id === id && row.selectable)) {
+    if (this.data.archiveScopeIndex !== 1 && this.data.expandedType === id && this.data.styleRows.some(row => row.id === id && row.selectable)) {
       wx.navigateTo({ url: '/pages/sample-form/index?typeId=' + encodeURIComponent(id) });
     }
   },
@@ -263,7 +278,7 @@ Page(guardPage({
   openShelf(e) {
     const shelf = this.data.shelves.find((s) => s.id === e.currentTarget.dataset.id);
     if (!shelf) return;
-    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false }); this.applyFilters(); this.setTab('library');
+    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false, archiveScopeIndex: this.data.access.archive ? 2 : 0 }); this.applyFilters(); this.setTab('library');
   },
   openScan() {
     if (this.cameraLookup) return;
@@ -330,42 +345,6 @@ Page(guardPage({
   },
   showLogs() { this.setData({ logsVisible: true }); },
   closeLogs() { this.setData({ logsVisible: false }); },
-  toggleArchive() { this.setData({ archiveVisible: !this.data.archiveVisible }); },
-  toggleTypes() { this.setData({ typesVisible: !this.data.typesVisible }); },
-  toggleShelves() { this.setData({ shelvesVisible: !this.data.shelvesVisible }); },
-  async toggleSensitiveLock() {
-    const policy = this.data.sensitivePolicy;
-    if (this.data.user.role !== 'admin' || this.changingPrivacy || !policy) return;
-    if (policy.locked && !policy.canRestore) { toast('恢复查看需要原有的敏感查看授权'); return; }
-    this.changingPrivacy = true;
-    try {
-      const locked = !policy.locked;
-      const title = locked ? '暂停保密资料查看' : '恢复按原授权查看';
-      const detail = locked ? '所有成员将无法查看成本、供货联系人和保密原件。' : '仅已单独获准的在用管理员可查看保密资料。';
-      if (!await confirm(title, detail)) return;
-      try { await api.setSensitiveLock(locked, policy.locked); }
-      finally { await this.refresh(); }
-      toast('保密设置已更新');
-    } finally { this.changingPrivacy = false; }
-  },
-  async editNumberPrefix() {
-    const rules = this.data.numberPrefixes;
-    if (this.data.user.role !== 'admin' || !rules || this.changingPrefix) return;
-    this.changingPrefix = true;
-    try {
-      const field = await choose('编号规则', [
-        { kind: 'sample', label: '寄样编号 · ' + rules.sample },
-        { kind: 'type', label: '规格合集编号 · ' + rules.type },
-      ]);
-      if (!field) return;
-      const current = rules[field.kind];
-      const value = await prompt('修改新建编号前缀', '1–12 位字母或数字，以字母开头', current);
-      if (!value || value.toUpperCase() === current) return;
-      try { await api.setNumberPrefix(field.kind, current, value.toUpperCase()); }
-      finally { await this.refresh(); }
-      toast('编号前缀已更新');
-    } finally { this.changingPrefix = false; }
-  },
   async manageUsers() {
     if (api.isCloud) {
       wx.navigateTo({ url: '/pages/membership/index?mode=admin' });
@@ -386,27 +365,9 @@ Page(guardPage({
     }
     await this.refresh(); toast('人员信息已更新');
   },
-  async unclaimed() {
-    const carrier = await prompt('未知包裹：快递公司'); if (!carrier) return;
-    const trackingNo = await prompt('快递单号'); if (!trackingNo) return;
-    const note = await prompt('待认领问题说明'); if (!note) return;
-    const who = await choose('指定负责人',this.data.users.filter((u) => u.active !== false && (u.role === 'admin' || u.role === 'internalBuyer')).map((u) => ({label:u.name,id:u.id}))); if (!who) return;
-    await api.openUnclaimedParcel({carrier,trackingNo,note,assigneeId:who.id}); await this.refresh();
-  },
-  async claimParcel(e) {
-    const id = e.currentTarget.dataset.id;
-    const ex = this.data.unclaimedExceptions.find((x) => x.id === id);
-    const candidates = this.data.samples.concat(this.data.archivedSamples || []).filter((x) => x.parcelId === ex.parcelId);
-    const sample = await choose('关联同包裹寄样记录',candidates.map((x) => ({label:x.name + ' · ' + x.code,id:x.id})));
-    if (!sample) { toast('请先新增同快递公司及运单的寄样记录'); return; }
-    await api.linkParcelException(id,sample.id); detail(sample.id);
-  },
-  async taskOpen(e) {
+  taskOpen(e) {
     const task = this.data.tasks.find((x) => x.id === e.currentTarget.dataset.id);
-    if (!task) return;
-    if (task.sampleId) detail(task.sampleId);
-    else if (this.data.user.role === 'admin') await this.claimParcel({currentTarget:{dataset:{id:task.exceptionId}}});
-    else toast('该包裹待仓库管理员关联样品');
+    if (task?.sampleId) detail(task.sampleId);
   },
   async findCode() {
     const lookup = this.beginLookup();

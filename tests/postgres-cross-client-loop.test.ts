@@ -276,7 +276,8 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       async keys => new Map(keys.map(key => [key, 'https://fixture.invalid/office'])));
     assert.ok(opened.ok, JSON.stringify(opened));
     assert.equal((opened.data as { mime: string }).mime, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    const documents = [{ name: '验收.xlsx', fileId: document }];
+    const report = await attach(mini, adminScope, 'native-report-update-1', photoSampleId, '89504e470d0a1a0a654321', '报告.png');
+    const documents = [{ name: '验收.xlsx', fileId: document }, { name: '报告.png', fileId: report, kind: '检测报告' }];
     const invalidKinds = await sharedMiniStage({ action: 'samples.update', args: [{
       id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto], photoKinds: [],
     }, 'native-photo-invalid-1'] }, mini, workspace, config.apiKey, config.phoneSecret, request);
@@ -285,17 +286,18 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       id: photoSampleId, version: photoSampleVersion, productImages: [firstPhoto, secondPhoto], photoKinds: ['样品实拍', '标签'], documents,
     }, 'native-photo-update-1'] }, mini, workspace, config.apiKey, config.phoneSecret, request);
     assert.ok(edited.ok, JSON.stringify(edited));
-    const { rows: linkedPhotos } = await pool.query('SELECT file_id,mime,status FROM senche.biz_material_upload WHERE sample_id=$1 ORDER BY mime', [photoSampleId]);
-    assert.deepEqual(linkedPhotos, [
+    const { rows: linkedPhotos } = await pool.query('SELECT file_id,mime,status FROM senche.biz_material_upload WHERE sample_id=$1 ORDER BY mime,file_id', [photoSampleId]);
+    assert.deepEqual(linkedPhotos.sort((a, b) => a.file_id.localeCompare(b.file_id)), [
       { file_id: document, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', status: 'ready' },
       { file_id: secondPhoto, mime: 'image/jpeg', status: 'ready' },
       { file_id: firstPhoto, mime: 'image/png', status: 'ready' },
-    ]);
+      { file_id: report, mime: 'image/png', status: 'ready' },
+    ].sort((a, b) => a.file_id.localeCompare(b.file_id)));
     const detailWithPhotos = await sharedMiniStage({ action: 'samples.detail', args: [{ id: photoSampleId }] },
       mini, workspace, config.apiKey, config.phoneSecret, request, undefined,
       async fileIds => new Map(fileIds.map(id => [id, 'https://fixtures.invalid/' + id.split('/').at(-1)])));
     assert.ok(detailWithPhotos.ok, JSON.stringify(detailWithPhotos));
-    assert.deepEqual(Object.keys((detailWithPhotos.data as { photoUrls: object }).photoUrls), [firstPhoto, secondPhoto, document]);
+    assert.deepEqual(Object.keys((detailWithPhotos.data as { photoUrls: object }).photoUrls), [firstPhoto, secondPhoto, document, report]);
     assert.deepEqual((detailWithPhotos.data as { material: { documents: unknown } }).material.documents, documents);
     assert.deepEqual((detailWithPhotos.data as { material: { photoKinds: string[] } }).material.photoKinds, ['样品实拍', '标签']);
     const sampleId = photoSampleId;

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { officeMime, uploadLimit } from '@senche/constants';
+import { officeMime, reportAttachmentMime, uploadLimit } from '@senche/constants';
 import { z } from 'zod';
 import { documentFormat, imageFormat } from './image-format.ts';
 import { nativeIdentityDigest, type NativeContext } from './native-auth.ts';
@@ -86,10 +86,13 @@ export async function sharedNativePhoto(
       return { ...failure('INVALID_ARGUMENT'), message: '文件无效或超出大小限制' };
     let mime: string;
     if (documentName) {
-      const format = documentFormat(bytes);
-      if (!format || !documentName.toLowerCase().endsWith('.' + format))
-        return { ...failure('INVALID_ARGUMENT'), message: '文件内容与办公附件格式不匹配' };
-      mime = officeMime[format];
+      const extension = documentName.split('.').pop()?.toLowerCase() as keyof typeof reportAttachmentMime;
+      const format = imageFormat(bytes);
+      const office = format ? undefined : documentFormat(bytes);
+      const detected = format === 'jpg' ? 'image/jpeg' : format ? `image/${format}` : office ? officeMime[office] : undefined;
+      if (!detected || reportAttachmentMime[extension] !== detected)
+        return { ...failure('INVALID_ARGUMENT'), message: '文件内容与附件格式不匹配' };
+      mime = detected;
     } else {
       const format = imageFormat(bytes);
       if (format !== 'jpg' && format !== 'png')

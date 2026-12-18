@@ -1,5 +1,6 @@
 import { receiptQr } from '../packages/constants/src/sample-status.ts';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { withIsolatedPg, createTestActor } from './helpers/postgres.ts';
 import { selectionPlan, selectionView } from '../packages/database/src/selection-plan.ts';
@@ -35,9 +36,13 @@ test(
       await query("INSERT INTO biz_category(id,name,code_prefix) VALUES ('cat','杯壶','CUP')");
       await query(`INSERT INTO biz_sample(id,code,owner_id,status,name,category_id,delivery_mode,extra_data,review_status)
       VALUES ('sample','V21','system-bootstrap','pending','样品','cat','courier','{"sample_quantity":2,"submitterId":"system-bootstrap"}','pending')`);
+      // Reproduce a sample admitted before the meeting-return release.
+      const publishedVersion = (await query('SELECT active_version_id FROM wf_definition WHERE id=$1', [selectionDefinitionId])).rows[0].active_version_id;
+      await query("UPDATE wf_definition SET active_version_id='standard-sample-v21/1' WHERE id=$1", [selectionDefinitionId]);
       await transaction(db, (tx) =>
         startFlowInstance(tx, actor, { sampleId: 'sample', definitionId: selectionDefinitionId }, true),
       );
+      await query('UPDATE wf_definition SET active_version_id=$1 WHERE id=$2', [publishedVersion, selectionDefinitionId]);
       const current = async () =>
         (await query("SELECT id,current_node_key,state FROM wf_instance WHERE sample_id='sample'")).rows[0];
       const id = (await current()).id;
@@ -106,6 +111,7 @@ test(
       assert.equal((await scan('normal')).available, false);
       await send('N4_PRE_PRICING', 'approve', { quote_market_match: 'yes' });
       assert.equal((await current()).current_node_key, 'N4_CONFIRM_MEETING');
+      assert.equal((await readSample()).selectionLabel, '初筛通过');
       assert.equal((await scan('normal')).available, true);
       const scanned = await scan('normal', label);
       assert.equal(scanned.receiptBatchId, receipt.id);
@@ -163,7 +169,46 @@ test(
         ['preparing', 'ready'],
       );
       assert.equal((await readSample()).selectionMeetingReady, true);
+      assert.equal((await readSample()).selectionLabel, '待上会');
+      const listed = (await query("SELECT stage_sample_list_v1('system-bootstrap','samples.list','{}')->'rows' AS data")).rows[0].data;
+      const meeting = listed.find(row => row.id === 'sample');
+      assert.equal(meeting.selectionStage, 'N5_PRODUCT_MEETING');
+      assert.equal(meeting.selectionMeetingReady, true);
       assert.equal((await scan('presentation')).available, true);
+      const selectedBeforeReturn = await readSample();
+      assert.equal(selectedBeforeReturn.meetingOutcome, null);
+      await assert.rejects(send('N5_PRODUCT_MEETING', 'reject', {}, { comment: '未升级时打回失败' }));
+      const beforeInstance = (await query('SELECT * FROM wf_instance WHERE id=$1', [id])).rows[0];
+      const tasksBefore = (await query('SELECT * FROM wf_task WHERE instance_id=$1 ORDER BY id', [id])).rows;
+      const historyBefore = (await query('SELECT f.* FROM wf_form_submission f JOIN wf_task t ON t.id=f.task_id WHERE t.instance_id=$1 ORDER BY f.id', [id])).rows;
+      const sampleBefore = (await query("SELECT * FROM biz_sample WHERE id='sample'")).rows[0];
+      await query(await readFile(new URL('../packages/database/src/sql/091_upgrade_meeting_return_instances.sql', import.meta.url), 'utf8'));
+      const afterInstance = (await query('SELECT * FROM wf_instance WHERE id=$1', [id])).rows[0];
+      assert.equal(afterInstance.definition_version_id, publishedVersion);
+      assert.equal(afterInstance.version, beforeInstance.version + 1);
+      assert.deepEqual(afterInstance.state, beforeInstance.state);
+      assert.equal(afterInstance.current_node_key, beforeInstance.current_node_key);
+      const sampleAfter = (await query("SELECT * FROM biz_sample WHERE id='sample'")).rows[0];
+      assert.equal(sampleAfter.version, sampleBefore.version + 1);
+      assert.deepEqual(sampleAfter.extra_data, sampleBefore.extra_data);
+      assert.equal(await stock(), '1');
+      assert.deepEqual((await query('SELECT * FROM wf_task WHERE instance_id=$1 ORDER BY id', [id])).rows, tasksBefore);
+      assert.deepEqual((await query('SELECT f.* FROM wf_form_submission f JOIN wf_task t ON t.id=f.task_id WHERE t.instance_id=$1 ORDER BY f.id', [id])).rows, historyBefore);
+      assert.equal((await query("SELECT count(*)::int n FROM sys_audit_log WHERE object_id='sample' AND action='workflow.meetingReturnUpgrade'")).rows[0].n, 1);
+      await send('N5_PRODUCT_MEETING', 'reject', {}, { comment: '补充产品资料后重新上会' });
+      assert.equal((await current()).current_node_key, 'N4_CONFIRM_MEETING');
+      const returned = await readSample();
+      assert.equal(returned.selectionLabel, '初筛通过');
+      assert.equal(returned.meetingOutcome, 'returned');
+      await query("SELECT stage_sample_update_v1('system-bootstrap',$1)", [{ id: 'sample', version: returned.version, notes: '打回后补充的样品资料' }]);
+      assert.equal((await readSample()).material.notes, '打回后补充的样品资料');
+      assert.equal(returned.selectionMeetingReady, false);
+      const returnedRows = (await query(`SELECT stage_sample_list_v1('system-bootstrap','samples.list','{"stageLabel":"meeting:returned","inventoryStatus":"stored"}')->'rows' AS data`)).rows[0].data;
+      assert.deepEqual(returnedRows.map(row => row.id), ['sample']);
+      await assert.rejects(scan('presentation'), /FORBIDDEN/);
+      await send('N4_CONFIRM_MEETING', 'submit');
+      assert.equal((await readSample()).selectionMeetingReady, true);
+      assert.equal((await readSample()).meetingOutcome, null);
       await send('N5_PRODUCT_MEETING', 'submit', {
         product_decision: 'keep_sample',
         schedule_start_date: '2026-12-18',

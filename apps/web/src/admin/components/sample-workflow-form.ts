@@ -269,7 +269,9 @@ export default defineComponent({
             ? '提交审批结果'
             : v21.value && props.workflow.nodeKey === 'N4_CONFIRM_MEETING' && a === 'submit'
               ? '确认上会'
-              : workflowActionLabels[a],
+              : v21.value && props.workflow.nodeKey === 'N5_PRODUCT_MEETING' && a === 'reject'
+                ? '打回重新上会'
+                : workflowActionLabels[a],
     };
   },
   template: `

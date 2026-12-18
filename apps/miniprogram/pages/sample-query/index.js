@@ -1,17 +1,13 @@
 const { shelfStock } = require('../../services/shelf-stock');
 const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
-const { sampleStatus, sampleStatusLabels, onsitePhase, onsitePhaseLabels, deliveryMode } = require('../../miniprogram_npm/@senche/constants/sample-status');
+const { sampleStatus, sampleStatusLabels, onsitePhase, onsitePhaseLabels, deliveryMode, sampleListStage, sampleListStageOptions, sampleStageMatches, inventoryStatusOptions, inventoryStatusLabels } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const warehouse = require('../../services/warehouse-api');
 const { sampleThumbnail, cameraAttempt, recordResolvedScan, resumableScan, withScanIntent, isAdmissionDenied } = require('../../services/page-utils');
 
 const SAMPLE_QR_NAMESPACE = /^SENCHE:SQ/i;
 const SAMPLE_QR_FORMAT = /^SENCHE:SQ1:[0-9a-f]{32}$/;
 
-const INVENTORY_OPTIONS = [
-  { value: '', label: '全部状态' },
-  { value: 'not_stocked', label: '未入库' },
-  { value: 'stored', label: '已入库' },
-];
+const INVENTORY_OPTIONS = [{ value: '', label: '全部入库状态' }, ...inventoryStatusOptions];
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
   { value: sampleStatus.pending, label: sampleStatusLabels.pending },
@@ -25,7 +21,7 @@ const STATUS_OPTIONS = [
   { value: onsitePhase.stocked, label: onsitePhaseLabels.stocked },
 ];
 
-const emptyFilters = () => ({ keyword: '', status: '', shelf: '', owner: '', type: '' });
+const emptyFilters = () => ({ keyword: '', status: '', stage: '', shelf: '', owner: '', type: '' });
 const normalize = (value) => String(value || '').trim().toLowerCase();
 const unitsOf = (sample) => sample.units || [];
 const exactMatch = (sample, keyword) => Boolean(keyword) && (
@@ -42,6 +38,7 @@ function matchesStatus(sample, status) {
 
 function matches(sample, filters, keyword, trackingVisible) {
   if (!matchesStatus(sample, filters.status)) return false;
+  if (!sampleStageMatches(sample, filters.stage)) return false;
   if (filters.owner && sample.ownerId !== filters.owner) return false;
   if (filters.type && sample.typeId !== filters.type) return false;
   if (filters.shelf && !shelfStock(sample, filters.shelf).length) return false;
@@ -78,7 +75,11 @@ function projectCard(sample, shelf, shelfNames) {
     code: sample.code || '—',
     owner: sample.ownerName || '—',
     status: sample.status,
-    statusLabel: sample.selectionLabel || progress?.label || sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
+    stageLabel: sampleListStage(sample),
+    meetingLabel: sample.meetingLabel,
+    inventoryLabel: inventoryStatusLabels[sample.inventoryStatus],
+    inventoryStatus: sample.inventoryStatus,
+    statusLabel: sample.inventoryStatus ? inventoryStatusLabels[sample.inventoryStatus] : sample.selectionLabel || progress?.label || sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
     stock: shelf ? storedUnits.reduce((sum, item) => sum + item.quantity, 0) : (progress?.currentStockQuantity ?? sample.stockQuantity ?? 0),
     onsiteQuantities: progress ? `本批实收 ${progress.receivedQuantity == null ? '—' : `${progress.receivedQuantity} 件`} · 累计入库 ${progress.stockedQuantity} 件` : '',
     locations: Array.from(locations.values()).join('、') || '—',
@@ -95,6 +96,7 @@ function makeScope(snapshot) {
   const all = [...active, ...archived];
   return {
     user,
+    progressiveIntake: snapshot.progressiveIntake === true,
     all,
     byId: new Map(all.map((sample) => [sample.id, sample])),
     types: new Map((snapshot.types || []).map((type) => [type.id, type.name || type.code || type.id])),
@@ -121,14 +123,15 @@ function errorView(error) {
 Page({
   data: {
     state: 'loading', message: '', cards: [], filters: emptyFilters(),
-    statusOptions: STATUS_OPTIONS, shelfOptions: [], ownerOptions: [],
+    statusOptions: STATUS_OPTIONS, stageOptions: [{ value: '', label: '全部阶段' }], stageIndex: 0, shelfOptions: [], ownerOptions: [],
     statusIndex: 0, shelfIndex: 0, ownerIndex: 0, typeLabel: '', isFiltered: false,
-    scanPending: false, manualOpen: false, manualCode: '',
+    scanPending: false, manualOpen: false, manualCode: '', remote: false, queried: false, queryPending: false, hasMore: false, queryError: '',
   },
 
   onLoad() {
     this._scanRevision = 0;
     this._filters = emptyFilters();
+    this._queryRevision = 0;
   },
 
   onShow() {
@@ -138,6 +141,7 @@ Page({
   onHide() {
     cancelPageRead(this);
     this._scanRevision += 1;
+    this._queryRevision += 1;
     this._scope = null;
     this.setData({ state: 'loading', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
       typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
@@ -150,13 +154,14 @@ Page({
   onAdmissionLost(error) {
     this.onHide();
     this._filters = emptyFilters();
-    this._scanScope = this._identity = this._camera = null;
+    this._scanScope = this._identity = this._camera = this._submitted = null;
     this.setData(errorView(error));
   },
 
   onUnload() {
     cancelPageRead(this);
     this._scanRevision += 1;
+    this._queryRevision += 1;
     this._scope = null;
     this._camera = null;
   },
@@ -170,6 +175,7 @@ Page({
   },
 
   async loadSnapshot() {
+    if (warehouse.isCloud && typeof warehouse.quickQueryOptions === 'function') return this.loadRemote();
     const current = beginPageRead(this);
     this._scanRevision += 1;
     if (this._scanScope) {
@@ -203,11 +209,97 @@ Page({
     }
   },
 
+  async loadRemote() {
+    const current = beginPageRead(this);
+    this._scanRevision += 1;
+    this._queryRevision += 1;
+    this._scope = null;
+    this.setData({ state: 'loading', remote: true, cards: [], queryError: '', queryPending: false });
+    try {
+      const options = await warehouse.quickQueryOptions();
+      if (!current()) return;
+      const identity = JSON.stringify([options.user.id, options.user.role]);
+      if (identity !== this._identity) {
+        this._filters = emptyFilters();
+        this._submitted = null;
+      }
+      this._identity = identity;
+      this._scope = makeScope({ user: options.user, shelves: options.shelves, types: options.categories, samples: [], progressiveIntake: true });
+      this._remoteOwners = options.owners || [];
+      this._presentation = false;
+      this.setData({ state: 'ready', queried: Boolean(this._submitted), hasMore: false, filters: this._filters });
+      this.renderRemote();
+      if (this._submitted) await this.queryRemote(false, this._submitted);
+      if (current()) await this.finishCamera();
+    } catch (error) {
+      if (current()) this.setData(errorView(error));
+    }
+  },
+
+  renderRemote() {
+    if (!this._scope) return;
+    const scope = this._scope;
+    const filters = this._filters;
+    const submitted = this._submitted || emptyFilters();
+    const shelfOptions = [{ value: '', label: '全部货架' }, ...Array.from(scope.shelves, ([value,label]) => ({ value,label }))];
+    const stageOptions = [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(scope.all, filters.stage)];
+    const knownOwners = new Map(this._remoteOwners.map(row => [row.id, row]));
+    for (const sample of scope.all) if (sample.ownerId && !knownOwners.has(sample.ownerId))
+      knownOwners.set(sample.ownerId, { id: sample.ownerId, name: sample.ownerName });
+    this._remoteOwners = [...knownOwners.values()];
+    const owners = ownerOptions(this._remoteOwners.map(row => ({ ownerId: row.id, ownerName: row.name })));
+    this.setData({ filters, shelfOptions, stageOptions, ownerOptions: owners, statusOptions: INVENTORY_OPTIONS,
+      statusIndex: Math.max(0, INVENTORY_OPTIONS.findIndex(option => option.value === filters.status)),
+      shelfIndex: Math.max(0, shelfOptions.findIndex(option => option.value === filters.shelf)),
+      stageIndex: Math.max(0, stageOptions.findIndex(option => option.value === filters.stage)),
+      ownerIndex: Math.max(0, owners.findIndex(option => option.value === filters.owner)),
+      typeLabel: scope.types.get(filters.type) || '', isFiltered: Object.values(filters).some(Boolean),
+      cards: scope.all.map(sample => projectCard(sample, submitted.shelf, scope.shelves)) });
+  },
+
+  async queryRemote(append = false, query = { ...this._filters, keyword: this._filters.keyword.trim() }) {
+    const scope = this._scope;
+    if (!scope || (append && (!this.data.hasMore || this.data.queryPending))) return;
+    const page = append ? this._queryPage + 1 : 1;
+    const revision = ++this._queryRevision;
+    if (!append) {
+      this._submitted = query;
+      scope.all = [];
+      scope.byId.clear();
+      this.setData({ queried: true, cards: [], hasMore: false });
+    }
+    this.setData({ queryPending: true, queryError: '' });
+    try {
+      const result = await warehouse.querySamples(query, page);
+      if (revision !== this._queryRevision || scope !== this._scope) return;
+      for (const sample of result.samples) {
+        if (scope.byId.has(sample.id)) continue;
+        scope.byId.set(sample.id, sample);
+        scope.all.push(sample);
+      }
+      this._queryPage = page;
+      this.setData({ hasMore: result.hasMore });
+      this.renderRemote();
+    } catch (error) {
+      if (revision !== this._queryRevision || scope !== this._scope) return;
+      if (isAdmissionDenied(error?.code)) return this.onAdmissionLost(error);
+      this.setData({ queryError: error.message || '查询失败，请重试' });
+    } finally {
+      if (revision === this._queryRevision && scope === this._scope) this.setData({ queryPending: false });
+    }
+  },
+
+  onReachBottom() {
+    if (this.data.remote && this._submitted) return this.queryRemote(true, this._submitted);
+  },
+
   renderResults() {
+    if (this.data.remote) return this.renderRemote();
     const scope = this._scope;
     if (!scope) return;
     const shelfOptions = [{ value: '', label: '全部货架' }, ...Array.from(scope.shelves, ([value, label]) => ({ value, label }))];
-    const statusOptions = scope.all.some(row => row.inventoryStatus) ? INVENTORY_OPTIONS : STATUS_OPTIONS;
+    const statusOptions = scope.progressiveIntake || scope.all.some(row => row.inventoryStatus) ? INVENTORY_OPTIONS : STATUS_OPTIONS;
+    const stageOptions = [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(scope.all, this._filters.stage)];
     const owners = ownerOptions(scope.all);
     const filters = { ...this._filters };
     const shelfIndex = Math.max(0, shelfOptions.findIndex((option) => option.value === filters.shelf));
@@ -226,9 +318,10 @@ Page({
     }).map((sample) => projectCard(sample, filters.shelf, scope.shelves));
     this.setData({
       state: 'ready', filters, cards, shelfOptions, ownerOptions: owners, shelfIndex, ownerIndex,
+      stageOptions, stageIndex: Math.max(0, stageOptions.findIndex(option => option.value === filters.stage)),
       statusOptions, statusIndex: Math.max(0, statusOptions.findIndex((option) => option.value === filters.status)),
       typeLabel: scope.types.get(filters.type) || '',
-      isFiltered: Boolean(keyword || filters.shelf || filters.owner || filters.status || filters.type),
+      isFiltered: Boolean(keyword || filters.shelf || filters.owner || filters.status || filters.stage || filters.type),
     });
   },
 
@@ -239,6 +332,11 @@ Page({
     this.renderResults();
   },
 
+  submitQuery(event) {
+    if (!this.data.remote) return;
+    if (typeof event?.detail?.value === 'string') this._filters.keyword = event.detail.value;
+    return this.queryRemote();
+  },
   onKeywordChange(event) { this.updateFilter('keyword', String(event.detail.value || '')); },
   onKeywordClear() { this.updateFilter('keyword', ''); },
   onThumbnailError(event) {
@@ -249,6 +347,7 @@ Page({
       this.renderResults();
     }
   },
+  onStageChange(event) { this.updateFilter('stage', this.data.stageOptions[event.detail.value]?.value || ''); },
   onStatusChange(event) { this.updateFilter('status', this.data.statusOptions[event.detail.value]?.value || ''); },
   onShelfChange(event) { this.updateFilter('shelf', this.data.shelfOptions[event.detail.value]?.value || ''); },
   onOwnerChange(event) { this.updateFilter('owner', this.data.ownerOptions[event.detail.value]?.value || ''); },
@@ -257,6 +356,12 @@ Page({
   resetFilters() {
     this._scanScope = null;
     this._filters = emptyFilters();
+    if (this.data.remote) {
+      this._submitted = null;
+      this._queryRevision += 1;
+      if (this._scope) { this._scope.all = []; this._scope.byId.clear(); }
+      this.setData({ queried: false, queryPending: false, queryError: '', hasMore: false, cards: [] });
+    }
     this.renderResults();
   },
 
@@ -362,6 +467,7 @@ Page({
       return () => this.openDetail(sampleId);
     }
     if (result.kind === 'unit' || result.kind === 'sample') {
+      if (this.data.remote && result.sampleId) return () => this.openDetail(result.sampleId, result.unitId || result.resolved?.unitId);
       const sample = scope.byId.get(result.sampleId);
       if (!sample || (result.kind === 'unit' && !unitsOf(sample).some((unit) => unit.id === result.unitId))) return false;
       return () => this.openDetail(sample.id, result.kind === 'unit' ? result.unitId : '');
@@ -372,6 +478,7 @@ Page({
     if (!options?.has(id) || !Array.isArray(result.samples)) return false;
     return () => {
       this._filters = { ...emptyFilters(), [filter]: id };
+      if (this.data.remote) return this.queryRemote();
       this._scanScope = { filter, sampleIds: new Set(result.samples.map((sample) => sample.id)) };
       this.renderResults();
     };

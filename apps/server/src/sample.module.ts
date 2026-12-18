@@ -32,6 +32,10 @@ const listing = z
     minPrice: z.coerce.number().nonnegative().optional(),
     maxPrice: z.coerce.number().nonnegative().optional(),
     keyword: z.string().trim().max(128).optional(),
+    stageLabel: z.string().trim().min(1).max(200).optional(),
+    inventoryStatus: z.enum(['not_stocked', 'stored']).optional(),
+    shelfId: id.optional(),
+    exactCode: id.optional(),
     status: z
       .enum(['pending', 'review_pending', 'transit', 'stored', 'sealed', 'onsite'])
       .optional(),
@@ -54,7 +58,13 @@ const listing = z
   )
   .refine((value) => !value.from || !value.to || value.from <= value.to);
 const documents = z
-  .array(z.strictObject({ name: z.string().min(5).max(180), fileId: z.string().max(512) }))
+  .array(
+    z.strictObject({
+      name: z.string().min(5).max(180),
+      fileId: z.string().max(512),
+      kind: z.literal('检测报告').optional(),
+    }),
+  )
   .max(10)
   .optional();
 const photoKinds = z

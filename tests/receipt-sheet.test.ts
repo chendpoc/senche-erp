@@ -237,9 +237,11 @@ test('new and partially received samples stay eligible while fully received samp
     { id: 'new', name: '新样品', code: 'N-01', status: 'pending', remainingQuantity: 5 },
     { id: 'partial', name: '短收样品', code: 'P-01', status: 'stored', remainingQuantity: 2 },
     { id: 'complete', name: '收齐样品', code: 'C-01', status: 'stored', remainingQuantity: 0 },
+    { id: 'v21-new', name: '新流程样品', code: 'V-01', status: 'N2_WAREHOUSE_IN', selectionStage: 'N2_WAREHOUSE_IN', remainingQuantity: 2 },
+    { id: 'v21-reviewed', name: '已推进样品', code: 'V-02', status: 'N4_CONFIRM_MEETING', selectionStage: 'N4_CONFIRM_MEETING', remainingQuantity: 2 },
   ]);
   t.after(restore);
-  assert.deepEqual(page.data.entries.map(row => row.id), ['new', 'partial']);
+  assert.deepEqual(page.data.entries.map(row => row.id), ['new', 'partial', 'v21-new']);
 });
 
 test('receipt registration precedes shelf assignment and missing forms block confirmation', async (t) => {

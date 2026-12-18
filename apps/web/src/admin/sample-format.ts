@@ -42,6 +42,7 @@ const actionLabels: Record<string, string> = {
   'workflow.submit': '已提交',
   'workflow.approve': workflowActionLabels.approve,
   'workflow.reject': workflowActionLabels.reject,
+  'workflow.meetingReturnUpgrade': '启用产品会打回',
   'workflow.skip': '本品跳过',
   'workflow.supplement': workflowActionLabels.supplement,
   'workflow.update': workflowActionLabels.update,
