@@ -24,10 +24,42 @@ export default defineComponent({
     editable: Boolean,
     selected: String,
   },
-  emits: ['select', 'insert'],
+  emits: ['select', 'insert', 'add-node'],
   setup(props, { emit, expose }) {
     const view = ref<InstanceType<typeof VueFlow>>();
+    const menu = ref<{ x: number; y: number; index: number } | null>(null);
     const scene = computed(() => diagram(props, props.readonly));
+    function onContextMenu(event: MouseEvent) {
+      menu.value = null;
+      if (!props.editable) return;
+      const host = event.currentTarget as HTMLElement;
+      const rect = host.getBoundingClientRect();
+      const buttons = [...host.querySelectorAll<HTMLElement>('.sc-insert[data-edge-index]')];
+      if (!buttons.length) return;
+      let best = buttons[0],
+        distance = Infinity;
+      for (const button of buttons) {
+        const box = button.getBoundingClientRect();
+        const delta =
+          (box.left + box.width / 2 - event.clientX) ** 2 +
+          (box.top + box.height / 2 - event.clientY) ** 2;
+        if (delta < distance) {
+          distance = delta;
+          best = button;
+        }
+      }
+      menu.value = {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+        index: Number(best.dataset.edgeIndex),
+      };
+    }
+    function addNode(special: boolean) {
+      const index = menu.value?.index;
+      menu.value = null;
+      if (index === undefined || !Number.isFinite(index)) return;
+      emit('add-node', index, special);
+    }
     const edges = computed(() =>
       scene.value.edges.map((e) => ({
         ...e,
@@ -94,6 +126,9 @@ export default defineComponent({
       view,
       scene,
       edges,
+      menu,
+      onContextMenu,
+      addNode,
       Position,
       active,
       fit,
@@ -105,27 +140,33 @@ export default defineComponent({
     };
   },
   template: `
-    <div class="sc-flow" :class="{'sc-flow-read':readonly}">
+    <div class="sc-flow" :class="{'sc-flow-read':readonly}" @contextmenu.prevent="onContextMenu">
       <vue-flow ref="view" :nodes="scene.nodes" :edges="edges" :nodes-draggable="false" :nodes-connectable="false" :elements-selectable="false"
         :delete-key-code="null" :min-zoom="0.18" :max-zoom="1.8" fit-view-on-init>
         <template #node-step="{data,id}">
-          <handle :position="Position.Top" type="target"/>
+          <handle :position="Position.Left" type="target"/>
           <button type="button" :disabled="readonly" class="sc-step" :class="[data.state,{chosen:id===active,invalid:data.issue}]" @click="select(id)">
             <strong :title="data.title">{{data.title}}</strong>
             <span :title="caption(data)">{{caption(data)}}</span>
             <small v-if="!readonly&&['N1_SUBMIT','N2_WAREHOUSE_IN'].includes(id)">系统固定</small>
             <small v-if="data.issue" class="sc-warning">待完善</small>
           </button>
-          <handle :position="Position.Bottom" type="source"/>
+          <handle :position="Position.Right" type="source"/>
         </template>
         <template #edge-insert="edge">
           <base-edge :path="path(edge)[0]" :marker-end="edge.markerEnd"/>
           <edge-label-renderer>
             <span v-if="edge.label" class="sc-edge-label" :style="{transform:'translate(-50%, -100%) translate('+path(edge)[1]+'px,'+(path(edge)[2]-20)+'px)'}">{{edge.label}}</span>
-            <button type="button" class="sc-insert nodrag nopan" aria-label="插入步骤" :style="{transform:'translate(-50%, -50%) translate('+path(edge)[1]+'px,'+path(edge)[2]+'px)'}" @click="$emit('insert',edge.data.index)">+</button>
+            <button type="button" class="sc-insert nodrag nopan" :data-edge-index="edge.data.index" aria-label="插入步骤" :style="{transform:'translate(-50%, -50%) translate('+path(edge)[1]+'px,'+path(edge)[2]+'px)'}" @click="$emit('insert',edge.data.index)">+</button>
           </edge-label-renderer>
         </template>
       </vue-flow>
+      <div v-if="menu" class="sc-menu-mask" @click="menu=null" @contextmenu.prevent="menu=null"></div>
+      <div v-if="menu" class="sc-context-menu" :style="{left:menu.x+'px', top:menu.y+'px'}" role="menu" aria-label="画布操作">
+        <div class="sc-context-title">在此添加节点</div>
+        <button type="button" role="menuitem" @click="addNode(false)">办理步骤</button>
+        <button type="button" role="menuitem" @click="addNode(true)">专项填报</button>
+      </div>
       <a-space class="sc-controls" :size="4">
         <a-button aria-label="缩小" @click="view.zoomOut()">−</a-button>
         <a-button aria-label="放大" @click="view.zoomIn()">+</a-button>

@@ -31,7 +31,21 @@
 <view class="shelf-page">
   <view wx:if="{{loading}}">正在读取货架…</view>
   <view
-    wx:if="{{error}}"
+    wx:if="{{error && (error === '仅管理员可维护货架' || error === '货架已删除或不可查看')}}"
+    class="denied"
+  >
+    <t-icon
+      name="{{error === '货架已删除或不可查看' ? 'error-circle' : 'lock-on'}}"
+      size="44"
+    />
+    <view class="denied-title">{{error}}</view>
+    <view class="denied-hint">{{error === '仅管理员可维护货架' ? '如需维护货架，请联系管理员开通权限。' : '该货架可能已删除，或当前账号无权查看。'}}</view>
+    <view class="denied-action">
+      <t-button bind:tap="goBack">返回</t-button>
+    </view>
+  </view>
+  <view
+    wx:if="{{error && error !== '仅管理员可维护货架' && error !== '货架已删除或不可查看'}}"
     class="warning"
   >{{error}}</view>
   <block wx:if="{{viewing && shelf}}">

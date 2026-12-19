@@ -74,6 +74,7 @@ class ExcelController {
           'excel.previewImport',
           'excel.commitImport',
           'excel.getJob',
+          'excel.templatePreview',
         ]),
         input: z.record(z.string(), z.unknown()),
       }),

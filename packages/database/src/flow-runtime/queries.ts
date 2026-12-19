@@ -46,7 +46,7 @@ export function projectFlow(
   const skippedNodes = c.instance.state.skippedNodes ?? [];
   const restricted =
     v21 &&
-    ((n.node_key === 'N2_WAREHOUSE_IN' && n.form_version_id === 'standard-sample-form/1') ||
+    ((n.node_key === 'N2_WAREHOUSE_IN' && !!n.form_version_id?.startsWith('standard-sample-form/')) ||
       skippedNodes.includes(n.node_key) ||
       (['N8_CEO_APPROVE', 'END_KEEP', 'N4_CONFIRM_MEETING'].includes(n.node_key) &&
         !access.roleIds.includes('warehouse_manager')));
@@ -113,7 +113,7 @@ export async function listTasks(tx: Tx, actor: Actor, input: unknown) {
     permissions.includes(code) ? await accessibleSampleIds(tx, actor, code) : [];
   const q = await tx.query(
     `WITH actionable AS (
-    SELECT t.id,i.sample_id,t.node_id,n->>'title' AS title,t.status,s.version,t.created_at,
+    SELECT t.id,i.sample_id,t.node_id,n->>'title' AS title,t.status,s.version,s.name AS sample_name,s.code AS sample_code,t.created_at,
       n->'allowed_actions' ? 'approve' AND s.id=ANY($4::text[]) AS approve,
       n->'allowed_actions' ? 'submit' AND s.id=ANY($5::text[]) AS submit,
       n->'allowed_actions' ? 'supplement' AND s.id=ANY($6::text[]) AS supplement,
@@ -148,6 +148,8 @@ export async function listTasks(tx: Tx, actor: Actor, input: unknown) {
     rows: q.rows.slice(0, p.pageSize).map((r) => ({
       id: r.id,
       sampleId: r.sample_id,
+      sampleName: r.sample_name,
+      sampleCode: r.sample_code,
       nodeKey: r.node_id,
       title: r.title,
       status: r.status,

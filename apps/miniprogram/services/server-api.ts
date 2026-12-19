@@ -134,6 +134,8 @@ function actionRequest(path, options) {
   if (pathname === 'excel/reserve' && method === 'POST') return { action: 'excel.reserveImport', args: [{}] };
   if (pathname === 'excel/preview' && method === 'POST') return result('excel.previewImport', body);
   if (pathname === 'excel/commit' && method === 'POST') return result('excel.commitImport', body);
+  if (pathname === 'me/profile' && method === 'GET') return result('profile.get');
+  if (pathname === 'me/profile' && method === 'PATCH') return result('profile.update');
   if (pathname === 'rbac/users' && method === 'GET') return result('rbac.users.list');
   if (pathname === 'rbac/users' && method === 'POST') return result('rbac.users.create');
   if (parts[0] === 'rbac' && parts[1] === 'users' && parts.length === 3 && method === 'PATCH')

@@ -123,13 +123,13 @@ export default defineComponent({
       </page-header>
       <a-card :bordered="false" class="filter-card">
         <a-form layout="inline" class="audit-filters" @submit.prevent="load()">
-          <a-form-item label="模块"><a-select v-model:value="filters.module" :options="modules" allow-clear style="width:145px" placeholder="全部模块" /></a-form-item>
+          <a-form-item label="模块"><a-select v-model:value="filters.module" :options="modules" allow-clear placeholder="全部模块" /></a-form-item>
           <a-form-item label="操作人"><a-input v-model:value="filters.actorId" placeholder="操作人 ID" /></a-form-item>
           <a-form-item label="动作"><a-input v-model:value="filters.action" placeholder="如 samples.update" /></a-form-item>
           <a-form-item label="对象"><a-input v-model:value="filters.objectId" placeholder="对象 ID" /></a-form-item>
           <a-form-item label="开始时间"><a-input v-model:value="filters.from" type="datetime-local" aria-label="开始时间" /></a-form-item>
           <a-form-item label="结束时间"><a-input v-model:value="filters.to" type="datetime-local" aria-label="结束时间" /></a-form-item>
-          <a-form-item><a-button type="primary" html-type="submit">查询</a-button> <a-button html-type="button" @click="reset">清除筛选</a-button></a-form-item>
+          <a-form-item class="filter-actions"><a-space><a-button type="primary" html-type="submit">查询</a-button><a-button html-type="button" @click="reset">清除筛选</a-button></a-space></a-form-item>
         </a-form>
       </a-card>
       <a-alert v-if="error" type="error" show-icon :message="error">

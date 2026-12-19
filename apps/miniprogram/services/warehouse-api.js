@@ -301,10 +301,15 @@ async function confirmReceipts(rows, commandId) {
   }
   return result;
 }
+async function getCategory(id) {
+  return server.call('master/categories/' + encodeURIComponent(id));
+}
 async function maintainCategory(command) {
   const body = { name: command.name, parentId: command.parentId || undefined };
+  if (command.codePrefix !== undefined) body.codePrefix = command.codePrefix;
+  if (command.isFood !== undefined) body.isFood = command.isFood;
   if (command.operation === 'add') return server.call('master/categories', { method: 'POST', body });
-  const current = await server.call('master/categories/' + command.id);
+  const current = await getCategory(command.id);
   if (command.operation === 'rename') return server.call('master/categories/' + command.id, { method: 'PATCH', body: { ...body, version: current.version } });
   return server.call('master/categories/' + command.id, { method: 'DELETE', body: { version: current.version } });
 }
@@ -435,11 +440,20 @@ async function meetingSamples(id) {
   if (id && !cards.length) throw new Error('样品不在演示范围内');
   return cards;
 }
+async function getProfile() {
+  await server.startSession();
+  return server.call('me/profile');
+}
+async function saveProfile(profile) {
+  const saved = await server.call('me/profile', { method: 'PATCH', body: profile });
+  await server.startSession();
+  return saved;
+}
 const api = {
-  meetingSamples, quickQueryOptions, querySamples,
+  getProfile, saveProfile, meetingSamples, quickQueryOptions, querySamples,
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
-  ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,
   getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
   savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
   inspectReceipt: (receiptBatchId, version, outcome, reason, form = {}) =>

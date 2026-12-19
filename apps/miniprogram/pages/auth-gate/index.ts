@@ -3,8 +3,8 @@ const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-cod
 const warehouse = require('../../services/warehouse-api');
 
 const messages: Record<string, string> = {
-  INVITE_REQUIRED: '请输入管理员提供的新成员邀请码或微信绑定码。',
-  INVITE_INVALID: '邀请码无效，请核对后重试。',
+  INVITE_REQUIRED: '请输入管理员提供的 12 位邀请码，完成准入后进入样品库。',
+  INVITE_INVALID: '邀请码无效，请核对后重新输入。',
   ACCOUNT_EXISTS: '账号已存在，请直接登录。',
   INVITE_EXHAUSTED: '邀请码已用完，请联系管理员。',
   INVITE_USED: '邀请码已使用，请联系管理员。',
@@ -17,22 +17,37 @@ const messages: Record<string, string> = {
   [errorCode.setup]: '仓库发布配置未就绪，请联系管理员。',
   UNAVAILABLE: '暂时无法连接仓库，请重试。',
 };
+const invitePatterns = [/^[2-9A-HJ-NP-Z]{12}$/i, /^[A-Za-z0-9_-]{20,128}$/];
+function inviteError(value: string) {
+  if (!value) return '';
+  return invitePatterns.some((pattern) => pattern.test(value))
+    ? ''
+    : '邀请码应为 12 位字母数字，或管理员提供的绑定码';
+}
 Page({
-  data: { message: '', inviteCode: '', busy: false },
+  data: { message: '', inviteCode: '', inviteError: '', busy: false },
   onShow() {
-    this.showReason(warehouse.authReason());
+    this.showReason(warehouse.authReason?.() || '');
   },
   showReason(code: string, fallback?: string) {
     this.setData({ message: code === 'UNAVAILABLE' ? (fallback || messages.UNAVAILABLE) : (messages[code] || fallback || messages.INVITE_REQUIRED) });
   },
   input(event) {
-    this.setData({ inviteCode: event.detail.value });
+    const inviteCode = String(event.detail.value || '').trim();
+    this.setData({ inviteCode, inviteError: inviteError(inviteCode) });
   },
   async enter() {
+    const inviteCode = String(this.data.inviteCode || '').trim();
+    const error = inviteError(inviteCode);
+    if (!inviteCode || error) {
+      this.setData({ inviteError: error || '请输入邀请码' });
+      return;
+    }
     return withSubmitLock(this, async () => {
       try {
-        await warehouse.redeemInvite(this.data.inviteCode);
-        wx.reLaunch({ url: '/pages/samples/index' });
+        await warehouse.redeemInvite(inviteCode);
+        const profile = typeof warehouse.getProfile === 'function' ? await warehouse.getProfile() : { complete: true };
+        wx.reLaunch({ url: profile && profile.complete ? '/pages/samples/index' : '/pages/profile/index?required=1' });
       } catch (err) {
         this.showReason(err.code, err.message);
       }

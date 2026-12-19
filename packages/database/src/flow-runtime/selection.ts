@@ -34,7 +34,7 @@ export function checkSelectionCommand(c: Context, p: Command, roles: string[]) {
     !roles.includes('warehouse_manager')
   )
     denied();
-  if (key === 'N2_WAREHOUSE_IN' && c.nodes.get(key)?.form_version_id === 'standard-sample-form/1')
+  if (key === 'N2_WAREHOUSE_IN' && c.nodes.get(key)?.form_version_id?.startsWith('standard-sample-form/'))
     fail('INBOUND_REQUIRED', '请通过寄样入库办理');
   const field = conclusionFields[key];
   if (

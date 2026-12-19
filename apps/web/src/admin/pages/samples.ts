@@ -355,8 +355,13 @@ export default defineComponent({
           <a-form-item v-if="!blind && can(permissionCode.sysUserManage)" label="原提报人"><a-select v-model:value="filters.submitterId" allow-clear show-search option-filter-prop="label" placeholder="全部提报人" :options="ownerOptions" /></a-form-item>
           <a-form-item v-if="!blind" label="负责人"><a-select v-model:value="filters.ownerId" name="ownerId" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" :options="ownerOptions" /></a-form-item>
           <a-form-item v-if="!blind" label="供应商"><a-select v-model:value="filters.supplierId" name="supplierId" allow-clear placeholder="全部供应商" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" /></a-form-item>
-          <a-form-item label="更新时间"><a-input v-model:value="filters.from" name="from" type="date" aria-label="更新开始日期" /></a-form-item>
-          <a-form-item label="至"><a-input v-model:value="filters.to" name="to" type="date" aria-label="更新结束日期" /></a-form-item>
+          <a-form-item label="更新时间">
+            <div class="date-range">
+              <a-input v-model:value="filters.from" name="from" type="date" aria-label="更新开始日期" />
+              <span class="date-range-sep">至</span>
+              <a-input v-model:value="filters.to" name="to" type="date" aria-label="更新结束日期" />
+            </div>
+          </a-form-item>
           <a-form-item v-if="can(permissionCode.sampleRecordDelete)" label="资源范围"><a-radio-group v-model:value="pool" @change="load"><a-radio-button :value="false">活跃样品</a-radio-button><a-radio-button :value="true">归档样品</a-radio-button></a-radio-group></a-form-item>
           <a-form-item class="filter-actions"><a-space><a-button type="primary" html-type="submit">查询</a-button><a-button @click="reset">重置</a-button></a-space></a-form-item>
         </a-form>

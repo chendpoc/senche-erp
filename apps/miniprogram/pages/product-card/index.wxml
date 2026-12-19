@@ -1,17 +1,37 @@
-<view class="panel">
-  <view wx:if="{{loading}}">正在读取产品卡…</view>
-  <view wx:elif="{{error}}">{{error}}</view>
+<view class="product-card-page">
+  <view
+    wx:if="{{loading}}"
+    class="card-state"
+  >正在读取产品卡…</view>
+  <view
+    wx:elif="{{error}}"
+    class="card-state card-error"
+  >{{error}}</view>
   <block wx:elif="{{sample}}">
-    <view class="page-title">{{sample.name}}</view>
-    <view>{{sample.code}} · {{progress || sample.stage_code || sample.status}}</view>
-    <view>核价状态 · {{sample.pricing_complete ? '已核价' : '待核价'}}</view>
-    <view>买手报价 · {{sample.buyer_quoted_price != null ? sample.buyer_quoted_price : '—'}}</view>
-    <view>核价指导价 · {{sample.pricing_guidance_price != null ? sample.pricing_guidance_price : '—'}}</view>
-    <view>最终价格 · {{sample.final_price != null ? sample.final_price : '—'}}</view>
+    <view class="card-hero">
+      <view class="card-name">{{sample.name}}</view>
+      <view class="card-code">{{sample.code}}</view>
+      <view
+        wx:if="{{progressLabel}}"
+        class="card-stage"
+      >{{progressLabel}}</view>
+    </view>
+    <view class="card-section">
+      <view class="card-row"><text>核价状态</text><text>{{sample.pricing_complete ? '已核价' : '待核价'}}</text></view>
+      <view class="card-row"><text>买手报价</text><text>{{sample.buyer_quoted_price != null ? sample.buyer_quoted_price : '—'}}</text></view>
+      <view class="card-row"><text>核价指导价</text><text>{{sample.pricing_guidance_price != null ? sample.pricing_guidance_price : '—'}}</text></view>
+      <view class="card-row"><text>最终价格</text><text>{{sample.final_price != null ? sample.final_price : '—'}}</text></view>
+    </view>
     <view
-      wx:for="{{parameters}}"
-      wx:key="key"
-      class="menu-row"
-    >{{item.key}} · {{item.value}}</view>
+      wx:if="{{parameters.length}}"
+      class="card-section"
+    >
+      <view class="card-section-title">产品参数</view>
+      <view
+        wx:for="{{parameters}}"
+        wx:key="key"
+        class="card-row"
+      ><text>{{item.key}}</text><text>{{item.value}}</text></view>
+    </view>
   </block>
 </view>

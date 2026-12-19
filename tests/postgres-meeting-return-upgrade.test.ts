@@ -38,11 +38,16 @@ test('meeting return upgrade preserves historical graphs and excludes archived a
     await query(sql);
     const rows = (await query('SELECT id,definition_version_id,version,state,current_node_key FROM wf_instance ORDER BY id')).rows;
     const byId = new Map(rows.map(row => [row.id, row]));
-    assert.equal(byId.get('active-old')!.definition_version_id, active);
+    const newOld = byId.get('active-old')!.definition_version_id;
+    assert.notEqual(newOld, old);
     assert.equal(byId.get('active-old')!.version, 2);
+    const oldCompared = (await query(`SELECT (SELECT snapshot FROM wf_definition_version WHERE id=$1)=
+      (SELECT selection_meeting_return_graph(snapshot) FROM wf_definition_version WHERE id=$2) same`, [newOld,old])).rows[0];
+    assert.equal(oldCompared.same, true);
     const newCustom = byId.get('active-custom')!.definition_version_id;
     assert.notEqual(newCustom, custom);
     assert.notEqual(newCustom, active);
+    assert.notEqual(newCustom, newOld);
     assert.equal(byId.get('active-custom')!.current_node_key, 'N4_CONFIRM_MEETING');
     const compared = (await query(`SELECT (SELECT snapshot FROM wf_definition_version WHERE id=$1)=
       (SELECT selection_meeting_return_graph(snapshot) FROM wf_definition_version WHERE id=$2) same`, [newCustom,custom])).rows[0];

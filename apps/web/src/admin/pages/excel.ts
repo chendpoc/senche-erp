@@ -30,6 +30,14 @@ interface PreviewResult {
   rows: PreviewRow[];
   hasMore: boolean;
 }
+interface SheetPreview {
+  layout: 'list_table' | 'structured_form';
+  sheet: string;
+  columns: { label: string; editable: boolean }[];
+  rows: string[][];
+  inputs: boolean[][];
+  merges: string[];
+}
 const columns = [
   { title: '原始行', dataIndex: 'rowNumber', key: 'rowNumber', width: 100 },
   { title: '状态', key: 'status', width: 120 },
@@ -51,7 +59,50 @@ export default defineComponent({
     const sourceOpen = ref(false),
       keyword = ref(''),
       detailOpen = ref(false),
-      detailTab = ref('details');
+      detailTab = ref('details'),
+      sheetPreview = ref<SheetPreview>(),
+      sheetLoading = ref(false);
+    async function loadSheet() {
+      if (!templates.templateId.value) return;
+      sheetLoading.value = true;
+      sheetPreview.value = undefined;
+      try {
+        sheetPreview.value = await workflowExcel<SheetPreview>('templatePreview', {
+          templateId: templates.templateId.value,
+        });
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '表格预览加载失败');
+      } finally {
+        sheetLoading.value = false;
+      }
+    }
+    watch(detailTab, (tab) => {
+      if (tab === 'sheet') void loadSheet();
+    });
+    const sheetGrid = computed(() => {
+      const sheet = sheetPreview.value;
+      if (!sheet || sheet.layout !== 'structured_form' || !sheet.rows.length) return undefined;
+      const colNumber = (letters: string) =>
+        [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+      const parseRef = (ref: string) => {
+        const match = /^([A-Z]+)(\d+)$/.exec(ref);
+        if (!match) return undefined;
+        return [Number(match[2]) - 1, colNumber(match[1]!)] as [number, number];
+      };
+      const covered = new Set<string>();
+      const spans = new Map<string, [number, number]>();
+      for (const merge of sheet.merges ?? []) {
+        const [start, end] = merge.split(':');
+        const from = start ? parseRef(start) : undefined;
+        const to = end ? parseRef(end) : undefined;
+        if (!from || !to) continue;
+        spans.set(from[0] + ',' + from[1], [to[0] - from[0] + 1, to[1] - from[1] + 1]);
+        for (let r = from[0]; r <= to[0]; r++)
+          for (let c = from[1]; c <= to[1]; c++)
+            if (r !== from[0] || c !== from[1]) covered.add(r + ',' + c);
+      }
+      return { covered, spans };
+    });
     const modeLabels: Record<string, string> = {
       batch_create: '批量建档',
       batch_update: '批量更新',
@@ -82,6 +133,7 @@ export default defineComponent({
       if (busy.value || templates.saving.value) return;
       templates.templateId.value = template?.id ?? '';
       resetPreview();
+      sheetPreview.value = undefined;
       sampleIds.value = '';
       detailTab.value = tab;
       detailOpen.value = true;
@@ -108,7 +160,19 @@ export default defineComponent({
         message.error(cause instanceof Error ? cause.message : '历史记录读取失败');
       }
     }
-    onMounted(loadHistory);
+    const categories = ref<{ id: string; name: string }[]>([]),
+      importCategory = ref('');
+    onMounted(() => {
+      void loadHistory();
+      request<{ rows: { id: string; name: string }[] }>('master/categories/lookup')
+        .then((data) => (categories.value = data.rows))
+        .catch(() => {});
+    });
+    const needsImportCategory = computed(
+      () =>
+        templates.chosen.value?.mode === 'batch_create' &&
+        !(templates.chosen.value.columns_json ?? []).some((c) => c.field_key === 'category_id'),
+    );
     const sampleIds = ref(''),
       busy = ref(false),
       preview = ref<PreviewResult>(),
@@ -158,6 +222,7 @@ export default defineComponent({
           ? await workflowExcel<PreviewResult>('previewImport', {
               templateId: templates.templateId.value,
               contentBase64,
+              ...(needsImportCategory.value ? { categoryId: importCategory.value } : {}),
             })
           : await request<PreviewResult>('excel/preview', {
               method: 'POST',
@@ -209,6 +274,7 @@ export default defineComponent({
       }
     }
     function resetPreview() {
+      importCategory.value = '';
       templates.resetTemplate();
       commitMode.value = 'atomic';
       preview.value = undefined;
@@ -224,6 +290,9 @@ export default defineComponent({
       keyword,
       detailOpen,
       detailTab,
+      sheetPreview,
+      sheetLoading,
+      sheetGrid,
       openTemplate,
       closeDetail,
       modeLabels,
@@ -245,6 +314,9 @@ export default defineComponent({
       can: session.can,
       exportFile,
       selectFile,
+      categories,
+      importCategory,
+      needsImportCategory,
       commit,
     };
   },
@@ -311,14 +383,49 @@ export default defineComponent({
               <a-descriptions-item label="工作簿类型">{{chosen.layout_type==='structured_form'?'结构化表单':'列表模板'}}</a-descriptions-item>
               <a-descriptions-item label="模板文件">{{chosen.uploaded?'已上传工作簿':'系统模板'}}</a-descriptions-item>
             </a-descriptions>
-            <h3 class="excel-section-title">字段映射</h3>
-            <a-table size="small" :columns="mappingColumns" :data-source="chosen.columns_json||[]" row-key="column_key" :pagination="false">
-              <template #bodyCell="{column,record}">
-                <template v-if="column.key==='header'">{{record.header_label}}</template>
-                <template v-else-if="column.key==='field'">{{record.field_label || record.field_key}}</template>
-                <a-tag v-else-if="column.key==='permission'" :color="record.is_editable?'blue':'default'">{{record.is_key_column?'主键 · 只读':record.is_editable?'可填写':'只读'}}</a-tag>
-              </template>
-            </a-table>
+            <template v-if="chosen.layout_type==='list_table'">
+              <h3 class="excel-section-title">字段映射</h3>
+              <a-table size="small" :columns="mappingColumns" :data-source="chosen.columns_json||[]" row-key="column_key" :pagination="false">
+                <template #bodyCell="{column,record}">
+                  <template v-if="column.key==='header'">{{record.header_label}}</template>
+                  <template v-else-if="column.key==='field'">{{record.field_label || record.field_key}}</template>
+                  <a-tag v-else-if="column.key==='permission'" :color="record.is_editable?'blue':'default'">{{record.is_key_column?'主键 · 只读':record.is_editable?'可填写':'只读'}}</a-tag>
+                </template>
+              </a-table>
+            </template>
+            <template v-else>
+              <h3 class="excel-section-title">填写方式</h3>
+              <p class="excel-preview-caption">按「{{chosen.source_sheet || (chosen.template_code==='food_bom_form' ? '食品BOM表' : '非食品BOM表')}}」工作表的行列结构填写，切换「表格预览」查看完整表格。</p>
+            </template>
+          </a-tab-pane>
+          <a-tab-pane v-if="chosen" key="sheet" tab="表格预览">
+            <a-spin v-if="sheetLoading" />
+            <template v-else-if="sheetPreview">
+              <p class="excel-preview-caption">工作表：{{ sheetPreview.sheet }}（空白单元格为填写项）</p>
+              <div class="excel-sheet-preview">
+                <table v-if="sheetPreview.layout === 'list_table'" class="excel-preview-table">
+                  <thead><tr><th v-for="(col, ci) in sheetPreview.columns" :key="ci">{{ col.label }}</th></tr></thead>
+                  <tbody>
+                    <tr v-for="(row, ri) in sheetPreview.rows" :key="ri">
+                      <td v-for="(cell, ci) in row" :key="ci" :class="{ 'is-input': sheetPreview.inputs[ri]?.[ci] }">{{ cell }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <table v-else class="excel-preview-table is-structured">
+                  <tbody>
+                    <tr v-for="(row, ri) in sheetPreview.rows" :key="ri">
+                      <template v-for="(cell, ci) in row" :key="ci">
+                        <td v-if="!sheetGrid?.covered.has(ri + ',' + ci)"
+                          :rowspan="sheetGrid?.spans.get(ri + ',' + ci)?.[0] ?? 1"
+                          :colspan="sheetGrid?.spans.get(ri + ',' + ci)?.[1] ?? 1"
+                          :class="{ 'is-input': sheetPreview.inputs[ri]?.[ci], 'is-section': /^[一二三四五六七八九十]+、/.test(cell) }">{{ cell }}</td>
+                      </template>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+            <a-empty v-else description="暂无表格预览" />
           </a-tab-pane>
           <a-tab-pane v-if="!chosen || (chosen.enabled && (canImport || canDownload))" key="transfer" tab="导入导出">
       <div class="excel-transfer-grid">
@@ -341,7 +448,12 @@ export default defineComponent({
             <a-typography-paragraph v-if="attachmentId" copyable>{{attachmentId}}</a-typography-paragraph>
             <a-divider/>
           </div>
-          <a-button :disabled="busy||chosen?.enabled===false" @click="$refs.importFile.click()" :loading="busy">选择 Excel 文件</a-button><input ref="importFile" hidden type="file" accept=".xlsx" @change="selectFile" />
+          <a-form layout="vertical" v-if="needsImportCategory">
+            <a-form-item label="样品分类" required>
+              <a-select v-model:value="importCategory" placeholder="选择本次导入样品的类别" style="width:240px" show-search option-filter-prop="label" :options="categories.map(c=>({value:c.id,label:c.name}))" />
+            </a-form-item>
+          </a-form>
+          <a-button :disabled="busy||chosen?.enabled===false||(needsImportCategory&&!importCategory)" @click="$refs.importFile.click()" :loading="busy">选择 Excel 文件</a-button><input ref="importFile" hidden type="file" accept=".xlsx" @change="selectFile" />
           <span v-if="importState.fileName" class="field-hint">{{ importState.fileName }}</span>
           <template v-if="preview">
             <a-descriptions size="small" :column="3" class="preview-summary"><a-descriptions-item label="总行数">{{ preview.total }}</a-descriptions-item><a-descriptions-item label="通过">{{ preview.passed }}</a-descriptions-item><a-descriptions-item label="失败">{{ preview.failed }}</a-descriptions-item></a-descriptions>

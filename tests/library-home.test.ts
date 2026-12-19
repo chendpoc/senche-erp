@@ -91,7 +91,7 @@ for (const role of ['admin', 'buyer']) {
     assert.equal(bound(workbench, 'findCode'), role === 'admin');
     for (const action of ['manageUsers', 'unclaimed', 'toggleArchive', 'toggleTypes', 'toggleShelves']) assert.ok(!bound(workbench, action), action);
     assert.equal(bound(screen(role, 'profile'), 'manageUsers'), role === 'admin');
-    assert.equal(screen(role, 'profile').some(tag => tag.attrs.url === '/pages/sample-export/index'), role === 'admin');
+    assert.ok(!screen(role, 'profile').some(tag => tag.attrs.url === '/pages/sample-export/index'));
     assert.ok(!workbench.some(tag => tag.attrs.url === '/pages/sample-export/index'));
   });
 }

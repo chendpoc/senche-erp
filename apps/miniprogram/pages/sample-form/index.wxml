@@ -99,7 +99,10 @@
         />
       </view>
       <view class="field">
-        <text class="field-label">样品分类{{!id ? '*' : ''}}</text>
+        <text class="field-label">样品分类<text
+            wx:if="{{!id}}"
+            class="required"
+          >*</text></text>
         <view
           class="picker-value"
           role="button"
@@ -112,8 +115,14 @@
           />
         </view>
       </view>
+      <view
+        wx:if="{{!id && progressiveIntake}}"
+        class="field"
+      >
+        <text class="field-label">负责人</text>
+        <text>{{user.name}}</text>
+      </view>
       <view class="field">
-        <view wx:if="{{!id && progressiveIntake}}">负责人：{{user.name}}</view>
         <text class="field-label">寄样数量</text>
         <view class="quantity-control">
           <button
@@ -144,7 +153,10 @@
       </view>
     </view>
     <view class="form-card">
-      <view class="form-heading"><text>实物及合规图像凭证{{!id ? '*' : ''}}</text><text class="muted small">{{form.images.length}} / 9</text></view>
+      <view class="form-heading"><text>实物及合规图像凭证<text
+            wx:if="{{!id}}"
+            class="required"
+          >*</text></text><text class="muted small">{{form.images.length}} / 9</text></view>
       <view
         wx:for="{{photoSections}}"
         wx:for-item="section"
@@ -247,6 +259,11 @@
         >
           <view class="picker-value">
             <text class="{{form.typeId || intent === 'createNew' ? '' : 'placeholder'}}">{{typeLabel}}</text>
+            <t-icon
+              wx:if="{{!id && !draftTypeId}}"
+              name="chevron-right"
+              size="18"
+            />
           </view>
         </picker>
         <view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次沿用款号和规格，提交后生成独立批号和二维码。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
@@ -317,7 +334,10 @@
     <view class="form-card">
       <view class="form-heading"><text>产品参数与补充说明</text></view>
       <view class="field notes">
-        <text class="field-label">描述／备注（含规格）{{!id ? '*' : ''}}</text>
+        <text class="field-label">描述／备注（含规格）<text
+            wx:if="{{!id}}"
+            class="required"
+          >*</text></text>
         <textarea
           data-field="description"
           value="{{form.description}}"
@@ -361,7 +381,10 @@
         wx:if="{{form.deliveryMode !== 'onsite'}}"
         class="field"
       >
-        <text class="field-label">快递单号{{progressiveIntake ? '（可后补）' : '*'}}</text>
+        <text class="field-label">快递单号{{progressiveIntake ? '（可后补）' : ''}}<text
+            wx:if="{{!progressiveIntake}}"
+            class="required"
+          >*</text></text>
         <view class="tracking-input">
           <input
             disabled="{{locked}}"

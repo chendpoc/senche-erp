@@ -93,6 +93,8 @@ test('cloud call maps every mini program REST route to its stage action', async 
     ['excel/reserve', { method: 'POST' }, 'excel.reserveImport', [{}]],
     ['excel/preview', { method: 'POST', body: { fileId: 'cloud://storage/file.xlsx', ticket: 'ticket' } }, 'excel.previewImport', [{ fileId: 'cloud://storage/file.xlsx', ticket: 'ticket' }, 'test-key']],
     ['excel/commit', { method: 'POST', body: { jobId: 'job', commitMode: 'atomic' } }, 'excel.commitImport', [{ jobId: 'job', commitMode: 'atomic' }, 'test-key']],
+    ['me/profile', undefined, 'profile.get', [{}]],
+    ['me/profile', { method: 'PATCH', body: { name: '林悦', phone: '13800138000', department: '家居生活组', position: '买手' } }, 'profile.update', [{ name: '林悦', phone: '13800138000', department: '家居生活组', position: '买手' }, 'test-key']],
     ['auth/web-code', { method: 'POST' }, 'issueWebLogin', []],
     ['rbac/users?pageSize=200', undefined, 'rbac.users.list', [{ pageSize: 200 }]],
     ['rbac/users', { method: 'POST', body: { name: '买手', dept_id: 'root', status: 'active', role_ids: ['external_buyer'] } }, 'rbac.users.create', [{ name: '买手', dept_id: 'root', status: 'active', role_ids: ['external_buyer'] }, 'test-key']],

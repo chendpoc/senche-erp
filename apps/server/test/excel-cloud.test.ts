@@ -149,7 +149,7 @@ test(
           (row) =>
             typeof row.target_node_name === 'string' &&
             typeof row.workflow_definition_id === 'string' &&
-            row.workflow_number === 2,
+            row.workflow_number === 3,
         ),
       );
       assert.ok(
@@ -210,6 +210,7 @@ test(
         contentBase64: Buffer.from(await updated.sheet.workbook.xlsx.writeBuffer()).toString(
           'base64',
         ),
+        categoryId: 'fresh-test',
       };
       const preview = await call('previewImport', upload);
       assert.equal(preview.passed, 1, JSON.stringify(preview.rows));
@@ -235,6 +236,7 @@ test(
         contentBase64: Buffer.from(await updated.sheet.workbook.xlsx.writeBuffer()).toString(
           'base64',
         ),
+        categoryId: 'fresh-test',
       });
       await call('saveTemplate', {
         ...t,

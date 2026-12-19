@@ -2,6 +2,7 @@
 type NamedRow = { id: string; name: string };
 type Sample = NamedRow & { typeId?: string; deleted?: boolean };
 type ApprovalReceipt = { requestId: string; at: string };
+type Profile = { name: string; phone: string; department: string; position: string; complete: boolean; updatedAt?: string };
 type ApprovalInput = {
   sampleId?: string; nodeId?: string; expectedRevision?: number; requestId?: string; formId?: string; values?: unknown;
 };
@@ -20,6 +21,27 @@ const sampleId = 'sample-1';
 const approvalId = 'preview-approval';
 const endId = 'preview-complete';
 const storageKey = 'senche.simulator-approval.v1';
+const profileKey = 'senche.simulator-profile.v1';
+const profileStore = wx as unknown as {
+  getStorageSync(key: string): Profile | ApprovalReceipt | '' | undefined;
+  setStorageSync(key: string, value: Profile): void;
+};
+async function getProfile(): Promise<Profile> {
+  const saved = profileStore.getStorageSync(profileKey);
+  if (saved && typeof saved === 'object' && 'complete' in saved) return saved;
+  return { name: '', phone: '', department: '', position: '', complete: false };
+}
+async function saveProfile(input: { name?: string; phone?: string; department?: string; position?: string }) {
+  const name = String(input?.name || '').trim();
+  const phone = String(input?.phone || '').trim();
+  if (!name || !/^1[3-9][0-9]{9}$/.test(phone)) throw workflowError('WORKFLOW_CONFLICT', '请填写姓名和 11 位手机号');
+  const profile: Profile = {
+    name, phone, department: String(input?.department || '').trim(),
+    position: String(input?.position || '').trim(), complete: true, updatedAt: new Date().toISOString(),
+  };
+  profileStore.setStorageSync(profileKey, profile);
+  return profile;
+}
 const actorId = 'buyer-lin';
 const approverName = '张三';
 
@@ -74,6 +96,8 @@ async function completeWorkflow(input: ApprovalInput) {
 
 module.exports = {
   ...mock,
+  getProfile,
+  saveProfile,
   getSnapshot: async () => {
     const snapshot = await mock.getSnapshot();
     const demoTypeId = snapshot.samples.find((sample) => sample.id === sampleId)?.typeId;
@@ -95,6 +119,7 @@ module.exports = {
   async reset() {
     const result = await mock.reset();
     wx.removeStorageSync(storageKey);
+    wx.removeStorageSync(profileKey);
     return result;
   },
 };

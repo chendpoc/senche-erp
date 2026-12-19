@@ -85,9 +85,11 @@ export async function contexts(tx: Tx, ids: string[]) {
   return decodeFlowContexts({instances,versions,forms,samples,tasks,categoryPaths:[...categoryPaths]});
 }
 
-// The shared template also serves legacy costing and Excel. Only simplify the V2.1 business form.
+const mainForm = (id?: string | null) => !!id && id.startsWith('standard-sample-form/');
+
+// The shared template also serves legacy costing and Excel. Simplify the V2.1 business view.
 function runtimeForm(definition: string, id: string, schema: FormSchema): FormSchema {
-  if (definition !== selectionDefinitionId || id !== 'standard-sample-form/1') return schema;
+  if (definition !== selectionDefinitionId || !mainForm(id)) return schema;
   return {
     fields: schema.fields.filter(({ field_key, computed }) =>
       !computed && field_key !== 'final_price' &&
@@ -132,7 +134,10 @@ export function decodeFlowContexts(data: {
       sample = byId.get(i.sample_id)!;
     const values = binding.definition_id === selectionDefinitionId
       ? {
-          ...readFieldValues([binding.forms.get('standard-sample-form/1') ?? emptyForm], sample),
+          ...readFieldValues(
+            [[...binding.forms.entries()].find(([formId]) => mainForm(formId))?.[1] ?? emptyForm],
+            sample,
+          ),
           ...i.form_values?.$standard,
         }
       : readFieldValues([...binding.forms.values()], sample);
@@ -170,7 +175,7 @@ export type Context = Awaited<ReturnType<typeof contexts>>[number];
 
 export function nodeValues(c: Context, n: NodeConfig) {
   if (c.instance.definition_id !== selectionDefinitionId || !n.form_version_id ||
-      n.form_version_id === 'standard-sample-form/1') return c.values;
+      mainForm(n.form_version_id)) return c.values;
   return c.instance.form_values?.[n.node_key] ?? {};
 }
 
