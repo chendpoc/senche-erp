@@ -148,6 +148,11 @@ Page({
       notice: "",
     });
   },
+  goBack() {
+    const pages = getCurrentPages();
+    if (pages.length > 1) wx.navigateBack({ fail: () => wx.reLaunch({ url: '/pages/samples/index' }) });
+    else wx.reLaunch({ url: '/pages/samples/index' });
+  },
   async onShow() {
     const current = beginPageRead(this);
     this.setData({

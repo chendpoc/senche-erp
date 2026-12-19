@@ -1,0 +1,14 @@
+
+.product-card-page { min-height: 100vh; box-sizing: border-box; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); background: var(--td-bg-color-page, #f5f6f8); }
+.card-state { padding: 32px 0; text-align: center; font-size: 28rpx; color: var(--td-text-color-secondary, #777); }
+.card-error { color: var(--td-error-color, #d54941); }
+.card-hero { padding: 20px 16px; margin-bottom: 12px; background: var(--td-bg-color-container, #fff); border-radius: 14px; }
+.card-name { font-size: 40rpx; font-weight: 700; color: var(--td-text-color-primary, #1a1a1a); }
+.card-code { margin-top: 8px; font-size: 28rpx; color: var(--td-text-color-secondary, #666); }
+.card-stage { display: inline-block; margin-top: 12px; padding: 4px 10px; font-size: 24rpx; color: #0052d9; background: #eef3ff; border-radius: 999px; }
+.card-section { padding: 8px 16px; margin-bottom: 12px; background: var(--td-bg-color-container, #fff); border-radius: 14px; }
+.card-section-title { padding: 8px 0; font-size: 28rpx; font-weight: 600; color: var(--td-text-color-primary, #1a1a1a); border-bottom: 1rpx solid #eef0f3; }
+.card-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; font-size: 28rpx; color: var(--td-text-color-primary, #1a1a1a); border-bottom: 1rpx solid #f2f4f7; }
+.card-row:last-child { border-bottom: none; }
+.card-row text:first-child { color: var(--td-text-color-secondary, #666); }
+.card-row text:last-child { text-align: right; word-break: break-all; }

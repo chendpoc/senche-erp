@@ -2,6 +2,7 @@
   <view class="title">样品库准入</view>
   <view class="message">{{message}}</view>
   <input
+    class="invite-input"
     value="{{inviteCode}}"
     password
     disabled="{{busy}}"
@@ -14,14 +15,19 @@
     wx:if="{{inviteError}}"
     class="field-error"
   >{{inviteError}}</view>
-  <button
-    type="primary"
-    disabled="{{busy || !inviteCode || inviteError}}"
-    loading="{{busy}}"
-    bindtap="enter"
-  >验证并进入</button>
-  <button
-    disabled="{{busy}}"
-    bindtap="retry"
-  >重新检查准入</button>
+  <view class="gate-actions">
+    <t-button
+      theme="primary"
+      block
+      disabled="{{busy || !inviteCode || inviteError}}"
+      loading="{{busy}}"
+      bind:tap="enter"
+    >验证并进入</t-button>
+    <t-button
+      block
+      variant="outline"
+      disabled="{{busy}}"
+      bind:tap="retry"
+    >重新检查准入</t-button>
+  </view>
 </view>

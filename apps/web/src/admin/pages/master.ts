@@ -272,11 +272,27 @@ export default defineComponent({
       if (entity.value === 'shelves' && !code) result.code = '请填写货架号';
       return result;
     });
+    const parentCategory = computed(() => {
+      const parentId = form.value.parentId;
+      return typeof parentId === 'string' && parentId
+        ? rows.value.find((row) => row.id === parentId)
+        : undefined;
+    });
+    function changeParent(value: unknown) {
+      form.value.parentId = value ?? undefined;
+      if (value) {
+        const parent = rows.value.find((row) => row.id === value);
+        if (parent) form.value.isFood = Boolean(parent.isFood);
+      }
+    }
     function save() {
       submitted.value = true;
       if (Object.keys(errors.value).length) return;
       const body = { ...form.value };
-      if (entity.value === 'categories') body.parentId ??= null;
+      if (entity.value === 'categories') {
+        body.parentId ??= null;
+        if (parentCategory.value) body.isFood = Boolean(parentCategory.value.isFood);
+      }
       if (entity.value === 'suppliers') {
         if (body.creditCode === '') body.creditCode = null;
         body.qualifications = files.value;
@@ -325,6 +341,8 @@ export default defineComponent({
       canEdit,
       filters,
       form,
+      parentCategory,
+      changeParent,
       files,
       review,
       tableRows,
@@ -445,12 +463,19 @@ export default defineComponent({
           <a-input v-model:value="form.name" placeholder="如：休闲零食" :maxlength="60" />
         </a-form-item>
         <a-form-item label="上级类别">
-          <a-select show-search option-filter-prop="label" allow-clear v-model:value="form.parentId" placeholder="不选则作为顶级类别" :options="parents.filter(item=>item.id!==editing?.id).map(item=>({value:item.id,label:item.name}))" />
+          <a-select show-search option-filter-prop="label" allow-clear :value="form.parentId" placeholder="不选则作为顶级类别" :options="parents.filter(item=>item.id!==editing?.id).map(item=>({value:item.id,label:item.name}))" @change="changeParent" />
         </a-form-item>
         <a-form-item label="编码前缀" required :help="errors.codePrefix || '用于生成该类别的产品编码，1–16 位大写字母或数字'" :validate-status="errors.codePrefix ? 'error' : undefined">
           <a-input v-model:value="form.codePrefix" placeholder="如 SNACK" :maxlength="16" />
         </a-form-item>
-        <a-form-item label="食品属性" :help="form.isFood ? '该类别的样品将进入食品 BOM 报价与核价流程' : '该类别的样品将进入非食品 BOM 报价与核价流程'">
+        <a-form-item
+          v-if="parentCategory"
+          label="食品属性"
+          :help="'跟随上级类别，该类别的样品将进入' + (parentCategory.isFood ? '食品' : '非食品') + ' BOM 报价与核价流程'"
+        >
+          <a-tag :color="parentCategory.isFood ? 'gold' : 'default'">{{parentCategory.isFood ? '食品类' : '非食品类'}}</a-tag>
+        </a-form-item>
+        <a-form-item v-else label="食品属性" :help="form.isFood ? '该类别的样品将进入食品 BOM 报价与核价流程' : '该类别的样品将进入非食品 BOM 报价与核价流程'">
           <a-radio-group v-model:value="form.isFood">
             <a-radio :value="true">食品类</a-radio>
             <a-radio :value="false">非食品类</a-radio>

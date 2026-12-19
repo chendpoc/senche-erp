@@ -12,6 +12,14 @@ import DataTable from '../components/data-table.ts';
 type Resource = 'users' | 'roles' | 'menus';
 interface Row extends Option {
   phone_masked?: string;
+  profile?: {
+    name?: string;
+    phone?: string;
+    department?: string;
+    position?: string;
+    complete?: boolean;
+    updatedAt?: string;
+  };
   username?: string;
   wechat_bound?: boolean;
   dept_id?: string;
@@ -304,6 +312,8 @@ export default defineComponent({
       ...(tab.value === 'users'
         ? [
             { title: '角色', dataIndex: 'role_ids', key: 'roles', width: 200 },
+            { title: '手机号', key: 'phone', width: 130 },
+            { title: '部门 / 岗位', key: 'profileMeta', width: 170 },
             { title: '状态', dataIndex: 'status', key: 'status', width: 100 },
           ]
         : []),
@@ -372,11 +382,13 @@ export default defineComponent({
           <a-tab-pane v-if="rolePage && can(permissionCode.sysMenuManage)" key="menus" tab="菜单" />
         </a-tabs>
       </a-card>
-      <data-table :scroll="{ x: 1040 }" :pagination="{ pageSize: 30 }" :columns="columns" :rows="rows" :loading="loading">
+      <data-table :scroll="{ x: 1320 }" :pagination="{ pageSize: 30 }" :columns="columns" :rows="rows" :loading="loading">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><a-button type="link" @click="edit(record)">{{ record.name || record.id }}</a-button></template>
           <template v-else-if="column.key === 'roles'">{{ record.role_ids?.map(id=>roles.find(role=>role.id===id)?.name??id).join('、') || '—' }}</template>
           <template v-else-if="column.key === 'type'">{{ record.type }} · {{record.client_scope}}</template>
+          <template v-else-if="column.key === 'phone'">{{ record.profile?.phone || '—' }}</template>
+          <template v-else-if="column.key === 'profileMeta'">{{ [record.profile?.department, record.profile?.position].filter(Boolean).join(' / ') || '—' }}</template>
           <template v-else-if="column.key === 'status'"><a-tag :color="record.status === 'active' ? 'green' : 'default'">{{ record.status === 'active' ? '启用' : '停用' }}</a-tag></template>
           <template v-else-if="column.key === 'actions'" class="table-actions">
             <a-button v-if="can(resourcePermissions[tab])" type="link" @click="edit(record)">编辑</a-button>
@@ -393,6 +405,14 @@ export default defineComponent({
         <a-form layout="vertical">
           <a-form-item v-if="!editing" label="记录 ID（可选）"><a-input v-model:value="form.id" /></a-form-item>
           <a-form-item label="名称" required><a-input v-model:value="form.name" /></a-form-item>
+          <template v-if="tab === 'users' && editing?.profile">
+            <a-descriptions bordered :column="2" size="small" title="个人信息" style="margin-bottom:16px">
+              <a-descriptions-item label="手机号">{{ editing.profile.phone || '—' }}</a-descriptions-item>
+              <a-descriptions-item label="部门 / 团队">{{ editing.profile.department || '—' }}</a-descriptions-item>
+              <a-descriptions-item label="岗位">{{ editing.profile.position || '—' }}</a-descriptions-item>
+              <a-descriptions-item label="更新时间">{{ editing.profile.updatedAt || '—' }}</a-descriptions-item>
+            </a-descriptions>
+          </template>
           <a-form-item v-if="tab === 'users'" label="角色"><a-select v-model:value="form.role_ids" mode="multiple" :options="roleOptions" /></a-form-item>
           <a-form-item v-if="canGrantInbound" label="确认入库" extra="仅追加内部买手原可见范围内的确认权。关闭后仍保留其他角色已有权限。">
             <a-switch v-model:checked="form.inbound_confirm" />
@@ -414,6 +434,12 @@ export default defineComponent({
       </a-modal>
       <a-modal :open="inviteVisible" :title="(inviteUser?.name || inviteUser?.id) + ' · 微信邀请'" :footer="null" @cancel="closeInvites">
         <a-space direction="vertical" style="width:100%">
+          <a-descriptions v-if="inviteUser?.profile?.complete" bordered :column="2" size="small" title="成员个人信息">
+            <a-descriptions-item label="姓名">{{ inviteUser.profile.name || inviteUser.name }}</a-descriptions-item>
+            <a-descriptions-item label="手机号">{{ inviteUser.profile.phone || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="部门 / 团队">{{ inviteUser.profile.department || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="岗位">{{ inviteUser.profile.position || '—' }}</a-descriptions-item>
+          </a-descriptions>
           <a-alert v-if="inviteCode" type="success" show-icon message="邀请码仅本次显示，请通过可信渠道交付">
             <template #description><a-typography-paragraph copyable :content="inviteCode" style="word-break:break-all">{{ inviteCode }}</a-typography-paragraph></template>
           </a-alert>
@@ -425,6 +451,9 @@ export default defineComponent({
             <a-table-column title="有效期" data-index="expires_at" />
             <a-table-column title="状态" key="state">
               <template #default="{ record }">{{ record.redeemed_at ? '已使用' : record.revoked_at ? '已撤销' : '待使用' }}</template>
+            </a-table-column>
+            <a-table-column title="核销时间" key="redeemed_at">
+              <template #default="{ record }">{{ record.redeemed_at ? new Date(record.redeemed_at).toLocaleString('zh-CN') : '—' }}</template>
             </a-table-column>
             <a-table-column title="操作" key="actions">
               <template #default="{ record }"><a-button v-if="!record.redeemed_at && !record.revoked_at" type="link" danger @click="revokeInvite(record)">撤销</a-button></template>

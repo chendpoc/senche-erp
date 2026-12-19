@@ -27,7 +27,7 @@ function inviteError(value: string) {
 Page({
   data: { message: '', inviteCode: '', inviteError: '', busy: false },
   onShow() {
-    this.showReason(warehouse.authReason());
+    this.showReason(warehouse.authReason?.() || '');
   },
   showReason(code: string, fallback?: string) {
     this.setData({ message: code === 'UNAVAILABLE' ? (fallback || messages.UNAVAILABLE) : (messages[code] || fallback || messages.INVITE_REQUIRED) });
@@ -46,7 +46,8 @@ Page({
     return withSubmitLock(this, async () => {
       try {
         await warehouse.redeemInvite(inviteCode);
-        wx.reLaunch({ url: '/pages/samples/index' });
+        const profile = typeof warehouse.getProfile === 'function' ? await warehouse.getProfile() : { complete: true };
+        wx.reLaunch({ url: profile && profile.complete ? '/pages/samples/index' : '/pages/profile/index?required=1' });
       } catch (err) {
         this.showReason(err.code, err.message);
       }

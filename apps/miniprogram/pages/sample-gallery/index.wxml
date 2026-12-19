@@ -9,6 +9,13 @@
       bindtap="goBack"
     >返回档案</button>
   </view>
+  <view
+    wx:elif="{{!photos.length}}"
+    class="message"
+  >
+    <text>暂无图片</text>
+    <button bindtap="goBack">返回档案</button>
+  </view>
   <block wx:else>
     <view class="gallery-stage">
       <swiper

@@ -378,6 +378,20 @@
             size="16"
           />
         </view>
+        <view
+          class="my-count"
+          bindtap="openProfile"
+          role="button"
+          aria-label="个人信息"
+        >
+          <text class="grow">个人信息</text><text
+            wx:if="{{!profileComplete}}"
+            class="muted small"
+          >待完善</text><t-icon
+            name="chevron-right"
+            size="16"
+          />
+        </view>
       </view>
       <navigator
         wx:if="{{user.canWorkbench && access.meeting}}"
@@ -563,34 +577,36 @@
         icon="scan"
       >打开相机扫码</t-button>
     </view>
-    <view class="section-title">样品演示码</view>
-    <view
-      wx:for="{{samples}}"
-      wx:key="id"
-      class="menu-row"
-      data-id="{{item.id}}"
-      bindtap="demoScanSample"
-    >
-      <view class="grow">
-        <view>{{item.name}}</view>
-        <view class="muted small">{{item.code}}</view>
+    <block wx:if="{{!isCloud}}">
+      <view class="section-title">样品演示码</view>
+      <view
+        wx:for="{{samples}}"
+        wx:key="id"
+        class="menu-row"
+        data-id="{{item.id}}"
+        bindtap="demoScanSample"
+      >
+        <view class="grow">
+          <view>{{item.name}}</view>
+          <view class="muted small">{{item.code}}</view>
+        </view>
+        <t-icon
+          name="chevron-right"
+          size="18"
+        />
       </view>
-      <t-icon
-        name="chevron-right"
-        size="18"
-      />
-    </view>
-    <view class="section-title">货架演示码</view>
-    <view
-      wx:for="{{shelves}}"
-      wx:key="id"
-      class="menu-row"
-      data-id="{{item.id}}"
-      bindtap="openShelf"
-    >
-      <text>{{item.name}}</text>
-      <text class="link">查看 {{item.stockQuantity}} 件在库</text>
-    </view>
+      <view class="section-title">货架演示码</view>
+      <view
+        wx:for="{{shelves}}"
+        wx:key="id"
+        class="menu-row"
+        data-id="{{item.id}}"
+        bindtap="openShelf"
+      >
+        <text>{{item.name}}</text>
+        <text class="link">查看 {{item.stockQuantity}} 件在库</text>
+      </view>
+    </block>
   </view>
 </t-popup>
 <t-popup

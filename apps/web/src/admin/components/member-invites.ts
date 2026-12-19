@@ -2,6 +2,19 @@ import { computed, defineComponent, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { request } from '../../request/admin-api.ts';
 
+interface InviteUser {
+  id: string;
+  name: string;
+  redeemed_at?: string;
+  profile?: {
+    name?: string;
+    phone?: string;
+    department?: string;
+    position?: string;
+    complete?: boolean;
+    updatedAt?: string;
+  };
+}
 interface Invite {
   id: string;
   state: string;
@@ -11,6 +24,7 @@ interface Invite {
   used: number;
   remark: string;
   roles: string[];
+  users?: InviteUser[];
 }
 const defaults = () => ({
   roles: [] as string[],
@@ -115,6 +129,11 @@ export default defineComponent({
       copy,
       refresh: (n = 1) => run(() => load(n)),
       time: (s: string) => new Date(s).toLocaleString('zh-CN'),
+      userLine: (u: InviteUser) => {
+        const p = u.profile || {};
+        const meta = [p.department, p.position].filter(Boolean).join(' / ');
+        return `${u.name} · ${p.phone || '未填手机号'} · ${meta || '未填部门岗位'}`;
+      },
       presets: [
         { value: 10, label: '10 分钟' },
         { value: 60, label: '1 小时' },
@@ -156,8 +175,12 @@ export default defineComponent({
           <a-list :data-source="rows" :pagination="{pageSize:8}">
             <template #renderItem="{item}">
               <a-list-item>
-                <a-list-item-meta :title="(item.remark || item.id.slice(0,8))+' · '+item.state+' · 已用 '+item.used+'/'+item.max_uses"
-                  :description="item.roles.map(id=>roles.find(r=>r.value===id)?.label || id).join('、')+' · 到期 '+time(item.expires_at)"/>
+                <a-list-item-meta :title="(item.remark || item.id.slice(0,8))+' · '+item.state+' · 已用 '+item.used+'/'+item.max_uses">
+                  <template #description>
+                    <div>{{ item.roles.map(id=>roles.find(r=>r.value===id)?.label || id).join('、') }} · 到期 {{ time(item.expires_at) }}</div>
+                    <div v-for="u in item.users || []" :key="u.id">已加入：{{ userLine(u) }}</div>
+                  </template>
+                </a-list-item-meta>
                 <a-button v-if="['未使用','使用中'].includes(item.state)" danger type="link" @click="revoke(item.id)">作废</a-button>
               </a-list-item>
             </template>

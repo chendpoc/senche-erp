@@ -8,6 +8,12 @@ const buckets = [
   { id: "approve", label: "待审批" },
   { id: "rework", label: "被退回" },
 ];
+const bucketLabels: Record<string, string> = {
+  supplement: "待补录",
+  submit: "待提交",
+  approve: "待审批",
+  rework: "被退回",
+};
 Page({
   data: {
     buckets,
@@ -51,9 +57,13 @@ Page({
         ...(bucket ? { bucket } : {}),
       });
       if (!currentRead()) return;
+      const rows = (result.rows || []).map((row: Record<string, string>) => ({
+        ...row,
+        bucketLabel: bucketLabels[row.bucket] || "待办理",
+      }));
       this.setData({
         page,
-        rows: append ? [...this.data.rows, ...result.rows] : result.rows,
+        rows: append ? [...this.data.rows, ...rows] : rows,
         hasMore: result.hasMore,
       });
     } catch (e) {

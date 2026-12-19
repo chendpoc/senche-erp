@@ -3,6 +3,20 @@
     wx:if="{{loading}}"
     class="hint"
   >正在读取台账权限…</view>
+  <view
+    wx:elif="{{!allowed && error}}"
+    class="denied"
+  >
+    <t-icon
+      name="{{error === '当前成员没有台账访问权限' ? 'lock-on' : 'error-circle'}}"
+      size="44"
+    />
+    <view class="denied-title">{{error === '当前成员没有台账访问权限' ? '无台账访问权限' : '台账读取失败'}}</view>
+    <view class="denied-hint">{{error === '当前成员没有台账访问权限' ? '如需导出或导入台账，请联系管理员开通权限。' : error}}</view>
+    <view class="denied-action">
+      <t-button bind:tap="goBack">返回</t-button>
+    </view>
+  </view>
   <block wx:elif="{{allowed}}">
     <view
       wx:if="{{importAllowed}}"
@@ -267,7 +281,7 @@
     </block>
   </block>
   <view
-    wx:if="{{error}}"
+    wx:if="{{error && allowed}}"
     class="error"
   >{{error}}</view>
   <view

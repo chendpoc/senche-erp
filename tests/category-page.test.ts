@@ -34,11 +34,14 @@ test('an administrator builds a category hierarchy and a buyer can pick an inter
   manage.enter(root.id);
   manage.openEdit('add', root);
   manage.inputName({ detail: { value: '自定义' } });
+  manage.inputCode({ detail: { value: 'custom' } });
+  assert.equal(manage.data.editCode, 'CUSTOM');
   await manage.save();
   const child = manage.data.children.find(row => row.name === '自定义');
   manage.enter(child.id);
   manage.openEdit('add', child);
   manage.inputName({ detail: { value: '第三级' } });
+  manage.inputCode({ detail: { value: 'LEVEL3' } });
   await manage.save();
   assert.deepEqual(manage.data.children[0].path, [root.name, '自定义', '第三级']);
   const leaf = manage.data.children[0];

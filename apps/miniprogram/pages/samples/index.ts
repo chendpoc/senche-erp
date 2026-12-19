@@ -29,7 +29,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 Page(guardPage({
   data: {
     access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false },
-    accessDenied: false, error: '',
+    accessDenied: false, error: '', profileComplete: true,
     presentationMode: false,
     tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
     keyword: '', status: '', stage: '', stageIndex: 0, stageOptions: [{ value: '', label: '全部阶段' }], relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], archiveScopeIndex: 0, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
@@ -77,14 +77,27 @@ Page(guardPage({
   openAdmission() {
     wx.reLaunch({ url: '/pages/auth-gate/index' });
   },
+  openProfile() {
+    wx.navigateTo({ url: '/pages/profile/index' });
+  },
   async refresh() {
     if (this.libraryHidden) return;
     if (this.data.quickId) this.closeQuickSample();
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
+    let profileComplete = this.data.profileComplete;
     try {
       if (api.isCloud && api.startSession) await api.startSession();
       if (this.unloaded || revision !== this.refreshRevision) return;
+      if (typeof api.getProfile === 'function') {
+        const profile = await api.getProfile();
+        if (this.unloaded || revision !== this.refreshRevision) return;
+        profileComplete = profile?.complete === true;
+        if (!profileComplete) {
+          wx.reLaunch({ url: '/pages/profile/index?required=1', fail: () => this.clearWarehouse(new Error('未能打开个人信息页，请重试')) });
+          return;
+        }
+      }
       state = await api.getSnapshot({ thumbnails: true });
     } catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
@@ -117,7 +130,7 @@ Page(guardPage({
     const pendingInbound = state.user.canWorkbench && (state.user.canReceive || state.user.canConfirm)
       ? state.samples.filter(sample => sample.pendingInboundQuantity > 0) : [];
     pendingReceive = [...new Map([...pendingReceive, ...pendingInbound].map(sample => [sample.id, sample])).values()];
-    this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    this.setData({ ...state, profileComplete, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
       tab: this.data.tab === 'workbench' && !state.user.canWorkbench ? 'library' : this.data.tab });
     if (this.data.shelfId) {
@@ -322,7 +335,7 @@ Page(guardPage({
       fail: (error) => {
         if (this.cameraLookup !== lookup) return;
         this.cameraLookup = null;
-        if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码');
+        if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast(api.isCloud ? '扫码未完成，请重试或手动搜索样品' : '扫码未完成，请使用下方演示码');
       },
     });
   },

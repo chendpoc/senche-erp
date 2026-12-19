@@ -55,3 +55,8 @@
 .name-control { position: relative; }
 .name-control .name-input { padding-right: 40px; }
 .manage-sheet .clear-name { position: absolute; right: 0; top: 0; bottom: 0; width: 76rpx; display: flex; align-items: center; justify-content: center; color: #999; }
+
+.denied { margin: 24px 12px; padding: 40px 20px; border-radius: 12rpx; background: #fff; text-align: center; color: #667085; }
+.denied-title { margin-top: 12px; font-size: 30rpx; font-weight: 600; color: #171717; }
+.denied-hint { margin-top: 8px; font-size: 25rpx; line-height: 1.6; }
+.denied-action { margin-top: 20px; }

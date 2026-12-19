@@ -225,7 +225,7 @@
           <text class="value">{{categoryLabel}}</text>
         </view>
         <view class="kv">
-          <text class="key">类型合集</text>
+          <text class="key">分类编码</text>
           <text class="value">{{sample.typeCode || '—'}}</text>
         </view>
         <view class="kv">
@@ -835,7 +835,7 @@
       class="footer-actions"
     >
       <t-button
-        wx:if="{{sample.canEdit && !sample.deleted && (sample.status === 'pending' || sample.selectionStage === 'N4_CONFIRM_MEETING' || sample.canReceive || sample.canConfirm)}}"
+        wx:if="{{sample.canEdit && !sample.deleted && (sample.status === 'pending' || sample.selectionStage === 'N4_CONFIRM_MEETING' || sample.canReceive || sample.canConfirm) && (sample.canVerify || sample.canReceive || sample.canConfirm)}}"
         variant="outline"
         bind:tap="edit"
         disabled="{{busy || flowBusy || onsiteBusy}}"

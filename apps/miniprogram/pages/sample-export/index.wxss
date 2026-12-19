@@ -14,3 +14,7 @@ checkbox { transform:scale(.78); }
 .sample { padding:8px 0; border-bottom:1rpx solid #eee; }
 .hint { color:#666; display:block; font-size:24rpx; }
 .error { color:#b82525; font-size:26rpx; margin-top:8px; }
+.denied { margin: 24px 0; padding: 40px 20px; border-radius: 16rpx; background: #fff; text-align: center; color: #667085; }
+.denied-title { margin-top: 12px; font-size: 30rpx; font-weight: 600; color: #171717; }
+.denied-hint { margin-top: 8px; font-size: 25rpx; line-height: 1.6; }
+.denied-action { margin-top: 20px; }
