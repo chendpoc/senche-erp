@@ -26,9 +26,15 @@ test(
       )).rows[0].data;
       const graph = (await query('SELECT draft FROM wf_definition WHERE id=$1', [selectionDefinitionId]))
         .rows[0].draft;
-      const schema = (await query("SELECT snapshot FROM wf_form_version WHERE id='standard-sample-form/1'"))
+      const activeFormId = (
+        await query("SELECT active_version_id id FROM wf_form_schema WHERE id='standard-sample-form'")
+      ).rows[0].id;
+      const schema = (await query('SELECT snapshot FROM wf_form_version WHERE id=$1', [activeFormId]))
         .rows[0].snapshot;
-      validateFlowTopology(graph, new Map([['standard-sample-form/1', schema]]));
+      const legacySchema = (
+        await query("SELECT snapshot FROM wf_form_version WHERE id='standard-sample-form/1'")
+      ).rows[0].snapshot;
+      validateFlowTopology(graph, new Map([[activeFormId, schema]]));
       await query("UPDATE sys_user SET status='active' WHERE id='system-bootstrap'");
       await query(
         "INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('m','system-bootstrap','warehouse_manager') ON CONFLICT DO NOTHING",
@@ -142,7 +148,10 @@ test(
               selectionDefinitionId,
             ])
           ).rows,
-          forms: [{ id: 'standard-sample-form/1', snapshot: schema }],
+          forms: [
+            { id: 'standard-sample-form/1', snapshot: legacySchema },
+            { id: activeFormId, snapshot: schema },
+          ],
           samples: (await query("SELECT * FROM biz_sample WHERE id='sample'")).rows,
           tasks: (await query("SELECT * FROM wf_task WHERE instance_id=$1 AND status='active'", [id])).rows,
           categoryPaths: [],
@@ -184,7 +193,19 @@ test(
       const sampleBefore = (await query("SELECT * FROM biz_sample WHERE id='sample'")).rows[0];
       await query(await readFile(new URL('../packages/database/src/sql/091_upgrade_meeting_return_instances.sql', import.meta.url), 'utf8'));
       const afterInstance = (await query('SELECT * FROM wf_instance WHERE id=$1', [id])).rows[0];
-      assert.equal(afterInstance.definition_version_id, publishedVersion);
+      assert.notEqual(afterInstance.definition_version_id, 'standard-sample-v21/1');
+      const upgraded = (
+        await query('SELECT definition_id,snapshot FROM wf_definition_version WHERE id=$1', [
+          afterInstance.definition_version_id,
+        ])
+      ).rows[0];
+      assert.equal(upgraded.definition_id, 'standard-sample-v21');
+      const legacyExpected = (
+        await query(
+          "SELECT selection_meeting_return_graph(snapshot) g FROM wf_definition_version WHERE id='standard-sample-v21/1'",
+        )
+      ).rows[0].g;
+      assert.deepEqual(upgraded.snapshot, legacyExpected);
       assert.equal(afterInstance.version, beforeInstance.version + 1);
       assert.deepEqual(afterInstance.state, beforeInstance.state);
       assert.equal(afterInstance.current_node_key, beforeInstance.current_node_key);

@@ -1,4 +1,5 @@
 .gate { padding: 44px 24px; }
 .title { font-size: 44rpx; font-weight: 600; }
 .message { margin: 16px 0 28px; line-height: 1.7; }
+.field-error { margin: 8px 0 0; color: #d54941; font-size: 26rpx; line-height: 1.5; }
 .gate button { margin: 12px 0; }

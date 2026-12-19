@@ -30,6 +30,7 @@ export type Template = {
   mode: z.infer<typeof modeSchema>;
   columns_json: Column[];
   layout: 'list_table' | 'structured_form';
+  source_sheet?: string | null;
   tamper_policy: 'reject_row' | 'ignore_readonly';
   version: number;
   enabled: boolean;

@@ -179,7 +179,7 @@ export function diagram(
     }
   }
   const graph = new graphlib.Graph()
-    .setGraph({ rankdir: 'TB', nodesep: 36, ranksep: 68 })
+    .setGraph({ rankdir: 'LR', nodesep: 44, ranksep: 132 })
     .setDefaultEdgeLabel(() => ({}));
   const visible = d.nodes.filter((n) => !hidden.has(n.node_key));
   const width = 236,
@@ -206,8 +206,10 @@ export function diagram(
     ];
   });
   layout(graph);
-  // Keep the business order 定品 / 留样 / 淘汰 even if Dagre mirrors a subtree.
-  const mirror = graph.node('SELECTED_FORK')?.x > graph.node('END_ELIMINATED')?.x;
+  // Keep the business order 定品 / 留样 / 淘汰 from top to bottom even if Dagre mirrors a subtree.
+  const fork = graph.node('SELECTED_FORK'),
+    eliminated = graph.node('END_ELIMINATED');
+  const mirror = Boolean(fork && eliminated && fork.y > eliminated.y);
   const nodes = visible.map((n) => {
     const { x, y } = graph.node(n.node_key);
     const group = groups.get(n.node_key);
@@ -235,7 +237,7 @@ export function diagram(
     return {
       id: n.node_key,
       type: 'step',
-      position: { x: (mirror ? -x : x) - width / 2, y: y - height / 2 },
+      position: { x: x - width / 2, y: (mirror ? -y : y) - height / 2 },
       data,
     };
   });

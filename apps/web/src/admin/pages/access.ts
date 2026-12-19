@@ -12,6 +12,8 @@ import DataTable from '../components/data-table.ts';
 type Resource = 'users' | 'roles' | 'menus';
 interface Row extends Option {
   phone_masked?: string;
+  username?: string;
+  wechat_bound?: boolean;
   dept_id?: string;
   status?: string;
   role_ids?: string[];
@@ -144,7 +146,7 @@ export default defineComponent({
         status: row?.status ?? 'active',
         role_ids: [...(row?.role_ids ?? [])],
         inbound_confirm: row?.inbound_confirm ?? false,
-        username: '',
+        username: row?.username ?? '',
         password: '',
         data_scope: row?.data_scope ?? 'SELF',
         menu_ids: [...(row?.menu_ids ?? [])],
@@ -379,9 +381,9 @@ export default defineComponent({
           <template v-else-if="column.key === 'actions'" class="table-actions">
             <a-button v-if="can(resourcePermissions[tab])" type="link" @click="edit(record)">编辑</a-button>
             <template v-if="tab === 'users'">
-              <a-button type="link" @click="passwordUser=record">重置密码</a-button>
-              <a-button type="link" @click="openInvites(record)">绑定微信</a-button>
-              <a-button type="link" @click="unbindWechat(record)">解绑微信</a-button>
+              <a-button type="link" :disabled="!record.username" :title="record.username ? undefined : '该成员尚未设置登录账号，请先编辑补充'" @click="passwordUser=record">重置密码</a-button>
+              <a-button type="link" :disabled="record.wechat_bound" :title="record.wechat_bound ? '该成员已绑定微信，无需重复绑定' : undefined" @click="openInvites(record)">绑定微信</a-button>
+              <a-button type="link" :disabled="!record.wechat_bound" :title="record.wechat_bound ? undefined : '该成员尚未绑定微信'" @click="unbindWechat(record)">解绑微信</a-button>
             </template>
             <a-button v-if="can(resourcePermissions[tab]) && !fixedRoles" type="link" danger @click="remove(record)">删除</a-button>
           </template>
@@ -396,7 +398,7 @@ export default defineComponent({
             <a-switch v-model:checked="form.inbound_confirm" />
           </a-form-item>
           <a-form-item v-if="tab === 'users'" label="状态"><a-select v-model:value="form.status" :options="[{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]" /></a-form-item>
-          <a-form-item v-if="tab === 'users' && !editing" label="登录账号"><a-input v-model:value="form.username" /></a-form-item>
+          <a-form-item v-if="tab === 'users'" label="登录账号" :extra="editing ? '用于账号密码登录，修改后建议同步重置密码' : '设置后可使用账号密码登录后台'"><a-input v-model:value="form.username" autocomplete="off" /></a-form-item>
           <a-form-item v-if="tab === 'users' && !editing" label="初始密码"><a-input v-model:value="form.password" type="password" /></a-form-item>
           <a-form-item v-if="tab === 'roles'" label="数据范围"><a-select v-model:value="form.data_scope" :options="['ALL','DEPT_AND_CHILD','DEPT','SELF','CUSTOM'].map(value => ({ value, label: value }))" /></a-form-item>
           <a-form-item v-if="tab === 'roles'" label="菜单权限"><a-select v-model:value="form.menu_ids" mode="multiple" :options="menuOptions" /></a-form-item>

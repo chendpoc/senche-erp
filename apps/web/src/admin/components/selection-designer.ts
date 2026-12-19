@@ -223,6 +223,16 @@ export default defineComponent({
       insertAt.value = undefined;
       open(key, d);
     }
+    function addNodeAt(index: number, special: boolean) {
+      try {
+        const d = JSON.parse(JSON.stringify(props.draft)) as WorkflowDraft;
+        const key = insertStep(d, index, special);
+        open(key, d);
+        message.success('已添加步骤，请在右侧填写后保存草稿');
+      } catch (error) {
+        message.warning(error instanceof Error ? error.message : '此处不能新增步骤');
+      }
+    }
     async function save(remove = false) {
       if (!edit.value || props.busy) return;
       const next = JSON.parse(JSON.stringify(edit.value)) as WorkflowDraft;
@@ -314,6 +324,7 @@ export default defineComponent({
       open,
       locate,
       add,
+      addNodeAt,
       save,
       publish,
       bind,
@@ -334,7 +345,7 @@ export default defineComponent({
     </template>
   </a-alert>
   <div :class="{'sc-workflow':edit}">
-    <flow-canvas ref="canvas" :nodes="nodes" :transitions="shownTransitions" :editable="editable&&!edit&&!busy" :selected="selected" @select="open" @insert="insertAt=$event"/>
+    <flow-canvas ref="canvas" :nodes="nodes" :transitions="shownTransitions" :editable="editable&&!edit&&!busy" :selected="selected" @select="open" @insert="insertAt=$event" @add-node="addNodeAt"/>
     <aside class="sc-config" v-if="group&&current">
       <h3>{{group.title}}</h3>
       <a-input v-if="group.node_key.startsWith('node_')" v-model:value="group.title" :maxlength="128"/>
@@ -410,7 +421,7 @@ export default defineComponent({
       </template>
       <footer>
         <a-popconfirm v-if="editable&&selected.startsWith('node_')&&draft.nodes.some(n=>n.node_key===selected)" title="删除本步骤并连接前后节点？" @confirm="save(true)"><a-button danger :disabled="busy">删除步骤</a-button></a-popconfirm>
-        <a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" @click="save()">确定</a-button>
+        <a-button :disabled="busy" @click="close">取消</a-button><a-button type="primary" :loading="busy" @click="save()">保存草稿</a-button>
       </footer>
     </aside>
   </div>

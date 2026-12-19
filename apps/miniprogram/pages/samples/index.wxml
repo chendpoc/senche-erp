@@ -401,14 +401,6 @@
             name="chevron-right"
             size="16"
           /></navigator>
-        <navigator
-          wx:if="{{access.export}}"
-          class="menu-row"
-          url="/pages/sample-export/index"
-        >Excel 模板与台账<t-icon
-            name="chevron-right"
-            size="16"
-          /></navigator>
         <view
           wx:if="{{access.members}}"
           class="menu-row"

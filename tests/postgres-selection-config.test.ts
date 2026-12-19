@@ -46,7 +46,12 @@ test(
       const detail = await run('detail', { id });
       assert.equal(detail.inFlight, 1);
       assert.equal(detail.roleCounts.warehouse_manager, 1);
-      const form = (await run('options', { ids: ['standard-sample-form/1'] }))[0];
+      const activeFormId = (
+        await pool.query(
+          "SELECT active_version_id FROM senche.wf_form_schema WHERE id='standard-sample-form'",
+        )
+      ).rows[0].active_version_id;
+      const form = (await run('options', { ids: [activeFormId] }))[0];
       assert.equal(form.schemaId, 'standard-sample-form');
       const forms = new Map([[form.id, parseForm(form.snapshot)]]);
       validateFlowTopology(first.draft, forms);

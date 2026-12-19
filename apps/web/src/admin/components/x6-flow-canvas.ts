@@ -94,10 +94,35 @@ export default defineComponent({
     selectedKey: { type: String, default: '' },
     selectedEdgeIndex: { type: Number, default: -1 },
   },
-  emits: ['select:node', 'select:edge', 'move:node', 'connect', 'remove:node', 'remove:edge'],
+  emits: [
+    'select:node',
+    'select:edge',
+    'move:node',
+    'connect',
+    'remove:node',
+    'remove:edge',
+    'add:node',
+  ],
   setup(props, { emit, expose }) {
     const container = ref<HTMLDivElement>();
+    const menu = ref<{ x: number; y: number; point: { x: number; y: number } } | null>(null);
+    const kinds: ConfigNode['kind'][] = ['task', 'decision', 'end'];
     let graph: Graph | undefined;
+    function openMenu(event: MouseEvent) {
+      menu.value = null;
+      if (props.readonly || !graph || !container.value) return;
+      const rect = container.value.getBoundingClientRect();
+      menu.value = {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+        point: graph.clientToLocal(event.clientX, event.clientY),
+      };
+    }
+    function addNode(kind: ConfigNode['kind']) {
+      const target = menu.value?.point;
+      menu.value = null;
+      if (target) emit('add:node', kind, target);
+    }
     function normalized() {
       return props.nodes.every((node) => node.layout)
         ? props.nodes
@@ -241,11 +266,16 @@ export default defineComponent({
     );
     onBeforeUnmount(() => graph?.dispose());
     expose({ fit, highlight, sync });
-    return { container, fit };
+    return { container, fit, menu, kinds, openMenu, addNode, nodeKindLabels };
   },
   template: `
-    <div class="x6-canvas-shell" :class="{'is-readonly':readonly}">
+    <div class="x6-canvas-shell" :class="{'is-readonly':readonly}" @contextmenu.prevent="openMenu">
       <div ref="container" class="x6-canvas" tabindex="0" role="region" aria-label="流程配置画布，可使用鼠标拖拽和连接节点"></div>
+      <div v-if="menu" class="sc-menu-mask" @click="menu=null" @contextmenu.prevent="menu=null"></div>
+      <div v-if="menu" class="sc-context-menu" :style="{left:menu.x+'px', top:menu.y+'px'}" role="menu" aria-label="画布操作">
+        <div class="sc-context-title">在此添加节点</div>
+        <button v-for="kind in kinds" :key="kind" type="button" role="menuitem" @click="addNode(kind)">{{ nodeKindLabels[kind] }}</button>
+      </div>
       <a-button class="x6-fit-button" size="small" @click="fit">适配画布</a-button>
     </div>`,
 });

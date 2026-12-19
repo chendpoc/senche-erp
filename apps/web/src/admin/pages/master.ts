@@ -14,8 +14,8 @@ const entities = {
   categories: {
     title: '样品类别',
     permission: permissionCode.warehouseCategoryManage,
-    fields: ['name', 'parentId', 'codePrefix', 'isFood', 'inboundForms'],
-    columns: ['codePrefix', 'isFood', 'inboundForms'],
+    fields: ['name', 'parentId', 'codePrefix', 'isFood'],
+    columns: ['codePrefix', 'isFood'],
   },
   shelves: {
     title: '货架',
@@ -64,8 +64,7 @@ const labels: Record<string, string> = {
   name: '名称',
   parentId: '上级类别',
   codePrefix: '编码前缀',
-  isFood: '食品类',
-  inboundForms: '入库必填资料',
+  isFood: '食品属性',
   code: '货架号',
   warehouseId: '仓库',
   area: '区位',
@@ -88,12 +87,8 @@ const states: Record<string, string> = {
   pending: '待审核',
   approved: '审核通过',
   incomplete: '资质不全',
-  supplier: '供应商关联',
-  photo: '产品图片',
-  credentials: '资质附件',
 };
 const options = (keys: string[]) => keys.map((value) => ({ value, label: states[value] }));
-const inbound = options(['supplier', 'photo', 'credentials']);
 const risks = options(['normal', 'risky', 'blacklisted']);
 const reviews = options(['pending', 'approved', 'incomplete']);
 const decisions = options(['approved', 'risky', 'incomplete']);
@@ -157,9 +152,7 @@ export default defineComponent({
     ]);
     function display(row: Row, key: string) {
       const value = row[key];
-      if (key === 'isFood') return value ? '是' : '否';
-      if (key === 'inboundForms')
-        return row.inboundForms?.map((k) => states[k]).join('、') || '无附加要求';
+      if (key === 'isFood') return value ? '食品类' : '非食品类';
       if (key === 'reviewStatus' || key === 'riskStatus') return states[String(value)];
       if (key === 'parentId')
         return parents.value.find((item) => item.id === value)?.name || value || '顶级类别';
@@ -222,7 +215,7 @@ export default defineComponent({
       form.value = Object.fromEntries(
         config.value.fields.map((key) => [
           key,
-          row?.[key] ?? (key === 'inboundForms' ? [] : key === 'isFood' ? false : undefined),
+          row?.[key] ?? (key === 'isFood' ? false : undefined),
         ]),
       );
       visible.value = true;
@@ -339,7 +332,6 @@ export default defineComponent({
       sampleColumns,
       labels,
       states,
-      inbound,
       risks,
       reviews,
       decisions,
@@ -385,13 +377,14 @@ export default defineComponent({
             <a-form-item label="区位"><a-input allow-clear v-model:value="filters.area" /></a-form-item>
           </template>
           <a-form-item label="状态"><a-select v-model:value="filters.enabled" allow-clear :options="enabledOptions" placeholder="全部" /></a-form-item>
-          <a-space><a-button html-type="submit" type="primary">查询</a-button><a-button @click="filters={};load()">重置</a-button></a-space>
+          <a-form-item class="filter-actions"><a-space><a-button html-type="submit" type="primary">查询</a-button><a-button html-type="button" @click="filters={};load()">重置</a-button></a-space></a-form-item>
         </a-form>
       </a-card>
       <data-table :title="config.title+'列表'" :description="rows.length+' 条记录'" :columns="columns" :rows="tableRows" :loading="loading" :pagination="{pageSize:30}" :scroll="{x:entity==='suppliers'?1350:1020}">
         <template #bodyCell="{column,record}">
           <template v-if="column.key==='name'"><a-button type="link" @click="open(record.id)">{{entity==='shelves'?record.code:record.name}}</a-button><span v-if="entity==='shelves'">{{record.name}}</span></template>
           <a-tag v-else-if="column.key==='enabled'" :color="record.enabled?'green':'default'">{{record.enabled?'启用':'停用'}}</a-tag>
+          <a-tag v-else-if="column.key==='isFood'" :color="record.isFood?'gold':'default'">{{record.isFood?'食品类':'非食品类'}}</a-tag>
           <a-tag v-else-if="column.key==='riskStatus'" :color="record.riskStatus==='normal'?'green':'red'">{{display(record,column.key)}}</a-tag>
           <div v-else-if="column.key==='actions'" class="table-actions">
             <a-button type="link" @click="open(record.id)">查看</a-button>
@@ -409,6 +402,7 @@ export default defineComponent({
       <a-card :bordered="false">
         <a-descriptions bordered :column="2" size="small" :title="config.title+'档案'">
           <a-descriptions-item v-for="key in config.fields.filter(key=>key!=='qualifications')" :key="key" :label="labels[key]">{{display(detail,key)}}</a-descriptions-item>
+          <a-descriptions-item v-if="entity==='categories'" label="报价流程">{{detail.isFood?'食品 BOM 报价与核价':'非食品 BOM 报价与核价'}}</a-descriptions-item>
           <a-descriptions-item label="状态"><a-tag :color="detail.enabled?'green':'default'">{{detail.enabled?'启用':'停用'}}</a-tag></a-descriptions-item>
           <a-descriptions-item label="更新时间">{{formatSampleTime(detail.updatedAt)}}</a-descriptions-item>
           <template v-if="entity==='shelves'">
@@ -445,12 +439,27 @@ export default defineComponent({
     </template>
     <a-spin v-else-if="loading" />
     <a-empty v-else description="记录不存在或没有查看权限" />
-    <a-modal v-model:open="visible" :title="(editing?'编辑':'新增')+config.title" :confirm-loading="saving" :ok-button-props="{disabled:uploading}" @ok="save">
-      <a-form layout="vertical">
+    <a-modal v-model:open="visible" :title="(editing?'编辑':'新增')+config.title" :confirm-loading="saving" :ok-button-props="{disabled:uploading}" :width="entity==='categories'?520:undefined" @ok="save">
+      <a-form v-if="entity==='categories'" layout="vertical">
+        <a-form-item label="类别名称" required :help="errors.name" :validate-status="errors.name ? 'error' : undefined">
+          <a-input v-model:value="form.name" placeholder="如：休闲零食" :maxlength="60" />
+        </a-form-item>
+        <a-form-item label="上级类别">
+          <a-select show-search option-filter-prop="label" allow-clear v-model:value="form.parentId" placeholder="不选则作为顶级类别" :options="parents.filter(item=>item.id!==editing?.id).map(item=>({value:item.id,label:item.name}))" />
+        </a-form-item>
+        <a-form-item label="编码前缀" required :help="errors.codePrefix || '用于生成该类别的产品编码，1–16 位大写字母或数字'" :validate-status="errors.codePrefix ? 'error' : undefined">
+          <a-input v-model:value="form.codePrefix" placeholder="如 SNACK" :maxlength="16" />
+        </a-form-item>
+        <a-form-item label="食品属性" :help="form.isFood ? '该类别的样品将进入食品 BOM 报价与核价流程' : '该类别的样品将进入非食品 BOM 报价与核价流程'">
+          <a-radio-group v-model:value="form.isFood">
+            <a-radio :value="true">食品类</a-radio>
+            <a-radio :value="false">非食品类</a-radio>
+          </a-radio-group>
+        </a-form-item>
+      </a-form>
+      <a-form v-else layout="vertical">
         <a-form-item v-for="field in config.fields" :key="field" :label="labels[field]" :help="errors[field]" :validate-status="errors[field] ? 'error' : undefined" :required="['name','code','codePrefix'].includes(field)">
           <a-select v-if="field==='parentId'" show-search option-filter-prop="label" allow-clear v-model:value="form.parentId" placeholder="顶级类别" :options="parents.filter(item=>item.id!==editing?.id).map(item=>({value:item.id,label:item.name}))" />
-          <a-select v-else-if="field==='inboundForms'" mode="multiple" allow-clear v-model:value="form.inboundForms" :options="inbound" placeholder="留空仅校验基本入库条件" />
-          <a-switch v-else-if="field==='isFood'" v-model:checked="form.isFood" />
           <template v-else-if="field==='qualifications'">
             <a-upload :show-upload-list="false" :before-upload="upload" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="uploading" :disabled="files.length>=20">上传资质 {{files.length}} / 20</a-button></a-upload>
             <div v-for="(key,i) in files" :key="key"><a-button type="link" @click="preview(key)">附件 {{i+1}}</a-button><a-button type="link" danger @click="files.splice(i,1)">移除</a-button></div>

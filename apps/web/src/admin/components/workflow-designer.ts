@@ -12,6 +12,7 @@ import {
   type ValidationIssue,
 } from '../config-model.ts';
 import X6FlowCanvas from './x6-flow-canvas.ts';
+import ConfigFormPreview from './config-form-preview.ts';
 
 const nodeLibrary: ConfigNode['kind'][] = ['start', 'task', 'decision', 'end'];
 const roleOptions = [
@@ -39,7 +40,7 @@ const conditionOperators = [
 ];
 
 export default defineComponent({
-  components: { X6FlowCanvas },
+  components: { X6FlowCanvas, ConfigFormPreview },
   props: {
     modelValue: { type: Object as () => WorkflowDraft, required: true },
     forms: { type: Array as () => PublishedForm[], required: true },
@@ -126,6 +127,17 @@ export default defineComponent({
     }
     function add(kind: ConfigNode['kind']) {
       const node = createNode(kind, props.modelValue.nodes);
+      props.modelValue.nodes.push(node);
+      selectedKey.value = node.node_key;
+      selectedEdgeIndex.value = -1;
+      update();
+    }
+    function addAt(kind: ConfigNode['kind'], point: { x: number; y: number }) {
+      const node = createNode(kind, props.modelValue.nodes);
+      node.layout = {
+        x: Math.max(0, Math.round(point.x - 115)),
+        y: Math.max(0, Math.round(point.y - 66)),
+      };
       props.modelValue.nodes.push(node);
       selectedKey.value = node.node_key;
       selectedEdgeIndex.value = -1;
@@ -287,6 +299,7 @@ export default defineComponent({
       canvasNodes,
       selectedRoles,
       formOptions,
+      currentForm,
       previewForm,
       nodeOptions,
       previousOptions,
@@ -296,6 +309,7 @@ export default defineComponent({
       selectNode,
       selectEdge,
       add,
+      addAt,
       remove,
       connect,
       removeEdge,
@@ -331,7 +345,7 @@ export default defineComponent({
         </aside>
         <div class="workflow-canvas-drop" @dragover.prevent @drop.prevent="event=>add(event.dataTransfer?.getData('text/plain'))">
           <x6-flow-canvas :nodes="canvasNodes" :transitions="modelValue.transitions" :selected-key="selectedKey" :selected-edge-index="selectedEdgeIndex"
-            @select:node="selectNode" @select:edge="selectEdge" @move:node="move" @connect="connect" @remove:node="remove" @remove:edge="removeEdge" />
+            @select:node="selectNode" @select:edge="selectEdge" @move:node="move" @connect="connect" @remove:node="remove" @remove:edge="removeEdge" @add:node="addAt" />
         </div>
         <aside class="config-inspector" aria-label="流程属性配置">
           <a-empty v-if="!current && !currentEdge" description="选中节点或连线进行配置" />
@@ -385,12 +399,9 @@ export default defineComponent({
           </a-form>
         </aside>
       </div>
-      <a-modal v-model:open="previewOpen" title="表单预览" :footer="null" width="720px">
-        <a-descriptions bordered :column="1" size="small">
-          <a-descriptions-item v-for="field in previewForm" :key="field.field_key" :label="field.label">
-            {{ field.validation?.required ? '必填' : '选填' }} · {{ field.validation?.placeholder || '按表单配置填写' }}
-          </a-descriptions-item>
-        </a-descriptions>
+      <a-modal v-model:open="previewOpen" title="表单预览" :footer="null" width="720px" :body-style="{ maxHeight: '70vh', overflow: 'auto' }">
+        <config-form-preview v-if="currentForm" :form="currentForm" :fields="previewForm" />
+        <a-empty v-else description="暂无可预览的表单" />
       </a-modal>
     </div>`,
 });

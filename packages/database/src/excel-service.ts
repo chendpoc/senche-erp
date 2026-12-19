@@ -74,6 +74,7 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
   const p = parse(
     z.object({
       templateId: versionKey,
+      categoryId: versionKey.optional(),
       contentBase64: z
         .string()
         .min(4)
@@ -96,6 +97,12 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
   )
     fail('TEMPLATE_MISMATCH', '模板、账号或导出版本不匹配', 409);
   if (m.rows.length > limit) fail('ROW_LIMIT', '每次最多导入 2000 行');
+  if (
+    t.mode === 'batch_create' &&
+    !t.columns_json.some((c) => c.field_key === 'category_id') &&
+    !p.categoryId
+  )
+    fail('CATEGORY_REQUIRED', '请选择样品分类', 400);
   const b = await schema(tx, t, m.target_node_key),
     ids = m.rows.map((r) => r.sampleId).filter((v): v is string => !!v);
   const data = await dataset(tx, actor, t, b, ids, 'sample:import:xlsx'),
@@ -113,7 +120,9 @@ async function preview(tx: Tx, actor: Actor, input: unknown, files: ExcelFiles) 
     t.mode === 'batch_create'
       ? await listStagedExcelFiles(tx, actor, b.node.node_key)
       : new Map<string, Set<string>>();
-  const logs = previewRows(inspected, t, b, data, w, allowedFiles, reusable);
+  const logs = previewRows(inspected, t, b, data, w, allowedFiles, reusable, {
+    categoryId: p.categoryId,
+  });
   const jobId = randomUUID(),
     counts = summarize(logs);
   const receipt = await storeFile(
@@ -214,6 +223,7 @@ export function previewRows(
   w: ReturnType<typeof workbook>,
   allowedFiles: Set<string>,
   reusable: Map<string, Set<string>>,
+  defaults: { categoryId?: string } = {},
 ) {
   const parsed = parseImport(inspected, w.spec, w.rows);
   if (!parsed.length || parsed.length > limit) fail('ROW_LIMIT', '导入需包含 1 至 2000 行');
@@ -229,6 +239,10 @@ export function previewRows(
       warnings: [...r.warnings],
       status: 'valid',
     };
+    if (t.mode === 'batch_create') {
+      if (defaults.categoryId && !row.payload.category_id) row.payload.category_id = defaults.categoryId;
+      if (!row.payload.buyer_channel) row.payload.buyer_channel = 'internal';
+    }
     const actual = data.rows.get(String(row.sampleId));
     try {
       if (!actual) fail('SCOPE_OR_NODE_MISMATCH', '样品不在当前授权节点', 403);

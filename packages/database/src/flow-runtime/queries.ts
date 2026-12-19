@@ -46,7 +46,7 @@ export function projectFlow(
   const skippedNodes = c.instance.state.skippedNodes ?? [];
   const restricted =
     v21 &&
-    ((n.node_key === 'N2_WAREHOUSE_IN' && n.form_version_id === 'standard-sample-form/1') ||
+    ((n.node_key === 'N2_WAREHOUSE_IN' && !!n.form_version_id?.startsWith('standard-sample-form/')) ||
       skippedNodes.includes(n.node_key) ||
       (['N8_CEO_APPROVE', 'END_KEEP', 'N4_CONFIRM_MEETING'].includes(n.node_key) &&
         !access.roleIds.includes('warehouse_manager')));

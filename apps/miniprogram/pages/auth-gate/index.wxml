@@ -1,21 +1,25 @@
 <view class="gate">
-  <view class="title">样品仓库准入</view>
+  <view class="title">样品库准入</view>
   <view class="message">{{message}}</view>
   <input
     value="{{inviteCode}}"
     password
     disabled="{{busy}}"
     bindinput="input"
-    placeholder="输入邀请码或微信绑定码"
+    placeholder="请输入 12 位邀请码或绑定码"
     confirm-type="done"
     bindconfirm="enter"
   />
+  <view
+    wx:if="{{inviteError}}"
+    class="field-error"
+  >{{inviteError}}</view>
   <button
     type="primary"
-    disabled="{{busy || !inviteCode}}"
+    disabled="{{busy || !inviteCode || inviteError}}"
     loading="{{busy}}"
     bindtap="enter"
-  >使用邀请码加入</button>
+  >验证并进入</button>
   <button
     disabled="{{busy}}"
     bindtap="retry"

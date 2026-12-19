@@ -64,20 +64,71 @@ code {
 .filter-card {
   min-width: 0;
 }
-.filter-card .ant-card-body {
+.filter-card > .ant-card-body {
   padding: 16px;
 }
-.filter-card .ant-form-item {
-  margin-bottom: 0;
+.filter-card .ant-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
 }
-.filter-card .ant-select {
-  min-width: 190px;
+.filter-card .ant-form .ant-form-item {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin: 0;
 }
-.filter-card .ant-input {
-  min-width: 170px;
+.filter-card .ant-form .ant-form-item-row {
+  display: flex;
+  flex-direction: column;
 }
-.filter-actions {
-  margin-top: 12px;
+.filter-card .ant-form .ant-form-item-label {
+  display: block;
+  width: 100%;
+  padding: 0 0 4px;
+  overflow: visible;
+  line-height: 20px;
+  text-align: left;
+  white-space: normal;
+}
+.filter-card .ant-form .ant-form-item-label > label {
+  height: auto;
+  color: #667085;
+  font-size: 12px;
+}
+.filter-card .ant-form .ant-form-item-label > label::after {
+  display: none;
+}
+.filter-card .ant-form .ant-form-item-control {
+  width: 100%;
+}
+.filter-card .ant-form-item-control-input-content > .ant-input,
+.filter-card .ant-form-item-control-input-content > .ant-input-affix-wrapper,
+.filter-card .ant-form-item-control-input-content > .ant-select {
+  width: 190px;
+}
+.filter-card .ant-form-item-control-input-content > .ant-input[type='date'],
+.filter-card .ant-form-item-control-input-content > .ant-input[type='datetime-local'] {
+  width: 172px;
+}
+.filter-card .ant-form .filter-actions {
+  margin-left: auto;
+}
+.filter-card .ant-form .filter-actions .ant-form-item-control-input-content {
+  display: flex;
+  justify-content: flex-end;
+}
+.date-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.date-range > .ant-input {
+  width: 148px;
+}
+.date-range-sep {
+  color: #98a2b3;
+  font-size: 12px;
 }
 .data-card {
   min-width: 0;
@@ -692,21 +743,30 @@ code {
   }
   .filter-card .ant-form {
     display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
   }
-  .filter-card .ant-form-item {
+  .filter-card .ant-form .ant-form-item {
     width: 100%;
-    margin-bottom: 10px;
   }
   .filter-card .ant-form-item-control,
   .filter-card .ant-form-item-control-input {
     min-width: 0;
   }
-  .filter-card .ant-select,
-  .filter-card .ant-input,
-  .filter-card .ant-input-number,
-  .filter-card .ant-picker {
+  .filter-card .ant-form-item-control-input-content > .ant-input,
+  .filter-card .ant-form-item-control-input-content > .ant-input-affix-wrapper,
+  .filter-card .ant-form-item-control-input-content > .ant-select,
+  .filter-card .ant-form-item-control-input-content > .ant-input-number,
+  .filter-card .ant-form-item-control-input-content > .ant-picker,
+  .date-range > .ant-input {
     width: 100%;
     min-width: 0;
+  }
+  .filter-card .ant-form .filter-actions {
+    margin-left: 0;
+  }
+  .filter-card .ant-form .filter-actions .ant-form-item-control-input-content {
+    justify-content: flex-start;
   }
   .filter-card .ant-radio-group {
     display: flex;
@@ -764,4 +824,48 @@ code {
   .excel-transfer-grid {
     grid-template-columns: 1fr;
   }
+}
+.excel-preview-caption {
+  margin: 0 0 12px;
+  color: #667085;
+  font-size: 12px;
+}
+.excel-sheet-preview {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid #e4eaf2;
+  border-radius: 8px;
+  background: #fff;
+}
+.excel-preview-table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 12px;
+  color: #1e293b;
+}
+.excel-preview-table th,
+.excel-preview-table td {
+  min-width: 96px;
+  padding: 6px 8px;
+  border: 1px solid #e4eaf2;
+  white-space: pre-wrap;
+  vertical-align: top;
+}
+.excel-preview-table th {
+  position: sticky;
+  top: 0;
+  background: #f8fafc;
+  font-weight: 600;
+  text-align: left;
+  z-index: 1;
+}
+.excel-preview-table td.is-input {
+  background: #f0f7ff;
+}
+.excel-preview-table.is-structured td {
+  min-width: 72px;
+}
+.excel-preview-table.is-structured td.is-section {
+  background: #f8fafc;
+  font-weight: 600;
 }
