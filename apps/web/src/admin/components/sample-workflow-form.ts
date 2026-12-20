@@ -7,10 +7,12 @@ import {
   canWriteWorkflowField,
   personalStages,
   reconcileWorkflowDraft,
+  reconcileWorkflowPreview,
   type WorkflowDraftRecovery,
   workflowVersionConflict,
   actionNeedsComment,
   workflowChoices as choices,
+  workflowHistoryAction,
   workflowOptionAllowed,
 } from '@senche/utils/workflow-stage';
 
@@ -39,7 +41,7 @@ export default defineComponent({
     let owner = session.state.profile?.userId;
     const previewing = ref(false);
     let generation = 0;
-    let afterPreview: WorkflowDraftRecovery['afterPreview'];
+    let pendingEdits: WorkflowDraftRecovery['pending'];
     const action = ref<WorkflowAction>('submit'),
       comment = ref(''),
       uploading = ref('');
@@ -60,7 +62,7 @@ export default defineComponent({
     );
     const targeted = computed(() => !!selected.value?.chooseTargets);
     watch(action, () => {
-      afterPreview = undefined;
+      pendingEdits = undefined;
       skip.value = false;
       comment.value = '';
       returnNodeKeys.value = [];
@@ -98,10 +100,11 @@ export default defineComponent({
                 workflow,
                 action.value,
                 changes,
+                pendingEdits,
               )
             : undefined;
         owner = session.state.profile?.userId;
-        afterPreview = recovered?.afterPreview;
+        pendingEdits = recovered?.pending;
         generation++;
         previewing.value = false;
         projected.value = undefined;
@@ -192,8 +195,8 @@ export default defineComponent({
         );
         if (token !== generation) return;
         projected.value = result.fields;
-        const pending = afterPreview?.(result.fields);
-        afterPreview = undefined;
+        const pending = reconcileWorkflowPreview(pendingEdits, result.fields, action.value);
+        pendingEdits = undefined;
         if (pending) {
           Object.assign(changes, pending.values);
           Object.assign(draft, pending.values);
@@ -334,6 +337,11 @@ export default defineComponent({
       notice,
       noticeBox,
       resolveConflict,
+      workflowHistoryAction,
+      historyValue(key: string, value: unknown) {
+        const field = props.workflow.fields.find((f) => f.field_key === key);
+        return field ? formatValue(field, value) : '—';
+      },
       action,
       skip,
       returnNodeKeys,
@@ -433,8 +441,8 @@ export default defineComponent({
             </a-descriptions>
           </template>
           <template v-else>
-            <a-descriptions v-for="r in workflow.history.filter(row=>row.nodeKey===workflow.nodeKey)" :key="r.id" size="small" :column="1" :title="new Date(r.at).toLocaleString()">
-              <a-descriptions-item v-for="d in r.field_diffs" :key="d.field_key" :label="workflow.fields.find(f=>f.field_key===d.field_key)?.label">{{d.old_value??'—'}} → {{d.new_value??'—'}}</a-descriptions-item>
+            <a-descriptions v-for="r in workflow.history.filter(row=>row.nodeKey===workflow.nodeKey)" :key="r.id" size="small" :column="1" :title="workflowHistoryAction(r.nodeKey,r.actionType,r.field_diffs).label+' · '+new Date(r.at).toLocaleString()">
+              <a-descriptions-item v-for="d in r.field_diffs" :key="d.field_key" :label="workflow.fields.find(f=>f.field_key===d.field_key)?.label || '表单内容'">{{historyValue(d.field_key,d.old_value)}} → {{historyValue(d.field_key,d.new_value)}}</a-descriptions-item>
               <a-descriptions-item v-if="r.comment" label="备注">{{r.comment}}</a-descriptions-item>
             </a-descriptions>
           </template>

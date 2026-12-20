@@ -7,6 +7,10 @@ export declare const workflowActionLabels: {
 };
 export type WorkflowAction = keyof typeof workflowActionLabels;
 export declare const workflowChoices: Record<string, string>;
+export declare function workflowHistoryAction(nodeKey: string | undefined, action: string, changes?: unknown, orderDecision?: unknown): {
+    label: any;
+    outcome: string;
+};
 export declare function emptyWorkflowValue(value: unknown): boolean;
 export declare function canWriteWorkflowField(field: {
     permission: string;
@@ -30,10 +34,19 @@ type DraftTask = {
     allowedActions: readonly WorkflowAction[];
     fields: readonly EditableField[];
 };
-export type WorkflowDraftRecovery = ReturnType<typeof compareEdits> & {
-    afterPreview?: (fields: readonly EditableField[]) => ReturnType<typeof compareEdits>;
+type PendingEdits = {
+    fields: readonly EditableField[];
+    edits: Record<string, unknown>;
 };
-export declare function reconcileWorkflowDraft(previous: DraftTask, current: DraftTask, action: WorkflowAction, edits: Record<string, unknown>): WorkflowDraftRecovery | undefined;
+export type WorkflowDraftRecovery = ReturnType<typeof compareEdits> & {
+    pending?: PendingEdits;
+};
+export declare function reconcileWorkflowPreview(pending: PendingEdits | undefined, fields: readonly EditableField[], action: WorkflowAction): {
+    values: Record<string, unknown>;
+    conflicts: string[];
+    dropped: boolean;
+};
+export declare function reconcileWorkflowDraft(previous: DraftTask, current: DraftTask, action: WorkflowAction, changes: Record<string, unknown>, pending?: PendingEdits): WorkflowDraftRecovery | undefined;
 declare function compareEdits(before: readonly EditableField[], after: readonly EditableField[], action: WorkflowAction, edits: Record<string, unknown>): {
     values: Record<string, unknown>;
     conflicts: string[];

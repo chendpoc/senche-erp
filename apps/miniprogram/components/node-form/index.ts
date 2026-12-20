@@ -2,8 +2,8 @@ const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/act
 const api = require("../../services/warehouse-api");
 const { accessLost, evidenceFile, openSheetDocument } = require("../../services/page-utils");
 const {
-  reconcileWorkflowDraft, workflowVersionConflict,
-  workflowChoices: choiceLabels, workflowActionLabels: labels, emptyWorkflowValue: empty,
+  reconcileWorkflowDraft, reconcileWorkflowPreview, workflowVersionConflict,
+  workflowChoices: choiceLabels, workflowHistoryAction, emptyWorkflowValue: empty,
   canWriteWorkflowField: canChange, personalStages, workflowOptionAllowed, actionNeedsComment,
 } = require('../../miniprogram_npm/@senche/utils/workflow-stage.js');
 const missingRequired = field => field.writable && field.required && empty(field.value);
@@ -62,7 +62,7 @@ Component({
   },
   methods: {
     clearForm() {
-      this.afterPreview = null;
+      this.pendingEdits = null;
       this.changes = {};
       this.original = {};
       this.slot = "";
@@ -90,6 +90,7 @@ Component({
       const retry = recover === true && previous && this.owner && this.owner === api.draftOwner();
       const owner = api.draftOwner();
       const edits = this.changes;
+      const deferred = this.pendingEdits;
       const request = (this.request = {});
       clearTimeout(this.projectionTimer);
       if (retry) this.setData({ loaded: false, busy: true });
@@ -119,7 +120,7 @@ Component({
         );
         const actions = selected.actions.map(item => ({...item, value:item.id}));
         const recovered = retry && this.data.editable
-          ? reconcileWorkflowDraft(previous, runtime, chosen, edits) : undefined;
+          ? reconcileWorkflowDraft(previous, runtime, chosen, edits, deferred) : undefined;
         const action = recovered ? chosen : actions[0]?.id || "";
         this.owner = owner;
         this.slot =
@@ -133,7 +134,7 @@ Component({
           ]);
         if (recovered) {
           this.changes = recovered.values;
-          this.afterPreview = recovered.afterPreview;
+          this.pendingEdits = recovered.pending;
           const conflicts = this.compareRows(runtime.fields,recovered.conflicts);
           this.setData({
             conflicts, comment, showSchedule, skip: !!(skip && runtime.canSkip),
@@ -154,7 +155,7 @@ Component({
             key: f.field_key, label: f.label,
             value: displayValue(f, row.values[f.field_key]), files: fileList(f, row.values[f.field_key]),
           })) : [],
-          actionLabel: binding ? "提交" : labels[row.actionType] || row.actionType,
+          actionLabel: binding ? "提交" : workflowHistoryAction(row.nodeKey, row.actionType, row.changes || row.field_diffs).label,
           sourceLabel:({excel_import:"Excel 导入",web:"Web 后台",miniprogram:"微信小程序"})[row.sourceClient] || "",
           changes: (binding ? [] : row.changes || row.field_diffs || []).map((diff) => ({
             key: diff.field_key,
@@ -299,7 +300,7 @@ Component({
     target(event) { this.setData({returnNodeKeys:event.detail.value, error: "", invalidKey: ""}); },
     choose(event) {
       if (this.data.busy || this.data.uploading || event.detail.value === this.data.action) return;
-      this.afterPreview = null;
+      this.pendingEdits = null;
       this.setData({
         error: "", invalidKey: "", showReference: false,
         action: event.detail.value,
@@ -362,8 +363,8 @@ Component({
           });
           if (request !== this.request || epoch !== this.projectionEpoch)
             return;
-          const pending = this.afterPreview?.(res.fields);
-          this.afterPreview = null;
+          const pending = reconcileWorkflowPreview(this.pendingEdits, res.fields, action);
+          this.pendingEdits = null;
           if (pending) {
             Object.assign(this.changes, pending.values);
             this.setData({conflicts:this.compareRows(res.fields,pending.conflicts)});

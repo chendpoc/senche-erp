@@ -117,6 +117,11 @@ test("schedule return targets only the checked specialist", async (t) => {
 test("declining order requires a reason and transmits an approval decision", async (t) => {
   const { form, calls } = await setup(t, {
     nodeKey: "N8_CEO_APPROVE",
+    history: [
+      {nodeKey:"N8_CEO_APPROVE",actionType:"approve",field_diffs:[{field_key:"order_decision",new_value:"decline"}]},
+      {nodeKey:"N8_CEO_APPROVE",actionType:"approve",field_diffs:[]},
+      {nodeKey:"N8_CEO_APPROVE",actionType:"reject",field_diffs:[]},
+    ],
     allowedActions: ["approve"],
     fields: [
       {
@@ -129,6 +134,7 @@ test("declining order requires a reason and transmits an approval decision", asy
     ],
   });
   assert.equal(form.data.fields[0].display, "不批准");
+  assert.deepEqual(form.data.history.map(row=>row.actionLabel), ["不批准下单","已审批","退回"]);
   await form.submit();
   assert.equal(calls.length, 0);
   form.comment({ detail: { value: "预算不足" } });
@@ -580,7 +586,8 @@ test("recover a conditional answer only after a fresh preview still allows the d
     if (action==="workflow.currentNode") return {...view,expectedVersion:version};
     if (action==="workflow.previewFields"){
       assert.deepEqual(input.payload,{supplier_risk_free:"yes"});
-      return {fields:version===9 ? [question] : [question,answer]};
+      if (version===8) throw Object.assign(new Error("已再次更新"),{code:"VERSION_CONFLICT"});
+      return {fields:version===10 ? [question] : [question,answer]};
     }
     throw Object.assign(new Error("已更新"),{code:"VERSION_CONFLICT"});
   });
@@ -591,8 +598,13 @@ test("recover a conditional answer only after a fresh preview still allows the d
   await form.submit();
   assert.equal(form.data.fields.length,1);
   await preview();
-  assert.equal(form.data.fields[1].value,"送检待复查");
+  assert.match(form.data.projectionError,/再次更新/);
+  assert.ok(!Object.hasOwn(form.changes,"supplier_risk"));
   version=9;
+  await form.retryProjection();
+  await preview();
+  assert.equal(form.data.fields[1].value,"送检待复查");
+  version=10;
   await form.submit();
   await preview();
   assert.equal(form.data.fields.length,1);

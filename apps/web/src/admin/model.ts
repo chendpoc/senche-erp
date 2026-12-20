@@ -109,6 +109,7 @@ export interface SampleTimelineEvent {
   action: string;
   nodeKey?: string;
   nodeTitle?: string;
+  orderDecision?: 'order' | 'decline';
   actorId?: string;
   actorName: string;
   detail: unknown;

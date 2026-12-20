@@ -22,6 +22,7 @@ test(
       const scan = async (mode: string, code = 'V21') => (await query(
         "SELECT stage_qrcode_v1('system-bootstrap',jsonb_build_object('code',$2::text,'mode',$1::text)) AS data", [mode, code]
       )).rows[0].data;
+      const timelineSql = `SELECT stage_sample_workspace_v1('system-bootstrap','{"workspace":true,"id":"sample"}')->'timeline' AS events`;
       const readSample = async () => (await query(
         "SELECT stage_sample_workspace_v1('system-bootstrap','{\"workspace\":true,\"id\":\"sample\"}')->'sample' AS data"
       )).rows[0].data;
@@ -274,6 +275,9 @@ test(
       await send('END_KEEP', 'submit', { product_decision: 'selected' });
       const blindStages = await readStages('N1_SUBMIT');
       assert.equal(blindStages.blind, true);
+      const masked = (await query(timelineSql)).rows[0].events;
+      assert.ok(masked.some(event=>event.id.startsWith('flow:')));
+      assert.ok(masked.every(event=>event.orderDecision===undefined && !Array.isArray(event.detail)));
       assert.equal(blindStages.infos.filter(n=>n.status==='active').length, 5);
       assert.doesNotMatch(JSON.stringify(blindStages),/system-bootstrap|owner_id|buyer_phone|cloud:\/\//);
       assert.equal(blindStages.infos.find(n=>n.id==='END_KEEP')?.status,'completed');
@@ -328,6 +332,14 @@ test(
         });
         const result = await tx.query("SELECT current_node_key FROM wf_instance WHERE sample_id='sample'");
         assert.equal(result.rows[0].current_node_key, 'END_DECLINED');
+        const events = (await tx.query(timelineSql)).rows[0].events;
+        const declined = events.find(event=>event.nodeKey==='N8_CEO_APPROVE' && event.action==='workflow.approve');
+        assert.equal(declined.orderDecision,'decline');
+        const diff = declined.detail.find(d=>d.field_key==='order_decision');
+        assert.equal(diff.new_value,'decline');
+        assert.equal(diff.label,'是否下单');
+        assert.equal(diff.type,'select');
+        assert.ok(!JSON.stringify(declined).includes('boundSubmissions'));
         await tx.query('ROLLBACK TO SAVEPOINT before_decline');
       });
       const concurrent = await Promise.allSettled([approve(), approve()]);
@@ -339,6 +351,10 @@ test(
       assert.equal(closed.infos.find(n=>n.id==='END_DECLINED')?.status,'unselected');
       assert.ok(closed.infos.every(n=>!n.actionable));
       assert.equal(closed.forms.main.history[0].round,2);
+      assert.equal(closed.forms.main.history[0].action,'批准下单');
+      const decisions = (await query(timelineSql)).rows[0].events.filter(event=>event.nodeKey==='N8_CEO_APPROVE');
+      assert.equal(decisions.find(event=>event.action==='workflow.approve').orderDecision,'order');
+      assert.ok(decisions.filter(event=>event.action==='workflow.reject').every(event=>event.orderDecision===undefined));
       assert.ok(closed.forms.main.history[0].fields.some(f=>f.value.includes('批准下单')));
       assert.doesNotMatch(JSON.stringify(closed),/boundSubmissions|snapshot|system-bootstrap/);
       assert.equal(await stock(), '1');
@@ -350,14 +366,13 @@ test(
       assert.equal(records.rows[0].values_json.snapshot.order_quantity, 5);
       await query("INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('ext','system-bootstrap','external_buyer')");
       await assert.rejects(readStages('N1_SUBMIT'), { code:'FORBIDDEN', status:403 });
-      const history = (await query(
-        `SELECT stage_sample_workspace_v1('system-bootstrap','{"workspace":true,"id":"sample"}')->'timeline' AS events`
-      )).rows[0].events;
+      const history = (await query(timelineSql)).rows[0].events;
       assert.ok(history.length > 0);
       for (const event of history) {
         assert.deepEqual(event.detail, {});
         assert.equal(event.comment, undefined);
         assert.equal(event.actorId, undefined);
+        assert.equal(event.orderDecision, undefined);
       }
     });
   },

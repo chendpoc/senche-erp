@@ -3,7 +3,7 @@ import {
   canWriteWorkflowField,
   emptyWorkflowValue,
   workflowChoices,
-  workflowActionLabels,
+  workflowHistoryAction,
   type ReviewEntry,
   type ReviewField,
   type WorkflowAction,
@@ -193,13 +193,16 @@ export function reviewHistory(
       : [];
     const action = s.incoming_from
       ? (c.nodes.get(s.incoming_from)?.title ?? '上一步') + '退回'
-      : s.action_type === 'skip'
-        ? '跳过'
-        : s.action_type === 'approve' && s.payload.order_decision === 'decline'
-          ? '不批准'
-          : s.extra && s.action_type === 'update'
-            ? '暂存'
-            : (workflowActionLabels[s.action_type] ?? '已记录');
+      : s.extra && s.action_type === 'update'
+        ? '暂存'
+        : workflowHistoryAction(
+            n.node_key,
+            s.action_type,
+            undefined,
+            fields.some((f) => f.id === 'order_decision')
+              ? (s.payload.order_decision ?? values.order_decision)
+              : undefined,
+          ).label;
     const targets = Array.isArray(s.payload.returnNodeKeys)
       ? s.payload.returnNodeKeys.flatMap((key) => c.nodes.get(key)?.title ?? [])
       : [];

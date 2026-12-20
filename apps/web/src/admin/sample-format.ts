@@ -1,5 +1,9 @@
 import type { Sample, SampleTimelineEvent } from './model.ts';
-import { workflowActionLabels } from '@senche/utils/workflow-stage';
+import {
+  workflowActionLabels,
+  workflowChoices,
+  workflowHistoryAction,
+} from '@senche/utils/workflow-stage';
 export { workflowActionLabels, canWriteWorkflowField } from '@senche/utils/workflow-stage';
 
 const actionLabels: Record<string, string> = {
@@ -51,16 +55,61 @@ export function formatSampleTime(value?: string) {
 export function sampleActionLabel(action: string) {
   return actionLabels[action] ?? action;
 }
+export function sampleTimelineAction(event: SampleTimelineEvent) {
+  if (event.action === 'workflow.approve') {
+    const { label, outcome } = workflowHistoryAction(
+      event.nodeKey,
+      'approve',
+      event.detail,
+      event.orderDecision,
+    );
+    return {
+      label,
+      color: outcome === 'approved' ? 'green' : outcome === 'declined' ? 'red' : 'blue',
+    };
+  }
+  return {
+    label: sampleActionLabel(event.action),
+    color:
+      event.action === 'workflow.reject'
+        ? 'red'
+        : event.action === 'inbound.confirm'
+          ? 'green'
+          : 'blue',
+  };
+}
 function text(value: unknown) {
   if (value === null || value === undefined || value === '') return '空';
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
+function workflowValue(type: unknown, value: unknown): string {
+  if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '空';
+  if (
+    type === 'file' ||
+    type === 'image' ||
+    (typeof value === 'string' && value.startsWith('cloud://'))
+  )
+    return '已上传';
+  if (Array.isArray(value)) return value.map((item) => workflowValue(type, item)).join('、');
+  if (type === 'reference' || typeof value === 'object') return '已记录';
+  if (
+    (type === 'select' || type === 'multi_select') &&
+    Object.hasOwn(workflowChoices, String(value))
+  )
+    return workflowChoices[String(value)];
+  return String(value);
+}
 export function sampleEventSummary(event: SampleTimelineEvent) {
+  if (event.action === 'workflow.reviewStage') return '';
   if (event.comment) return event.comment;
   if (Array.isArray(event.detail)) {
     const changes = event.detail.slice(0, 3).map((item) => {
       if (!item || typeof item !== 'object') return text(item);
       const diff = item as Record<string, unknown>;
+      if (event.action?.startsWith('workflow.')) {
+        const name = diff.label || '表单内容';
+        return `${name}：${workflowValue(diff.type, diff.old_value)} → ${workflowValue(diff.type, diff.new_value)}`;
+      }
       return `${text(diff.field_key)}：${text(diff.old_value)} → ${text(diff.new_value)}`;
     });
     return changes.join('；') + (event.detail.length > 3 ? ` 等 ${event.detail.length} 项` : '');
