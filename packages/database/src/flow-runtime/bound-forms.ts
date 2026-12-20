@@ -12,7 +12,7 @@ import {
   type NodeConfig,
   type FormSchema,
 } from '../flow-fields.ts';
-import { isBlindReviewNode } from '../projection/blind-review.ts';
+import { hasBlindReviewRole, isBlindReviewNode } from '../projection/blind-review.ts';
 import { context, selectNode, type Context } from './context.ts';
 import { operation, parse, permission } from './policy.ts';
 import { selectionDefinitionId } from '../flow-preset.ts';
@@ -90,7 +90,7 @@ export async function boundViews(
 export function projectBoundForms(c: Context, actor: Actor, access: Access, rows: BoundRow[]) {
   if (
     isBlindReviewNode(selectNode(c, actor, access.roleIds).node_key) ||
-    access.roleIds.some((id) => ['pricing_food', 'pricing_nonfood', 'quality_control'].includes(id))
+    hasBlindReviewRole(access.roleIds)
   )
     return [];
   return bindings(c, rows)

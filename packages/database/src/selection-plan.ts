@@ -1,4 +1,4 @@
-import { planBoundForm, projectBoundForms, type BoundRow } from './flow-runtime/bound-forms.ts';
+import { planBoundForm, type BoundRow } from './flow-runtime/bound-forms.ts';
 import { decodeFlowContexts, node } from './flow-runtime/context.ts';
 import { operation, parse } from './flow-runtime/policy.ts';
 import { projectFlow } from './flow-runtime/queries.ts';
@@ -7,7 +7,6 @@ import { evaluateCommand, planAction, preparationStatus, transition } from './fl
 import { selectionDefinitionId } from './flow-preset.ts';
 import { denied, type Actor } from './rbac-access.ts';
 
-import { stageOverview } from './flow-runtime/stage-overview.ts';
 import type { ReviewFacts } from './flow-runtime/review-fields.ts';
 
 type Snapshot = {
@@ -42,11 +41,8 @@ export function selectionView(snapshot: Snapshot, key?: string, preview?: unknow
     const { evaluated } = evaluateCommand(c, snapshot.actor, snapshot, p, true);
     previewValues = evaluated.values;
   }
-  return {
-    ...projectFlow(c, snapshot.actor, snapshot, snapshot.history, key, previewValues),
-    ...(snapshot.review && !preview ? { overview: stageOverview(c,snapshot.actor,snapshot,snapshot.review,snapshot.boundRows ?? []) } : {}),
-    boundForms: projectBoundForms(c, snapshot.actor, snapshot, snapshot.boundRows ?? []),
-  };
+  return projectFlow(c, snapshot.actor, snapshot, snapshot.history, snapshot.boundRows ?? [], key,
+    previewValues, preview ? undefined : snapshot.review);
 }
 
 // RPC verifies current access, referenced records and attachment ownership again before CAS.

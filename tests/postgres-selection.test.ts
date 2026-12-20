@@ -59,6 +59,7 @@ test(
         assert.ok(result && 'overview' in result && result.overview);
         return result.overview;
       };
+      await assert.rejects(readStages('not-a-stage'), { code:'INVALID_ARGUMENT', status:400 });
       const send = async (
         nodeKey: string,
         actionType: string,
@@ -342,6 +343,7 @@ test(
       assert.equal(records.rowCount, 1);
       assert.equal(records.rows[0].values_json.snapshot.order_quantity, 5);
       await query("INSERT INTO sys_user_role(id,user_id,role_id) VALUES ('ext','system-bootstrap','external_buyer')");
+      await assert.rejects(readStages('N1_SUBMIT'), { code:'FORBIDDEN', status:403 });
       const history = (await query(
         `SELECT stage_sample_workspace_v1('system-bootstrap','{"workspace":true,"id":"sample"}')->'timeline' AS events`
       )).rows[0].events;

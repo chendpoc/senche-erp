@@ -109,6 +109,21 @@ test(
       const initial = (await rpc()).snapshot;
       const first = selectionView(initial);
       assert.equal(first.boundForms.length, 2);
+      // A second role must not undo a blind review via the sibling task payload.
+      const masked = structuredClone(initial);
+      masked.contexts.tasks[0].node_id='N1_SUBMIT';
+      masked.contexts.instances[0].current_node_key='N1_SUBMIT';
+      masked.contexts.samples[0].extra_data.product_images=['cloud://fixture/private-photo'];
+      masked.contexts.samples[0].extra_data.remarks='未经授权的联系方式';
+      masked.history=[{node_id:'N1_SUBMIT',field_diffs:[{field_key:'owner_id',new_value:'system-bootstrap'}],comment:'私人备注'}];
+      masked.roleIds.push('quality_control');
+      masked.review={blind:true,tasks:[],selected:null,submissions:[],files:{},refs:{},schemas:{}};
+      const guarded = selectionView(masked);
+      assert.equal(guarded.overview?.blind,true);
+      assert.deepEqual(guarded.boundForms,[]);
+      assert.doesNotMatch(JSON.stringify(guarded),/cloud:\/\/|system-bootstrap|私人备注|owner_id|未经授权的联系方式/);
+      delete masked.review;
+      assert.doesNotMatch(JSON.stringify(selectionView(masked)),/cloud:\/\/|system-bootstrap|私人备注|owner_id|未经授权的联系方式/);
       const advance = {
         sampleId: 'rpc',
         nodeKey: first.nodeKey,
@@ -188,6 +203,9 @@ test(
         false,
       );
       const reviewed = await review('N4_CONFIRM_MEETING');
+      assert.deepEqual(reviewed?.history,[]);
+      assert.deepEqual(reviewed?.fields,[]);
+      assert.deepEqual(reviewed?.boundForms,[]);
       const stage = reviewed?.overview?.infos.find(n=>n.id==='N4_CONFIRM_MEETING');
       assert.equal(stage?.status,'completed');
       assert.equal(stage?.actionable,false);

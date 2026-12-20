@@ -1,38 +1,54 @@
 import { stageOverview } from './stage-overview.ts';
-import type { ReviewFacts } from './review-fields.ts';
+import { reviewFields, type ReviewFacts } from './review-fields.ts';
 import { canSkip, nodeActions, pricingWaitsForBuyer } from './selection.ts';
 import { selectionDefinitionId, specialistKeys } from '../flow-preset.ts';
-import { boundRows, projectBoundForms } from './bound-forms.ts';
+import { boundRows, projectBoundForms, type BoundRow } from './bound-forms.ts';
 import { permissionCode } from '@senche/constants';
-import { isBlindReviewNode } from '../projection/blind-review.ts';
+import { hasBlindReviewRole, isBlindReviewNode } from '../projection/blind-review.ts';
 import { pageWindow } from '../db/query.ts';
 import { projectSampleForActor } from '../projection/index.ts';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from '../database.ts';
-import { accessibleSampleIds, loadAccess, type Actor } from '../rbac-access.ts';
-import { computeFieldPatches, fail, projectFields, type Values, type FieldDiff } from '../flow-fields.ts';
+import { accessibleSampleIds, denied, invalid, loadAccess, type Actor } from '../rbac-access.ts';
+import { buyerIdentityField, computeFieldPatches, fail, type NodeConfig, type Values, type FieldDiff } from '../flow-fields.ts';
 import { live, permission, parse } from './policy.ts';
 import { nodeValues, ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
 
 export async function view(tx: Tx, c: Context, actor: Actor, key?: string, review?: {stageKey?: string}) {
   const access = await loadAccess(tx, actor.userId, actor.clientScope);
-  const history = await tx.query(
-    'SELECT s.id,s.action_type,s.source_client,s.created_at,s.field_diffs,s.comment,t.node_id FROM wf_form_submission s JOIN wf_task t ON s.task_id=t.id WHERE t.instance_id=$1 ORDER BY s.sample_version,s.id',
+  const history = review?.stageKey ? { rows: [] } : await tx.query(
+    'SELECT s.id,s.action_type,s.source_client,s.created_at,s.field_diffs,s.comment,t.node_id FROM wf_form_submission s JOIN wf_task t ON s.task_id=t.id WHERE t.instance_id=$1 AND t.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY s.sample_version,s.id',
     [c.instance.id],
   );
   const rows = await boundRows(tx, c);
   let facts: ReviewFacts | null = null;
   if (review) {
     await tx.query("SELECT set_config('senche.client_scope',$1,true)", [actor.clientScope]);
-    const result = await tx.query<{facts: ReviewFacts | null}>('SELECT stage_review_facts($1,$2,$3) AS facts',
-      [actor.userId, c.instance.id, review.stageKey ?? null]);
-    facts = result.rows[0].facts;
+    try {
+      const result = await tx.query<{facts: ReviewFacts | null}>('SELECT stage_review_facts($1,$2,$3) AS facts',
+        [actor.userId, c.instance.id, review.stageKey ?? null]);
+      facts = result.rows[0].facts;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'FORBIDDEN') denied();
+      if (error instanceof Error && error.message === 'INVALID_ARGUMENT') invalid();
+      throw error;
+    }
   }
-  return {
-    ...projectFlow(c, actor, access, history.rows, key),
-    ...(facts ? { overview: stageOverview(c,actor,access,facts,rows) } : {}),
-    boundForms: projectBoundForms(c, actor, access, rows),
-  };
+  return projectFlow(c, actor, access, history.rows, rows, key, undefined, facts);
+}
+
+// Authorised specialist tasks need their business inputs even during blind review.
+// A reviewer without such a task can only see the same restricted data as the overview.
+export function taskFields(c: Context, n: NodeConfig, values: Values, actor: Actor, roles: string[], masked = false) {
+  const specialist = c.tasks.some(t => isBlindReviewNode(t.node_id) && ownerTask(t,actor,roles));
+  const personal = c.tasks.some(t => t.node_id === n.node_key && ownerTask(t,actor,roles));
+  const blind = masked || specialist || hasBlindReviewRole(roles);
+  const schema = form(c,n);
+  const restricted = blind && (!personal || (!specialist && !isBlindReviewNode(n.node_key)));
+  const fields = reviewFields(n,schema,values,roles,restricted);
+  if (!blind || restricted) return fields;
+  const privateKeys = new Set(schema.fields.filter(buyerIdentityField).map(f=>f.field_key));
+  return fields.filter(f=>!privateKeys.has(f.field_key));
 }
 
 export function projectFlow(
@@ -40,36 +56,38 @@ export function projectFlow(
   actor: Actor,
   access: { roleIds: string[]; permissions: string[] },
   history: Record<string, unknown>[],
+  rows: BoundRow[],
   key?: string,
   previewValues?: Values,
+  review?: ReviewFacts | null,
 ) {
   const n = selectNode(c, actor, access.roleIds, key);
-  const fields = projectFields(
-    n,
-    form(c, n),
+  const detailOnly = !!review?.selected;
+  const fields = detailOnly ? [] : taskFields(c, n,
     previewValues ?? computeFieldPatches([...c.forms.values()], nodeValues(c, n)).values,
-    access.roleIds,
-  );
+    actor, access.roleIds, review?.blind);
   const visible = new Set(fields.map((f) => f.field_key));
   const assigned = c.tasks.find((t) => t.node_id === n.node_key && ownerTask(t, actor, access.roleIds));
   const v21 = c.instance.definition_id === selectionDefinitionId;
   const hasTask = c.tasks.some(t => ownerTask(t, actor, access.roleIds));
-  const blind = isBlindReviewNode(n.node_key) || (v21 && (access.roleIds.includes('external_buyer') ||
+  const blind = review?.blind || hasBlindReviewRole(access.roleIds) || isBlindReviewNode(n.node_key) || (v21 && (access.roleIds.includes('external_buyer') ||
     c.tasks.some(t => isBlindReviewNode(t.node_id) && ownerTask(t, actor, access.roleIds))));
   const skippedNodes = c.instance.state.skippedNodes ?? [];
   return {
     sampleId: c.sample.id,
+    ...(review ? { overview: stageOverview(c,actor,access,review,rows) } : {}),
+    boundForms: detailOnly || review?.blind ? [] : projectBoundForms(c, actor, access, rows),
     ...(v21
       ? {
           v21,
           definitionId: c.instance.definition_id,
           skippedNodes,
           canSkip:
-            !!assigned &&
+            !detailOnly && !!assigned &&
             access.permissions.includes(permission.submit) &&
             canSkip(c, n.node_key, access.roleIds),
           returnOptions:
-            assigned && n.node_key === 'N7_EXEC_OFFICE'
+            !detailOnly && assigned && n.node_key === 'N7_EXEC_OFFICE'
               ? specialistKeys.map((value) => ({ value, label: node(c, value).title }))
               : [],
         }
@@ -91,9 +109,9 @@ export function projectFlow(
       };
     }),
     fields: v21 && !assigned && access.roleIds.includes('external_buyer') ? [] : fields,
-    allowedActions: nodeActions(c, n, actor, access),
+    allowedActions: detailOnly ? [] : nodeActions(c, n, actor, access),
     ...(assigned && pricingWaitsForBuyer(c,n.node_key) ? { submitBlocked: '请先完成买手 BOM 报价' } : {}),
-    history: history.map((r) => ({
+    history: detailOnly ? [] : history.map((r) => ({
       id: r.id,
       nodeKey: r.node_id,
       actionType: r.action_type,
