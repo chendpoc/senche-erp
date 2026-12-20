@@ -141,6 +141,21 @@ page { background: #f3f3f3; color: #191919; }
 .private-badge { font-size: 21rpx; color: #965016; font-weight: 500; }
 
 .attachment-heading { border-bottom: 0; }
+.attachment-hint { padding-bottom: 8px; color: #666; font-size: 22rpx; line-height: 1.5; }
+.doc-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 10px; }
+.doc-item { display: flex; align-items: center; gap: 10px; padding: 10px; background: #f7f9fc; border: 1rpx solid #e6ecf5; border-radius: 8rpx; }
+.doc-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 64rpx; height: 64rpx; color: #0052d9; background: #eaf2ff; border-radius: 8rpx; }
+.doc-meta { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.doc-name { color: #1f2329; font-size: 24rpx; line-height: 1.4; word-break: break-all; }
+.doc-kind { align-self: flex-start; padding: 2px 8px; color: #b54708; font-size: 20rpx; line-height: 1.4; background: #fff2e8; border-radius: 4rpx; }
+.doc-remove { display: flex; flex: none; align-items: center; justify-content: center; width: 52rpx; height: 52rpx; margin: 0; padding: 0; color: #8a94a6; line-height: 1; background: #fff; border: 0; border-radius: 50%; }
+.doc-remove::after, .doc-upload::after { border: 0; }
+.doc-remove[disabled], .doc-upload[disabled] { opacity: .45; }
+.doc-actions { display: flex; gap: 10px; padding: 4px 0 12px; }
+.doc-upload { box-sizing: border-box; display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 76rpx; margin: 0; padding: 10px 8px; color: #1f2a3d; font-size: 24rpx; line-height: 1.2; background: #fff; border: 1rpx dashed #b9c8dd; border-radius: 8rpx; }
+.doc-upload-primary { color: #0052d9; background: #eef4ff; border-color: #9fbdf0; }
+.doc-upload text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-limit { padding: 4px 0 12px; color: #8a94a6; font-size: 22rpx; text-align: center; }
 .sheet-file { box-sizing: border-box; width: 100%; padding: 8px; margin: 0; background: #f5f7fb; border: 1rpx solid #dce3ee; border-radius: 6rpx; }
 .sheet-actions { padding-bottom: 8px; }
 .draft-action { text-align: right; }

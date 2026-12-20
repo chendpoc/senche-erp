@@ -213,34 +213,79 @@
         </view>
       </view>
     </view>
-    <view class="form-card">
-      <view
-        class="form-heading"
-      ><text>文件附件</text><text class="muted small">{{form.documents.length || 0}} / 10</text></view>
-      <view class="muted small">Office、PDF；检测报告也支持图片文件 · 每个文件最多 10 MB</view>
-      <view
-        wx:for="{{form.documents}}"
-        wx:key="index"
-        class="field"
-      >
-        <text style="flex:1;word-break:break-all">{{item.kind ? item.kind + ' · ' : ''}}{{item.name}}</text>
-        <button
-          size="mini"
-          bindtap="removeDocument"
-          data-index="{{index}}"
-          disabled="{{saving || selectingSheet}}"
-        >移除</button>
+    <view class="form-card attachment-card">
+      <view class="form-heading attachment-heading">
+        <text>文件附件</text><text class="muted small">{{form.documents.length || 0}} / 10</text>
       </view>
-      <button
+      <view class="attachment-hint">Office、PDF；检测报告也支持图片文件 · 每个文件最多 10 MB</view>
+      <view
+        wx:if="{{form.documents.length}}"
+        class="doc-list"
+      >
+        <view
+          wx:for="{{form.documents}}"
+          wx:key="index"
+          class="doc-item"
+        >
+          <view class="doc-icon">
+            <t-icon
+              name="file"
+              size="20"
+            />
+          </view>
+          <view class="doc-meta">
+            <text class="doc-name">{{item.name}}</text>
+            <text
+              wx:if="{{item.kind}}"
+              class="doc-kind"
+            >{{item.kind}}</text>
+          </view>
+          <button
+            class="doc-remove"
+            data-index="{{index}}"
+            bindtap="removeDocument"
+            disabled="{{saving || selectingSheet}}"
+            aria-label="移除{{item.name}}"
+          >
+            <t-icon
+              name="close"
+              size="14"
+            />
+          </button>
+        </view>
+      </view>
+      <view
         wx:if="{{!form.documents || form.documents.length < 10}}"
-        bindtap="chooseDocuments"
-        disabled="{{saving || selectingSheet}}"
-      >上传办公附件</button>
-      <button
-        wx:if="{{!form.documents || form.documents.length < 10}}"
-        data-kind="report"
-        bindtap="chooseDocuments"
-        disabled="{{saving || selectingSheet}}">上传检测报告</button>
+        class="doc-actions"
+      >
+        <button
+          class="doc-upload doc-upload-primary"
+          bindtap="chooseDocuments"
+          disabled="{{saving || selectingSheet}}"
+        >
+          <t-icon
+            name="upload"
+            size="18"
+          />
+          <text>{{selectingSheet ? '正在选择' : '上传办公附件'}}</text>
+        </button>
+        <button
+          class="doc-upload"
+          data-kind="report"
+          bindtap="chooseDocuments"
+          disabled="{{saving || selectingSheet}}"
+        >
+          <t-icon
+            name="upload"
+            size="18"
+          />
+          <text>{{selectingSheet ? '正在选择' : '上传检测报告'}}</text>
+        </button>
+      </view>
+      <view
+        wx:elif="{{form.documents.length >= 10}}"
+        class="doc-limit"
+      >已达 10 个附件上限，移除后可继续上传</view>
     </view>
     <view class="form-card">
       <view class="form-heading"><text>规格与供货信息</text></view>
