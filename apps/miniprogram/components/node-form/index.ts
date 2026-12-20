@@ -1,7 +1,8 @@
 const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const api = require("../../services/warehouse-api");
-const { evidenceFile, openSheetDocument } = require("../../services/page-utils");
+const { accessLost, evidenceFile, openSheetDocument } = require("../../services/page-utils");
 const {
+  reconcileWorkflowDraft, workflowVersionConflict,
   workflowChoices: choiceLabels, workflowActionLabels: labels, emptyWorkflowValue: empty,
   canWriteWorkflowField: canChange, personalStages, workflowOptionAllowed, actionNeedsComment,
 } = require('../../miniprogram_npm/@senche/utils/workflow-stage.js');
@@ -28,6 +29,7 @@ Component({
   properties: { sampleId: String, nodeKey: String, taskId: String, formVersionId: String, editable: Boolean, currentOnly: Boolean },
   data: {
     runtime: null,
+    conflicts: [], notice: "",
     fields: [],
     showReference: false,
     showSchedule: false,
@@ -59,7 +61,11 @@ Component({
     },
   },
   methods: {
-    async load() {
+    async load(recover = false) {
+      const {runtime: previous, action: chosen, skip, comment, returnNodeKeys, showSchedule} = this.data;
+      const retry = recover === true && previous && this.owner && this.owner === api.draftOwner();
+      const owner = api.draftOwner();
+      const edits = this.changes;
       const request = (this.request = {});
       clearTimeout(this.projectionTimer);
       this.changes = {};
@@ -67,6 +73,7 @@ Component({
         showReference: false, showSchedule: false, showHistory: false, projecting: false, projectionError: "", invalidKey: "",
         pickerField: null, pickerIndex: -1, action: "",
         uploading: false,
+        conflicts: [], notice: "",
         runtime: null,
         fields: [],
         forms: [],
@@ -81,9 +88,10 @@ Component({
       try {
         const view = await api.flowRequest(warehouseAction.workflowCurrentNode, {
           sampleId: this.data.sampleId,
-          ...(this.data.nodeKey && !this.data.formVersionId ? { nodeKey: this.data.nodeKey } : {}),
+          ...(!this.data.formVersionId && (retry || this.data.nodeKey) ? { nodeKey: retry ? previous.nodeKey : this.data.nodeKey } : {}),
         });
         if (request !== this.request) return;
+        if (owner !== api.draftOwner()) throw new Error("账号已变更，请重新进入待办");
         const binding = this.data.formVersionId && view?.boundForms?.find((form) =>
           form.taskId === this.data.taskId && form.formVersionId === this.data.formVersionId && form.nodeKey === this.data.nodeKey);
         if (this.data.formVersionId && !binding) throw new Error("此附表当前不可查看");
@@ -98,8 +106,10 @@ Component({
           runtime.fields.map((f) => [f.field_key, f.value]),
         );
         const actions = selected.actions.map(item => ({...item, value:item.id}));
-        const action = actions[0]?.id || "";
-        this.owner = api.draftOwner();
+        const recovered = retry && this.data.editable
+          ? reconcileWorkflowDraft(previous, runtime, chosen, edits) : undefined;
+        const action = recovered ? chosen : actions[0]?.id || "";
+        this.owner = owner;
         this.slot =
           "senche.node-form.v1/" +
           JSON.stringify([
@@ -109,7 +119,20 @@ Component({
             runtime.nodeKey,
             runtime.expectedVersion,
           ]);
-        if (!binding && this.data.editable && this.owner) {
+        if (recovered) {
+          this.changes = recovered.values;
+          const conflicts = runtime.fields.filter(f => recovered.conflicts.includes(f.field_key)).map(f => ({
+            key: f.field_key, label: f.label,
+            mine: displayValue(f, this.changes[f.field_key]), latest: displayValue(f, f.value),
+          }));
+          this.setData({
+            conflicts, comment, showSchedule, skip: !!(skip && runtime.canSkip),
+            returnNodeKeys: returnNodeKeys.filter(key => runtime.returnOptions?.some(o=>o.value === key)),
+            notice: recovered.dropped ? "流程已更新，仅保留仍可编辑的内容。请核对后再提交。" : "流程已更新，已保留你的填写。请核对后再提交。",
+          });
+        } else if (recover === true) {
+          this.setData({notice: "任务已变化，请按当前内容办理。"});
+        } else if (!binding && this.data.editable && this.owner) {
           const draft = wx.getStorageSync(this.slot);
           if (draft && typeof draft === "object") this.changes = draft;
         }
@@ -139,10 +162,21 @@ Component({
         }));
         this.setData({ runtime, forms, actions, action, history, loaded: true });
         this.renderFields();
-        if (Object.keys(this.changes).length) this.scheduleProjection();
+        if (!this.data.conflicts.length && Object.keys(this.changes).length) this.scheduleProjection();
       } catch (e) {
         if (request === this.request)
           this.setData({ error: e.message, loaded: true });
+      }
+    },
+    resolveConflict(event) {
+      const {key, latest} = event.currentTarget.dataset;
+      if (!this.data.conflicts.some(item => item.key === key)) return;
+      if (latest) delete this.changes[key];
+      const conflicts = this.data.conflicts.filter(item => item.key !== key);
+      this.setData({conflicts});
+      if (!conflicts.length) {
+        this.renderFields();
+        if (Object.keys(this.changes).length) this.scheduleProjection();
       }
     },
     renderFields() {
@@ -317,8 +351,10 @@ Component({
           this.setData({ runtime: { ...runtime, fields }, error: "", invalidKey: "", projecting: false });
           this.renderFields();
         } catch (e) {
-          if (request === this.request && epoch === this.projectionEpoch)
-            this.setData({ projectionError: e.message || "字段更新失败", projecting: false });
+          if (request !== this.request || epoch !== this.projectionEpoch) return;
+          if (workflowVersionConflict(e) && !this.data.notice) return this.load(true);
+          if (accessLost(e)) return this.load();
+          this.setData({ projectionError: e.message || "字段更新失败", projecting: false });
         }
       }, 250);
     },
@@ -415,7 +451,7 @@ Component({
       this.setData({ comment: event.detail.value, error: "", invalidKey: "" });
     },
     saveDraft() {
-      if (!this.slot || this.data.formVersionId || this.data.busy || this.data.uploading || this.data.projecting) return;
+      if (this.data.conflicts.length || !this.slot || this.data.formVersionId || this.data.busy || this.data.uploading || this.data.projecting) return;
       if (!this.owner || this.owner !== api.draftOwner())
         return wx.showToast({ title: "请重新进入待办后再保存", icon: "none" });
       try {
@@ -427,7 +463,7 @@ Component({
     },
     async submit() {
       if (this.data.busy || this.data.uploading || this.data.projecting ||
-          this.data.projectionError || this.data.blocked || !this.data.action || !this.data.editable) return;
+          this.data.conflicts.length || this.data.projectionError || this.data.blocked || !this.data.action || !this.data.editable) return;
       if (this.owner && this.owner !== api.draftOwner())
         return this.setData({ error: "账号已变更，请重新进入待办" });
       const request = this.request;
@@ -466,7 +502,10 @@ Component({
           wx.navigateBack();
         } else await this.load();
       } catch (e) {
-        if (request === this.request) this.setData({ error: e.message });
+        if (request !== this.request) return;
+        if (workflowVersionConflict(e)) return this.load(true);
+        if (accessLost(e)) return this.load();
+        this.setData({ error: e.message });
       } finally {
         if (request === this.request) this.setData({ busy: false });
       }

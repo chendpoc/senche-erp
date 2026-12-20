@@ -45,6 +45,74 @@ export function canWriteWorkflowField(
   return field.permission === 'fill_once' && submitting;
 }
 
+export function workflowVersionConflict(error: unknown) {
+  return (
+    !!error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    (error.code === 'CONFLICT_VERSION_MISMATCH' || error.code === 'VERSION_CONFLICT')
+  );
+}
+
+type EditableField = {
+  field_key: string;
+  type: string;
+  permission: string;
+  value?: unknown;
+};
+
+type DraftTask = {
+  sampleId: string;
+  instanceId: string;
+  nodeKey: string;
+  activeTaskId?: string;
+  taskId?: string;
+  formVersionId?: string;
+  allowedActions: readonly WorkflowAction[];
+  fields: readonly EditableField[];
+};
+
+// A late response must never attach an old draft to a new round of the same node.
+// Only compare locally touched fields. Server values remain authoritative until resubmission.
+export function reconcileWorkflowDraft(
+  previous: DraftTask,
+  current: DraftTask,
+  action: WorkflowAction,
+  edits: Record<string, unknown>,
+) {
+  const task = (view: DraftTask) => (view.formVersionId ? view.taskId : view.activeTaskId);
+  if (
+    !previous.sampleId ||
+    previous.sampleId !== current.sampleId ||
+    !previous.instanceId ||
+    previous.instanceId !== current.instanceId ||
+    previous.nodeKey !== current.nodeKey ||
+    previous.formVersionId !== current.formVersionId ||
+    !task(previous) ||
+    task(previous) !== task(current) ||
+    !current.allowedActions.includes(action)
+  )
+    return;
+
+  const values: Record<string, unknown> = {};
+  const conflicts: string[] = [];
+  const baseline = new Map(previous.fields.map((f) => [f.field_key, f]));
+  const equal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  let kept = 0;
+  for (const field of current.fields) {
+    const key = field.field_key;
+    if (!Object.hasOwn(edits, key) || !canWriteWorkflowField(field, action)) continue;
+    const old = baseline.get(key);
+    if (!old || old.type !== field.type || !canWriteWorkflowField(old, action)) continue;
+    kept++;
+    const value = edits[key];
+    if (equal(value, field.value) || equal(value, old.value)) continue;
+    values[key] = value;
+    if (!equal(old.value, field.value)) conflicts.push(key);
+  }
+  return { values, conflicts, dropped: kept < Object.keys(edits).length };
+}
+
 interface ActionContext {
   nodeKey: string;
   definitionId?: string;

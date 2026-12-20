@@ -6,6 +6,7 @@ import {
   emptyWorkflowValue,
   expandedForms,
   personalStages,
+  reconcileWorkflowDraft,
   stageAction,
   stageSections,
   workflowOptionAllowed,
@@ -227,4 +228,56 @@ test('review hides identities, free text and files during blind review, with fie
     reviewFields(n, schema, values, ['warehouse_manager'], blind).map((f) => f.field_key);
   assert.deepEqual(project(true), ['count']);
   assert.deepEqual(project(false), ['owner_id', 'count', 'memo', 'photo']);
+});
+
+test('only a live, still writable assignment can adopt a previous draft after a conflict', () => {
+  const first = {
+    sampleId: 's',
+    instanceId: 'i',
+    nodeKey: 'n',
+    activeTaskId: 'task',
+    allowedActions: ['update' as const],
+    fields: ['qty', 'risk', 'same', 'fresh', 'lost'].map((field_key) => ({
+      field_key,
+      type: 'number',
+      permission: 'editable',
+      value: 1,
+    })),
+  };
+  const edits = { qty: 0, risk: false, same: 1, fresh: 2, lost: 9 };
+  const next = {
+    ...first,
+    fields: first.fields.map((f) => ({
+      ...f,
+      permission: f.field_key === 'lost' ? 'readonly' : 'editable',
+      value: f.field_key === 'qty' ? 1 : 2,
+    })),
+  };
+  assert.deepEqual(reconcileWorkflowDraft(first, next, 'update', edits), {
+    values: { qty: 0, risk: false },
+    conflicts: ['risk'],
+    dropped: true,
+  });
+  for (const mismatch of [
+    { sampleId: 'x' },
+    { instanceId: 'x' },
+    { nodeKey: 'x' },
+    { activeTaskId: 'x' },
+    { activeTaskId: undefined },
+    { allowedActions: [] },
+  ])
+    assert.equal(
+      reconcileWorkflowDraft(first, { ...next, ...mismatch }, 'update', edits),
+      undefined,
+    );
+  const bound = { ...first, taskId: 'b', formVersionId: 'v1', activeTaskId: undefined };
+  assert.deepEqual(reconcileWorkflowDraft(bound, bound, 'update', { qty: 0 })?.values, { qty: 0 });
+  assert.equal(
+    reconcileWorkflowDraft(bound, { ...bound, formVersionId: 'v2' }, 'update', edits),
+    undefined,
+  );
+  assert.equal(
+    reconcileWorkflowDraft(bound, { ...bound, taskId: 'new' }, 'update', edits),
+    undefined,
+  );
 });

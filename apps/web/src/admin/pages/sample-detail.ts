@@ -15,6 +15,7 @@ import {
 } from '@senche/constants';
 import { ApiError, download, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
+import { workflowVersionConflict } from '@senche/utils/workflow-stage';
 import { batchStatus, inboundBlocker } from '../pending-receipts.ts';
 import { samplePages } from '../sample-pages.ts';
 import type {
@@ -59,6 +60,7 @@ export default defineComponent({
       workflow = ref<WorkflowView>(),
       loading = ref(false),
       workflowLoading = ref(false),
+      recoverDraft = ref(false),
       choosing = ref(false),
       denied = ref(false),
       workspaceError = ref(''),
@@ -243,7 +245,7 @@ export default defineComponent({
       }
     }
     let readId = 0;
-    async function loadWorkflow(nodeKey?: string) {
+    async function loadWorkflow(nodeKey?: string, recover = false) {
       if (!sampleId.value) return;
       const current = revision;
       const read = ++readId;
@@ -253,7 +255,16 @@ export default defineComponent({
         const data = await request<WorkflowView | null>(`samples/${sampleId.value}/workflow`, {
           params: { nodeKey, overview: 1 },
         });
-        if (current === revision && read === readId) workflow.value = data ?? undefined;
+        if (current === revision && read === readId) {
+          recoverDraft.value = recover;
+          workflow.value = data ?? undefined;
+          if (
+            recover &&
+            !data?.allowedActions.length &&
+            !data?.boundForms?.some((b) => b.allowedActions.length)
+          )
+            message.warning('任务已变更，请查看当前进度');
+        }
       } catch (cause) {
         if (current === revision && read === readId) {
           workflow.value = undefined;
@@ -275,6 +286,13 @@ export default defineComponent({
         return;
       view.value = 'task';
       await loadWorkflow(key);
+    }
+    async function refreshDraft() {
+      if (!workflow.value || workflowLoading.value) return;
+      const key = workflow.value.nodeKey;
+      const result = await Promise.allSettled([loadWorkflow(key, true), loadWorkspace()]);
+      if (result[1].status === 'rejected' && !denied.value)
+        message.warning('样品信息加载失败，请刷新后重试');
     }
     async function refresh() {
       const results = await Promise.allSettled([loadWorkspace(), loadWorkflow()]);
@@ -324,7 +342,13 @@ export default defineComponent({
         );
         await initialLoad();
       } catch (cause) {
-        if (current === revision) await operationFailed(cause, '流程操作失败');
+        if (current !== revision) return;
+        if (workflowVersionConflict(cause)) await refreshDraft();
+        else if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
+          workflow.value = undefined;
+          await initialLoad();
+          message.warning('办理权限已变化，请查看当前任务');
+        } else await operationFailed(cause, '流程操作失败');
       } finally {
         if (current === revision) busy.value = '';
       }
@@ -694,6 +718,8 @@ export default defineComponent({
       workflow,
       loading,
       workflowLoading,
+      recoverDraft,
+      refreshDraft,
       loadWorkflow,
       canViewPreparation,
       choosing,
@@ -845,15 +871,15 @@ export default defineComponent({
                 </a-space>
                 <a-alert v-if="workflowError"  type="warning" show-icon :message="workflowError" />
                 <sample-workflow-form v-else-if="workflow" :sample-id="sampleId" :workflow="workflow"
-                  :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" @run="runWorkflow" @open="downloadAttachment" />
+                  :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft" @run="runWorkflow" @open="downloadAttachment" />
                 <a-empty v-else-if="!checklist.length && !workflowLoading" description="暂无待办任务" />
                   </a-spin>
                 </a-tab-pane>
                 <a-tab-pane v-if="workflow?.boundForms?.length" key="forms" :tab="'流程表单 ('+workflow.boundForms.length+')'">
                   <a-tabs v-model:activeKey="formTab" size="small">
                     <a-tab-pane v-for="b in workflow.boundForms" :key="b.taskId+':'+b.formVersionId" :tab="b.title+' · '+(b.history?.length?'已提交':b.formRevision?'草稿':'待填写')">
-                      <sample-workflow-form :id="'bound-'+b.taskId+'-'+b.formVersionId" :sample-id="sampleId" :workflow="{...b,shared:true,expectedVersion:workflow.expectedVersion}"
-                        :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" @run="runWorkflow" @open="downloadAttachment"/>
+                      <sample-workflow-form :id="'bound-'+b.taskId+'-'+b.formVersionId" :sample-id="sampleId" :workflow="{...b,shared:true,instanceId:workflow.instanceId,sampleId,expectedVersion:workflow.expectedVersion}"
+                        :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft" @run="runWorkflow" @open="downloadAttachment"/>
                     </a-tab-pane>
                   </a-tabs>
                 </a-tab-pane>

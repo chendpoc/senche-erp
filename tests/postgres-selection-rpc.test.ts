@@ -108,6 +108,7 @@ test(
       await assert.rejects(review('never-registered'), {code:'INVALID_ARGUMENT'});
       const initial = (await rpc()).snapshot;
       const first = selectionView(initial);
+      assert.equal(first.activeTaskId,'confirm');
       assert.equal(first.boundForms.length, 2);
       // A second role must not undo a blind review via the sibling task payload.
       const masked = structuredClone(initial);
@@ -276,6 +277,7 @@ test(
       );
       const reviewed = await review('N4_CONFIRM_MEETING');
       assert.deepEqual(reviewed?.history,[]);
+      assert.equal(reviewed?.activeTaskId,undefined);
       assert.deepEqual(reviewed?.fields,[]);
       assert.deepEqual(reviewed?.boundForms,[]);
       const stage = reviewed?.overview?.infos.find(n=>n.id==='N4_CONFIRM_MEETING');

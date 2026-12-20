@@ -3,6 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.workflowChoices = exports.workflowActionLabels = void 0;
 exports.emptyWorkflowValue = emptyWorkflowValue;
 exports.canWriteWorkflowField = canWriteWorkflowField;
+exports.workflowVersionConflict = workflowVersionConflict;
+exports.reconcileWorkflowDraft = reconcileWorkflowDraft;
 exports.stageAction = stageAction;
 exports.actionNeedsComment = actionNeedsComment;
 exports.workflowOptionAllowed = workflowOptionAllowed;
@@ -48,6 +50,48 @@ function canWriteWorkflowField(field, action) {
     if (field.permission === 'supplement_only')
         return submitting || action === 'supplement';
     return field.permission === 'fill_once' && submitting;
+}
+function workflowVersionConflict(error) {
+    return (!!error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        (error.code === 'CONFLICT_VERSION_MISMATCH' || error.code === 'VERSION_CONFLICT'));
+}
+// A late response must never attach an old draft to a new round of the same node.
+// Only compare locally touched fields. Server values remain authoritative until resubmission.
+function reconcileWorkflowDraft(previous, current, action, edits) {
+    const task = (view) => (view.formVersionId ? view.taskId : view.activeTaskId);
+    if (!previous.sampleId ||
+        previous.sampleId !== current.sampleId ||
+        !previous.instanceId ||
+        previous.instanceId !== current.instanceId ||
+        previous.nodeKey !== current.nodeKey ||
+        previous.formVersionId !== current.formVersionId ||
+        !task(previous) ||
+        task(previous) !== task(current) ||
+        !current.allowedActions.includes(action))
+        return;
+    const values = {};
+    const conflicts = [];
+    const baseline = new Map(previous.fields.map((f) => [f.field_key, f]));
+    const equal = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    let kept = 0;
+    for (const field of current.fields) {
+        const key = field.field_key;
+        if (!Object.hasOwn(edits, key) || !canWriteWorkflowField(field, action))
+            continue;
+        const old = baseline.get(key);
+        if (!old || old.type !== field.type || !canWriteWorkflowField(old, action))
+            continue;
+        kept++;
+        const value = edits[key];
+        if (equal(value, field.value) || equal(value, old.value))
+            continue;
+        values[key] = value;
+        if (!equal(old.value, field.value))
+            conflicts.push(key);
+    }
+    return { values, conflicts, dropped: kept < Object.keys(edits).length };
 }
 function stageAction(view, id) {
     const action = { id, label: exports.workflowActionLabels[id], enable: true };

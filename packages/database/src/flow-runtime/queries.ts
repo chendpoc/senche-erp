@@ -98,6 +98,7 @@ export function projectFlow(
         }
       : {}),
     instanceId: c.instance.id,
+    ...(!detailOnly && assigned ? { activeTaskId: assigned.id } : {}),
     expectedVersion: c.sample.version,
     currentNodeKey: c.instance.current_node_key,
     nodeKey: n.node_key,

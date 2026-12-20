@@ -13,7 +13,38 @@
   <view
     wx:if="{{!loaded}}"
     class="state">正在读取节点表单…</view>
+  <view
+    wx:elif="{{conflicts.length}}"
+    class="compare">
+    <view class="heading">以下内容也被他人修改，请选择要保留的值</view>
+    <view
+      wx:for="{{conflicts}}"
+      wx:key="key"
+      class="compare-field">
+      <view>{{item.label}}</view>
+      <view class="compare-value">
+        <text>{{item.latest}}</text>
+        <t-button
+          variant="outline"
+          size="small"
+          data-key="{{item.key}}"
+          data-latest="{{true}}"
+          bind:tap="resolveConflict">使用新值</t-button>
+      </view>
+      <view class="compare-value">
+        <text>{{item.mine}}</text>
+        <t-button
+          variant="outline"
+          size="small"
+          data-key="{{item.key}}"
+          bind:tap="resolveConflict">保留我的</t-button>
+      </view>
+    </view>
+  </view>
   <view wx:elif="{{runtime}}">
+    <view
+      wx:if="{{notice}}"
+      class="notice">{{notice}}</view>
     <view class="heading">{{runtime.title || '流程已完成'}}</view>
     <t-cell-group
       wx:if="{{forms.length || (!editable && runtime.activeNodes.length)}}"

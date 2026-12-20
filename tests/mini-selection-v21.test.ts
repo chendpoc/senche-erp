@@ -406,3 +406,83 @@ test("the five specialist forms and executive office group only their writable s
   await form.load();
   assert.equal(form.data.scheduleCount, 0);
 });
+
+test("conflict reload keeps only the same task's local edits and requires a decision for changed fields", async t => {
+  const initial = {
+    sampleId: "s", instanceId: "instance", expectedVersion: 7, shared: true, definitionId: "standard-sample-v21",
+    activeTaskId: "round-1", nodeKey: "N6B_PRICING_BOM", history: [],
+    allowedActions: ["submit", "update"],
+    fields: [
+      { field_key: "price", label: "指导价", type: "decimal", permission: "editable", value: null },
+      { field_key: "design_days", label: "设计天数", type: "number", permission: "editable", value: 3 },
+      { field_key: "reference", label: "参考", type: "short_text", permission: "editable", value: "initial" },
+    ],
+  };
+  const {form} = await setup(t, initial, undefined, {});
+  const fresh = structuredClone(initial);
+  const writes = [];
+  api.flowRequest.mock.mockImplementation(async (action, input) => {
+    if (action === "workflow.currentNode") return structuredClone(fresh);
+    assert.equal(action, "workflow.executeAction");
+    writes.push(input);
+    if (writes.length === 1) throw Object.assign(new Error("流程已更新"), {code:"CONFLICT_VERSION_MISMATCH"});
+  });
+  form.choose({detail:{value:"update"}});
+  form.change(inputEvent(0,"11.45"));
+  const indexOf = key => form.data.fields.findIndex(field => field.field_key === key);
+  form.change(inputEvent(indexOf("design_days"),"7"));
+  form.change(inputEvent(indexOf("reference"),"private"));
+  fresh.expectedVersion = 8;
+  fresh.fields[1].value = 5;
+  fresh.fields.pop();
+  await form.submit();
+  assert.equal(writes.length, 1);
+  assert.equal(form.data.action,"update");
+  assert.equal(form.data.runtime.expectedVersion,8);
+  assert.equal(form.changes.price,"11.45");
+  assert.ok(!Object.hasOwn(form.changes,"reference"));
+  assert.deepEqual(form.data.conflicts,[{key:"design_days",label:"设计天数",mine:"7",latest:"5"}]);
+  await form.submit();
+  assert.equal(writes.length,1);
+  form.resolveConflict({currentTarget:{dataset:{key:"design_days",latest:true}}});
+  assert.equal(form.data.fields[1].value,5);
+  await form.submit();
+  assert.equal(writes.length,2);
+  assert.equal(writes[1].actionType,"update");
+  assert.equal(writes[1].expectedVersion,8);
+  assert.deepEqual(writes[1].payload,{price:11.45});
+  form.change(inputEvent(0,"99"));
+  fresh.activeTaskId="round-2";
+  await form.load(true);
+  assert.deepEqual(form.changes,{});
+  assert.equal(form.data.action,"submit");
+  assert.equal(form.data.fields[0].value,null);
+});
+
+test("a second specialist can update independently and the stale task never resubmits on its own", async t => {
+  const view = {
+    sampleId:"s", instanceId:"instance", expectedVersion:7, activeTaskId:"active", shared:true,
+    nodeKey:"N6B_PRICING_BOM", history:[], allowedActions:["submit","update"],
+    fields:[{field_key:"price", label:"指导价",type:"decimal",permission:"editable",value:null}],
+  };
+  const {form} = await setup(t,view,undefined,{});
+  form.choose({detail:{value:"update"}});
+  form.change(inputEvent(0,"11.45"));
+  let writes=0;
+  api.flowRequest.mock.mockImplementation(async (action) => {
+    if (action === "workflow.currentNode") return {...view,expectedVersion:8};
+    writes++;
+    throw Object.assign(new Error("已更新"),{code:"VERSION_CONFLICT"});
+  });
+  await form.submit();
+  assert.equal(writes,1);
+  assert.equal(form.data.runtime.expectedVersion,8);
+  assert.equal(form.data.fields[0].value,"11.45");
+  assert.equal(form.data.action,"update");
+  assert.equal(form.data.conflicts.length,0);
+  assert.match(form.data.notice,/核对/);
+  api.draftOwner.mock.mockImplementation(()=>"another");
+  await form.load(true);
+  assert.deepEqual(form.changes,{});
+  assert.equal(form.data.fields[0].value,null);
+});

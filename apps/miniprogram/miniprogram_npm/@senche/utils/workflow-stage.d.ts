@@ -12,6 +12,28 @@ export declare function canWriteWorkflowField(field: {
     permission: string;
     value?: unknown;
 }, action: WorkflowAction): boolean;
+export declare function workflowVersionConflict(error: unknown): boolean;
+type EditableField = {
+    field_key: string;
+    type: string;
+    permission: string;
+    value?: unknown;
+};
+type DraftTask = {
+    sampleId: string;
+    instanceId: string;
+    nodeKey: string;
+    activeTaskId?: string;
+    taskId?: string;
+    formVersionId?: string;
+    allowedActions: readonly WorkflowAction[];
+    fields: readonly EditableField[];
+};
+export declare function reconcileWorkflowDraft(previous: DraftTask, current: DraftTask, action: WorkflowAction, edits: Record<string, unknown>): {
+    values: Record<string, unknown>;
+    conflicts: string[];
+    dropped: boolean;
+};
 interface ActionContext {
     nodeKey: string;
     definitionId?: string;

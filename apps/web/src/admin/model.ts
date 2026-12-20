@@ -212,6 +212,7 @@ export interface WorkflowView {
   }[];
   sampleId: string;
   instanceId: string;
+  activeTaskId?: string;
   expectedVersion: number;
   currentNodeKey: string;
   nodeKey: string;
