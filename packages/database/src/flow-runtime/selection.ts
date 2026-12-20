@@ -13,7 +13,10 @@ const conclusionFields: Record<string, string> = {
 };
 
 export function canSkip(c: Context, key: string, roles: string[]) {
+  const workbook = [...c.forms.values()].some((form) =>
+    form.fields.some((field) => field.field_key === 'oa_contract_payment_days'));
   return (
+    !workbook &&
     c.instance.definition_id === selectionDefinitionId &&
     roles.includes('warehouse_manager') &&
     specialistKeys.includes(key) &&
@@ -44,6 +47,10 @@ export function checkSelectionCommand(c: Context, p: Command, roles: string[]) {
     !['no', 'yes'].includes(String(p.payload[field]))
   )
     fail('INVALID_ARGUMENT', '不合格结论须先处理');
+  if (key === 'N6B_PRICING_BOM' && p.actionType === 'submit' &&
+      [...c.forms.values()].some((form) => form.fields.some((field) => field.field_key === 'oa_contract_payment_days')) &&
+      !c.instance.state.completedNodes.includes('N6A_BUYER_DETAIL'))
+    fail('SPECIALIST_INCOMPLETE', '请先完成买手 BOM 报价');
   if (p.skip) {
     if (!canSkip(c, key, roles) || p.actionType !== 'submit' || Object.keys(p.payload).length) denied();
     if (!p.comment) fail('COMMENT_REQUIRED', '跳过须填写原因');

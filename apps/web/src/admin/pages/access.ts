@@ -9,6 +9,13 @@ import MemberInvites from '../components/member-invites.ts';
 import PageHeader from '../components/page-header.ts';
 import DataTable from '../components/data-table.ts';
 
+const scopeNames = {
+  ALL: '全部数据',
+  DEPT_AND_CHILD: '本部门及下级',
+  DEPT: '本部门',
+  SELF: '仅本人',
+  CUSTOM: '自定义',
+};
 type Resource = 'users' | 'roles' | 'menus';
 interface Row extends Option {
   phone_masked?: string;
@@ -364,6 +371,8 @@ export default defineComponent({
       can: session.can,
       resourcePermissions,
       fixedRoles,
+      scopeNames,
+      scopeOptions: Object.entries(scopeNames).map(([value, label]) => ({ value, label })),
       roleOptions: computed(() => roles.value.map((row) => ({ value: row.id, label: row.name }))),
       menuOptions: computed(() => menus.value.map((row) => ({ value: row.id, label: row.name }))),
     };
@@ -382,10 +391,11 @@ export default defineComponent({
           <a-tab-pane v-if="rolePage && can(permissionCode.sysMenuManage)" key="menus" tab="菜单" />
         </a-tabs>
       </a-card>
-      <data-table :scroll="{ x: 1320 }" :pagination="{ pageSize: 30 }" :columns="columns" :rows="rows" :loading="loading">
+      <data-table :scroll="{ x: tab==='users' ? 1320 : 720 }" :pagination="{ pageSize: 30 }" :columns="columns" :rows="rows" :loading="loading">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><a-button type="link" @click="edit(record)">{{ record.name || record.id }}</a-button></template>
           <template v-else-if="column.key === 'roles'">{{ record.role_ids?.map(id=>roles.find(role=>role.id===id)?.name??id).join('、') || '—' }}</template>
+          <template v-else-if="column.key === 'scope'">{{scopeNames[record.data_scope] || record.data_scope}}</template>
           <template v-else-if="column.key === 'type'">{{ record.type }} · {{record.client_scope}}</template>
           <template v-else-if="column.key === 'phone'">{{ record.profile?.phone || '—' }}</template>
           <template v-else-if="column.key === 'profileMeta'">{{ [record.profile?.department, record.profile?.position].filter(Boolean).join(' / ') || '—' }}</template>
@@ -401,7 +411,7 @@ export default defineComponent({
           </template>
         </template>
       </data-table>
-      <a-modal v-model:open="visible" :title="editing ? '编辑记录' : '新增记录'" @ok="save">
+      <a-modal v-model:open="visible" :title="(editing ? '编辑' : '新增') + ({users:'成员',roles:'角色',menus:'菜单'}[tab]) + (editing ? ' · '+editing.name : '')" @ok="save">
         <a-form layout="vertical">
           <a-form-item v-if="!editing" label="记录 ID（可选）"><a-input v-model:value="form.id" /></a-form-item>
           <a-form-item label="名称" required><a-input v-model:value="form.name" /></a-form-item>
@@ -420,7 +430,7 @@ export default defineComponent({
           <a-form-item v-if="tab === 'users'" label="状态"><a-select v-model:value="form.status" :options="[{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]" /></a-form-item>
           <a-form-item v-if="tab === 'users'" label="登录账号" :extra="editing ? '用于账号密码登录，修改后建议同步重置密码' : '设置后可使用账号密码登录后台'"><a-input v-model:value="form.username" autocomplete="off" /></a-form-item>
           <a-form-item v-if="tab === 'users' && !editing" label="初始密码"><a-input v-model:value="form.password" type="password" /></a-form-item>
-          <a-form-item v-if="tab === 'roles'" label="数据范围"><a-select v-model:value="form.data_scope" :options="['ALL','DEPT_AND_CHILD','DEPT','SELF','CUSTOM'].map(value => ({ value, label: value }))" /></a-form-item>
+          <a-form-item v-if="tab === 'roles'" label="数据范围"><a-select v-model:value="form.data_scope" :options="scopeOptions" /></a-form-item>
           <a-form-item v-if="tab === 'roles'" label="菜单权限"><a-select v-model:value="form.menu_ids" mode="multiple" :options="menuOptions" /></a-form-item>
           <template v-if="tab === 'menus'">
             <a-form-item label="上级菜单"><a-input v-model:value="form.parent_id" /></a-form-item>

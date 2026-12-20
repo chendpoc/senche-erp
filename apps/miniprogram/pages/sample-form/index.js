@@ -841,7 +841,7 @@ Page(guardPage({
     if (!form.name.trim()) return '请填写样品名称';
     if (this.data.progressiveIntake && !this.data.id) {
       if (!form.categoryId) return '请选择样品分类';
-      if (!form.description.trim()) return '请填写描述或备注';
+      if (!form.description.trim()) return '请填写补充说明';
       if (!form.images.length) return '请添加至少一张图片';
     }
     if (!this.data.progressiveIntake && (!Array.isArray(form.category) || !form.category.length)) return '请选择样品分类';

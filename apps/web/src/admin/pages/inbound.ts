@@ -8,18 +8,12 @@ import { ApiError, request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
 import type { Option, Page, Receipt, Sample } from '../model.ts';
 import PageHeader from '../components/page-header.ts';
-import DataTable from '../components/data-table.ts';
 
 export default defineComponent({
-  components: { PageHeader, DataTable },
+  components: { PageHeader },
   setup() {
     const route = useRoute();
-    const columns = [
-      { title: '快递单号', dataIndex: 'tracking_number', key: 'tracking', width: 240 },
-      { title: '实收件数', dataIndex: 'quantity', key: 'quantity', width: 120 },
-      { title: '批次', dataIndex: 'id', key: 'id' },
-      { title: '操作', key: 'actions', width: 140, fixed: 'right' as const },
-    ];
+    const parcelId = ref<string>();
     const samples = ref<Sample[]>([]),
       shelves = ref<Option[]>([]),
       unclaimed = ref<Receipt[]>([]),
@@ -106,21 +100,31 @@ export default defineComponent({
         loading.value = false;
       }
     }
-    async function claim(row: Receipt) {
-      if (!receive.sampleId) return message.warning('请先在收样登记中选择关联样品');
-      const sample = samples.value.find((item) => item.id === receive.sampleId)!;
-      const claimed = await request<Receipt>('inbound/claim', {
-        method: 'POST',
-        body: {
-          receiptBatchId: row.id,
-          sampleId: sample.id,
-          version: row.version,
-        },
-      });
-      message.success('包裹已认领');
-      receive.trackingNumber = '';
-      await load();
-      await selectSample(sample.id, claimed.id);
+    async function claim() {
+      const row = unclaimed.value.find((item) => item.id === parcelId.value);
+      if (!row || receiving.value) return;
+      receiving.value = true;
+      try {
+        if (!receive.sampleId) return message.warning('请先在收样登记中选择关联样品');
+        const sample = samples.value.find((item) => item.id === receive.sampleId)!;
+        const claimed = await request<Receipt>('inbound/claim', {
+          method: 'POST',
+          body: {
+            receiptBatchId: row.id,
+            sampleId: sample.id,
+            version: row.version,
+          },
+        });
+        parcelId.value = undefined;
+        message.success('包裹已认领');
+        receive.trackingNumber = '';
+        await load();
+        await selectSample(sample.id, claimed.id);
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : '认领失败');
+      } finally {
+        receiving.value = false;
+      }
     }
     async function submitReceive() {
       if (receiving.value || receive.sampleId) return;
@@ -207,7 +211,7 @@ export default defineComponent({
       reading,
       selectSample,
       load,
-      columns,
+      parcelId,
       session,
       samples,
       shelves,
@@ -232,9 +236,16 @@ export default defineComponent({
         <a-card :bordered="false" class="work-card">
           <div class="panel-heading"><span>01</span><div><h3>收样登记</h3></div></div>
           <a-form layout="vertical" @submit.prevent="submitReceive">
-            <a-form-item label="关联样品"><a-select v-model:value="receive.sampleId" allow-clear show-search option-filter-prop="label"
+            <a-form-item label="关联样品"><a-select v-model:value="receive.sampleId" :disabled="receiving" @change="parcelId=undefined" allow-clear show-search option-filter-prop="label"
               :options="samples.map(row => ({ value: row.id, label: row.name + ' / ' + row.code }))" placeholder="选择样品；不选则按快递登记" /></a-form-item>
-            <router-link v-if="receive.sampleId" :to="{ name:'SampleDetail',params:{id:receive.sampleId},hash:'#receive' }">填写收样登记表</router-link>
+            <template v-if="receive.sampleId">
+            <router-link :to="{ name:'SampleDetail',params:{id:receive.sampleId},hash:'#receive' }">填写收样登记表</router-link>
+              <a-form-item v-if="can(permissionCode.inboundClaim)" label="认领快递">
+                <a-select v-model:value="parcelId" allow-clear show-search option-filter-prop="label" :loading="loading" :disabled="receiving" placeholder="搜索快递单号或批次"
+                  :options="unclaimed.map(row=>({value:row.id,label:[row.tracking_number,row.quantity+' 件',row.id].filter(Boolean).join(' · ')}))" />
+              </a-form-item>
+              <a-button v-if="parcelId" :loading="receiving" @click="claim">认领并关联</a-button>
+            </template>
             <template v-else>
             <a-form-item label="快递单号" required><a-input v-model:value="receive.trackingNumber" placeholder="输入未认领包裹单号" /></a-form-item>
             <a-form-item label="实收件数" required><a-input-number v-model:value="receive.quantity" :min="1" :max="10000" /></a-form-item>
@@ -270,10 +281,5 @@ export default defineComponent({
           </a-form>
         </a-card>
       </div>
-      <data-table title="未认领包裹" :description="unclaimed.length + ' 条待处理记录'" :columns="columns" :rows="unclaimed" :loading="loading">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'actions'"><a-button type="link" :disabled="!receive.sampleId" @click="claim(record)">认领并关联</a-button></template>
-        </template>
-      </data-table>
     </div>`,
 });

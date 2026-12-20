@@ -1,7 +1,7 @@
 import { preparationLabel } from '@senche/constants';
 import { computed, defineComponent, onMounted, ref } from 'vue';
 import { message } from 'ant-design-vue';
-import { request } from '../../request/admin-api.ts';
+import { download, request, uploadAttachment } from '../../request/admin-api.ts';
 
 const kinds = { bom: '买手报价', design: '设计', risk: '风控审核' } as const;
 const results = { pending: '待审核', passed: '已通过', rejected: '未通过' };
@@ -109,6 +109,24 @@ export default defineComponent({
         busy.value = false;
       }
     }
+    async function upload(file: File, key: string) {
+      busy.value = true;
+      try {
+        draft.value[key] = await uploadAttachment(file, props.sampleId);
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '上传失败');
+      } finally {
+        busy.value = false;
+      }
+      return false;
+    }
+    async function open(fileId: string) {
+      try {
+        await download('attachments/download', { key: fileId }, '附件');
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '附件下载失败');
+      }
+    }
     onMounted(refresh);
     return {
       state,
@@ -125,6 +143,8 @@ export default defineComponent({
       busy,
       error,
       refresh,
+      upload,
+      open,
     };
   },
   template: `<a-card title="选品进度">
@@ -140,12 +160,13 @@ export default defineComponent({
         </template>
       </a-space>
       <template v-if="state.status!=='unselected'">
-        <a-tabs :active-key="kind" @change="choose"><a-tab-pane v-for="(label,key) in kinds" :key="key" :tab="label" /></a-tabs>
+        <a-tabs v-if="state.definitions.length > 1" :active-key="kind" @change="choose"><a-tab-pane v-for="item in state.definitions" :key="item.kind" :tab="kinds[item.kind]" /></a-tabs>
         <a-form v-if="state.status==='preparing' && state.canEdit && definition" :model="draft" layout="vertical" @finish="write('submit',{kind,formVersionId:definition.formVersionId,values:draft,revision:history[0]?.revision ?? 0})">
           <a-form-item v-for="field in definition.fields" :key="field.field_key" :label="field.label" :required="field.required">
             <a-select v-if="field.type==='select' || field.type==='multi_select'" v-model:value="draft[field.field_key]" allow-clear :mode="field.type==='multi_select'?'multiple':undefined" :options="(field.validation?.options ?? []).map(value=>({value,label:value}))" />
             <a-input-number v-else-if="field.type==='number' || field.type==='decimal'" v-model:value="draft[field.field_key]" :min="field.validation?.min" :max="field.validation?.max" />
             <a-textarea v-else-if="field.type==='long_text'" v-model:value="draft[field.field_key]" :rows="3" />
+            <a-space v-else-if="field.type==='file'"><a-upload accept=".pdf,.xls,.xlsx,.doc,.docx,.jpg,.jpeg,.png" :show-upload-list="false" :before-upload="file=>upload(file,field.field_key)"><a-button :disabled="busy">{{draft[field.field_key]?'更换附件':'选择附件'}}</a-button></a-upload><a-button v-if="draft[field.field_key]" type="link" @click="open(draft[field.field_key])">查看附件</a-button><a-button v-if="draft[field.field_key]" type="link" @click="draft[field.field_key]=null">移除</a-button></a-space>
             <a-input v-else v-model:value="draft[field.field_key]" :type="field.type==='date'?'date':'text'" />
           </a-form-item>
           <a-button :disabled="busy" html-type="submit">提交本表</a-button>
@@ -153,7 +174,7 @@ export default defineComponent({
         <a-list :data-source="history" :locale="{emptyText:'暂无可见版本'}">
           <template #renderItem="{item}"><a-list-item><div>
             <strong>版本 {{item.revision}} · {{results[item.result]}}</strong>
-            <p>{{item.actorId}} · {{item.at}}</p><dl v-if="item.formVersionId"><template v-for="field in item.fields" :key="field.field_key"><dt>{{field.label}}</dt><dd style="white-space:pre-wrap">{{Array.isArray(field.value)?field.value.join('、'):(field.value ?? '—')}}</dd></template></dl>
+            <p>{{item.actorId}} · {{item.at}}</p><dl v-if="item.formVersionId"><template v-for="field in item.fields" :key="field.field_key"><dt>{{field.label}}</dt><dd style="white-space:pre-wrap"><a-button v-if="field.type==='file' && field.value" type="link" @click="open(field.value)">查看附件</a-button><template v-else>{{Array.isArray(field.value)?field.value.join('、'):(field.value ?? '—')}}</template></dd></template></dl>
             <p v-else style="white-space:pre-wrap">{{item.content}}</p>
             <a-space v-if="state.status==='preparing' && state.canReview && item.revision===history[0]?.revision && item.result==='pending'">
               <a-button :disabled="busy" @click="write('review',{kind,revision:item.revision,result:'passed'})">审核通过</a-button>

@@ -1,4 +1,4 @@
-import { computed, defineComponent, reactive, ref, watch } from 'vue';
+import { computed, defineComponent, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
@@ -287,7 +287,14 @@ export default defineComponent({
     }
     function save() {
       submitted.value = true;
-      if (Object.keys(errors.value).length) return;
+      if (Object.keys(errors.value).length) {
+        void nextTick(() =>
+          document
+            .querySelector<HTMLInputElement>('.master-editor .ant-form-item-has-error input')
+            ?.focus(),
+        );
+        return;
+      }
       const body = { ...form.value };
       if (entity.value === 'categories') {
         body.parentId ??= null;
@@ -457,7 +464,7 @@ export default defineComponent({
     </template>
     <a-spin v-else-if="loading" />
     <a-empty v-else description="记录不存在或没有查看权限" />
-    <a-modal v-model:open="visible" :title="(editing?'编辑':'新增')+config.title" :confirm-loading="saving" :ok-button-props="{disabled:uploading}" :width="entity==='categories'?520:undefined" @ok="save">
+    <a-modal class="master-editor compact-editor" centered v-model:open="visible" :title="(editing?'编辑':'新增')+config.title" :confirm-loading="saving" :ok-button-props="{disabled:uploading}" :width="entity==='suppliers'?760:520" @ok="save">
       <a-form v-if="entity==='categories'" layout="vertical">
         <a-form-item label="类别名称" required :help="errors.name" :validate-status="errors.name ? 'error' : undefined">
           <a-input v-model:value="form.name" placeholder="如：休闲零食" :maxlength="60" />
@@ -482,7 +489,7 @@ export default defineComponent({
           </a-radio-group>
         </a-form-item>
       </a-form>
-      <a-form v-else layout="vertical">
+      <a-form v-else layout="vertical" :class="{'form-grid':entity==='suppliers'}">
         <a-form-item v-for="field in config.fields" :key="field" :label="labels[field]" :help="errors[field]" :validate-status="errors[field] ? 'error' : undefined" :required="['name','code','codePrefix'].includes(field)">
           <a-select v-if="field==='parentId'" show-search option-filter-prop="label" allow-clear v-model:value="form.parentId" placeholder="顶级类别" :options="parents.filter(item=>item.id!==editing?.id).map(item=>({value:item.id,label:item.name}))" />
           <template v-else-if="field==='qualifications'">

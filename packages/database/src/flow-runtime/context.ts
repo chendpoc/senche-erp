@@ -89,7 +89,8 @@ const mainForm = (id?: string | null) => !!id && id.startsWith('standard-sample-
 
 // The shared template also serves legacy costing and Excel. Simplify the V2.1 business view.
 function runtimeForm(definition: string, id: string, schema: FormSchema): FormSchema {
-  if (definition !== selectionDefinitionId || !mainForm(id)) return schema;
+  if (definition !== selectionDefinitionId || !mainForm(id) ||
+      schema.fields.some((field) => field.field_key === 'oa_contract_payment_days')) return schema;
   return {
     fields: schema.fields.filter(({ field_key, computed }) =>
       !computed && field_key !== 'final_price' &&
@@ -141,6 +142,16 @@ export function decodeFlowContexts(data: {
           ...i.form_values?.$standard,
         }
       : readFieldValues([...binding.forms.values()], sample);
+    const main = [...binding.forms.entries()].find(([formId]) => mainForm(formId))?.[1];
+    if (binding.definition_id === selectionDefinitionId &&
+      main?.fields.some((field) => field.field_key === 'oa_contract_payment_days')) {
+      values.design_days ??= 5;
+      values.sample_days ??= 5;
+      values.inspection_days ??= 5;
+      values.oa_contract_payment_days ??= 5;
+      values.transport_days ??= 1;
+      values.schedule_buffer_days ??= 2;
+    }
     if ([standardDefinitionId,selectionDefinitionId].includes(binding.definition_id))
       Object.assign(values, {
         owner_id: sample.owner_id,

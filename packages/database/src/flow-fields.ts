@@ -302,6 +302,20 @@ export function buyerIdentityField(f: Field) {
 export function blindField(nodeKey: string, f: Field) {
   return isBlindReviewNode(nodeKey) && buyerIdentityField(f);
 }
+const scheduleOwners: Record<string, string> = {
+  schedule_start_date: 'N5_PRODUCT_MEETING',
+  design_days: 'N6D_DESIGN',
+  sample_days: 'N6D_DESIGN',
+  inspection_days: 'N6C_QC_AUDIT',
+  packaging_days: 'N6A_BUYER_DETAIL',
+  production_days: 'N6A_BUYER_DETAIL',
+  transport_days: 'N6E_LOGISTICS',
+  oa_contract_payment_days: 'N7_EXEC_OFFICE',
+  bulk_sample_days: 'N7_EXEC_OFFICE',
+  testing_days: 'N7_EXEC_OFFICE',
+  schedule_buffer_days: 'N7_EXEC_OFFICE',
+};
+
 function policy(n: NodeConfig, f: Field, values: Values, roles: string[]) {
   let permission = n.field_permissions[f.field_key] ?? 'hidden';
   const overrides = new Set(
@@ -328,6 +342,15 @@ function policy(n: NodeConfig, f: Field, values: Values, roles: string[]) {
     if (r.visible === false) permission = 'hidden';
     if (r.required !== undefined) required = r.required;
   }
+  // The workbook allows the buyer to leave the pre-meeting BOM blank.
+  if (n.node_key === 'N1_SUBMIT' && f.field_key.startsWith('buyer_bom_')) required = false;
+  // Parallel participants share the schedule; only the owning specialty and
+  // final scheduling node require its inputs before advancing.
+  if (n.node_key === 'N7_EXEC_OFFICE' && f.field_key === 'schedule_start_date' &&
+      Object.hasOwn(n.field_permissions, 'oa_contract_payment_days')) required = true;
+  const owner = scheduleOwners[f.field_key];
+  if (owner && n.node_key.startsWith('N6') && n.node_key !== owner &&
+      Object.hasOwn(n.field_permissions, 'oa_contract_payment_days')) required = false;
   return { permission, required: required && permission !== 'hidden' && permission !== 'readonly' };
 }
 function validate(f: Field, v: unknown) {
@@ -407,8 +430,14 @@ function computed(formula: (typeof formulas)[number], v: Values): unknown {
     case 'total_schedule_days': {
       const variable = sum(v, ['packaging_days', 'bulk_sample_days', 'production_days', 'testing_days']);
       const defaults = ['design_days', 'sample_days', 'inspection_days'].map((k) => number(v[k] ?? 5));
-      if (variable === null || defaults.some((n) => n === null)) return null;
-      return Math.ceil(defaults[0]! + Math.max(defaults[1]!, defaults[2]!) + variable + 5 + 1 + 2);
+      const fixed = [
+        number(v.oa_contract_payment_days ?? 5),
+        number(v.transport_days ?? 1),
+        number(v.schedule_buffer_days ?? 2),
+      ];
+      if (variable === null || defaults.some((n) => n === null) || fixed.some((n) => n === null)) return null;
+      return Math.ceil(defaults[0]! + Math.max(defaults[1]!, defaults[2]!) + variable +
+        fixed.reduce<number>((sum, n) => sum + n!, 0));
     }
     case 'estimated_delivery_date': {
       if (

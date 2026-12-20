@@ -824,7 +824,7 @@ export default defineComponent({
                 <a-alert v-if="workflowError"  type="warning" show-icon :message="workflowError" />
                 <sample-workflow-form v-else-if="workflow" :sample-id="sampleId" :workflow="workflow"
                   :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" @run="runWorkflow" @open="downloadAttachment" />
-                <a-empty v-else description="暂无待办任务" />
+                <a-empty v-else-if="!checklist.length && !workflowLoading" description="暂无待办任务" />
                   </a-spin>
                 </a-tab-pane>
                 <a-tab-pane v-if="workflow?.boundForms?.length" key="forms" :tab="'流程表单 ('+workflow.boundForms.length+')'">
