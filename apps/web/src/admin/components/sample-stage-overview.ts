@@ -161,7 +161,6 @@ export default defineComponent({
                 <stage-fields :rows="form.fields" @file="openFile" />
                 <details v-if="form.history.length" class="stage-history" :open="!form.fields.length || historyPage > 1">
                   <summary>办理记录 · {{form.history.length}}</summary>
-                  <div v-if="overview.definitionNumber" class="stage-owner">流程第 {{overview.definitionNumber}} 版</div>
                   <div v-for="event in form.history" :key="event.id">
                     <strong>第 {{event.round}} 轮 · {{event.action}}</strong>
                     <span>{{event.actor}} {{formatSampleTime(event.at)}} {{event.source}}</span>
@@ -175,6 +174,7 @@ export default defineComponent({
               <div v-if="!forms.length" class="stage-empty">{{n.statusLabel}}</div>
             </template>
             <div class="stage-next" v-if="n.next.length">流转方向　{{n.next.join('　/　')}}</div>
+            <div v-if="overview.definitionNumber" class="stage-next">适用流程　第 {{overview.definitionNumber}} 版</div>
           </div>
         </article>
       </section>

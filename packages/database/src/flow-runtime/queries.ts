@@ -11,7 +11,7 @@ import { projectSampleForActor } from '../projection/index.ts';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from '../database.ts';
 import { accessibleSampleIds, denied, invalid, loadAccess, type Actor } from '../rbac-access.ts';
-import { buyerIdentityField, computeFieldPatches, fail, type NodeConfig, type Values, type FieldDiff } from '../flow-fields.ts';
+import { computeFieldPatches, fail, type NodeConfig, type Values, type FieldDiff } from '../flow-fields.ts';
 import { live, permission, parse } from './policy.ts';
 import { nodeValues, ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
 
@@ -40,16 +40,20 @@ export async function view(tx: Tx, c: Context, actor: Actor, key?: string, revie
 
 // Authorised specialist tasks need their business inputs even during blind review.
 // A reviewer without such a task can only see the same restricted data as the overview.
-export function taskFields(c: Context, n: NodeConfig, values: Values, actor: Actor, roles: string[], masked = false) {
-  const specialist = c.tasks.some(t => isBlindReviewNode(t.node_id) && ownerTask(t,actor,roles));
-  const personal = c.tasks.some(t => t.node_id === n.node_key && ownerTask(t,actor,roles));
+export function taskFields(
+  c: Context,
+  n: NodeConfig,
+  values: Values,
+  actor: Actor,
+  roles: string[],
+  masked = false,
+) {
+  const specialist = c.tasks.some(
+    (t) => isBlindReviewNode(t.node_id) && ownerTask(t, actor, roles),
+  );
+  const personal = c.tasks.some((t) => t.node_id === n.node_key && ownerTask(t, actor, roles));
   const blind = masked || specialist || hasBlindReviewRole(roles);
-  const schema = form(c,n);
-  const restricted = blind && (!personal || (!specialist && !isBlindReviewNode(n.node_key)));
-  const fields = reviewFields(n,schema,values,roles,restricted);
-  if (!blind || restricted) return fields;
-  const privateKeys = new Set(schema.fields.filter(buyerIdentityField).map(f=>f.field_key));
-  return fields.filter(f=>!privateKeys.has(f.field_key));
+  return reviewFields(n, form(c, n), values, roles, blind, personal && specialist);
 }
 
 export function projectFlow(

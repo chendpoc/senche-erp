@@ -145,9 +145,6 @@
               class="muted">暂无可查看的记录</view>
             <block wx:if="{{form.expanded}}">
               <view
-                wx:if="{{definitionNumber && form.history.length}}"
-                class="muted">流程第 {{definitionNumber}} 版</view>
-              <view
                 wx:for="{{form.history}}"
                 wx:key="id"
                 class="record">
@@ -164,6 +161,9 @@
           <view
             wx:if="{{stage.next}}"
             class="muted next">流转方向　{{stage.next}}</view>
+          <view
+            wx:if="{{definitionNumber}}"
+            class="muted next">适用流程　第 {{definitionNumber}} 版</view>
         </view>
       </view>
     </block>

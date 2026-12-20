@@ -1,5 +1,6 @@
 import { reportAttachmentMime, sampleStatusLabels } from '@senche/constants';
 import {
+  canWriteWorkflowField,
   emptyWorkflowValue,
   workflowChoices,
   workflowActionLabels,
@@ -72,21 +73,19 @@ export function reviewFields(
   values: Values,
   roles: string[],
   blind: boolean,
+  allowTaskInputs = false,
 ) {
-  const permitted = blind
-    ? new Set(
-        schema.fields
-          .filter(
-            (f) =>
-              !buyerIdentityField(f) &&
-              ['select', 'multi_select', 'number', 'decimal', 'date'].includes(f.type),
-          )
-          .map((f) => f.field_key),
-      )
-    : null;
-  return projectFields(node, schema, values, roles).filter(
-    (f) => !permitted || permitted.has(f.field_key),
-  );
+  const fields = projectFields(node, schema, values, roles);
+  if (!blind) return fields;
+  const schemaByKey = new Map(schema.fields.map((field) => [field.field_key, field]));
+  return fields.filter((field) => {
+    const source = schemaByKey.get(field.field_key);
+    if (!source || buyerIdentityField(source)) return false;
+    // A specialist can enter their own findings. Buyer-supplied free text and
+    // attachments remain masked even when the task permits reading them.
+    if (allowTaskInputs && canWriteWorkflowField(field, 'submit')) return true;
+    return ['select', 'multi_select', 'number', 'decimal', 'date'].includes(source.type);
+  });
 }
 
 function display(c: Context, facts: ReviewFacts, field: Projected, value: unknown): string {

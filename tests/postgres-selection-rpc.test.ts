@@ -124,6 +124,75 @@ test(
       assert.doesNotMatch(JSON.stringify(guarded),/cloud:\/\/|system-bootstrap|私人备注|owner_id|未经授权的联系方式/);
       delete masked.review;
       assert.doesNotMatch(JSON.stringify(selectionView(masked)),/cloud:\/\/|system-bootstrap|私人备注|owner_id|未经授权的联系方式/);
+      // Blind specialists retain the fields they must fill. A read-only BOM can contain
+      // the buyer's name or links. Neither belongs in the task, preview or history.
+      for (const format of ['text', 'file']) {
+        const pricing = structuredClone(initial);
+        const pricingKey = 'N6B_PRICING_BOM';
+        pricing.contexts.tasks[0].node_id = pricingKey;
+        const qi = pricing.contexts.instances[0];
+        qi.current_node_key = pricingKey;
+        qi.state.activeNodes = [pricingKey];
+        qi.state.completedNodes.push('N6A_BUYER_DETAIL');
+        qi.form_values = {
+          $standard: {
+            buyer_bom_format: format,
+            buyer_bom_lines: '买手姓名测试',
+            buyer_bom_file: 'cloud://fixture/buyer-photo.xlsx',
+            buyer_bom_quote: 12,
+            pricing_bom_format: 'text',
+            pricing_bom_lines: '核价逐项输入',
+          },
+        };
+        pricing.history = [
+          {
+            node_id: pricingKey,
+            comment: '买手姓名测试',
+            field_diffs: [
+              { field_key: 'buyer_bom_lines', new_value: '买手姓名测试' },
+              { field_key: 'buyer_bom_file', new_value: 'cloud://fixture/buyer-photo.xlsx' },
+            ],
+          },
+        ];
+        pricing.review = {
+          blind: true,
+          tasks: [],
+          selected: null,
+          submissions: [],
+          files: {},
+          refs: {},
+          schemas: {},
+        };
+        const projected = selectionView(pricing);
+        assert.ok(projected.overview?.blind);
+        delete pricing.review;
+        const input = {
+          sampleId: 'rpc',
+          nodeKey: pricingKey,
+          expectedVersion: first.expectedVersion,
+          actionType: 'update',
+          payload: { pricing_bom_format: 'text' },
+        };
+        for (const view of [
+          projected,
+          selectionView(pricing),
+          selectionView(pricing, pricingKey, input),
+        ]) {
+          assert.equal(
+            view.fields.find((f) => f.field_key === 'pricing_bom_lines')?.value,
+            '核价逐项输入',
+          );
+          assert.equal(
+            view.fields.find((f) => f.field_key === 'pricing_bom_lines')?.permission,
+            'editable',
+          );
+          assert.equal(view.fields.find((f) => f.field_key === 'buyer_bom_quote')?.value, 12);
+          assert.doesNotMatch(
+            JSON.stringify(view),
+            /买手姓名测试|buyer-photo\.xlsx|buyer_bom_(?:lines|file)/,
+          );
+        }
+      }
       const advance = {
         sampleId: 'rpc',
         nodeKey: first.nodeKey,
