@@ -3,6 +3,7 @@ import { message, Modal } from 'ant-design-vue';
 import { request } from '../../request/admin-api.ts';
 import {
   actionLabels,
+  workflowRoles as roles,
   type ConfigNode,
   type ConfigTransition,
   type PublishedForm,
@@ -23,10 +24,6 @@ import FlowCanvas from './flow-canvas.ts';
 import ConfigFormPreview from './config-form-preview.ts';
 import './selection-designer.css';
 
-const roles = [
-  { value: 'warehouse_manager', label: '管理员' },
-  { value: 'internal_buyer', label: '内部买手' },
-];
 const fixedForms = ['END_KEEP', 'N4_CONFIRM_MEETING', 'N1_SUBMIT', 'N2_WAREHOUSE_IN'];
 const batchSlots = [
   {

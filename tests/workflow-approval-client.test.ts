@@ -14,6 +14,9 @@ type DetailPage = {
     flowProgress?: { business: { detail: string }[]; availability: string }; flowBusy?: boolean; datasetRows?: { details: string }[];
   };
   assignReceiptShelf(event: { currentTarget: { dataset: { id: string } }; detail: { value: number } }): Promise<void>;
+  edit(): void;
+  receive(): void;
+  verifySample(): Promise<void>;
   refresh(): Promise<void>;
   loadFlowProgress(): Promise<void>;
   loadDatasetRows(): Promise<void>;
@@ -38,6 +41,22 @@ function fixture(typeReadable: boolean, getWorkflowRuntime: (sampleId: string) =
   page.data.user = { id: 'buyer-1', role: 'buyer' };
   return { page, toasts };
 }
+
+test('归档详情不再跳到空收样列表、编辑或发起核实，在用样品仍可进入', async () => {
+  const {page}=fixture(false,async()=>assert.fail('unexpected workflow request'));
+  const routes:string[]=[];
+  globals.wx={navigateTo:({url}:{url:string})=>routes.push(url)};
+  Object.assign(page,{id:'sample-1'});
+  Object.assign(page.data.sample,{deleted:true,canEdit:true,canReceive:true,canVerify:true});
+  page.receive();
+  page.edit();
+  await page.verifySample();
+  assert.deepEqual(routes,[]);
+  page.data.sample.deleted=false;
+  page.receive();
+  page.edit();
+  assert.deepEqual(routes,['/pages/sample-receive/index?id=sample-1','/pages/sample-form/index?id=sample-1']);
+});
 
 test('row visibility lets a candidate request an approval without granting permissions locally', async () => {
   const { page } = fixture(true, async (sampleId) => {

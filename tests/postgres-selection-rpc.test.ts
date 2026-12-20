@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { reviewedAttachment } from '../packages/database/src/flow-runtime/stage-overview.ts';
+import { sharedMigration } from './helpers/shared-migration.ts';
 import { withIsolatedPg } from './helpers/postgres.ts';
 import { testWorkspaceId } from '../scripts/fixtures/workspace.ts';
 import { migrate } from '../packages/database/src/migrate.ts';
@@ -15,6 +17,7 @@ test(
   async () => {
     await withIsolatedPg(async (db) => {
       await migrate(db);
+      await db.query(await sharedMigration('130_native_stages'));
       const access = randomBytes(32).toString('hex');
       await db.query('INSERT INTO senche.gateway_workspace(workspace_id) VALUES ($1)', [testWorkspaceId]);
       await db.query(`UPDATE senche.sys_user SET status='active' WHERE id='system-bootstrap';
@@ -74,25 +77,123 @@ test(
         'change',
       ];
       const request: typeof fetch = async (url, options) => {
-        assert.ok(String(url).endsWith('/rpc/senche_selection_v1'));
+        const review = String(url).endsWith('/rpc/senche_stage_view_v1');
+        assert.ok(review || String(url).endsWith('/rpc/senche_selection_v1'));
         const args = JSON.parse(String(options?.body));
         try {
-          const result = await db.query(
+          const result = review ? await db.query(
+            'SELECT public.senche_stage_view_v1($1,$2,$3,$4,$5,$6,$7) result',
+            [args.workspace,args.access_hash,args.client,args.app_id,args.sid,args.stage_key,args.history_page],
+          ) : await db.query(
             'SELECT public.senche_selection_v1($1,$2,$3,$4,$5,$6,$7,$8,$9) result',
             names.map((name) => args[name]),
           );
           return Response.json(result.rows[0].result);
         } catch (error) {
           const cause = error as { code: string; message: string };
+          if (cause.code !== 'P0001') throw error;
           return Response.json({ code: cause.code, message: cause.message }, { status: 400 });
         }
       };
       const run = (input?: object, key?: string) =>
         selectionRpc('fixture', testWorkspaceId, access, 'web', 'rpc', input, key, undefined, request);
       assert.equal((await run())?.nodeKey, 'N4_CONFIRM_MEETING');
+      const review = (stageKey?: string,historyPage=1) => selectionRpc('fixture', testWorkspaceId, access, 'web',
+        'rpc', undefined,undefined,undefined,request,undefined,undefined,{stageKey,historyPage});
+      assert.equal((await run())?.overview, undefined);
+      const summary = (await review())?.overview;
+      assert.ok(summary);
+      assert.deepEqual(summary.forms,{});
+      assert.deepEqual(summary.infos.find(n=>n.id==='N4_CONFIRM_MEETING')?.missing,['合同未提交','报价未提交']);
+      await assert.rejects(review('never-registered'), {code:'INVALID_ARGUMENT'});
       const initial = (await rpc()).snapshot;
       const first = selectionView(initial);
+      assert.equal(first.activeTaskId,'confirm');
       assert.equal(first.boundForms.length, 2);
+      // A second role must not undo a blind review via the sibling task payload.
+      const masked = structuredClone(initial);
+      masked.contexts.tasks[0].node_id='N1_SUBMIT';
+      masked.contexts.instances[0].current_node_key='N1_SUBMIT';
+      masked.contexts.samples[0].extra_data.product_images=['cloud://fixture/private-photo'];
+      masked.contexts.samples[0].extra_data.remarks='未经授权的联系方式';
+      masked.history=[{node_id:'N1_SUBMIT',field_diffs:[{field_key:'owner_id',new_value:'system-bootstrap'}],comment:'私人备注'}];
+      masked.roleIds.push('quality_control');
+      masked.review={blind:true,tasks:[],selected:null,submissions:[],files:{},refs:{},schemas:{}};
+      const guarded = selectionView(masked);
+      assert.equal(guarded.overview?.blind,true);
+      assert.deepEqual(guarded.boundForms,[]);
+      assert.doesNotMatch(JSON.stringify(guarded),/cloud:\/\/|system-bootstrap|私人备注|owner_id|未经授权的联系方式/);
+      delete masked.review;
+      assert.doesNotMatch(JSON.stringify(selectionView(masked)),/cloud:\/\/|system-bootstrap|私人备注|owner_id|未经授权的联系方式/);
+      // Blind specialists retain the fields they must fill. A read-only BOM can contain
+      // the buyer's name or links. Neither belongs in the task, preview or history.
+      for (const format of ['text', 'file']) {
+        const pricing = structuredClone(initial);
+        const pricingKey = 'N6B_PRICING_BOM';
+        pricing.contexts.tasks[0].node_id = pricingKey;
+        const qi = pricing.contexts.instances[0];
+        qi.current_node_key = pricingKey;
+        qi.state.activeNodes = [pricingKey];
+        qi.state.completedNodes.push('N6A_BUYER_DETAIL');
+        qi.form_values = {
+          $standard: {
+            buyer_bom_format: format,
+            buyer_bom_lines: '买手姓名测试',
+            buyer_bom_file: 'cloud://fixture/buyer-photo.xlsx',
+            buyer_bom_quote: 12,
+            pricing_bom_format: 'text',
+            pricing_bom_lines: '核价逐项输入',
+          },
+        };
+        pricing.history = [
+          {
+            node_id: pricingKey,
+            comment: '买手姓名测试',
+            field_diffs: [
+              { field_key: 'buyer_bom_lines', new_value: '买手姓名测试' },
+              { field_key: 'buyer_bom_file', new_value: 'cloud://fixture/buyer-photo.xlsx' },
+            ],
+          },
+        ];
+        pricing.review = {
+          blind: true,
+          tasks: [],
+          selected: null,
+          submissions: [],
+          files: {},
+          refs: {},
+          schemas: {},
+        };
+        const projected = selectionView(pricing);
+        assert.ok(projected.overview?.blind);
+        delete pricing.review;
+        const input = {
+          sampleId: 'rpc',
+          nodeKey: pricingKey,
+          expectedVersion: first.expectedVersion,
+          actionType: 'update',
+          payload: { pricing_bom_format: 'text' },
+        };
+        for (const view of [
+          projected,
+          selectionView(pricing),
+          selectionView(pricing, pricingKey, input),
+        ]) {
+          assert.equal(
+            view.fields.find((f) => f.field_key === 'pricing_bom_lines')?.value,
+            '核价逐项输入',
+          );
+          assert.equal(
+            view.fields.find((f) => f.field_key === 'pricing_bom_lines')?.permission,
+            'editable',
+          );
+          assert.equal(view.fields.find((f) => f.field_key === 'buyer_bom_quote')?.value, 12);
+          assert.doesNotMatch(
+            JSON.stringify(view),
+            /买手姓名测试|buyer-photo\.xlsx|buyer_bom_(?:lines|file)/,
+          );
+        }
+      }
       const advance = {
         sampleId: 'rpc',
         nodeKey: first.nodeKey,
@@ -123,7 +224,10 @@ test(
         VALUES('contract','system-bootstrap',$1,'application/pdf',50,'rpc')`,
         [file],
       );
-      const quote = { ...send, formVersionId: 'quote', payload: { field_name: '报价' } };
+      const directFile = 'cloud://fixture/workflow/quote.xlsx';
+      await db.query(`INSERT INTO senche.wf_bound_attachment(file_id,task_id,form_version_id,field_key,actor_id,byte_size)
+        VALUES ($1,'confirm','quote','field_file','system-bootstrap',180)`,[directFile]);
+      const quote = { ...send, formVersionId: 'quote', payload: { field_name: '报价',field_file:[directFile] } };
       const opened = await rpc(quote, 'quote-1');
       const saved = await run(attached, 'contract-1');
       assert.equal(saved?.boundForms[0].formRevision, 1);
@@ -171,6 +275,45 @@ test(
           .rows[0].leaked,
         false,
       );
+      const reviewed = await review('N4_CONFIRM_MEETING');
+      assert.deepEqual(reviewed?.history,[]);
+      assert.equal(reviewed?.activeTaskId,undefined);
+      assert.deepEqual(reviewed?.fields,[]);
+      assert.deepEqual(reviewed?.boundForms,[]);
+      const stage = reviewed?.overview?.infos.find(n=>n.id==='N4_CONFIRM_MEETING');
+      assert.equal(stage?.status,'completed');
+      assert.equal(stage?.actionable,false);
+      assert.equal(stage.extraFormRefs.length,2);
+      const contract = reviewed?.overview?.forms[stage.extraFormRefs[0]];
+      assert.equal(contract?.title,'合同');
+      assert.equal(contract.history.length,2);
+      assert.equal(contract.history[1].fields.find(f=>f.label==='名称')?.value,'未填写 → 合同A');
+      assert.equal(contract.fields.find(f=>f.label==='名称')?.value,'合同B');
+      assert.equal(reviewedAttachment(reviewed,file).bytes,50);
+      assert.equal(reviewedAttachment(reviewed,directFile).bytes,180);
+      assert.equal(reviewedAttachment(reviewed,directFile).mime,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      assert.throws(()=>reviewedAttachment({overview:summary},directFile),{code:'FORBIDDEN'});
+      assert.throws(()=>reviewedAttachment(reviewed,'cloud://fixture/foreign.pdf'),{code:'FORBIDDEN'});
+      const later = await review('N5_PRODUCT_MEETING');
+      assert.throws(()=>reviewedAttachment(later,file),{code:'FORBIDDEN'});
+      assert.equal((await db.query("SELECT count(*)::int n FROM senche.sys_audit_log WHERE action='workflow.reviewStage' AND object_id='rpc'")).rows[0].n,2);
+      // Verify deterministic pages even when timestamps coincide. No other task's records.
+      await db.query(`INSERT INTO senche.wf_bound_submission(id,task_id,form_version_id,revision,action_type,actor_id,values_json,field_diffs)
+        SELECT 'page-'||n,'confirm','quote',n,'submit','system-bootstrap',jsonb_build_object('field_name','报价'||n),'[]'
+        FROM generate_series(2,24) n`);
+      const page1 = (await review('N4_CONFIRM_MEETING'))?.overview;
+      const page2 = (await review('N4_CONFIRM_MEETING',2))?.overview;
+      assert.ok(page1 && page2);
+      const entries = (page: typeof page1)=>Object.values(page.forms).flatMap(f=>f.history.map(h=>h.id));
+      assert.equal(entries(page1).length,20);
+      assert.equal(page1.hasMoreHistory,true);
+      assert.equal(page2.historyPage,2);
+      assert.equal(page2.hasMoreHistory,false);
+      assert.ok(entries(page2).length>0);
+      assert.equal(new Set([...entries(page1),...entries(page2)]).size,20+entries(page2).length);
+      assert.ok(entries(page1).includes('page-24'));
+      await assert.rejects(review('N4_CONFIRM_MEETING',0),{code:'INVALID_ARGUMENT'});
       assert.equal(after.expectedVersion, view.expectedVersion + 1);
       assert.equal(
         (

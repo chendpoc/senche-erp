@@ -107,16 +107,22 @@ Page(guardPage({
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, nodeFlow: Boolean(api.workflowReady?.()), presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [
+    const nodeFlow = Boolean(api.workflowReady?.());
+    const showOverview = !!(nodeFlow && result.user?.stageAdmin && sample.selectionStage);
+    const initial = !this.initialTabSet && !this.receiptId && !this.unitId && showOverview;
+    this.initialTabSet = true;
+    this.setData({ ...result, nodeFlow, showOverview, presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [
+      ...(showOverview ? [{ value:'progress', label:'全流程' }] : []),
       ...(!sample.deleted ? [{ value: 'tasks', label: '当前任务' }] : []),
-      { value: 'progress', label: '流程表单' }, { value: 'archive', label: '样品资料' },
-    ].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: (sample.deleted && this.data.tab === 'tasks') || (!sample.logisticsVisible && this.data.tab === 'logistics') ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+      ...(!showOverview ? [{ value: 'progress', label: '流程表单' }] : []),
+      { value: 'archive', label: '样品资料' },
+    ].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: initial ? 'progress' : (sample.deleted && this.data.tab === 'tasks') || (!sample.logisticsVisible && this.data.tab === 'logistics') ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
     if (this.receiptId && result.receipts[0]?.scanned) {
       wx.nextTick(() => wx.pageScrollTo({ selector: '#scanned-receipt', duration: 0 }));
       this.receiptId = '';
     }
     if (sample.onsiteProgress) await this.loadOnsiteRuntime();
-    else if (this.data.tab === 'progress') void this.loadFlowProgress();
+    else if (!showOverview && this.data.tab === 'progress') void this.loadFlowProgress();
     if (this.unloaded || this.detailHidden || revision !== this.refreshRevision) return;
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
@@ -182,7 +188,7 @@ Page(guardPage({
   changeTab(e) {
     const tab = e.currentTarget.dataset.tab || e.detail.value;
     this.setData({ tab });
-    if (tab === 'progress' && !this.data.sample?.onsiteProgress) void this.loadFlowProgress();
+    if (tab === 'progress' && !this.data.showOverview && !this.data.sample?.onsiteProgress) void this.loadFlowProgress();
   },
   async loadDatasetRows() {
     const { sample, presentationMode, datasetRowsPending } = this.data;
@@ -380,7 +386,7 @@ Page(guardPage({
   },
   handleIntake(event) {
     const row = this.data.intakeRows?.[event.currentTarget.dataset.index];
-    if (!row?.action || this.detailHidden || this.data.busy || this.data.retryWrite) return;
+    if (!row?.action || !this.data.sample || this.data.sample.deleted || this.detailHidden || this.data.busy || this.data.retryWrite) return;
     const id = encodeURIComponent(this.id);
     if (row.action === 'edit') return this.edit();
     if (row.action === 'receive') return this.receive();
@@ -405,15 +411,23 @@ Page(guardPage({
     });
   },
   async verifySample() {
-    if (!this.data.sample?.canVerify || this.data.sample.verified || this.data.busy) return;
+    if (!this.data.sample?.canVerify || this.data.sample.deleted || this.data.sample.verified || this.data.busy) return;
     this.setData({ busy: true });
     try {
       await api.saveSample({ ...this.data.sample, verified: true }, this.id, 'verify-' + Date.now(), { verify: true });
       if (!this.unloaded) await this.refresh();
     } finally { if (!this.unloaded) this.setData({ busy: false }); }
   },
-  edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
-  receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
+  edit() {
+    const sample = this.data.sample;
+    if (!sample?.canEdit || sample.deleted) return;
+    wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` });
+  },
+  receive() {
+    const sample = this.data.sample;
+    if (sample?.deleted || !(sample?.canReceive || sample?.canConfirm)) return;
+    wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` });
+  },
   dismissAction(event) {
     if (this.data.busy || event?.detail?.visible === true) return;
     this.setData({ actionDialog: '' });

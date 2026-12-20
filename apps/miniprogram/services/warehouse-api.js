@@ -6,15 +6,20 @@ const { deliveryMode, sampleReviewLabels, preparationLabels, inventoryStatusLabe
 
 let snapshot;
 const unsupported = () => { throw Object.assign(new Error('该操作已移出当前样品台账范围'), { code: 'ACTION_UNKNOWN', status: 400 }); }
-const role = (roles, current) => roles.includes('super_admin') || roles.includes('warehouse_manager') || roles.includes('warehouse_operator')
+const role = roles => roles.includes('super_admin') || roles.includes('warehouse_manager')
   ? 'admin' : roles.includes('internal_buyer') ? 'internalBuyer' : 'buyer';
+function auditLabel(action) {
+  if (action === 'workflow.reviewStage') return '查看流程资料';
+  return action === 'workflow.meetingReturnUpgrade' ? '启用产品会打回' : action;
+}
 function currentUser() {
   const user = server.currentUser() || { id: '', name: '' };
   const roles = server.roleIds();
-  return { ...user, role: role(roles, user), canWorkbench: roles.includes('super_admin') || roles.includes('warehouse_manager'), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
+  return { ...user, role: role(roles), canWorkbench: roles.includes('super_admin') || roles.includes('warehouse_manager'), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
     canReceive: server.hasPerm(permissionCode.inboundReceive), canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canApprove: server.hasPerm(permissionCode.workflowNodeApprove),
     canViewPreparation: roles.some(id => ['internal_buyer', 'super_admin', 'warehouse_manager'].includes(id)),
+    stageAdmin: !roles.includes('external_buyer') && roles.some(id => id === 'super_admin' || id === 'warehouse_manager'),
     sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
@@ -195,7 +200,7 @@ async function getSnapshot() {
   if (server.hasPerm(permissionCode.auditLogView)) {
     const audit = await server.call('audit?pageSize=50');
     logs = audit.rows.map(row => ({ id: row.id, sampleId: row.objectId || '', action: row.action,
-      text: row.action === 'workflow.meetingReturnUpgrade' ? '启用产品会打回' : row.action, time: row.createdAt, actor: row.actorName || row.actorId || '' }));
+      text: auditLabel(row.action), time: row.createdAt, actor: row.actorName || row.actorId || '' }));
   }
   const state = {
     progressiveIntake: true,
@@ -233,7 +238,7 @@ async function getSample(sampleId) {
   let logs = [];
   if (server.hasPerm(permissionCode.auditLogView)) {
     const audit = await server.call('audit?objectId=' + encodeURIComponent(sampleId) + '&pageSize=100');
-    logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action === 'workflow.meetingReturnUpgrade' ? '启用产品会打回' : item.action,
+    logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: auditLabel(item.action),
       time: item.createdAt, actor: item.actorName || item.actorId || '' }));
   }
   const shelves = snapshot?.shelves ?? (row.stockByShelf?.length || (sample.canLocation && receipts.some(item => item.state === 'confirmed' && !item.shelfId))

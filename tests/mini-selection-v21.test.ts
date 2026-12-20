@@ -8,13 +8,15 @@ global.Component = (options) => {
 require("../apps/miniprogram/components/node-form/index.ts");
 delete global.Component;
 
-async function setup(t, view, preview) {
+async function setup(t, view, preview, savedDraft) {
   const calls = [];
-  global.wx = { showToast() {}, removeStorageSync() {}, navigateBack() {} };
+  global.wx = { showToast() {}, removeStorageSync() {}, navigateBack() {},
+    getStorageSync: key => savedDraft?.[key],
+  };
   t.after(() => {
     delete global.wx;
   });
-  t.mock.method(api, "draftOwner", () => "");
+  t.mock.method(api, "draftOwner", () => savedDraft ? "me" : "");
   t.mock.method(api, "flowRequest", async (action, input) => {
     if (action === "workflow.currentNode")
       return {
@@ -41,6 +43,43 @@ async function setup(t, view, preview) {
   assert.equal(form.data.error, "");
   return { form, calls };
 }
+
+test("shared schedule restores only this instance version and refreshes calculated dates before submission", async t => {
+  const day = { field_key:"transport_days", type:"number", label:"运输天数", affectsFields:true, permission:"editable",value:1 };
+  const delivery = { field_key:"estimated_delivery_date", type:"date", label:"预计交期", permission:"readonly",value:"2026-12-31" };
+  const done = Promise.withResolvers();
+  const previewed=[];
+  const {form,calls}=await setup(t,{
+    nodeKey:"N7_EXEC_OFFICE",shared:true,fields:[day,delivery],
+  }, ({payload})=>{
+    previewed.push(payload);
+    done.resolve();
+    return {fields:[day,{...delivery,value:"2027-01-04"}]};
+  },{
+    'senche.node-form.v1/["me","s","instance","N7_EXEC_OFFICE",6]':{transport_days:10},
+    'senche.node-form.v1/["me","s","instance","N7_EXEC_OFFICE",7]':{transport_days:"5"},
+  });
+  assert.equal(form.data.projecting,true);
+  await form.submit();
+  assert.equal(calls.length,0);
+  await done.promise;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(form.data.fields.find(f=>f.field_key==="estimated_delivery_date").value,"2027-01-04");
+  assert.deepEqual(previewed,[{transport_days:5}]);
+  await form.submit();
+  assert.deepEqual(calls[0].payload,{transport_days:5});
+});
+
+test("buyer BOM dependency blocks only final submission and retains draft input", async t=>{
+  const {form,calls}=await setup(t,{
+    nodeKey:"N6B_PRICING_BOM",shared:true,submitBlocked:"请先完成买手 BOM 报价",allowedActions:["submit","update"],
+  });
+  assert.ok(form.data.blocked);
+  await form.submit();
+  assert.equal(calls.length,0);
+  form.choose({detail:{value:"update"}});
+  assert.equal(form.data.blocked,"");
+});
 
 test("skipping discards unsent field changes and requires a reason", async (t) => {
   const { form, calls } = await setup(t, {
@@ -78,6 +117,11 @@ test("schedule return targets only the checked specialist", async (t) => {
 test("declining order requires a reason and transmits an approval decision", async (t) => {
   const { form, calls } = await setup(t, {
     nodeKey: "N8_CEO_APPROVE",
+    history: [
+      {nodeKey:"N8_CEO_APPROVE",actionType:"approve",field_diffs:[{field_key:"order_decision",new_value:"decline"}]},
+      {nodeKey:"N8_CEO_APPROVE",actionType:"approve",field_diffs:[]},
+      {nodeKey:"N8_CEO_APPROVE",actionType:"reject",field_diffs:[]},
+    ],
     allowedActions: ["approve"],
     fields: [
       {
@@ -90,6 +134,7 @@ test("declining order requires a reason and transmits an approval decision", asy
     ],
   });
   assert.equal(form.data.fields[0].display, "不批准");
+  assert.deepEqual(form.data.history.map(row=>row.actionLabel), ["不批准下单","已审批","退回"]);
   await form.submit();
   assert.equal(calls.length, 0);
   form.comment({ detail: { value: "预算不足" } });
@@ -366,4 +411,235 @@ test("the five specialist forms and executive office group only their writable s
   view.nodeKey = "N5_PRODUCT_MEETING";
   await form.load();
   assert.equal(form.data.scheduleCount, 0);
+});
+
+test("conflict reload keeps only the same task's local edits and requires a decision for changed fields", async t => {
+  const initial = {
+    sampleId: "s", instanceId: "instance", expectedVersion: 7, shared: true, definitionId: "standard-sample-v21",
+    activeTaskId: "round-1", nodeKey: "N6B_PRICING_BOM", history: [],
+    allowedActions: ["submit", "update"],
+    fields: [
+      { field_key: "price", label: "指导价", type: "decimal", permission: "editable", value: null },
+      { field_key: "design_days", label: "设计天数", type: "number", permission: "editable", value: 3 },
+      { field_key: "reference", label: "参考", type: "short_text", permission: "editable", value: "initial" },
+    ],
+  };
+  const {form} = await setup(t, initial, undefined, {});
+  const fresh = structuredClone(initial);
+  const writes = [];
+  api.flowRequest.mock.mockImplementation(async (action, input) => {
+    if (action === "workflow.currentNode") return structuredClone(fresh);
+    assert.equal(action, "workflow.executeAction");
+    writes.push(input);
+    if (writes.length === 1) throw Object.assign(new Error("流程已更新"), {code:"CONFLICT_VERSION_MISMATCH"});
+  });
+  form.choose({detail:{value:"update"}});
+  form.change(inputEvent(0,"11.45"));
+  const indexOf = key => form.data.fields.findIndex(field => field.field_key === key);
+  form.change(inputEvent(indexOf("design_days"),"7"));
+  form.change(inputEvent(indexOf("reference"),"private"));
+  fresh.expectedVersion = 8;
+  fresh.fields[1].value = 5;
+  fresh.fields.pop();
+  await form.submit();
+  assert.equal(writes.length, 1);
+  assert.equal(form.data.action,"update");
+  assert.equal(form.data.runtime.expectedVersion,8);
+  assert.equal(form.changes.price,"11.45");
+  assert.ok(!Object.hasOwn(form.changes,"reference"));
+  assert.deepEqual(form.data.conflicts,[{key:"design_days",label:"设计天数",mine:"7",latest:"5"}]);
+  await form.submit();
+  assert.equal(writes.length,1);
+  form.resolveConflict({currentTarget:{dataset:{key:"design_days",latest:true}}});
+  assert.equal(form.data.fields[1].value,5);
+  await form.submit();
+  assert.equal(writes.length,2);
+  assert.equal(writes[1].actionType,"update");
+  assert.equal(writes[1].expectedVersion,8);
+  assert.deepEqual(writes[1].payload,{price:11.45});
+  form.change(inputEvent(0,"99"));
+  fresh.activeTaskId="round-2";
+  await form.load(true);
+  assert.deepEqual(form.changes,{});
+  assert.equal(form.data.action,"submit");
+  assert.equal(form.data.fields[0].value,null);
+});
+
+test("a second specialist can update independently and the stale task never resubmits on its own", async t => {
+  const view = {
+    sampleId:"s", instanceId:"instance", expectedVersion:7, activeTaskId:"active", shared:true,
+    nodeKey:"N6B_PRICING_BOM", history:[], allowedActions:["submit","update"],
+    fields:[{field_key:"price", label:"指导价",type:"decimal",permission:"editable",value:null}],
+  };
+  const {form} = await setup(t,view,undefined,{});
+  form.choose({detail:{value:"update"}});
+  form.change(inputEvent(0,"11.45"));
+  let writes=0;
+  api.flowRequest.mock.mockImplementation(async (action) => {
+    if (action === "workflow.currentNode") return {...view,expectedVersion:8};
+    writes++;
+    throw Object.assign(new Error("已更新"),{code:"VERSION_CONFLICT"});
+  });
+  await form.submit();
+  assert.equal(writes,1);
+  assert.equal(form.data.runtime.expectedVersion,8);
+  assert.equal(form.data.fields[0].value,"11.45");
+  assert.equal(form.data.action,"update");
+  assert.equal(form.data.conflicts.length,0);
+  assert.match(form.data.notice,/核对/);
+  api.draftOwner.mock.mockImplementation(()=>"another");
+  await form.load(true);
+  assert.deepEqual(form.changes,{});
+  assert.equal(form.data.fields[0].value,null);
+});
+
+test("consecutive schedule conflicts reload current versions, but automatic retry is bounded", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const field = {field_key:"transport_days",label:"运输天数",type:"number",affectsFields:true,permission:"editable",value:1};
+  const view = {sampleId:"s",instanceId:"i",activeTaskId:"task",nodeKey:"N6B_PRICING_BOM",history:[],
+    allowedActions:["submit","update"],expectedVersion:7,shared:true,fields:[field]};
+  const {form} = await setup(t,view,undefined,{});
+  const step = async () => {
+    t.mock.timers.tick(260);
+    await new Promise(resolve=>setImmediate(resolve));
+  };
+  let version=8;
+  const attempts=[];
+  api.flowRequest.mock.mockImplementation(async (action,input)=>{
+    if (action==="workflow.currentNode") return {...view,expectedVersion:version};
+    assert.equal(action,"workflow.previewFields");
+    attempts.push(input.expectedVersion);
+    if (version!==input.expectedVersion) throw Object.assign(new Error("stale"),{code:"VERSION_CONFLICT"});
+    return {fields:[{...field,value:input.payload.transport_days}]};
+  });
+  form.change(inputEvent(0,"4"));
+  await step();
+  await step();
+  assert.deepEqual(attempts,[7,8]);
+  version=9;
+  form.change(inputEvent(0,"5"));
+  await step();
+  await step();
+  assert.deepEqual(attempts,[7,8,8,9]);
+  assert.equal(form.data.fields[0].value,"5");
+  version=10;
+  form.change(inputEvent(0,"6"));
+  await step();
+  version=11;
+  await step();
+  await step();
+  assert.deepEqual(attempts,[7,8,8,9,9,10]);
+  assert.match(form.data.projectionError,/核对/);
+  await form.retryProjection();
+  await step();
+  assert.equal(attempts.at(-1),11);
+  assert.equal(form.data.projectionError,"");
+  assert.equal(form.data.fields[0].value,"6");
+});
+
+test("a failed conflict reread can retry offline drafts but cannot retain content on revocation", async t => {
+  const view = {
+    sampleId:"s", instanceId:"i", activeTaskId:"t", expectedVersion:7, shared:true,
+    nodeKey:"N6B_PRICING_BOM", history:[], allowedActions:["submit","update"],
+    fields:[{field_key:"price", label:"指导价",type:"decimal",permission:"editable",value:null}],
+  };
+  const {form} = await setup(t,view,undefined,{});
+  form.choose({detail:{value:"update"}});
+  form.change(inputEvent(0,"11.45"));
+  let reads=0, writes=0;
+  api.flowRequest.mock.mockImplementation(async action=>{
+    if(action==="workflow.executeAction"){
+      writes++;
+      throw Object.assign(new Error("已更新"),{code:"CONFLICT_VERSION_MISMATCH"});
+    }
+    if(++reads===1) throw Object.assign(new Error("网络异常"),{status:503});
+    if(reads===2) throw Object.assign(new Error("重读冲突"),{status:409,code:"CONFLICT_VERSION_MISMATCH"});
+    if(reads===3) return {...view,expectedVersion:8};
+    throw Object.assign(new Error("已撤权"),{status:403,code:"FORBIDDEN"});
+  });
+  await form.submit();
+  assert.equal(form.data.retryDraft,true);
+  await form.submit();
+  assert.equal(writes,1);
+  await form.retryDraftRead();
+  assert.equal(form.data.retryDraft,true);
+  assert.equal(writes,1);
+  await form.retryDraftRead();
+  assert.equal(form.data.retryDraft,false);
+  assert.equal(form.data.action,"update");
+  assert.equal(form.data.fields[0].value,"11.45");
+  await form.submit();
+  assert.equal(form.data.runtime,null);
+  assert.equal(form.data.error,"已撤权");
+  assert.deepEqual(form.data.fields,[]);
+  assert.deepEqual(form.changes,{});
+  assert.equal(form.data.retryDraft,false);
+});
+
+test("accepting the latest delivery mode forgets the abandoned direct address across future previews", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const mode={field_key:"picked_fulfilment",label:"配送方式",type:"multi_select",affectsFields:true,
+    permission:"editable",validation:{options:["direct","destination"]},value:[]};
+  const address={field_key:"direct_address",label:"直发地址",type:"short_text",permission:"editable",value:null};
+  const view={sampleId:"s",instanceId:"i",activeTaskId:"task",expectedVersion:7,shared:true,
+    nodeKey:"N6E_LOGISTICS",history:[],allowedActions:["submit"],fields:[mode]};
+  const {form}=await setup(t,view,undefined,{});
+  let written;
+  const preview=async()=>{t.mock.timers.tick(260);await new Promise(resolve=>setImmediate(resolve));};
+  api.flowRequest.mock.mockImplementation(async(action,input)=>{
+    if(action==="workflow.currentNode") return {...view,expectedVersion:8,fields:[{...mode,value:["destination"]}]};
+    if(action==="workflow.previewFields") return {fields:[mode,address]};
+    if(input.expectedVersion===7) throw Object.assign(new Error("已更新"),{code:"VERSION_CONFLICT"});
+    written=input.payload;
+  });
+  form.change(inputEvent(0,["direct"]));
+  await preview();
+  form.change(inputEvent(1,"旧地址"));
+  await form.submit();
+  assert.equal(form.data.conflicts[0].key,"picked_fulfilment");
+  form.resolveConflict({currentTarget:{dataset:{key:"picked_fulfilment",latest:true}}});
+  form.change(inputEvent(0,["destination","direct"]));
+  await preview();
+  assert.ok(!form.data.fields[1].value);
+  await form.submit();
+  assert.deepEqual(written,{picked_fulfilment:["destination","direct"]});
+});
+
+test("recover a conditional answer only after a fresh preview still allows the dependent field", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const question={field_key:"supplier_risk_free",label:"供应商是否无风险",type:"select",affectsFields:true,
+    permission:"editable",validation:{options:["yes","no"]},value:"no"};
+  const answer={field_key:"supplier_risk",label:"哪里有风险",type:"short_text",permission:"editable",required:true,value:null};
+  const view = {sampleId:"s",instanceId:"i",activeTaskId:"task",nodeKey:"N3_SAMPLE_AUDIT",history:[],
+    allowedActions:["approve","reject"],expectedVersion:7,shared:true,fields:[question]};
+  const {form} = await setup(t,view,undefined,{});
+  let version = 7;
+  const preview = async () => {t.mock.timers.tick(260);await new Promise(resolve=>setImmediate(resolve));};
+  api.flowRequest.mock.mockImplementation(async (action,input)=>{
+    if (action==="workflow.currentNode") return {...view,expectedVersion:version};
+    if (action==="workflow.previewFields"){
+      assert.deepEqual(input.payload,{supplier_risk_free:"yes"});
+      if (version===8) throw Object.assign(new Error("已再次更新"),{code:"VERSION_CONFLICT"});
+      return {fields:version===10 ? [question] : [question,answer]};
+    }
+    throw Object.assign(new Error("已更新"),{code:"VERSION_CONFLICT"});
+  });
+  form.change(inputEvent(0,"yes"));
+  await preview();
+  form.change(inputEvent(1,"送检待复查"));
+  version=8;
+  await form.submit();
+  assert.equal(form.data.fields.length,1);
+  await preview();
+  assert.match(form.data.projectionError,/再次更新/);
+  assert.ok(!Object.hasOwn(form.changes,"supplier_risk"));
+  version=9;
+  await form.retryProjection();
+  await preview();
+  assert.equal(form.data.fields[1].value,"送检待复查");
+  version=10;
+  await form.submit();
+  await preview();
+  assert.equal(form.data.fields.length,1);
+  assert.ok(!Object.hasOwn(form.changes,"supplier_risk"));
 });

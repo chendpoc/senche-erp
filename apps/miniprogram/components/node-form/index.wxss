@@ -44,3 +44,8 @@
 }
 .issue { justify-content: space-between; padding-bottom: 8px; color: var(--td-error-color, #c94136); font-size: 26rpx; overflow-wrap: anywhere; }
 .primary { flex: 1; min-width: 0; }
+
+.notice { margin: 0 12px 8px; padding: 10px; border-radius: 6px; background: #fff5e5; color: #824400; }
+.compare-field { margin: 12px; padding: 12px; background: #fff; border-radius: 8px; }
+.compare-value { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.compare-value text { min-width: 0; flex: 1; word-break: break-all; }

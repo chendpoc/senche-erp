@@ -1,3 +1,5 @@
+import type { WorkflowAction, StageOverview } from '@senche/utils/workflow-stage';
+export type { WorkflowAction } from '@senche/utils/workflow-stage';
 import type { BatchFormTemplate, IntakeProgress, preparationLabels } from '@senche/constants';
 
 export interface Sample {
@@ -107,6 +109,7 @@ export interface SampleTimelineEvent {
   action: string;
   nodeKey?: string;
   nodeTitle?: string;
+  orderDecision?: 'order' | 'decline';
   actorId?: string;
   actorName: string;
   detail: unknown;
@@ -177,8 +180,9 @@ export interface WorkflowField {
   };
   reference?: 'biz_category' | 'biz_shelf' | 'biz_supplier' | 'sys_user';
 }
-export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'supplement' | 'update';
 export interface WorkflowView {
+  overview?: StageOverview;
+  submitBlocked?: string;
   shared?: boolean;
   definitionId?: string;
   canSkip?: boolean;
@@ -209,12 +213,13 @@ export interface WorkflowView {
   }[];
   sampleId: string;
   instanceId: string;
+  activeTaskId?: string;
   expectedVersion: number;
   currentNodeKey: string;
   nodeKey: string;
   title: string;
   status: string;
-  activeNodes: { nodeKey: string; title: string; status: string }[];
+  activeNodes: { nodeKey: string; title: string; status: string; selectable?: boolean }[];
   fields: WorkflowField[];
   allowedActions: WorkflowAction[];
 }

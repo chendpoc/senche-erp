@@ -12,7 +12,7 @@ import {
   type NodeConfig,
   type FormSchema,
 } from '../flow-fields.ts';
-import { isBlindReviewNode } from '../projection/blind-review.ts';
+import { hasBlindReviewRole, isBlindReviewNode } from '../projection/blind-review.ts';
 import { context, selectNode, type Context } from './context.ts';
 import { operation, parse, permission } from './policy.ts';
 import { selectionDefinitionId } from '../flow-preset.ts';
@@ -69,7 +69,7 @@ export function submittedFormIds(rows: BoundRow[]) {
   return [...ids.values()];
 }
 
-function policy(n: NodeConfig, form: FormSchema): NodeConfig {
+export function boundPolicy(n: NodeConfig, form: FormSchema): NodeConfig {
   return {
     ...n,
     allowed_actions: ['submit', 'update'],
@@ -90,7 +90,7 @@ export async function boundViews(
 export function projectBoundForms(c: Context, actor: Actor, access: Access, rows: BoundRow[]) {
   if (
     isBlindReviewNode(selectNode(c, actor, access.roleIds).node_key) ||
-    access.roleIds.some((id) => ['pricing_food', 'pricing_nonfood', 'quality_control'].includes(id))
+    hasBlindReviewRole(access.roleIds)
   )
     return [];
   return bindings(c, rows)
@@ -104,7 +104,7 @@ export function projectBoundForms(c: Context, actor: Actor, access: Access, rows
       const actions =
         c.instance.definition_id === selectionDefinitionId && c.instance.status !== 'active'
           ? []
-          : policy(n, form).allowed_actions.filter(
+          : boundPolicy(n, form).allowed_actions.filter(
               (a) =>
                 access.permissions.includes(permission[a]) &&
                 (!started || canEdit) &&
@@ -117,7 +117,7 @@ export function projectBoundForms(c: Context, actor: Actor, access: Access, rows
         formRevision: latest.revision ?? 0,
         title: b.title,
         required: b.required,
-        fields: projectFields(policy(n, form), form, latest.values_json ?? {}, access.roleIds),
+        fields: projectFields(boundPolicy(n, form), form, latest.values_json ?? {}, access.roleIds),
         allowedActions: actions,
         history: history
           .filter((r) => r.action_type === 'submit')
@@ -152,7 +152,7 @@ export function planBoundForm(c: Context, actor: Actor, access: Access, rows: Bo
   )!;
   const form = latest.snapshot;
   const result = evaluateFieldPermissions(
-    policy(n, form),
+    boundPolicy(n, form),
     form,
     latest.values_json ?? {},
     p.payload,

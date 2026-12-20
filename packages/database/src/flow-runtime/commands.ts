@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { stageAction, actionNeedsComment } from '@senche/utils/workflow-stage';
 import { permissionCode } from '@senche/constants';
 import { assertVersionMatch } from '../db/query.ts';
 import { computeFieldDiffs, fieldDiff } from '../audit/index.ts';
@@ -16,7 +17,6 @@ import {
   computeFieldPatches,
   evaluateFieldPermissions,
   fail,
-  projectFields,
   validateFlowReferences,
 } from '../flow-fields.ts';
 import { checkSelectionCommand, selectionNext } from './selection.ts';
@@ -24,7 +24,7 @@ import { selectionDefinitionId, standardDefinitionId, standardPricing } from '..
 import { live, operation, permission, parse } from './policy.ts';
 import { boundRows, checkRequiredForms, submittedFormIds, type BoundRow } from './bound-forms.ts';
 import { nodeValues, ownerTask, context, form, node, selectNode, type Context } from './context.ts';
-import { view } from './queries.ts';
+import { taskFields, view } from './queries.ts';
 import { outgoing, activate } from './activation.ts';
 
 async function prepare(
@@ -81,8 +81,9 @@ export function evaluateCommand(
   if (!task) denied();
   const n = selectNode(c, actor, access.roleIds, p.nodeKey),
     f = form(c, n);
-  if (p.actionType === 'reject' && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
-  checkSelectionCommand(c, p, access.roleIds);
+  const action = stageAction({ nodeKey: p.nodeKey, definitionId: c.instance.definition_id }, p.actionType);
+  if (actionNeedsComment(action, undefined) && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
+  checkSelectionCommand(c, p, access.roleIds, partial);
   const evaluated = evaluateFieldPermissions(
     n,
     p.skip ? { fields: [] } : f,
@@ -394,7 +395,7 @@ export async function previewFields(tx: Tx, actor: Actor, input: unknown) {
   for (const actionType of actions) {
     try {
       const { values } = await prepare(tx, actor, { ...p, actionType }, false, true);
-      return { fields: projectFields(n, form(c, n), values, access.roleIds) };
+      return { fields: taskFields(c,n,values,actor,access.roleIds) };
     } catch (e) {
       if (!(e instanceof Error) || !('status' in e) || e.status === 409) throw e;
       error ??= e;

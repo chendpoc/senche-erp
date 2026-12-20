@@ -10,7 +10,9 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AuthError } from '@senche/database/auth';
@@ -20,6 +22,7 @@ import { SampleWorkflowService } from './sample-workflow.service.js';
 import { UploadModule } from './upload.module.js';
 
 const id = z.string().trim().min(1).max(160);
+const historyPage = z.coerce.number().int().min(1).max(100000).default(1);
 const shortText = z.string().trim().min(1).max(200);
 const revision = z.strictObject({ version: z.number().int().positive() });
 const freight = z.strictObject({ carrier: shortText, trackingNumber: shortText });
@@ -208,8 +211,37 @@ class SampleController {
     @Req() req: AuthRequest,
     @Param('id') target: string,
     @Query('nodeKey') nodeKey?: string,
+    @Query('overview') overview?: string,
+    @Query('stageKey') stageKey?: string,
+    @Query('historyPage') page?: string,
   ) {
-    return this.workflow.current(req, parse(id, target), parse(id.optional(), nodeKey));
+    return this.workflow.current(
+      req,
+      parse(id, target),
+      parse(id.optional(), nodeKey),
+      undefined,
+      overview === '1'
+        ? { stageKey: parse(id.optional(), stageKey), historyPage: parse(historyPage, page) }
+        : undefined,
+    );
+  }
+  @Get(':id/workflow/attachment')
+  async downloadStage(
+    @Req() req: AuthRequest,
+    @Param('id') target: string,
+    @Query('stageKey') stageKey: string,
+    @Query('historyPage') page: string | undefined,
+    @Query('key') key: unknown,
+    @Res() res: Response,
+  ) {
+    return this.workflow.downloadStage(
+      req,
+      parse(id, target),
+      parse(id, stageKey),
+      parse(z.string().startsWith('cloud://').max(2048), key),
+      parse(historyPage, page),
+      res,
+    );
   }
   @Post(':id/workflow/preview')
   previewWorkflow(@Req() req: AuthRequest, @Param('id') target: string, @Body() input: unknown) {

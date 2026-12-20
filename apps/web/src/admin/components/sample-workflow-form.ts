@@ -1,8 +1,21 @@
-import { computed, defineComponent, reactive, ref, watch } from 'vue';
+import { computed, defineComponent, nextTick, reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
-import { fileBase64, request, uploadAttachment } from '../../request/admin-api.ts';
+import { session } from '../session.ts';
+import { ApiError, fileBase64, request, uploadAttachment } from '../../request/admin-api.ts';
 import type { Option, WorkflowAction, WorkflowField, WorkflowView } from '../model.ts';
-import { canWriteWorkflowField, workflowActionLabels } from '../sample-format.ts';
+import {
+  canWriteWorkflowField,
+  personalStages,
+  hasWorkflowTriggerEdits,
+  reconcileWorkflowDraft,
+  reconcileWorkflowPreview,
+  type WorkflowDraftRecovery,
+  workflowVersionConflict,
+  actionNeedsComment,
+  workflowChoices as choices,
+  workflowHistoryAction,
+  workflowOptionAllowed,
+} from '@senche/utils/workflow-stage';
 
 export default defineComponent({
   name: 'SampleWorkflowForm',
@@ -14,76 +27,133 @@ export default defineComponent({
     suppliers: { type: Array as () => Option[], required: true },
     users: { type: Array as () => Option[], required: true },
     busy: { type: Boolean, default: false },
+    recoverDraft: Boolean,
   },
-  emits: ['run', 'open'],
+  emits: ['run', 'open', 'conflict', 'revoked'],
   setup(props, { emit }) {
     const projected = ref<WorkflowField[]>();
-    const fields = computed(() => projected.value ?? props.workflow.fields);
+    const stages = computed(() => personalStages(props.workflow));
+    const fields = computed(() => projected.value ?? stages.value.sample.forms.main.fields);
+    const previewError = ref('');
+    const previewStale = ref(false);
+    const conflicts = ref<WorkflowField[]>([]);
+    const notice = ref('');
+    const noticeBox = ref<HTMLElement>();
+    let owner = session.state.profile?.userId;
     const previewing = ref(false);
     let generation = 0;
+    let pendingEdits: WorkflowDraftRecovery['pending'];
     const action = ref<WorkflowAction>('submit'),
       comment = ref(''),
       uploading = ref('');
     const skip = ref(false),
       returnNodeKeys = ref<string[]>([]);
-    const v21 = computed(() => props.workflow.definitionId === 'standard-sample-v21');
-    const approval = computed(() => v21.value && props.workflow.nodeKey === 'N8_CEO_APPROVE');
+    const selected = computed(() =>
+      stages.value.selected.actions.find((a) => a.id === action.value),
+    );
+    const decision = computed(() => selected.value?.decision?.field);
     const draft = reactive<Record<string, unknown>>({}),
       changes = reactive<Record<string, unknown>>({});
-    const needsReason = computed(
-      () =>
-        skip.value ||
-        action.value === 'reject' ||
-        (approval.value && action.value === 'approve' && draft.order_decision === 'decline'),
+    const needsReason = computed(() =>
+      actionNeedsComment(
+        selected.value,
+        decision.value ? draft[decision.value] : undefined,
+        skip.value,
+      ),
     );
-    const targeted = computed(
-      () => v21.value && action.value === 'reject' && props.workflow.nodeKey === 'N7_EXEC_OFFICE',
-    );
-    const choices: Record<string, string> = {
-      selected: '定品',
-      eliminated: '淘汰',
-      keep_sample: '留样',
-      order: '批准下单',
-      decline: '不批准',
-      direct: '工厂直发',
-      destination: '目的仓',
-      jd: '京东物流',
-      third_party: '三方物流',
-      file: '附件',
-      text: '文本',
-      yes: '是',
-      no: '否',
-    };
+    const targeted = computed(() => !!selected.value?.chooseTargets);
     watch(action, () => {
+      pendingEdits = undefined;
       skip.value = false;
       comment.value = '';
       returnNodeKeys.value = [];
+    });
+    watch([action, skip], () => {
+      generation++;
+      previewing.value = false;
+      previewError.value = '';
+      if (
+        action.value !== 'reject' &&
+        !skip.value &&
+        !props.workflow.formVersionId &&
+        fields.value.some((f) => f.affectsFields && Object.hasOwn(changes, f.field_key))
+      )
+        void preview();
     });
     watch(
       () => props.workflow,
       (workflow, previous) => {
         if (
           workflow.formVersionId &&
+          owner === session.state.profile?.userId &&
+          workflow.instanceId === previous?.instanceId &&
+          (!props.recoverDraft || workflow.expectedVersion === previous?.expectedVersion) &&
           workflow.taskId === previous?.taskId &&
+          workflow.formVersionId === previous?.formVersionId &&
           workflow.formRevision === previous?.formRevision &&
           workflow.allowedActions.join() === previous?.allowedActions.join()
         )
           return;
+        const recovered =
+          previous && props.recoverDraft && owner && owner === session.state.profile?.userId
+            ? reconcileWorkflowDraft(
+                { ...previous, fields: [...(projected.value ?? []), ...previous.fields] },
+                workflow,
+                action.value,
+                changes,
+                pendingEdits,
+              )
+            : undefined;
+        owner = session.state.profile?.userId;
+        pendingEdits = recovered?.pending;
         generation++;
         previewing.value = false;
         projected.value = undefined;
-        skip.value = false;
-        returnNodeKeys.value = [];
-        action.value = workflow.allowedActions[0] ?? 'submit';
-        comment.value = '';
+        previewError.value = '';
+        conflicts.value = workflow.fields.filter((f) => recovered?.conflicts.includes(f.field_key));
+        notice.value = '';
+        if (!recovered) {
+          skip.value = false;
+          returnNodeKeys.value = [];
+          action.value = workflow.allowedActions[0] ?? 'submit';
+          comment.value = '';
+        } else {
+          if (!workflow.canSkip) skip.value = false;
+          returnNodeKeys.value = returnNodeKeys.value.filter((k) =>
+            workflow.returnOptions?.some((o) => o.value === k),
+          );
+          notice.value = recovered.dropped
+            ? '流程已更新，仅保留仍可编辑的内容。请核对后再提交。'
+            : '流程已更新，已保留你的填写。请核对后再提交。';
+          void nextTick(() => noticeBox.value?.scrollIntoView({ block: 'nearest' }));
+        }
         for (const key of Object.keys(draft)) delete draft[key];
         for (const key of Object.keys(changes)) delete changes[key];
         for (const field of workflow.fields)
           draft[field.field_key] =
             field.type === 'multi_select' && !Array.isArray(field.value) ? [] : field.value;
+        if (recovered) {
+          Object.assign(changes, recovered.values);
+          Object.assign(draft, recovered.values);
+          previewRecovered();
+        }
       },
       { immediate: true },
     );
+    function previewRecovered() {
+      if (conflicts.value.length) return;
+      if (!props.workflow.formVersionId && hasWorkflowTriggerEdits(props.workflow.fields, changes))
+        void preview(false);
+      else pendingEdits = undefined;
+    }
+    function resolveConflict(field: WorkflowField, useLatest: boolean) {
+      if (useLatest) {
+        delete changes[field.field_key];
+        draft[field.field_key] = field.value;
+      }
+      conflicts.value = conflicts.value.filter((f) => f.field_key !== field.field_key);
+      previewRecovered();
+    }
     function writable(field: WorkflowField) {
       return (
         !!props.workflow.allowedActions.length &&
@@ -96,9 +166,11 @@ export default defineComponent({
       changes[field.field_key] = draft[field.field_key];
       if (field.affectsFields && !props.workflow.formVersionId) void preview();
     }
-    async function preview() {
+    async function preview(allowRefresh = true) {
+      previewStale.value = false;
       const token = ++generation;
       previewing.value = true;
+      previewError.value = '';
       const { sampleId, workflow } = props;
       try {
         const result = await request<{ fields: WorkflowField[] }>(
@@ -122,13 +194,34 @@ export default defineComponent({
         );
         if (token !== generation) return;
         projected.value = result.fields;
+        const pending = reconcileWorkflowPreview(pendingEdits, result.fields, action.value);
+        pendingEdits = undefined;
+        if (pending) {
+          Object.assign(changes, pending.values);
+          Object.assign(draft, pending.values);
+          conflicts.value = result.fields.filter((f) => pending.conflicts.includes(f.field_key));
+        }
+        const visible = new Set(result.fields.map((f) => f.field_key));
+        for (const key of Object.keys(changes)) {
+          if (visible.has(key)) continue;
+          delete changes[key];
+          delete draft[key];
+        }
         for (const f of result.fields) {
           if (!Object.hasOwn(draft, f.field_key) || f.permission === 'readonly')
             draft[f.field_key] = f.value;
         }
       } catch (error) {
-        if (token === generation)
-          message.error(error instanceof Error ? error.message : '刷新表单失败');
+        if (token !== generation) return;
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status))
+          return emit('revoked');
+        previewStale.value = workflowVersionConflict(error);
+        if (previewStale.value && allowRefresh) return emit('conflict');
+        previewError.value = previewStale.value
+          ? '流程再次更新，请重新核对'
+          : error instanceof Error
+            ? error.message
+            : '刷新表单失败';
       } finally {
         if (token === generation) previewing.value = false;
       }
@@ -146,9 +239,7 @@ export default defineComponent({
                 : undefined;
       if (source) return source.map((row) => ({ value: row.id, label: row.name }));
       return (field.options ?? field.validation?.options ?? [])
-        .filter(
-          (value) => !v21.value || props.workflow.nodeKey !== 'END_KEEP' || value !== 'keep_sample',
-        )
+        .filter((value) => workflowOptionAllowed(props.workflow, value))
         .map((value) => ({
           value,
           label: choices[value] ?? value,
@@ -158,6 +249,7 @@ export default defineComponent({
       return formatValue(field, draft[field.field_key]);
     }
     function formatValue(field: WorkflowField, value: unknown) {
+      if (['image', 'file'].includes(field.type)) return value ? '已上传' : '—';
       if (Array.isArray(value)) return value.join('、') || '—';
       if (value === null || value === undefined || value === '') return '—';
       if (typeof value === 'object') return JSON.stringify(value);
@@ -174,15 +266,16 @@ export default defineComponent({
     function run() {
       if (
         props.busy ||
+        conflicts.value.length ||
         previewing.value ||
         uploading.value ||
-        !props.workflow.allowedActions.length
+        previewError.value ||
+        !selected.value?.enable
       )
         return;
       if (needsReason.value && !comment.value.trim()) return message.warning('请填写原因');
       if (targeted.value && !returnNodeKeys.value.length) return message.warning('请选择退回专项');
-      if (approval.value && action.value === 'approve' && !draft.order_decision)
-        return message.warning('请选择审批结果');
+      if (decision.value && !draft[decision.value]) return message.warning('请选择审批结果');
       emit('run', {
         ...(props.workflow.formVersionId
           ? {
@@ -195,10 +288,9 @@ export default defineComponent({
         actionType: action.value,
         ...(skip.value ? { skip: true } : {}),
         ...(targeted.value ? { returnNodeKeys: returnNodeKeys.value } : {}),
-        payload:
-          approval.value && action.value === 'approve'
-            ? { ...payload(), order_decision: draft.order_decision }
-            : payload(),
+        payload: decision.value
+          ? { ...payload(), [decision.value]: draft[decision.value] }
+          : payload(),
         comment: comment.value.trim() || undefined,
       });
     }
@@ -240,12 +332,23 @@ export default defineComponent({
       return false;
     }
     return {
+      conflicts,
+      notice,
+      noticeBox,
+      resolveConflict,
+      workflowHistoryAction,
+      historyValue(key: string, value: unknown) {
+        const field = props.workflow.fields.find((f) => f.field_key === key);
+        return field ? formatValue(field, value) : '—';
+      },
       action,
       skip,
       returnNodeKeys,
       needsReason,
       targeted,
-      approval,
+      selected,
+      retryPreview: () => (previewStale.value ? emit('conflict') : preview()),
+      previewError,
       comment,
       uploading,
       fields,
@@ -259,25 +362,30 @@ export default defineComponent({
       run,
       upload,
       actionLabel: (a: WorkflowAction) =>
-        props.workflow.formVersionId
-          ? a === 'update'
-            ? '保存草稿'
-            : props.workflow.history?.length
-              ? '保存修改'
-              : '提交表单'
-          : approval.value && a === 'approve'
-            ? '提交审批结果'
-            : v21.value && props.workflow.nodeKey === 'N4_CONFIRM_MEETING' && a === 'submit'
-              ? '确认上会'
-              : v21.value && props.workflow.nodeKey === 'N5_PRODUCT_MEETING' && a === 'reject'
-                ? '打回重新上会'
-                : workflowActionLabels[a],
+        stages.value.selected.actions.find((item) => item.id === a)?.label,
     };
   },
   template: `
     <div class="workflow-form">
       <div class="workflow-node-heading"><div><span class="section-kicker">{{workflow.formVersionId ? (workflow.required ? '必填附表' : '选填附表') : ''}}</span><h3>{{ workflow.title }}</h3></div></div>
-      <a-form layout="vertical" aria-label="当前节点表单" @submit.prevent="run">
+      <div v-if="notice" ref="noticeBox" role="alert">
+        <a-alert type="warning" show-icon :message="conflicts.length ? '以下内容也被他人修改，请选择要保留的值' : notice">
+          <template #description v-if="conflicts.length">
+            <div v-for="field in conflicts" :key="field.field_key">
+              <strong>{{field.label}}</strong>
+              <div>
+                <a-button type="link" size="small" @click="resolveConflict(field,true)">使用新值</a-button>
+                <span>{{formatValue(field,field.value)}}</span>
+              </div>
+              <div>
+                <a-button type="link" size="small" @click="resolveConflict(field,false)">保留我的</a-button>
+                <span>{{display(field)}}</span>
+              </div>
+            </div>
+          </template>
+        </a-alert>
+      </div>
+      <a-form v-show="!conflicts.length" layout="vertical" aria-label="当前节点表单" :disabled="busy || !!conflicts.length" @submit.prevent="run">
         <a-form-item v-if="workflow.allowedActions.length > 1" label="选择操作">
           <a-radio-group v-model:value="action" :disabled="busy || Boolean(uploading)">
             <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ actionLabel(item) }}</a-radio-button>
@@ -312,7 +420,11 @@ export default defineComponent({
           </a-form-item>
         </div>
         <a-form-item v-if="needsReason" label="操作原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
-        <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading) || previewing">
+        <a-alert v-if="previewError" type="error" :message="previewError" show-icon>
+          <template #action><a-button size="small" @click="retryPreview">重试</a-button></template>
+        </a-alert>
+        <a-alert v-else-if="selected?.blocked" type="info" :message="selected.blocked" show-icon />
+        <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="!!conflicts.length || Boolean(uploading) || previewing || Boolean(previewError) || !selected?.enable">
           {{ skip ? '确认跳过' : actionLabel(action) }}
         </a-button>
 
@@ -328,8 +440,8 @@ export default defineComponent({
             </a-descriptions>
           </template>
           <template v-else>
-            <a-descriptions v-for="r in workflow.history.filter(row=>row.nodeKey===workflow.nodeKey)" :key="r.id" size="small" :column="1" :title="new Date(r.at).toLocaleString()">
-              <a-descriptions-item v-for="d in r.field_diffs" :key="d.field_key" :label="workflow.fields.find(f=>f.field_key===d.field_key)?.label">{{d.old_value??'—'}} → {{d.new_value??'—'}}</a-descriptions-item>
+            <a-descriptions v-for="r in workflow.history.filter(row=>row.nodeKey===workflow.nodeKey)" :key="r.id" size="small" :column="1" :title="workflowHistoryAction(r.nodeKey,r.actionType,r.field_diffs).label+' · '+new Date(r.at).toLocaleString()">
+              <a-descriptions-item v-for="d in r.field_diffs" :key="d.field_key" :label="workflow.fields.find(f=>f.field_key===d.field_key)?.label || '表单内容'">{{historyValue(d.field_key,d.old_value)}} → {{historyValue(d.field_key,d.new_value)}}</a-descriptions-item>
               <a-descriptions-item v-if="r.comment" label="备注">{{r.comment}}</a-descriptions-item>
             </a-descriptions>
           </template>

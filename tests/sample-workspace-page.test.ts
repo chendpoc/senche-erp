@@ -5,6 +5,7 @@ import {
   canWriteWorkflowField,
   displaySampleStatus,
   sampleActionLabel,
+  sampleTimelineAction,
   sampleLocationPatch,
   sampleEventSummary,
 } from '../apps/web/src/admin/sample-format.ts';
@@ -77,6 +78,28 @@ test('onsite display status agrees with filtering until stored or sealed', () =>
   assert.equal(displaySampleStatus({ deliveryMode: 'onsite', status: 'stored' }), 'stored');
   assert.equal(displaySampleStatus({ deliveryMode: 'onsite', status: 'sealed' }), 'sealed');
   assert.equal(displaySampleStatus({ deliveryMode: 'courier', status: 'pending' }), 'pending');
+});
+
+test('the timeline labels the decision in this submission and leaves a masked approval neutral', () => {
+  const event = {id:'flow:1',at:'',actorName:'',action:'workflow.approve',nodeKey:'N8_CEO_APPROVE',detail:{},comment:'不按备注猜测'};
+  assert.deepEqual(sampleTimelineAction(event), {label:'已审批',color:'blue'});
+  assert.deepEqual(sampleTimelineAction({...event,orderDecision:'order'}), {label:'批准下单',color:'green'});
+  assert.deepEqual(sampleTimelineAction({...event,orderDecision:'decline'}), {label:'不批准下单',color:'red'});
+  assert.deepEqual(sampleTimelineAction({...event,detail:[{field_key:'order_decision',new_value:'decline'}]}),
+    {label:'不批准下单',color:'red'});
+  assert.deepEqual(sampleTimelineAction({...event,action:'workflow.reject',orderDecision:'decline'}), {label:'退回',color:'red'});
+  assert.deepEqual(sampleTimelineAction({...event,nodeKey:'N3_SAMPLE_AUDIT'}), {label:'通过审批',color:'green'});
+});
+
+test('timeline summaries use submission field names and avoid internal attachment and reference identifiers', () => {
+  const event = {id:'flow:2',at:'',actorName:'',action:'workflow.submit',detail:[
+    {field_key:'field_123456',label:'复核结论',type:'select',old_value:'no',new_value:'yes'},
+    {field_key:'price',label:'调整单价',type:'decimal',old_value:0,new_value:7.25},
+    {field_key:'report',label:'质检报告',type:'file',new_value:'cloud://private/report.pdf'},
+  ]};
+  assert.equal(sampleEventSummary(event),'复核结论：否 → 是；调整单价：0 → 7.25；质检报告：空 → 已上传');
+  assert.equal(sampleEventSummary({...event,detail:[{field_key:'field_987',type:'reference',new_value:'u-111'}]}),'表单内容：空 → 已记录');
+  assert.equal(sampleEventSummary({...event,action:'workflow.reviewStage',detail:{instanceId:'i-1'}}),'');
 });
 
 test('timeline labels and summaries expose concise changes without requiring presentation markup', () => {

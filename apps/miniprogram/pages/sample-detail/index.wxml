@@ -192,7 +192,7 @@
       </view>
     </view>
     <view
-      wx:if="{{tab === 'archive' && sample.canVerify && !sample.verified && (sample.canReceive || sample.canConfirm)}}"
+      wx:if="{{tab === 'archive' && !sample.deleted && sample.canVerify && !sample.verified && (sample.canReceive || sample.canConfirm)}}"
       class="panel menu-row link"
       bind:tap="receive"
     >查看寄样批次</view>
@@ -566,14 +566,18 @@
         </view>
       </view>
       <view
-        wx:if="{{sample.canEdit}}"
+        wx:if="{{sample.canEdit && !sample.deleted}}"
         class="delete-row"
         bindtap="remove"
       >归档样品档案</view>
     </block>
     <block wx:elif="{{tab === 'progress'}}">
+      <stage-overview
+        wx:if="{{showOverview && sample.id}}"
+        sample-id="{{sample.id}}"
+      />
       <node-form
-        wx:if="{{nodeFlow && sample.id}}"
+        wx:elif="{{nodeFlow && sample.id}}"
         sample-id="{{sample.id}}"
       />
       <block wx:if="{{sample.onsiteProgress}}">
@@ -721,6 +725,7 @@
           bind:tap="refreshWorkflow"
         >刷新办理状态</t-button>
         <sample-timeline
+          wx:if="{{!showOverview}}"
           progress="{{flowProgress}}"
           loading="{{flowPending}}"
         />
@@ -831,11 +836,11 @@
       >返回档案</t-button>
     </view>
     <view
-      wx:elif="{{sample.canEdit || sample.canReceive || sample.canConfirm || (sample.canVerify && !sample.verified)}}"
+      wx:elif="{{!sample.deleted && (sample.canEdit || sample.canReceive || sample.canConfirm || (sample.canVerify && !sample.verified))}}"
       class="footer-actions"
     >
       <t-button
-        wx:if="{{sample.canEdit && !sample.deleted && (sample.status === 'pending' || sample.selectionStage === 'N4_CONFIRM_MEETING' || sample.canReceive || sample.canConfirm) && (sample.canVerify || sample.canReceive || sample.canConfirm)}}"
+        wx:if="{{sample.canEdit && (sample.status === 'pending' || sample.selectionStage === 'N4_CONFIRM_MEETING' || sample.canReceive || sample.canConfirm) && (sample.canVerify || sample.canReceive || sample.canConfirm)}}"
         variant="outline"
         bind:tap="edit"
         disabled="{{busy || flowBusy || onsiteBusy}}"
