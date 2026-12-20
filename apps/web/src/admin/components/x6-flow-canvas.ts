@@ -195,6 +195,16 @@ export default defineComponent({
       graph?.zoomToFit({ padding: 24, minScale: 0.2, maxScale: 1.2, preserveAspectRatio: true });
       graph?.centerContent();
     }
+    function focusStart() {
+      if (!graph) return;
+      const start = props.nodes.find((node) => node.kind === 'start') ?? props.nodes[0];
+      if (!start) return;
+      const cell = graph.getCellById(start.node_key);
+      if (!cell) return;
+      graph.zoomTo(1);
+      const { x, y } = cell.getBBox();
+      graph.translate(24 - x, 52 - y);
+    }
     function highlight(key: string) {
       if (!graph) return;
       for (const node of graph.getNodes()) {
@@ -255,7 +265,8 @@ export default defineComponent({
         else if (props.selectedKey) emit('remove:node', props.selectedKey);
       });
       sync();
-      fit();
+      if (props.readonly) fit();
+      else focusStart();
     });
     watch(
       () => [props.nodes, props.transitions, props.selectedKey, props.selectedEdgeIndex],
@@ -266,7 +277,7 @@ export default defineComponent({
     );
     onBeforeUnmount(() => graph?.dispose());
     expose({ fit, highlight, sync });
-    return { container, fit, menu, kinds, openMenu, addNode, nodeKindLabels };
+    return { container, fit, focusStart, menu, kinds, openMenu, addNode, nodeKindLabels };
   },
   template: `
     <div class="x6-canvas-shell" :class="{'is-readonly':readonly}" @contextmenu.prevent="openMenu">
@@ -276,6 +287,6 @@ export default defineComponent({
         <div class="sc-context-title">在此添加节点</div>
         <button v-for="kind in kinds" :key="kind" type="button" role="menuitem" @click="addNode(kind)">{{ nodeKindLabels[kind] }}</button>
       </div>
-      <a-button class="x6-fit-button" size="small" @click="fit">适配画布</a-button>
+      <a-space class="x6-fit-button"><a-button v-if="!readonly" size="small" @click="focusStart">回到起点</a-button><a-button size="small" @click="fit">适配画布</a-button></a-space>
     </div>`,
 });

@@ -108,6 +108,22 @@ export function planAction(
   rows: BoundRow[] = [],
   roles: string[] = [],
 ) {
+  // Selection starts the schedule on the business day of the meeting decision.
+  const startsSchedule =
+    ['N5_PRODUCT_MEETING', 'END_KEEP'].includes(n.node_key) &&
+    p.actionType === 'submit' && p.payload.product_decision === 'selected' &&
+    !evaluated.values.schedule_start_date &&
+    [...c.forms.values()].some((schema) => schema.fields.some((field) => field.field_key === 'oa_contract_payment_days'));
+  const startDate = startsSchedule
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+    : undefined;
+  if (startDate) {
+    evaluated.field_diffs.push(...computeFieldDiffs(
+      { schedule_start_date: evaluated.values.schedule_start_date },
+      { schedule_start_date: startDate },
+    ));
+    evaluated.values.schedule_start_date = startDate;
+  }
   const computed = computeFieldPatches([...c.forms.values()], evaluated.values);
   const values = computed.values,
     extra = { ...evaluated.extraDataPatch, ...computed.extraDataPatch },
@@ -236,15 +252,23 @@ export function transition(plan: ReturnType<typeof planAction>) {
     state.completedNodes = state.completedNodes.filter((k) => k !== n.node_key);
     taskStatus = 'active';
   }
+  const calculated = selection && !p.skip && p.actionType !== 'reject'
+    ? Object.fromEntries([...c.forms.values()].flatMap((schema) => schema.fields)
+        .filter((field) => (field.computed || (field.field_key === 'schedule_start_date' &&
+          ['N5_PRODUCT_MEETING', 'END_KEEP'].includes(n.node_key))) &&
+          plan.diffs.some((diff) => diff.field_key === field.field_key))
+        .map((field) => [field.field_key, values[field.field_key]]))
+    : {};
   const submission =
     selection && (p.actionType === 'reject' || n.node_key === 'N8_CEO_APPROVE')
       ? {
           ...p.payload,
+          ...calculated,
           snapshot: { ...values, forms: c.instance.form_values, boundSubmissions: plan.boundSubmissions },
           skippedNodes: state.skippedNodes,
           returnNodeKeys: p.returnNodeKeys,
         }
-      : p.payload;
+      : { ...p.payload, ...calculated };
   return { returned, taskStatus, submission };
 }
 

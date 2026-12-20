@@ -3,7 +3,7 @@ import { message } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
 import { request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
-import type { PublishedForm, WorkflowDraft } from '../config-model.ts';
+import type { ConfigNode, PublishedForm, WorkflowDraft } from '../config-model.ts';
 import { createField, createWorkflowDraft } from '../config-model.ts';
 import DataTable from './data-table.ts';
 import PageHeader from './page-header.ts';
@@ -48,7 +48,18 @@ export function configPage(domain: 'form' | 'workflow') {
         selected = ref<Definition>(),
         detail = ref<Detail>(),
         forms = ref<PublishedForm[]>([]),
-        designer = ref();
+        designer = ref(),
+        formNodes = ref<ConfigNode[]>([]);
+      const closing = ref(false);
+      let original = '';
+      function snapshot(data: Detail) {
+        return JSON.stringify([data.name, data.draft]);
+      }
+      function requestClose() {
+        if (!detail.value || busy.value || closing.value) return;
+        if (snapshot(detail.value) === original) detail.value = undefined;
+        else closing.value = true;
+      }
       const filtered = computed(() =>
         rows.value.filter((row) => row.name.includes(keyword.value.trim())),
       );
@@ -118,7 +129,15 @@ export function configPage(domain: 'form' | 'workflow') {
                   },
               form ? [] : request<PublishedForm[]>(api + 'options'),
             ]);
+          formNodes.value = [];
+          if (form && row.id === 'standard-sample-form') {
+            const workflow = await request<Detail>('config/workflow/detail', {
+              params: { id: 'standard-sample-v21' },
+            }).catch(() => undefined);
+            formNodes.value = workflow?.draft.nodes ?? [];
+          }
           selected.value = row;
+          original = snapshot(data);
           detail.value = data;
           forms.value = available;
         });
@@ -144,6 +163,7 @@ export function configPage(domain: 'form' | 'workflow') {
           });
           message.success({ save: '已保存草稿', publish: '已发布新版本', archive: '已归档' }[op]);
           detail.value = undefined;
+          closing.value = false;
           await load();
         });
       }
@@ -158,12 +178,15 @@ export function configPage(domain: 'form' | 'workflow') {
         detail,
         forms,
         designer,
+        formNodes,
         selection,
         save,
         refreshForms,
         canPublish,
         refresh,
         open,
+        closing,
+        requestClose,
         change,
       };
     },
@@ -192,22 +215,33 @@ export function configPage(domain: 'form' | 'workflow') {
         <selection-designer ref="designer" :draft="detail.draft" :forms="forms" :role-counts="detail.roleCounts" :version="detail.versions[0]?.number??0" :in-flight="detail.inFlight"
           :dirty="detail.hasDraftChanges" :busy="busy" :can-publish="canPublish()" :save="save" @refresh="refreshForms" @publish="change('publish',selected)"/>
       </a-drawer>
-      <a-drawer v-else-if="detail" open :width="'min(1280px,96vw)'" :title="title+'详情'" @close="detail=undefined">
+      <a-drawer v-else-if="detail" open :width="'min(1280px,96vw)'" :title="title+'详情'"  :closable="!busy" :keyboard="!closing" @close="requestClose" :body-style="form ? {padding:'12px 20px',display:'flex',flexDirection:'column'} : undefined">
         <template #extra v-if="selected.state!=='archived'">
           <a-space><a-tag>{{ selected.state==='active' ? '已发布' : '草稿' }}</a-tag>
             <a-button :loading="busy" :disabled="!detail.name.trim()" @click="change('save',selected)">保存草稿</a-button>
-            <a-button v-if="canPublish()" type="primary" :loading="busy" :disabled="!detail.name.trim()" @click="change('publish',selected)">发布生效</a-button></a-space>
+            <a-popconfirm v-if="canPublish()" title="确认将当前编辑内容发布为新版本？" ok-text="确认发布" @confirm="change('publish',selected)">
+              <a-button type="primary" :loading="busy" :disabled="!detail.name.trim() || !detail.version || detail.name !== selected.name" :title="!detail.version || detail.name !== selected.name ? '请先保存草稿' : undefined">发布生效</a-button>
+            </a-popconfirm></a-space>
         </template>
-        <a-space wrap v-if="detail.versions.length">已发布版本
+        <div class="config-version-bar">
+          <a-input v-if="selected.state!=='archived'" v-model:value="detail.name" :placeholder="title+'名称'" style="width:280px" />
+          <a-space v-if="detail.versions.length" class="config-versions">已发布版本
           <a-tag v-for="v in detail.versions" :key="v.id">V{{v.number}} · {{new Date(v.date).toLocaleDateString()}}</a-tag>
-        </a-space>
+          </a-space>
+        </div>
         <template v-if="selected.state!=='archived'">
-          <a-divider/>
-          <a-input v-model:value="detail.name" :placeholder="title+'名称'" style="width:320px;margin-bottom:16px"/>
-          <form-designer v-if="form" :fields="detail.draft.fields || []" @update:fields="detail.draft.fields=$event" />
+          <form-designer v-if="form" :key="selected.id" :nodes="formNodes" :fields="detail.draft.fields || []" @update:fields="detail.draft.fields=$event" />
           <workflow-designer v-else ref="designer" v-model="detail.draft" :forms="forms" />
         </template>
       </a-drawer>
+      <a-modal v-if="detail && closing" open title="有未保存的修改" :closable="!busy" :keyboard="!busy" :mask-closable="!busy" @cancel="closing=false">
+        关闭前要保存「{{detail.name || title}}」的修改吗？
+        <template #footer>
+          <a-button :disabled="busy" @click="closing=false">继续编辑</a-button>
+          <a-button danger :disabled="busy" @click="closing=false; detail=undefined">放弃修改</a-button>
+          <a-button type="primary" :disabled="!detail.name.trim()" :loading="busy" @click="change('save',selected)">保存草稿</a-button>
+        </template>
+      </a-modal>
     </div>`,
   });
 }
