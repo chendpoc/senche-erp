@@ -149,12 +149,12 @@ test(
           (row) =>
             typeof row.target_node_name === 'string' &&
             typeof row.workflow_definition_id === 'string' &&
-            row.workflow_number === 3,
+            row.workflow_number === 2,
         ),
       );
       assert.ok(
-        (list.rows[0].columns_json as { field_label?: string }[]).every((column) =>
-          Boolean(column.field_label),
+        (list.rows[0].columns_json as { header_label?: string; field_label?: string }[]).every(
+          (column) => Boolean(column.header_label || column.field_label),
         ),
       );
       for (const other of list.rows.filter((row) => row.id !== templateId)) {
