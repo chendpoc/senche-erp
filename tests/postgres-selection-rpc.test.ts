@@ -154,7 +154,10 @@ test(
         VALUES('contract','system-bootstrap',$1,'application/pdf',50,'rpc')`,
         [file],
       );
-      const quote = { ...send, formVersionId: 'quote', payload: { field_name: '报价' } };
+      const directFile = 'cloud://fixture/workflow/quote.xlsx';
+      await db.query(`INSERT INTO senche.wf_bound_attachment(file_id,task_id,form_version_id,field_key,actor_id,byte_size)
+        VALUES ($1,'confirm','quote','field_file','system-bootstrap',180)`,[directFile]);
+      const quote = { ...send, formVersionId: 'quote', payload: { field_name: '报价',field_file:[directFile] } };
       const opened = await rpc(quote, 'quote-1');
       const saved = await run(attached, 'contract-1');
       assert.equal(saved?.boundForms[0].formRevision, 1);
@@ -216,6 +219,10 @@ test(
       assert.equal(contract.history[1].fields.find(f=>f.label==='名称')?.value,'未填写 → 合同A');
       assert.equal(contract.fields.find(f=>f.label==='名称')?.value,'合同B');
       assert.equal(reviewedAttachment(reviewed,file).bytes,50);
+      assert.equal(reviewedAttachment(reviewed,directFile).bytes,180);
+      assert.equal(reviewedAttachment(reviewed,directFile).mime,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      assert.throws(()=>reviewedAttachment({overview:summary},directFile),{code:'FORBIDDEN'});
       assert.throws(()=>reviewedAttachment(reviewed,'cloud://fixture/foreign.pdf'),{code:'FORBIDDEN'});
       const later = await review('N5_PRODUCT_MEETING');
       assert.throws(()=>reviewedAttachment(later,file),{code:'FORBIDDEN'});

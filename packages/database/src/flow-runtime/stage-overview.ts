@@ -146,7 +146,11 @@ export function stageOverview(
         title: b.title,
         status: submitted ? '已提交' : rows[0]?.revision ? '已暂存' : '未填写',
         fields: reviewFields(policy, schema, rows[0]?.values_json ?? {}, roles, facts.blind).map(
-          (f) => reviewField(c, f, facts),
+          (f) =>
+            reviewField(c, f, facts, undefined, {
+              task: rows[0]?.task_id,
+              form: b.form_version_id,
+            }),
         ),
         history: reviewHistory(c, policy, facts, roles, b.form_version_id),
       };

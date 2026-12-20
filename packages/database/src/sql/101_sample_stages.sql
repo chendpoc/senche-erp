@@ -63,8 +63,22 @@ BEGIN
         LEFT JOIN biz_shelf h ON h.id=s.extra_data->>'shelf_id'
         LEFT JOIN biz_supplier p ON p.id=s.supplier_id LEFT JOIN sys_user u ON u.id=s.owner_id
         WHERE s.id=sid;
-      SELECT jsonb_object_agg(object_key, jsonb_build_object('mime',mime,'bytes',bytes,'name',original_name))
-        INTO files FROM biz_material_upload WHERE sample_id=sid AND status='ready';
+      -- Direct uploads carry a field binding instead of a material registration. Both
+      -- paths still require the key to be in a visible current or submitted value.
+      SELECT jsonb_object_agg(file_id,metadata) INTO files FROM (
+        SELECT object_key AS file_id, jsonb_build_object('mime',mime,'bytes',bytes,'name',original_name) AS metadata
+          FROM biz_material_upload WHERE sample_id=sid AND status='ready'
+        UNION ALL
+        SELECT a.file_id,jsonb_build_object('bytes',a.byte_size,'field',a.field_key)
+          FROM wf_field_attachment a WHERE a.sample_id=sid AND a.node_key=target
+            AND NOT EXISTS (SELECT FROM biz_material_upload m WHERE m.object_key=a.file_id)
+        UNION ALL
+        SELECT a.file_id,jsonb_build_object('bytes',a.byte_size,'field',a.field_key,
+          'task',a.task_id,'form',a.form_version_id)
+          FROM wf_bound_attachment a JOIN wf_task t ON t.id=a.task_id
+          WHERE t.instance_id=iid AND t.node_id=target AND t.deleted_at IS NULL
+            AND NOT EXISTS (SELECT FROM biz_material_upload m WHERE m.object_key=a.file_id)
+      ) available;
     END IF;
     INSERT INTO sys_audit_log(id,actor_id,action,object_id,detail)
       VALUES(gen_random_uuid(),uid,'workflow.reviewStage',sid,

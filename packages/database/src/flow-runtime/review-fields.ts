@@ -1,4 +1,4 @@
-import { sampleStatusLabels } from '@senche/constants';
+import { reportAttachmentMime, sampleStatusLabels } from '@senche/constants';
 import {
   emptyWorkflowValue,
   workflowChoices,
@@ -23,7 +23,17 @@ export interface ReviewFacts {
   tasks: { id: string; node: string; round: number; status: string; assignee?: string }[];
   schemas: Record<string, FormSchema>;
   refs: Record<string, { id: string; name: string }>;
-  files: Record<string, { mime: string; bytes: number; name: string | null }>;
+  files: Record<
+    string,
+    {
+      mime?: string;
+      bytes: number;
+      name?: string | null;
+      field?: string;
+      task?: string;
+      form?: string;
+    }
+  >;
   submissions: Submission[];
 }
 
@@ -96,6 +106,7 @@ export function reviewField(
   f: Projected,
   facts: ReviewFacts,
   diff?: FieldDiff,
+  binding?: { task: string; form: string },
 ): ReviewField {
   const value = diff ? diff.new_value : f.value;
   const files =
@@ -104,16 +115,22 @@ export function reviewField(
           .filter((id): id is string => typeof id === 'string')
           .flatMap((id, index) => {
             const file = !facts.blind && Object.hasOwn(facts.files, id) && facts.files[id];
-            return file
-              ? [
-                  {
-                    id,
-                    label: file.name || '查看附件 ' + (index + 1),
-                    mime: file.mime,
-                    bytes: file.bytes,
-                  },
-                ]
-              : [];
+            if (!file) return [];
+            if (
+              file.field &&
+              (file.field !== f.field_key ||
+                file.form !== binding?.form ||
+                file.task !== binding?.task)
+            )
+              return [];
+            const suffix = id.split('.').pop()?.toLowerCase();
+            const mime =
+              file.mime ??
+              (suffix && Object.hasOwn(reportAttachmentMime, suffix)
+                ? reportAttachmentMime[suffix as keyof typeof reportAttachmentMime]
+                : undefined);
+            if (!mime) return [];
+            return [{ id, label: file.name || '查看附件 ' + (index + 1), mime, bytes: file.bytes }];
           })
       : [];
   return {
@@ -160,6 +177,7 @@ export function reviewHistory(
               { ...f, value: values[f.field_key] ?? null },
               facts,
               changes.get(f.field_key),
+              extraId ? { task: s.task_id, form: extraId } : undefined,
             ),
           )
       : [];

@@ -180,18 +180,30 @@ test(
         VALUES ('photo','system-bootstrap',$1,'image/png',28,'s4')`,[photo]);
       await pool.query(`INSERT INTO senche.wf_task(id,instance_id,node_id,status,assignee_role_id,created_at)
         SELECT 'co-assignee',instance_id,node_id,status,'internal_buyer',created_at FROM senche.wf_task WHERE id='ts4'`);
+      const direct = 'cloud://'+productionTarget.envId+'.fixture/workflow/direct.png';
+      const unrelated = direct+'-other.png';
+      await pool.query(`INSERT INTO senche.wf_field_attachment(file_id,sample_id,node_key,field_key,actor_id,byte_size)
+        VALUES ($1,'s4','N1_SUBMIT','product_images','system-bootstrap',74),
+        ($2,'s4','N1_SUBMIT','factory_credentials','system-bootstrap',99)`,[direct,unrelated]);
+      await pool.query(`UPDATE senche.biz_sample SET extra_data=jsonb_build_object('product_images',$1::jsonb)
+        WHERE id='s4'`,[JSON.stringify([photo,direct,unrelated])]);
       const detail = await stage('s4','N1_SUBMIT');
       assert.equal(detail?.infos.find(n=>n.id==='N1_SUBMIT')?.rounds,1);
-      assert.equal(detail?.forms.main.fields.find(f=>f.id==='product_images')?.files?.[0].id,photo);
+      const photos = detail?.forms.main.fields.find(f=>f.id==='product_images')?.files;
+      assert.deepEqual(photos?.map(f=>f.id),[photo,direct]);
+      assert.equal(photos?.[1].mime,'image/png');
       assert.equal(detail?.forms.main.fields.find(f=>f.id==='category_family')?.value,'非食品');
       const download = { sampleId:'s4', overview:true, stageKey:'N1_SUBMIT', attachmentKey:photo };
       const fetched = await call('workflow.currentNode',download);
       assert.ok(fetched.ok,JSON.stringify(fetched));
       assert.equal((fetched.data as {url:string}).url,'https://fixture.invalid/review-photo');
+      const second = await call('workflow.currentNode',{...download,attachmentKey:direct});
+      assert.ok(second.ok,JSON.stringify(second));
+      await denied('workflow.currentNode',{...download,attachmentKey:unrelated},'FORBIDDEN');
       await denied('workflow.currentNode',{...download,stageKey:'N2_WAREHOUSE_IN'},'FORBIDDEN');
       await denied('workflow.currentNode',{...download,sampleId:'s1'},'FORBIDDEN');
       await denied('workflow.currentNode',{...download,attachmentKey:photo+'.absent'},'FORBIDDEN');
-      assert.deepEqual(signedStageKeys,[[photo]]);
+      assert.deepEqual(signedStageKeys,[[photo],[direct]]);
       const first = await list({ pageSize: 2 });
       assert.equal(first.hasMore, true);
       assert.deepEqual(
@@ -321,7 +333,7 @@ test(
       await denied('workflow.listTasks', {}, 'FORBIDDEN');
       await denied('workflow.currentNode', {sampleId:'s1',overview:true,stageKey:'N1_SUBMIT'}, 'FORBIDDEN');
       await denied('workflow.currentNode',download,'FORBIDDEN');
-      assert.deepEqual(signedStageKeys,[[photo]]);
+      assert.deepEqual(signedStageKeys,[[photo],[direct]]);
       // The same role assignment cannot bypass the buyer's SELF data scope.
       openId = 'fixture-native-task-external';
       identity = nativeIdentityDigest(appId, openId);
