@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   actionNeedsComment,
   canWriteWorkflowField,
+  canRetryWorkflowRead,
   emptyWorkflowValue,
   expandedForms,
   personalStages,
@@ -17,6 +18,15 @@ import { reviewFields } from '../packages/database/src/flow-runtime/review-field
 import type { NodeConfig, FormSchema } from '../packages/database/src/flow-fields.ts';
 
 const definitionId = 'standard-sample-v21';
+
+test('workflow recovery retains transient read failures and typed version conflicts only', () => {
+  for (const status of [0,408,429,503]) assert.ok(canRetryWorkflowRead({status}));
+  for (const code of ['CONFLICT_VERSION_MISMATCH','VERSION_CONFLICT'])
+    assert.ok(canRetryWorkflowRead({status:409,code}));
+  assert.equal(canRetryWorkflowRead({status:409,code:'TASK_CLOSED'}),false);
+  for (const status of [401,403,404])
+    assert.equal(canRetryWorkflowRead({status,code:'VERSION_CONFLICT'}),false);
+});
 
 test('personal stages share form references, de-duplicate live tasks and never activate an unselected step', () => {
   const extra = {

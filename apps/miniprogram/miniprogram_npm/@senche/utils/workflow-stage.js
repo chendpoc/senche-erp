@@ -5,6 +5,8 @@ exports.workflowHistoryAction = workflowHistoryAction;
 exports.emptyWorkflowValue = emptyWorkflowValue;
 exports.canWriteWorkflowField = canWriteWorkflowField;
 exports.workflowVersionConflict = workflowVersionConflict;
+exports.canRetryWorkflowRead = canRetryWorkflowRead;
+exports.hasWorkflowTriggerEdits = hasWorkflowTriggerEdits;
 exports.reconcileWorkflowPreview = reconcileWorkflowPreview;
 exports.reconcileWorkflowDraft = reconcileWorkflowDraft;
 exports.stageAction = stageAction;
@@ -82,6 +84,18 @@ function workflowVersionConflict(error) {
         'code' in error &&
         (error.code === 'CONFLICT_VERSION_MISMATCH' || error.code === 'VERSION_CONFLICT'));
 }
+// Only a failed reread can be retried this way. Never retry the write automatically.
+function canRetryWorkflowRead(error) {
+    const status = error.status;
+    return (!status ||
+        status >= 500 ||
+        status === 408 ||
+        status === 429 ||
+        (status === 409 && workflowVersionConflict(error)));
+}
+function hasWorkflowTriggerEdits(fields, edits) {
+    return fields.some((field) => field.affectsFields && Object.hasOwn(edits, field.field_key));
+}
 function reconcileWorkflowPreview(pending, fields, action) {
     if (pending)
         return compareEdits(pending.fields, fields, action, pending.edits);
@@ -108,7 +122,7 @@ function reconcileWorkflowDraft(previous, current, action, changes, pending) {
     // preview request until the server confirms it is still visible and writable.
     if (result.dropped &&
         !current.formVersionId &&
-        current.fields.some((f) => f.affectsFields && Object.hasOwn(result.values, f.field_key))) {
+        hasWorkflowTriggerEdits(current.fields, result.values)) {
         const visible = new Set(current.fields.map((f) => f.field_key));
         const fields = before.filter((f) => !visible.has(f.field_key) && Object.hasOwn(edits, f.field_key));
         if (fields.length) {

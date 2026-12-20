@@ -2,7 +2,8 @@ const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/act
 const api = require("../../services/warehouse-api");
 const { accessLost, evidenceFile, openSheetDocument } = require("../../services/page-utils");
 const {
-  reconcileWorkflowDraft, reconcileWorkflowPreview, workflowVersionConflict,
+  reconcileWorkflowDraft, reconcileWorkflowPreview, hasWorkflowTriggerEdits,
+  canRetryWorkflowRead, workflowVersionConflict,
   workflowChoices: choiceLabels, workflowHistoryAction, emptyWorkflowValue: empty,
   canWriteWorkflowField: canChange, personalStages, workflowOptionAllowed, actionNeedsComment,
 } = require('../../miniprogram_npm/@senche/utils/workflow-stage.js');
@@ -177,7 +178,7 @@ Component({
       } catch (e) {
         if (request !== this.request) return;
         if (retry && reading && owner === api.draftOwner() && !accessLost(e) &&
-            (!e.status || e.status >= 500 || [408, 429].includes(e.status)) &&
+            canRetryWorkflowRead(e) &&
             !["NOT_FOUND", "TARGET", "SCOPE", "INVALID_ARGUMENT"].includes(e.code)) {
           this.setData({ retryDraft: true, loaded: true, busy: false });
           return;
@@ -202,6 +203,7 @@ Component({
       const conflicts = this.data.conflicts.filter(item => item.key !== key);
       this.setData({conflicts});
       if (!conflicts.length) {
+        if (!hasWorkflowTriggerEdits(this.data.runtime.fields, this.changes)) this.pendingEdits = null;
         this.renderFields();
         if (Object.keys(this.changes).length) this.scheduleProjection();
       }

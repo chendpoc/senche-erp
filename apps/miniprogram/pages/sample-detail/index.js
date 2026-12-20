@@ -386,7 +386,7 @@ Page(guardPage({
   },
   handleIntake(event) {
     const row = this.data.intakeRows?.[event.currentTarget.dataset.index];
-    if (!row?.action || this.detailHidden || this.data.busy || this.data.retryWrite) return;
+    if (!row?.action || !this.data.sample || this.data.sample.deleted || this.detailHidden || this.data.busy || this.data.retryWrite) return;
     const id = encodeURIComponent(this.id);
     if (row.action === 'edit') return this.edit();
     if (row.action === 'receive') return this.receive();
@@ -411,15 +411,23 @@ Page(guardPage({
     });
   },
   async verifySample() {
-    if (!this.data.sample?.canVerify || this.data.sample.verified || this.data.busy) return;
+    if (!this.data.sample?.canVerify || this.data.sample.deleted || this.data.sample.verified || this.data.busy) return;
     this.setData({ busy: true });
     try {
       await api.saveSample({ ...this.data.sample, verified: true }, this.id, 'verify-' + Date.now(), { verify: true });
       if (!this.unloaded) await this.refresh();
     } finally { if (!this.unloaded) this.setData({ busy: false }); }
   },
-  edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
-  receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
+  edit() {
+    const sample = this.data.sample;
+    if (!sample?.canEdit || sample.deleted) return;
+    wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` });
+  },
+  receive() {
+    const sample = this.data.sample;
+    if (sample?.deleted || !(sample?.canReceive || sample?.canConfirm)) return;
+    wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` });
+  },
   dismissAction(event) {
     if (this.data.busy || event?.detail?.visible === true) return;
     this.setData({ actionDialog: '' });

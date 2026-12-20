@@ -83,6 +83,18 @@ export function workflowVersionConflict(error: unknown) {
   );
 }
 
+// Only a failed reread can be retried this way. Never retry the write automatically.
+export function canRetryWorkflowRead(error: { status?: number; code?: string }) {
+  const status = error.status;
+  return (
+    !status ||
+    status >= 500 ||
+    status === 408 ||
+    status === 429 ||
+    (status === 409 && workflowVersionConflict(error))
+  );
+}
+
 type EditableField = {
   affectsFields?: boolean;
   field_key: string;
@@ -101,6 +113,13 @@ type DraftTask = {
   allowedActions: readonly WorkflowAction[];
   fields: readonly EditableField[];
 };
+
+export function hasWorkflowTriggerEdits(
+  fields: readonly EditableField[],
+  edits: Record<string, unknown>,
+) {
+  return fields.some((field) => field.affectsFields && Object.hasOwn(edits, field.field_key));
+}
 
 type PendingEdits = {
   fields: readonly EditableField[];
@@ -151,7 +170,7 @@ export function reconcileWorkflowDraft(
   if (
     result.dropped &&
     !current.formVersionId &&
-    current.fields.some((f) => f.affectsFields && Object.hasOwn(result.values, f.field_key))
+    hasWorkflowTriggerEdits(current.fields, result.values)
   ) {
     const visible = new Set(current.fields.map((f) => f.field_key));
     const fields = before.filter(

@@ -17,6 +17,10 @@ export declare function canWriteWorkflowField(field: {
     value?: unknown;
 }, action: WorkflowAction): boolean;
 export declare function workflowVersionConflict(error: unknown): boolean;
+export declare function canRetryWorkflowRead(error: {
+    status?: number;
+    code?: string;
+}): boolean;
 type EditableField = {
     affectsFields?: boolean;
     field_key: string;
@@ -34,6 +38,7 @@ type DraftTask = {
     allowedActions: readonly WorkflowAction[];
     fields: readonly EditableField[];
 };
+export declare function hasWorkflowTriggerEdits(fields: readonly EditableField[], edits: Record<string, unknown>): any;
 type PendingEdits = {
     fields: readonly EditableField[];
     edits: Record<string, unknown>;

@@ -6,6 +6,7 @@ import type { Option, WorkflowAction, WorkflowField, WorkflowView } from '../mod
 import {
   canWriteWorkflowField,
   personalStages,
+  hasWorkflowTriggerEdits,
   reconcileWorkflowDraft,
   reconcileWorkflowPreview,
   type WorkflowDraftRecovery,
@@ -140,12 +141,10 @@ export default defineComponent({
       { immediate: true },
     );
     function previewRecovered() {
-      if (
-        !conflicts.value.length &&
-        !props.workflow.formVersionId &&
-        props.workflow.fields.some((f) => f.affectsFields && Object.hasOwn(changes, f.field_key))
-      )
+      if (conflicts.value.length) return;
+      if (!props.workflow.formVersionId && hasWorkflowTriggerEdits(props.workflow.fields, changes))
         void preview(false);
+      else pendingEdits = undefined;
     }
     function resolveConflict(field: WorkflowField, useLatest: boolean) {
       if (useLatest) {

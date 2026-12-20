@@ -15,7 +15,7 @@ import {
 } from '@senche/constants';
 import { ApiError, download, request, uploadAttachment } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
-import { workflowVersionConflict } from '@senche/utils/workflow-stage';
+import { canRetryWorkflowRead, workflowVersionConflict } from '@senche/utils/workflow-stage';
 import { batchStatus, inboundBlocker } from '../pending-receipts.ts';
 import { samplePages } from '../sample-pages.ts';
 import type {
@@ -271,11 +271,7 @@ export default defineComponent({
         }
       } catch (cause) {
         if (current === revision && read === readId) {
-          if (
-            recover &&
-            cause instanceof ApiError &&
-            (!cause.status || cause.status >= 500 || [408, 429].includes(cause.status))
-          ) {
+          if (recover && cause instanceof ApiError && canRetryWorkflowRead(cause)) {
             retryDraft.value = true;
             return;
           }

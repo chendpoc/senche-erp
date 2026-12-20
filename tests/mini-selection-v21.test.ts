@@ -553,12 +553,16 @@ test("a failed conflict reread can retry offline drafts but cannot retain conten
       throw Object.assign(new Error("已更新"),{code:"CONFLICT_VERSION_MISMATCH"});
     }
     if(++reads===1) throw Object.assign(new Error("网络异常"),{status:503});
-    if(reads===2) return {...view,expectedVersion:8};
+    if(reads===2) throw Object.assign(new Error("重读冲突"),{status:409,code:"CONFLICT_VERSION_MISMATCH"});
+    if(reads===3) return {...view,expectedVersion:8};
     throw Object.assign(new Error("已撤权"),{status:403,code:"FORBIDDEN"});
   });
   await form.submit();
   assert.equal(form.data.retryDraft,true);
   await form.submit();
+  assert.equal(writes,1);
+  await form.retryDraftRead();
+  assert.equal(form.data.retryDraft,true);
   assert.equal(writes,1);
   await form.retryDraftRead();
   assert.equal(form.data.retryDraft,false);
@@ -570,6 +574,35 @@ test("a failed conflict reread can retry offline drafts but cannot retain conten
   assert.deepEqual(form.data.fields,[]);
   assert.deepEqual(form.changes,{});
   assert.equal(form.data.retryDraft,false);
+});
+
+test("accepting the latest delivery mode forgets the abandoned direct address across future previews", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const mode={field_key:"picked_fulfilment",label:"配送方式",type:"multi_select",affectsFields:true,
+    permission:"editable",validation:{options:["direct","destination"]},value:[]};
+  const address={field_key:"direct_address",label:"直发地址",type:"short_text",permission:"editable",value:null};
+  const view={sampleId:"s",instanceId:"i",activeTaskId:"task",expectedVersion:7,shared:true,
+    nodeKey:"N6E_LOGISTICS",history:[],allowedActions:["submit"],fields:[mode]};
+  const {form}=await setup(t,view,undefined,{});
+  let written;
+  const preview=async()=>{t.mock.timers.tick(260);await new Promise(resolve=>setImmediate(resolve));};
+  api.flowRequest.mock.mockImplementation(async(action,input)=>{
+    if(action==="workflow.currentNode") return {...view,expectedVersion:8,fields:[{...mode,value:["destination"]}]};
+    if(action==="workflow.previewFields") return {fields:[mode,address]};
+    if(input.expectedVersion===7) throw Object.assign(new Error("已更新"),{code:"VERSION_CONFLICT"});
+    written=input.payload;
+  });
+  form.change(inputEvent(0,["direct"]));
+  await preview();
+  form.change(inputEvent(1,"旧地址"));
+  await form.submit();
+  assert.equal(form.data.conflicts[0].key,"picked_fulfilment");
+  form.resolveConflict({currentTarget:{dataset:{key:"picked_fulfilment",latest:true}}});
+  form.change(inputEvent(0,["destination","direct"]));
+  await preview();
+  assert.ok(!form.data.fields[1].value);
+  await form.submit();
+  assert.deepEqual(written,{picked_fulfilment:["destination","direct"]});
 });
 
 test("recover a conditional answer only after a fresh preview still allows the dependent field", async t => {
