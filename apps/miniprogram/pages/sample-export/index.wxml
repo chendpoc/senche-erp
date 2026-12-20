@@ -14,6 +14,10 @@
     <view class="denied-title">{{error === '当前成员没有台账访问权限' ? '无台账访问权限' : '台账读取失败'}}</view>
     <view class="denied-hint">{{error === '当前成员没有台账访问权限' ? '如需导出或导入台账，请联系管理员开通权限。' : error}}</view>
     <view class="denied-action">
+      <t-button
+        wx:if="{{error !== '当前成员没有台账访问权限'}}"
+        bind:tap="onShow"
+      >重试</t-button>
       <t-button bind:tap="goBack">返回</t-button>
     </view>
   </view>
@@ -96,6 +100,27 @@
         wx:if="{{importResult}}"
         class="hint"
       >已提交 {{importResult.committed}} 行 · 异常 {{importResult.failed}} 行</view>
+    </view>
+    <view
+      wx:if="{{templateAllowed && !templates.length}}"
+      class="card"
+    >
+      <view class="heading">受保护模板</view>
+      <view
+        wx:if="{{templateLoading}}"
+        class="hint">正在读取模板…</view>
+      <view
+        wx:elif="{{templateError}}"
+        class="buttons">
+        <text class="error">{{templateError}}</text>
+        <button
+          disabled="{{busy}}"
+          bindtap="loadTemplates"
+        >重试</button>
+      </view>
+      <view
+        wx:else
+        class="hint">暂无可用模板</view>
     </view>
     <view
       class="card"

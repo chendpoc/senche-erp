@@ -211,3 +211,58 @@ test('export accepts the native principal shape, while an explicitly inactive us
   assert.equal(ui.data.allowed, false);
   assert.equal(ui.data.importAllowed, false);
 });
+
+test('template failure and retry keep ledger preview usable and respect frozen node names', async t => {
+  const { ui, snapshot } = page(t);
+  snapshot.permissions = ['sample:export:xlsx', 'excel:template:download'];
+  let fail = true;
+  t.mock.method(api, 'flowRequest', async (action, input) => {
+    assert.equal(action, 'excel.listTemplates');
+    assert.equal(input.pageSize, 100);
+    if (fail) throw new Error('CLOUD_FUNCTION_ERROR');
+    return {
+      rows: [
+        {
+          id: 'a',
+          layout_type: 'list_table',
+          target_node_key: 'N1',
+          fields: { node_keys: ['N2'] },
+          node_names: { N1: '提报', N2: '收样' },
+        },
+        { id: 'b', enabled: false },
+      ],
+      hasMore: false,
+    };
+  });
+  await ui.onShow();
+  assert.equal(ui.data.templateError, '模板暂时无法加载，请重试');
+  assert.equal(ui.data.error, '');
+  assert.equal(ui.data.ledgerAllowed, true);
+  await ui.previewRows();
+  const preview = ui.data.preview;
+  assert.ok(preview);
+  fail = false;
+  await ui.loadTemplates();
+  assert.equal(ui.data.preview, preview);
+  assert.equal(ui.data.templateError, '');
+  assert.equal(ui.data.templates.length, 1);
+  assert.deepEqual(
+    ui.data.templateNodes.map(n => n.name),
+    ['提报', '收样'],
+  );
+});
+
+test('template results cannot return to the page after it becomes hidden', async t => {
+  const { ui, snapshot } = page(t);
+  snapshot.permissions = ['excel:template:download'];
+  const { promise, resolve } = Promise.withResolvers();
+  t.mock.method(api, 'flowRequest', () => promise);
+  const start = ui.onShow();
+  await new Promise(r => setImmediate(r));
+  assert.equal(ui.data.templateLoading, true);
+  ui.onHide();
+  resolve({ rows: [{ id: 'stale' }] });
+  await start;
+  assert.deepEqual(ui.data.templates, []);
+  assert.equal(ui.data.templateAllowed, false);
+});

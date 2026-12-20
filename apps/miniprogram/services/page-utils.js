@@ -27,6 +27,13 @@ function recordResolvedScan(api, attempt, result) {
 module.exports = { inviteAuthorizationMessage, toast, confirm, eventValue, detail, backToList, sampleThumbnail, cameraAttempt, recordResolvedScan };
 
 const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
+function listReadError(error, subject) {
+  if (error.status === 403 || error.code === errorCode.forbidden) return `暂无权限查看${subject}，请联系管理员`;
+  if (error.status === 401 || error.code === errorCode.sessionRevoked) return '登录已失效，请重新登录';
+  return `${subject}暂时无法加载，请重试`;
+}
+module.exports.listReadError = listReadError;
+
 function isAdmissionDenied(code) {
   return ['INVITE_REQUIRED', errorCode.accountDisabled, errorCode.membership, errorCode.identity].includes(code);
 }

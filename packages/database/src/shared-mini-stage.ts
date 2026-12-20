@@ -1,3 +1,4 @@
+import { miniWorkflowActions, sharedMiniWorkflow, type MiniExcelStorage } from './shared-mini-workflow.ts';
 import { selectionRpc } from './selection-rpc.ts';
 import { z } from 'zod';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -17,14 +18,7 @@ const uploadInput = z.strictObject({
   fileId: z.string().max(512),
   ticket: z.string().regex(/^[0-9a-f]{64}$/),
 });
-type ImportStorage = {
-  bucket: string;
-  physicalBucket: string;
-  secret: string;
-  download: (fileId: string) => Promise<Buffer>;
-  upload: (path: string, bytes: Buffer) => Promise<string>;
-  url: (fileId: string) => Promise<string>;
-};
+type ImportStorage = MiniExcelStorage & { physicalBucket: string };
 type SignPhotoUrls = (fileIds: string[]) => Promise<ReadonlyMap<string, string>>;
 const photoMaterial = z.object({
   preparationStatus: z.string().nullish(),
@@ -103,7 +97,7 @@ async function presentSamplePhotos(action: string, body: object, signPhotoUrls: 
 
 export function supportsSharedMiniStage(env: string, action: unknown): action is string {
   return env === targetEnvironment && typeof action === 'string' &&
-    !action.startsWith('rbac.') && (supportsMiniStage(action) || action === 'workflow.currentNode' || action === 'workflow.previewFields' || action === 'workflow.executeAction');
+    !action.startsWith('rbac.') && (supportsMiniStage(action) || miniWorkflowActions.has(action) || action === 'workflow.currentNode' || action === 'workflow.previewFields' || action === 'workflow.executeAction');
 }
 
 export async function sharedMiniStage(
@@ -128,6 +122,11 @@ export async function sharedMiniStage(
   if (!supportsSharedMiniStage(targetEnvironment, event.action) || !Array.isArray(event.args))
     return failure('INVALID_ARGUMENT');
 
+  if (miniWorkflowActions.has(event.action)) {
+    return sharedMiniWorkflow(event.action, event.args, {
+      workspace, app_id: ctx.appId, identity_hash: hash(ctx.appId, ctx.openId),
+    }, apiKey, request, storage);
+  }
   if (event.action === 'workflow.currentNode' || event.action === 'workflow.previewFields' || event.action === 'workflow.executeAction') {
     const writing = event.action === 'workflow.executeAction';
     const payload = z.looseObject({

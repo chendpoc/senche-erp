@@ -1,3 +1,4 @@
+const { warehouseAction, webAction } = require('../miniprogram_npm/@senche/constants/actions');
 const server = require('./server-api');
 const config = require('../config/cloudbase');
 const { permissionCode } = require('../miniprogram_npm/@senche/constants/permissions');
@@ -500,7 +501,8 @@ const api = {
   flowRequest: async (action, input) => {
     if (action === 'qrcode.resolve') return resolveCode(input.code, input.mode === 'presentation').then(result => result.resolved);
     if (action === 'workflow.executeAction') return server.call('workflow/execute', {method:'POST', body:input});
-    if (['workflow.currentNode', 'workflow.previewFields', 'workflow.uploadAttachment'].includes(action))
+    if ([warehouseAction.workflowListTasks, webAction.excel.listTemplates, webAction.excel.exportTemplate,
+      warehouseAction.workflowCurrentNode, warehouseAction.workflowPreviewFields, warehouseAction.workflowUploadAttachment].includes(action))
       return server.callAction(action, [input]);
     return unsupported();
   },
