@@ -131,12 +131,14 @@ function stageSections(overview) {
         { title: current.length ? '其他环节' : '流程环节', rows: visible.filter((n) => !active(n)) },
     ].filter((section) => section.rows.length);
 }
-function expandedForms(summary, stageId, detail) {
+function expandedForms(summary, stageId, detail, historyPage = 1) {
     if (!detail ||
         detail.id !== summary.id ||
         detail.instanceId !== summary.instanceId ||
         detail.expectedVersion !== summary.expectedVersion ||
+        detail.definitionVersionId !== summary.definitionVersionId ||
         detail.selectedStageId !== stageId ||
+        detail.historyPage !== historyPage ||
         detail.blind !== summary.blind ||
         detail.archived !== summary.archived)
         throw new Error('流程已更新，请刷新后查看');

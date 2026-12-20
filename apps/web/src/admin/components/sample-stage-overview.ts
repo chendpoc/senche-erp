@@ -41,7 +41,9 @@ export default defineComponent({
     const opened = ref(''),
       pending = ref(false),
       problem = ref(''),
-      forms = ref<ReviewForm[]>([]);
+      forms = ref<ReviewForm[]>([]),
+      historyPage = ref(1),
+      hasMoreHistory = ref(false);
     let generation = 0;
     function reset() {
       generation++;
@@ -49,6 +51,8 @@ export default defineComponent({
       pending.value = false;
       problem.value = '';
       forms.value = [];
+      historyPage.value = 1;
+      hasMoreHistory.value = false;
     }
     watch(() => props.overview, reset);
     onBeforeUnmount(reset);
@@ -60,11 +64,12 @@ export default defineComponent({
       }
       return false;
     }
-    async function toggle(stage: ReviewStage) {
-      const close = opened.value === stage.id;
+    async function toggle(stage: ReviewStage, page?: number) {
+      const close = opened.value === stage.id && !page;
       reset();
       if (close) return;
       opened.value = stage.id;
+      historyPage.value = page ?? 1;
       if (!stage.hasDetails) return;
       const token = generation;
       const overview = props.overview;
@@ -72,9 +77,11 @@ export default defineComponent({
       try {
         const result = await request<{ overview?: StageOverview } | null>(
           'samples/' + encodeURIComponent(overview.id) + '/workflow',
-          { params: { overview: 1, stageKey: stage.id } },
+          { params: { overview: 1, stageKey: stage.id, historyPage: historyPage.value } },
         );
-        if (token === generation) forms.value = expandedForms(overview, stage.id, result?.overview);
+        if (token !== generation) return;
+        forms.value = expandedForms(overview, stage.id, result?.overview, historyPage.value);
+        hasMoreHistory.value = !!result?.overview?.hasMoreHistory;
       } catch (error) {
         if (token === generation && !expired(error))
           problem.value = error instanceof Error ? error.message : '资料加载失败';
@@ -87,7 +94,7 @@ export default defineComponent({
       try {
         await download(
           'samples/' + encodeURIComponent(props.overview.id) + '/workflow/attachment',
-          { key, stageKey: opened.value },
+          { key, stageKey: opened.value, historyPage: historyPage.value },
           '附件',
         );
       } catch (error) {
@@ -101,12 +108,27 @@ export default defineComponent({
       needs_rework: 'orange',
       returned: 'orange',
     };
-    return { sections, opened, pending, problem, forms, toggle, openFile, color, formatSampleTime };
+    return {
+      sections,
+      opened,
+      pending,
+      problem,
+      forms,
+      historyPage,
+      hasMoreHistory,
+      toggle,
+      openFile,
+      color,
+      formatSampleTime,
+    };
   },
   template: `
     <section class="sample-stages" aria-label="全流程">
       <div class="stage-summary">
-        <strong>{{overview.summary}}</strong>
+        <div>
+          <strong>{{overview.summary}}</strong>
+          <div v-if="overview.nextStep">{{overview.nextStep}}</div>
+        </div>
         <span v-if="overview.blind">盲审中，部分资料已隐藏</span>
       </div>
       <section v-for="group in sections" :key="group.title">
@@ -129,11 +151,17 @@ export default defineComponent({
               <template #action><a-button size="small" @click="$emit('refresh')">刷新流程</a-button></template>
             </a-alert>
             <template v-else>
+              <div v-if="historyPage > 1 || hasMoreHistory" class="stage-pager">
+                <span>办理记录 · 第 {{historyPage}} 页</span>
+                <a-button size="small" :disabled="historyPage<=1 || busy" @click="toggle(n,historyPage-1)">上一页</a-button>
+                <a-button size="small" :disabled="!hasMoreHistory || busy" @click="toggle(n,historyPage+1)">下一页</a-button>
+              </div>
               <section v-for="(form,index) in forms" :key="index">
                 <h4 v-if="form.status">{{form.title}} · {{form.status}}</h4>
                 <stage-fields :rows="form.fields" @file="openFile" />
-                <details v-if="form.history.length" class="stage-history" :open="!form.fields.length">
+                <details v-if="form.history.length" class="stage-history" :open="!form.fields.length || historyPage > 1">
                   <summary>办理记录 · {{form.history.length}}</summary>
+                  <div v-if="overview.definitionNumber" class="stage-owner">流程第 {{overview.definitionNumber}} 版</div>
                   <div v-for="event in form.history" :key="event.id">
                     <strong>第 {{event.round}} 轮 · {{event.action}}</strong>
                     <span>{{event.actor}} {{formatSampleTime(event.at)}} {{event.source}}</span>

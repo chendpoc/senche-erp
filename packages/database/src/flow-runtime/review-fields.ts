@@ -19,8 +19,18 @@ import type { Context } from './context.ts';
 
 export interface ReviewFacts {
   blind: boolean;
+  definitionNumber: number;
+  historyPage: number;
+  hasMoreHistory: boolean;
   selected: string | null;
-  tasks: { id: string; node: string; round: number; status: string; assignee?: string }[];
+  tasks: {
+    id: string;
+    node: string;
+    round: number;
+    status: string;
+    role?: string;
+    assignee?: string;
+  }[];
   schemas: Record<string, FormSchema>;
   refs: Record<string, { id: string; name: string }>;
   files: Record<
@@ -48,6 +58,7 @@ interface Submission {
   actor: string | null;
   extra: boolean;
   note: string | null;
+  incoming_from: string | null;
   payload: Values;
   field_diffs: FieldDiff[];
 }
@@ -181,8 +192,9 @@ export function reviewHistory(
             ),
           )
       : [];
-    const action =
-      s.action_type === 'skip'
+    const action = s.incoming_from
+      ? (c.nodes.get(s.incoming_from)?.title ?? '上一步') + '退回'
+      : s.action_type === 'skip'
         ? '跳过'
         : s.action_type === 'approve' && s.payload.order_decision === 'decline'
           ? '不批准'

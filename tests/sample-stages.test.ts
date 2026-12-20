@@ -105,6 +105,8 @@ test('newly appended definition is displayed in graph order, two returns keep th
       { ...node('join'), kind: 'parallel_join' as const },
       node('review'),
       node('inserted'),
+      { ...node('next-split'), title: 'split', kind: 'parallel_fork' as const },
+      node('post-review'),
     ],
     transitions: [
       { from: 'first', to: 'inserted' },
@@ -114,6 +116,8 @@ test('newly appended definition is displayed in graph order, two returns keep th
         { from: k, to: 'join' },
       ]),
       { from: 'join', to: 'review' },
+      { from: 'review', to: 'next-split' },
+      { from: 'next-split', to: 'post-review' },
       ...live.map((k) => ({ from: 'review', to: k, rework: true })),
     ],
   };
@@ -148,6 +152,9 @@ test('newly appended definition is displayed in graph order, two returns keep th
   });
   const facts = {
     selected: null,
+    definitionNumber: 4,
+    historyPage: 1,
+    hasMoreHistory: false,
     submissions: [],
     blind: false,
     schemas: {},
@@ -168,9 +175,13 @@ test('newly appended definition is displayed in graph order, two returns keep th
   );
   assert.deepEqual(
     overview.infos.map((n) => n.id),
-    ['first', 'inserted', ...keys, 'review'],
+    ['first', 'inserted', ...keys, 'review', 'post-review'],
   );
   assert.equal(overview.summary, 'split · 5 项中已完成 3 项，2 项待重办');
+  assert.equal(overview.definitionVersionId, 'v');
+  assert.equal(overview.nextStep, '齐套后进入 review');
+  assert.deepEqual(overview.infos.find((n) => n.id === 'inserted')?.next, keys);
+  assert.deepEqual(overview.infos.find((n) => n.id === 'pricing')?.next, ['review']);
   assert.deepEqual(
     stageSections(overview)[0].rows.map((n) => n.id),
     live,
@@ -182,6 +193,7 @@ test('newly appended definition is displayed in graph order, two returns keep th
   for (const mismatch of [
     { id: 'foreign' },
     { instanceId: 'i2' },
+    { definitionVersionId: 'other' },
     { expectedVersion: 7 },
     { selectedStageId: 'design' },
     { blind: true },

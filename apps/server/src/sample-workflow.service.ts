@@ -1,3 +1,4 @@
+import type { StageQuery } from '@senche/utils/workflow-stage';
 import { createHash } from 'node:crypto';
 import { selectionRpc } from '@senche/database/selection-rpc';
 import { errorCode, httpHeader, warehouseAction } from '@senche/constants';
@@ -26,7 +27,7 @@ export class SampleWorkflowService {
     sampleId: string,
     nodeKey?: string,
     preview?: Record<string, unknown>,
-    review?: { stageKey?: string },
+    review?: StageQuery,
   ) {
     if (this.rt.shared) {
       const hash = createHash('sha256').update(req.auth.accessToken).digest('hex');
@@ -58,7 +59,9 @@ export class SampleWorkflowService {
       return dispatchFlowRuntime(tx, actor, warehouseAction.workflowCurrentNode, {
         sampleId,
         nodeKey,
-        ...(review ? { overview: true, stageKey: review.stageKey } : {}),
+        ...(review
+          ? { overview: true, stageKey: review.stageKey, historyPage: review.historyPage }
+          : {}),
       });
     });
     return { ok: true, data };
@@ -69,9 +72,13 @@ export class SampleWorkflowService {
     sampleId: string,
     stageKey: string,
     key: string,
+    historyPage: number,
     res: Response,
   ) {
-    const { data } = await this.current(req, sampleId, undefined, undefined, { stageKey });
+    const { data } = await this.current(req, sampleId, undefined, undefined, {
+      stageKey,
+      historyPage,
+    });
     const file = reviewedAttachment(data, key);
     return sendAttachment(this.storage, res, key, file);
   }

@@ -49,6 +49,10 @@ function response(id, key, version = 1) {
       expectedVersion: version,
       summary: '样品' + id,
       selectedStageId: key,
+      historyPage: 1,
+      definitionVersionId: 'flow-4',
+      definitionNumber: 4,
+      nextStep: '下一步 总办确认',
       blind: false,
       archived: false,
       infos: ['start', 'active'].map((k) => ({
@@ -117,4 +121,44 @@ test('mini overview clears sensitive fields after account changes and ignores de
   requests[2].resolve(response('A'));
   await next;
   assert.equal(page.overview, null);
+});
+
+test('mini history paging keeps the selected stage, verifies the page and binds file reads to it', async (t) => {
+  const { page, requests } = setup(t);
+  let pending = page.load();
+  requests[0].resolve(response('A'));
+  await pending;
+  assert.equal(page.data.nextStep, '下一步 总办确认');
+  assert.equal(page.data.definitionNumber, 4);
+  pending = page.toggle(tap('start'));
+  const first = response('A', 'start');
+  first.overview.hasMoreHistory = true;
+  requests[1].resolve(first);
+  await pending;
+  assert.equal(page.data.hasMoreHistory, true);
+  const next = { currentTarget: { dataset: { node: 'start', page: 2 } } };
+  pending = page.toggle(next);
+  assert.equal(page.data.forms.length, 0);
+  assert.equal(requests[2].input.historyPage, 2);
+  const second = response('A', 'start');
+  second.overview.historyPage = 2;
+  second.overview.forms.main.fields = [{ id: 'x', value: 'draft' }];
+  requests[2].resolve(second);
+  await pending;
+  assert.equal(page.data.historyPage, 2);
+  assert.equal(page.data.hasMoreHistory, false);
+  assert.equal(page.data.forms[0].expanded, true);
+  pending = page.openFile({ currentTarget: { dataset: { file: 'att' } } });
+  assert.equal(requests[3].input.historyPage, 2);
+  assert.equal(requests[3].input.stageKey, 'start');
+  await page.toggle(tap('start'));
+  requests[3].resolve({ object_key: 'att' });
+  await pending;
+  assert.equal(page.data.opened, '');
+  assert.equal(page.data.historyPage, 1);
+  pending = page.toggle(next);
+  requests[4].resolve(first);
+  await pending;
+  assert.match(page.data.problem, /刷新/);
+  assert.equal(page.data.forms.length, 0);
 });

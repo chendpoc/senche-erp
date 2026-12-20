@@ -82,8 +82,8 @@ test(
         const args = JSON.parse(String(options?.body));
         try {
           const result = review ? await db.query(
-            'SELECT public.senche_stage_view_v1($1,$2,$3,$4,$5,$6) result',
-            [args.workspace,args.access_hash,args.client,args.app_id,args.sid,args.stage_key],
+            'SELECT public.senche_stage_view_v1($1,$2,$3,$4,$5,$6,$7) result',
+            [args.workspace,args.access_hash,args.client,args.app_id,args.sid,args.stage_key,args.history_page],
           ) : await db.query(
             'SELECT public.senche_selection_v1($1,$2,$3,$4,$5,$6,$7,$8,$9) result',
             names.map((name) => args[name]),
@@ -98,8 +98,8 @@ test(
       const run = (input?: object, key?: string) =>
         selectionRpc('fixture', testWorkspaceId, access, 'web', 'rpc', input, key, undefined, request);
       assert.equal((await run())?.nodeKey, 'N4_CONFIRM_MEETING');
-      const review = (stageKey?: string) => selectionRpc('fixture', testWorkspaceId, access, 'web',
-        'rpc', undefined,undefined,undefined,request,undefined,undefined,{stageKey});
+      const review = (stageKey?: string,historyPage=1) => selectionRpc('fixture', testWorkspaceId, access, 'web',
+        'rpc', undefined,undefined,undefined,request,undefined,undefined,{stageKey,historyPage});
       assert.equal((await run())?.overview, undefined);
       const summary = (await review())?.overview;
       assert.ok(summary);
@@ -227,6 +227,22 @@ test(
       const later = await review('N5_PRODUCT_MEETING');
       assert.throws(()=>reviewedAttachment(later,file),{code:'FORBIDDEN'});
       assert.equal((await db.query("SELECT count(*)::int n FROM senche.sys_audit_log WHERE action='workflow.reviewStage' AND object_id='rpc'")).rows[0].n,2);
+      // Verify deterministic pages even when timestamps coincide. No other task's records.
+      await db.query(`INSERT INTO senche.wf_bound_submission(id,task_id,form_version_id,revision,action_type,actor_id,values_json,field_diffs)
+        SELECT 'page-'||n,'confirm','quote',n,'submit','system-bootstrap',jsonb_build_object('field_name','报价'||n),'[]'
+        FROM generate_series(2,24) n`);
+      const page1 = (await review('N4_CONFIRM_MEETING'))?.overview;
+      const page2 = (await review('N4_CONFIRM_MEETING',2))?.overview;
+      assert.ok(page1 && page2);
+      const entries = (page: typeof page1)=>Object.values(page.forms).flatMap(f=>f.history.map(h=>h.id));
+      assert.equal(entries(page1).length,20);
+      assert.equal(page1.hasMoreHistory,true);
+      assert.equal(page2.historyPage,2);
+      assert.equal(page2.hasMoreHistory,false);
+      assert.ok(entries(page2).length>0);
+      assert.equal(new Set([...entries(page1),...entries(page2)]).size,20+entries(page2).length);
+      assert.ok(entries(page1).includes('page-24'));
+      await assert.rejects(review('N4_CONFIRM_MEETING',0),{code:'INVALID_ARGUMENT'});
       assert.equal(after.expectedVersion, view.expectedVersion + 1);
       assert.equal(
         (

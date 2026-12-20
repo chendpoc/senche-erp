@@ -52,6 +52,42 @@ function futureStages(c: Context) {
   return reached;
 }
 
+// Walk through gateways without turning them into empty, user-facing steps.
+function destinations(
+  c: Context,
+  from: string,
+  seen = new Set<string>(),
+): { title: string; label: string; rework: boolean; fork?: string }[] {
+  if (seen.has(from)) return [];
+  const visited = new Set(seen).add(from);
+  return c.instance.graph.transitions
+    .filter((e) => e.from === from)
+    .flatMap((e) => {
+      const target = c.nodes.get(e.to);
+      if (!target) return [];
+      const route = { title: target.title, label: e.label ?? '', rework: !!e.rework };
+      if (target.kind !== 'parallel_join' && target.kind !== 'parallel_fork') return [route];
+      return destinations(c, e.to, visited).map((next) => ({
+        ...next,
+        label: route.label || next.label,
+        rework: route.rework || next.rework,
+        fork: target.kind === 'parallel_fork' ? target.node_key : next.fork,
+      }));
+    });
+}
+
+function nextStep(c: Context, current: ReviewStage[]) {
+  const routes = current.flatMap((s) => destinations(c, s.id)).filter((r) => !r.rework);
+  const next = new Set(routes.map((r) => (r.fork ? c.nodes.get(r.fork)!.title : r.title)));
+  if (!next.size) return;
+  const qualifier = current.every((s) => !!s.groupId)
+    ? '齐套后进入'
+    : next.size > 1
+      ? '可流转至'
+      : '下一步';
+  return qualifier + ' ' + [...next].join('、');
+}
+
 function summary(infos: ReviewStage[], c: Context) {
   if (c.sample.archived_at || c.instance.status === 'completed')
     return (
@@ -59,14 +95,14 @@ function summary(infos: ReviewStage[], c: Context) {
       (c.nodes.get(c.instance.current_node_key)?.title ?? '流程已结束')
     );
   const active = infos.filter((n) => ['active', 'needs_rework'].includes(n.status));
-  const group = active.find((n) => n.group)?.group;
-  if (group) {
-    const members = infos.filter((n) => n.group === group);
+  const group = active[0]?.groupId;
+  if (group && active.every((n) => n.groupId === group)) {
+    const members = infos.filter((n) => n.groupId === group);
     const done = members.filter((n) => n.status === 'completed').length;
     const skipped = members.filter((n) => n.status === 'skipped').length;
     const rework = members.filter((n) => n.status === 'needs_rework').length;
     return [
-      group + ' · ' + members.length + ' 项中已完成 ' + done + ' 项',
+      c.nodes.get(group)!.title + ' · ' + members.length + ' 项中已完成 ' + done + ' 项',
       skipped && skipped + ' 项已跳过',
       rework && rework + ' 项待重办',
     ]
@@ -160,7 +196,16 @@ export function stageOverview(
     );
     const assignees = tasks
       .filter((t) => live.some((item) => t.id === item.id))
-      .map((t) => t.assignee)
+      .map((t) => {
+        const role =
+          t.role ||
+          (n.assignee_policy.kind === 'owner'
+            ? '样品负责人'
+            : n.assignee_policy.kind === 'department_head'
+              ? '部门负责人'
+              : '');
+        return [role, t.assignee].filter(Boolean).join(' · ');
+      })
       .filter(Boolean);
     return {
       id,
@@ -176,23 +221,27 @@ export function stageOverview(
       formRef,
       extraFormRefs,
       missing,
-      ...(parent ? { group: c.nodes.get(parent.from)?.title } : {}),
+      ...(parent ? { groupId: parent.from } : {}),
       ...(active
         ? { assignee: [...new Set(assignees)].join('、') || (facts.blind ? '已指派' : '未指派') }
         : {}),
-      next: graph.transitions
-        .filter((e) => e.from === id)
-        .flatMap((e) => {
-          const to = c.nodes.get(e.to);
-          if (!to) return [];
-          return [(e.label ? e.label + ' → ' : e.rework ? '退回 → ' : '') + to.title];
-        }),
+      next: destinations(c, id).map(
+        (r) => (r.label ? r.label + ' → ' : r.rework ? '退回 → ' : '') + r.title,
+      ),
     };
   });
   return {
     id: c.sample.id,
     instanceId: c.instance.id,
     expectedVersion: c.sample.version,
+    definitionVersionId: c.instance.version_id,
+    definitionNumber: facts.definitionNumber,
+    historyPage: facts.historyPage,
+    hasMoreHistory: facts.hasMoreHistory,
+    nextStep: nextStep(
+      c,
+      infos.filter((n) => n.status === 'needs_rework' || n.status === 'active'),
+    ),
     archived,
     selectedStageId: facts.selected ?? undefined,
     blind: facts.blind,

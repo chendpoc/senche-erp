@@ -301,6 +301,12 @@ test(
       assert.equal(reviewedReturn.infos.find(n=>n.id===specialistKeys[0])?.status,'needs_rework');
       assert.equal(reviewedReturn.infos.find(n=>n.id===specialistKeys[0])?.rounds,2);
       assert.equal(reviewedReturn.infos.filter(n=>n.status==='skipped').length,4);
+      const reopened = await readStages(specialistKeys[0]);
+      const incoming = reopened.forms.main.history.find(row=>row.note==='复查');
+      assert.equal(incoming?.round,2);
+      assert.match(incoming?.action ?? '',/总办.*退回/);
+      assert.deepEqual(incoming?.fields,[]);
+      assert.ok(!(await readStages(specialistKeys[1])).forms.main.history.some(row=>row.note==='复查'));
       assert.ok(reviewedReturn.infos.every(n=>!n.enable && n.actions.length===0));
       await send(specialistKeys[0], 'submit', {}, { skip: true, comment: '复查后确认无需填写' });
       await schedule();

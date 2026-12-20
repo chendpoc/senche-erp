@@ -1,3 +1,4 @@
+import type { StageQuery } from '@senche/utils/workflow-stage';
 import { stageOverview } from './stage-overview.ts';
 import { reviewFields, type ReviewFacts } from './review-fields.ts';
 import { canSkip, nodeActions, pricingWaitsForBuyer } from './selection.ts';
@@ -14,7 +15,7 @@ import { buyerIdentityField, computeFieldPatches, fail, type NodeConfig, type Va
 import { live, permission, parse } from './policy.ts';
 import { nodeValues, ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
 
-export async function view(tx: Tx, c: Context, actor: Actor, key?: string, review?: {stageKey?: string}) {
+export async function view(tx: Tx, c: Context, actor: Actor, key?: string, review?: StageQuery) {
   const access = await loadAccess(tx, actor.userId, actor.clientScope);
   const history = review?.stageKey ? { rows: [] } : await tx.query(
     'SELECT s.id,s.action_type,s.source_client,s.created_at,s.field_diffs,s.comment,t.node_id FROM wf_form_submission s JOIN wf_task t ON s.task_id=t.id WHERE t.instance_id=$1 AND t.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY s.sample_version,s.id',
@@ -25,8 +26,8 @@ export async function view(tx: Tx, c: Context, actor: Actor, key?: string, revie
   if (review) {
     await tx.query("SELECT set_config('senche.client_scope',$1,true)", [actor.clientScope]);
     try {
-      const result = await tx.query<{facts: ReviewFacts | null}>('SELECT stage_review_facts($1,$2,$3) AS facts',
-        [actor.userId, c.instance.id, review.stageKey ?? null]);
+      const result = await tx.query<{facts: ReviewFacts | null}>('SELECT stage_review_facts($1,$2,$3,$4) AS facts',
+        [actor.userId, c.instance.id, review.stageKey ?? null, review.historyPage ?? 1]);
       facts = result.rows[0].facts;
     } catch (error) {
       if (error instanceof Error && error.message === 'FORBIDDEN') denied();

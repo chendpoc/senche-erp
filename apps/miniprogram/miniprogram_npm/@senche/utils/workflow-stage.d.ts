@@ -117,13 +117,22 @@ export interface ReviewStage extends StageInfo {
     actionable: boolean;
     hasDetails: boolean;
     rounds: number;
-    group?: string;
+    groupId?: string;
+}
+export interface StageQuery {
+    stageKey?: string;
+    historyPage?: number;
 }
 export interface StageOverview extends SampleStageView<ReviewForm, ReviewStage> {
+    definitionVersionId: string;
+    definitionNumber: number;
+    historyPage: number;
+    hasMoreHistory: boolean;
+    nextStep?: string;
     blind: boolean;
     archived: boolean;
     summary: string;
 }
 export declare function stageSections(overview: StageOverview): any;
-export declare function expandedForms(summary: StageOverview, stageId: string, detail?: StageOverview): any;
+export declare function expandedForms(summary: StageOverview, stageId: string, detail?: StageOverview, historyPage?: number): any;
 export {};

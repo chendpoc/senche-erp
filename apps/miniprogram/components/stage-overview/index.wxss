@@ -7,7 +7,8 @@
 }
 .summary {padding: 12px; background: #edf4ff; border-radius: 8px; font-weight: 600;}
 .caption { margin: 12px 0 6px 4px; font-size: 25rpx; color: #595959; }
-.head,.toggle,.hint { display: flex; align-items: center; gap: 6px; }
+.pager { flex-wrap: wrap; justify-content: space-between; }
+.head,.toggle,.hint,.pager { display: flex; align-items: center; gap: 6px; }
 .hint { padding: 12px; justify-content: space-between; }
 .row { border-bottom: 1rpx solid #eee; background: #fff; }
 .head { padding: 0 10px; }

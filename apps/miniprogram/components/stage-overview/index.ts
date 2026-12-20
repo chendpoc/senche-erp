@@ -40,6 +40,10 @@ Component({
   },
   data: {
     summary: '',
+    nextStep: '',
+    definitionNumber: 0,
+    historyPage: 1,
+    hasMoreHistory: false,
     blind: false,
     sections: [],
     bindings: [],
@@ -68,6 +72,10 @@ Component({
         bindings: [],
         forms: [],
         summary: '',
+        nextStep: '',
+        definitionNumber: 0,
+        historyPage: 1,
+        hasMoreHistory: false,
         blind: false,
         error,
         problem: '',
@@ -124,6 +132,8 @@ Component({
           bindings,
           loading: false,
           summary: overview.summary,
+          nextStep: overview.nextStep || '',
+          definitionNumber: overview.definitionNumber || 0,
           blind: overview.blind,
         });
       } catch (error) {
@@ -136,29 +146,42 @@ Component({
       const overview = this.overview;
       const stage = overview?.infos.find((n) => n.id === key && n.display);
       if (!stage || !this.current(this.request)) return;
-      const opened = this.data.opened === key ? '' : key;
+      const page = Number(event.currentTarget.dataset.page);
+      const opened = this.data.opened === key && !page ? '' : key;
+      const historyPage = page || 1;
       const pending = !!opened && stage.hasDetails;
       const request = (this.request = {});
-      this.setData({ opened, pending, forms: [], problem: '', downloading: false });
+      this.setData({
+        opened,
+        pending,
+        historyPage,
+        hasMoreHistory: false,
+        forms: [],
+        problem: '',
+        downloading: false,
+      });
       if (!pending) return;
       try {
         const result = await api.flowRequest(warehouseAction.workflowCurrentNode, {
           sampleId: overview.id,
           overview: true,
           stageKey: key,
+          historyPage,
         });
         if (!this.current(request)) return;
-        const forms = expandedForms(overview, key, result?.overview).map((form, index) => ({
-          ...form,
-          index,
-          expanded: !form.fields.length,
-          history: form.history.map((row) => ({
-            ...row,
-            at: displayTime(row.at),
-            targets: row.targets?.join('、'),
-          })),
-        }));
-        this.setData({ forms, pending: false });
+        const forms = expandedForms(overview, key, result?.overview, historyPage).map(
+          (form, index) => ({
+            ...form,
+            index,
+            expanded: !form.fields.length || historyPage > 1,
+            history: form.history.map((row) => ({
+              ...row,
+              at: displayTime(row.at),
+              targets: row.targets?.join('、'),
+            })),
+          }),
+        );
+        this.setData({ forms, pending: false, hasMoreHistory: !!result?.overview?.hasMoreHistory });
       } catch (error) {
         if (!this.current(request)) return;
         if (accessLost(error)) return this.load();
@@ -202,6 +225,7 @@ Component({
           sampleId: this.data.sampleId,
           overview: true,
           stageKey,
+          historyPage: this.data.historyPage,
           attachmentKey: key,
         });
         if (!this.current(request)) return;

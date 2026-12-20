@@ -136,6 +136,7 @@ export async function sharedMiniStage(
       overview: z.boolean().optional(),
       attachmentKey: z.string().startsWith(`cloud://${targetEnvironment}.`).max(2048).optional(),
       stageKey: z.string().trim().min(1).max(160).optional(),
+      historyPage: z.number().int().min(1).max(100000).optional(),
     }).safeParse(event.args[0]);
     if (!payload.success || event.args.length !== (writing ? 2 : 1)) return failure('INVALID_ARGUMENT');
     const key = event.args[1];
@@ -146,7 +147,7 @@ export async function sharedMiniStage(
         payload.data.sampleId, writing ? payload.data : undefined, writing ? key : undefined,
         writing ? undefined : payload.data.nodeKey, request, ctx.appId,
         event.action === 'workflow.previewFields' ? payload.data : undefined,
-        event.action === 'workflow.currentNode' && payload.data.overview ? {stageKey: payload.data.stageKey} : undefined);
+        event.action === 'workflow.currentNode' && payload.data.overview ? {stageKey: payload.data.stageKey, historyPage:payload.data.historyPage} : undefined);
       if (event.action === 'workflow.currentNode' && payload.data.attachmentKey) {
         const file = reviewedAttachment(data,payload.data.attachmentKey);
         if (!signPhotoUrls) return failure('UNAVAILABLE');

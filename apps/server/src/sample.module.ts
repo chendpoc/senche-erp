@@ -22,6 +22,7 @@ import { SampleWorkflowService } from './sample-workflow.service.js';
 import { UploadModule } from './upload.module.js';
 
 const id = z.string().trim().min(1).max(160);
+const historyPage = z.coerce.number().int().min(1).max(100000).default(1);
 const shortText = z.string().trim().min(1).max(200);
 const revision = z.strictObject({ version: z.number().int().positive() });
 const freight = z.strictObject({ carrier: shortText, trackingNumber: shortText });
@@ -212,13 +213,16 @@ class SampleController {
     @Query('nodeKey') nodeKey?: string,
     @Query('overview') overview?: string,
     @Query('stageKey') stageKey?: string,
+    @Query('historyPage') page?: string,
   ) {
     return this.workflow.current(
       req,
       parse(id, target),
       parse(id.optional(), nodeKey),
       undefined,
-      overview === '1' ? { stageKey: parse(id.optional(), stageKey) } : undefined,
+      overview === '1'
+        ? { stageKey: parse(id.optional(), stageKey), historyPage: parse(historyPage, page) }
+        : undefined,
     );
   }
   @Get(':id/workflow/attachment')
@@ -226,6 +230,7 @@ class SampleController {
     @Req() req: AuthRequest,
     @Param('id') target: string,
     @Query('stageKey') stageKey: string,
+    @Query('historyPage') page: string | undefined,
     @Query('key') key: unknown,
     @Res() res: Response,
   ) {
@@ -234,6 +239,7 @@ class SampleController {
       parse(id, target),
       parse(id, stageKey),
       parse(z.string().startsWith('cloud://').max(2048), key),
+      parse(historyPage, page),
       res,
     );
   }

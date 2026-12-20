@@ -66,8 +66,8 @@ test(
         assert.equal(selection || review ? q.access_hash : q.identity_hash, identity);
         try {
           const { rows } = review
-            ? await pool.query('SELECT public.senche_stage_view_v1($1,$2,$3,$4,$5,$6) AS result',[
-                q.workspace,q.access_hash,q.client,q.app_id,q.sid,q.stage_key])
+            ? await pool.query('SELECT public.senche_stage_view_v1($1,$2,$3,$4,$5,$6,$7) AS result',[
+                q.workspace,q.access_hash,q.client,q.app_id,q.sid,q.stage_key,q.history_page])
             : selection
             ? await pool.query('SELECT public.senche_selection_v1($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result', [
                 q.workspace,
@@ -134,7 +134,7 @@ test(
         );
       };
       const acl = await pool.query(`SELECT role FROM unnest(ARRAY['anon','authenticated','service_role']) role
-        WHERE has_function_privilege(role,'public.senche_stage_view_v1(text,text,text,text,text,text)','execute')`);
+        WHERE has_function_privilege(role,'public.senche_stage_view_v1(text,text,text,text,text,text,integer)','execute')`);
       assert.deepEqual(acl.rows,[{role:'service_role'}]);
       const stage = async (sampleId: string,stageKey?: string) => {
         const reply = await call('workflow.currentNode',{sampleId,overview:true,stageKey});

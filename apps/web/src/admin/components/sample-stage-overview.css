@@ -7,6 +7,7 @@
   color: #595959;
   font-size: 13px;
 }
+.stage-pager,
 .stage-summary,
 .stage-heading,
 .stage-heading > button:first-child {

@@ -32,6 +32,9 @@
   <block wx:else>
     <view class="summary">
       <view>{{summary}}</view>
+      <view
+        wx:if="{{nextStep}}"
+        class="muted">{{nextStep}}</view>
       <text
         wx:if="{{blind}}"
         class="muted">盲审中，部分资料已隐藏</text>
@@ -103,6 +106,25 @@
             wx:elif="{{!forms.length}}"
             class="muted">{{stage.statusLabel}}</view>
           <view
+            wx:if="{{!pending && !problem && (historyPage > 1 || hasMoreHistory)}}"
+            class="pager">
+            <text class="muted">记录 · 第 {{historyPage}} 页</text>
+            <t-button
+              size="small"
+              variant="outline"
+              disabled="{{historyPage <= 1}}"
+              data-node="{{stage.id}}"
+              data-page="{{historyPage - 1}}"
+              bind:tap="toggle">上一页</t-button>
+            <t-button
+              size="small"
+              variant="outline"
+              disabled="{{!hasMoreHistory}}"
+              data-node="{{stage.id}}"
+              data-page="{{historyPage + 1}}"
+              bind:tap="toggle">下一页</t-button>
+          </view>
+          <view
             wx:for="{{forms}}"
             wx:key="index"
             wx:for-item="form">
@@ -122,6 +144,9 @@
               wx:elif="{{!form.fields.length}}"
               class="muted">暂无可查看的记录</view>
             <block wx:if="{{form.expanded}}">
+              <view
+                wx:if="{{definitionNumber && form.history.length}}"
+                class="muted">流程第 {{definitionNumber}} 版</view>
               <view
                 wx:for="{{form.history}}"
                 wx:key="id"

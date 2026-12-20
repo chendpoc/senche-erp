@@ -12,12 +12,14 @@ SET search_path=pg_catalog,senche,pg_temp AS $$
 $$;
 
 -- This payload is private to the projector. Only the requested stage includes submission values.
-CREATE FUNCTION stage_review_facts(uid text, iid text, target text) RETURNS jsonb
+CREATE FUNCTION stage_review_facts(uid text, iid text, target text, history_page integer DEFAULT 1) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,senche,pg_temp AS $$
 DECLARE
+  definition_number integer; has_more boolean:=false;
   sid text; graph jsonb; masked boolean; tasks jsonb; submissions jsonb; schemas jsonb; files jsonb; refs jsonb;
 BEGIN
-  SELECT i.sample_id,v.snapshot INTO sid,graph FROM wf_instance i
+  IF history_page IS NULL OR history_page NOT BETWEEN 1 AND 100000 THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
+  SELECT i.sample_id,v.snapshot,v.number INTO sid,graph,definition_number FROM wf_instance i
     JOIN wf_definition_version v ON v.id=i.definition_version_id
     WHERE i.id=iid AND i.configured_flow AND i.deleted_at IS NULL;
   IF sid IS NULL OR NOT stage_can_review(uid,sid) THEN
@@ -26,7 +28,7 @@ BEGIN
   END IF;
   masked:=stage_sample_blind(uid,sid);
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'node',t.node_id,'round',t.round,'status',t.status,
-    'assignee',coalesce(CASE WHEN NOT masked THEN u.name END,r.name))
+    'role',r.name,'assignee',CASE WHEN NOT masked THEN u.name END)
     ORDER BY t.created_at,t.id),'[]') INTO tasks
     FROM (
       -- All assignees created by one activation share the transaction timestamp.
@@ -37,18 +39,39 @@ BEGIN
   IF target IS NOT NULL THEN
     IF NOT EXISTS(SELECT FROM jsonb_array_elements(graph->'nodes') n WHERE n->>'node_key'=target)
       THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
-    SELECT coalesce(jsonb_agg(to_jsonb(h) ORDER BY h.at DESC,h.ordinal DESC,h.id DESC),'[]') INTO submissions FROM (
+    SELECT coalesce(jsonb_agg(to_jsonb(h) ORDER BY h.at DESC,h.ordinal DESC,h.id DESC),'[]') INTO submissions
+    FROM (
       SELECT x.id,x.task_id,x.form_version_id,x.created_at AS at,x.action_type,x.source_client,
         x.sample_version AS ordinal, false AS extra,CASE WHEN NOT masked THEN u.name END actor,
-        CASE WHEN NOT masked THEN x.comment END note,x.values_json-'snapshot' AS payload,coalesce(x.field_diffs,'[]') AS field_diffs
+        CASE WHEN NOT masked THEN x.comment END note,x.values_json-'snapshot' AS payload,coalesce(x.field_diffs,'[]') AS field_diffs,
+        NULL::text AS incoming_from
       FROM wf_task t JOIN wf_form_submission x ON x.task_id=t.id LEFT JOIN sys_user u ON u.id=x.actor_id
       WHERE t.instance_id=iid AND t.node_id=target AND t.deleted_at IS NULL AND x.deleted_at IS NULL
       UNION ALL
       SELECT x.id,x.task_id,x.form_version_id,x.created_at,x.action_type,NULL,x.revision,true,
-        CASE WHEN NOT masked THEN u.name END,NULL,x.values_json,coalesce(x.field_diffs,'[]')
+        CASE WHEN NOT masked THEN u.name END,NULL,x.values_json,coalesce(x.field_diffs,'[]'),NULL
       FROM wf_task t JOIN wf_bound_submission x ON x.task_id=t.id LEFT JOIN sys_user u ON u.id=x.actor_id
       WHERE t.instance_id=iid AND t.node_id=target AND t.deleted_at IS NULL
+      UNION ALL
+      -- A rejection belongs to its source task. Attach only its reason to the actual reopened
+      -- destination in the same transaction, never the source payload, snapshot or diffs.
+      SELECT x.id,dest.id,NULL,x.created_at,x.action_type,x.source_client,x.sample_version,false,
+        CASE WHEN NOT masked THEN u.name END,CASE WHEN NOT masked THEN x.comment END,'{}'::jsonb,'[]'::jsonb,t.node_id
+      FROM wf_task t JOIN wf_form_submission x ON x.task_id=t.id LEFT JOIN sys_user u ON u.id=x.actor_id
+      JOIN LATERAL (
+        SELECT d.id FROM wf_task d WHERE d.instance_id=iid AND d.node_id=target
+          AND d.deleted_at IS NULL AND d.created_at=x.created_at ORDER BY d.id LIMIT 1
+      ) dest ON true
+      WHERE t.instance_id=iid AND t.node_id<>target AND t.deleted_at IS NULL AND x.deleted_at IS NULL
+        AND x.action_type='reject' AND CASE
+          WHEN jsonb_typeof(x.values_json->'returnNodeKeys')='array' THEN x.values_json->'returnNodeKeys' ? target
+          ELSE EXISTS (SELECT FROM jsonb_array_elements(graph->'transitions') e
+            WHERE e->>'from'=t.node_id AND e->>'to'=target AND e->>'rework'='true')
+        END
+      ORDER BY at DESC,ordinal DESC,id DESC LIMIT 21 OFFSET (history_page-1)*20
     ) h;
+    has_more:=jsonb_array_length(submissions)>20;
+    IF has_more THEN submissions:=submissions-20; END IF;
     SELECT coalesce(jsonb_object_agg(f.id,f.snapshot),'{}') INTO schemas FROM wf_form_version f
       WHERE f.id IN (SELECT b->>'form_version_id' FROM jsonb_array_elements(graph->'nodes') n
         CROSS JOIN LATERAL jsonb_array_elements(n->'form_bindings') b WHERE n->>'node_key'=target);
@@ -85,8 +108,9 @@ BEGIN
         jsonb_build_object('instanceId',iid,'nodeKey',target,'client',current_setting('senche.client_scope',true)));
   END IF;
   RETURN jsonb_build_object('blind',masked,'tasks',tasks,'selected',target,
+    'definitionNumber',definition_number,'historyPage',history_page,'hasMoreHistory',has_more,
     'refs',coalesce(refs,'{}'),'files',coalesce(files,'{}'),'submissions',coalesce(submissions,'[]'),'schemas',coalesce(schemas,'{}'));
 END $$;
 
-REVOKE ALL ON FUNCTION stage_can_review(text,text),stage_review_facts(text,text,text)
+REVOKE ALL ON FUNCTION stage_can_review(text,text),stage_review_facts(text,text,text,integer)
   FROM PUBLIC,anon,authenticated;

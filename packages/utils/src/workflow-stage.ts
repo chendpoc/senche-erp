@@ -212,10 +212,20 @@ export interface ReviewStage extends StageInfo {
   actionable: boolean;
   hasDetails: boolean;
   rounds: number;
-  group?: string;
+  groupId?: string;
+}
+
+export interface StageQuery {
+  stageKey?: string;
+  historyPage?: number;
 }
 
 export interface StageOverview extends SampleStageView<ReviewForm, ReviewStage> {
+  definitionVersionId: string;
+  definitionNumber: number;
+  historyPage: number;
+  hasMoreHistory: boolean;
+  nextStep?: string;
   blind: boolean;
   archived: boolean;
   summary: string;
@@ -231,13 +241,20 @@ export function stageSections(overview: StageOverview) {
   ].filter((section) => section.rows.length);
 }
 
-export function expandedForms(summary: StageOverview, stageId: string, detail?: StageOverview) {
+export function expandedForms(
+  summary: StageOverview,
+  stageId: string,
+  detail?: StageOverview,
+  historyPage = 1,
+) {
   if (
     !detail ||
     detail.id !== summary.id ||
     detail.instanceId !== summary.instanceId ||
     detail.expectedVersion !== summary.expectedVersion ||
+    detail.definitionVersionId !== summary.definitionVersionId ||
     detail.selectedStageId !== stageId ||
+    detail.historyPage !== historyPage ||
     detail.blind !== summary.blind ||
     detail.archived !== summary.archived
   )
