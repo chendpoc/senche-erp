@@ -188,7 +188,7 @@ export function configPage(domain: 'form' | 'workflow') {
           </a-space>
         </template>
       </data-table>
-      <a-drawer v-if="detail&&selection&&selected.state!=='archived'" open width="100vw" @after-open-change="opened=>opened&&designer?.fit()" :title="detail.name" :closable="!busy" :mask-closable="false" :keyboard="false" @close="detail=undefined">
+      <a-drawer v-if="detail&&selection&&selected.state!=='archived'" open width="100vw" :title="detail.name" :closable="!busy" :mask-closable="false" :keyboard="false" @close="designer?.requestClose(()=>detail=undefined)">
         <selection-designer ref="designer" :draft="detail.draft" :forms="forms" :role-counts="detail.roleCounts" :version="detail.versions[0]?.number??0" :in-flight="detail.inFlight"
           :dirty="detail.hasDraftChanges" :busy="busy" :can-publish="canPublish()" :save="save" @refresh="refreshForms" @publish="change('publish',selected)"/>
       </a-drawer>
