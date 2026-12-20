@@ -243,3 +243,69 @@ export function diagram(
   });
   return { nodes, edges, hidden };
 }
+
+export interface SelectionRow {
+  node: ConfigNode;
+  depth: number;
+  branch?: string;
+  group?: string;
+}
+
+// Walk the configured transitions, keeping parallel tasks together before their join.
+export function selectionRows(d: WorkflowDraft): SelectionRow[] {
+  const rows: SelectionRow[] = [];
+  const visited = new Set<string>();
+  const nodes = new Map(d.nodes.map((node) => [node.node_key, node]));
+  const outgoing = (key: string) =>
+    d.transitions.filter((edge) => edge.from === key && !edge.rework);
+
+  function visit(key: string, depth: number, branch?: string, group?: string) {
+    const node = nodes.get(key);
+    if (!node || visited.has(key)) return;
+    visited.add(key);
+    rows.push({ node, depth, branch, group });
+    if (node.kind === 'end' || key === 'END_KEEP') return;
+
+    const edges = outgoing(key);
+    if (node.kind === 'parallel_fork') {
+      const children = edges
+        .map((edge) => nodes.get(edge.to))
+        .filter((child) => child !== undefined);
+      const join = children.length
+        ? outgoing(children[0].node_key)
+            .map((edge) => nodes.get(edge.to))
+            .find(
+              (target) =>
+                target?.kind === 'parallel_join' &&
+                children.every((child) =>
+                  outgoing(child.node_key).some((edge) => edge.to === target.node_key),
+                ),
+            )
+        : undefined;
+      if (join) {
+        for (const child of children) {
+          if (visited.has(child.node_key)) continue;
+          visited.add(child.node_key);
+          rows.push({ node: child, depth: depth + 1, group: key });
+        }
+        visit(join.node_key, depth);
+        return;
+      }
+    }
+    for (const edge of edges) {
+      const branching = edges.length > 1;
+      visit(
+        edge.to,
+        branching ? depth + 1 : depth,
+        branching ? transitionLabel(edge, node) : undefined,
+      );
+    }
+  }
+
+  const start = d.nodes.find((node) => node.kind === 'start');
+  if (start) visit(start.node_key, 0);
+  for (const node of d.nodes) {
+    if (!visited.has(node.node_key)) visit(node.node_key, 0, '未连接');
+  }
+  return rows;
+}

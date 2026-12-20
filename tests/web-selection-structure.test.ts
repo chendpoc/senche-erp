@@ -10,6 +10,7 @@ import {
   diagram,
   insertStep,
   members,
+  selectionRows,
   validateStructure,
 } from "../apps/web/src/admin/flow-structure.ts";
 
@@ -105,4 +106,22 @@ test("收样和质检各选独立模板，关联表单不可与模板重复", ()
   assert.match(problems()[0].message, /收样和质检/);
   n.receipt_form_version_id = "removed";
   assert.match(problems()[0].message, /已发布/);
+});
+
+test("列表按流转顺序展示新步骤、专项成员及汇合，留样恢复路径不重复", () => {
+  const draft = sample();
+  const index = draft.transitions.findIndex((edge) => edge.from === "N3_SAMPLE_AUDIT");
+  const task = insertStep(draft, index, false);
+  const fork = insertStep(draft, index, true);
+  const children = members(draft, fork);
+  const join = members(draft, children[0].node_key)[0].node_key;
+  const rows = selectionRows(draft);
+  assert.deepEqual(
+    rows.map((row) => row.node.node_key),
+    ["N1_SUBMIT", "N2_WAREHOUSE_IN", "N3_SAMPLE_AUDIT", fork,
+      ...children.map((child) => child.node_key), join, task, "N4_PRE_PRICING", "END"],
+  );
+  assert.ok(rows.filter((row) => row.group === fork).every((row) => row.depth === 1));
+  draft.transitions.push({ from: "N4_PRE_PRICING", to: "N1_SUBMIT", rework: true });
+  assert.equal(selectionRows(draft).length, draft.nodes.length);
 });
