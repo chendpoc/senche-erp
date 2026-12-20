@@ -148,13 +148,13 @@ async function callAction(action, args = [], options = {}) {
     if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
     options.beforeSend?.();
   });
-  if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
   const result = response?.result;
   if (!result || typeof result !== 'object') throw failure('云仓库返回异常', errorCode.unavailable);
-  if (!result.ok && (result.code === errorCode.accountDisabled ||
+  if (!result.ok && generation === sessionGeneration && (result.code === errorCode.accountDisabled ||
       (options.auth !== false && !action.startsWith('auth.') && (result.status === 401 || result.code === errorCode.sessionRevoked))))
     openGate(result.code || errorCode.sessionRevoked);
   if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status, result.traceId || response.requestID || response.requestId);
+  if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
   return result.data;
 }
 function startSession() {

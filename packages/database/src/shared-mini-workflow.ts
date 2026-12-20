@@ -11,6 +11,7 @@ const page = z.strictObject({
   page: z.number().int().min(1).max(1000000).default(1),
   pageSize: z.number().int().min(1).max(100).default(30),
 });
+const templates = page.extend({ sampleId: versionKey.optional() });
 const tasks = page.extend({ bucket: z.enum(['submit', 'supplement', 'approve', 'rework']).optional() });
 const template = z.strictObject({
   templateId: versionKey,
@@ -44,7 +45,7 @@ export async function sharedMiniWorkflow(
   const send = (operation: string, input: object) =>
     sharedRpc('senche_native_workflow_v1', { ...identity, operation, input }, apiKey, request);
   if (action === warehouseAction.workflowListTasks || action === webAction.excel.listTemplates) {
-    const parsed = (action === warehouseAction.workflowListTasks ? tasks : page).safeParse(args[0]);
+    const parsed = (action === warehouseAction.workflowListTasks ? tasks : templates).safeParse(args[0]);
     if (!parsed.success) return failure('INVALID_ARGUMENT');
     const reply = await send(action, parsed.data);
     if (!reply.ok) return reply;

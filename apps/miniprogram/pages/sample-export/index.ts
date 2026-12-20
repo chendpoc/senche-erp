@@ -270,7 +270,9 @@ Page({
     this.setData({ templateLoading: true, templateError: "", templateLink: "" });
     try {
       const all = await withPagedList(
-        page => warehouse.flowRequest(webAction.excel.listTemplates, { page, pageSize: 100 }),
+        page => warehouse.flowRequest(webAction.excel.listTemplates, {
+          page, pageSize: 100, ...(this.sampleId ? { sampleId: this.sampleId } : {}),
+        }),
         current,
       );
       if (!current()) return;
@@ -450,7 +452,7 @@ Page({
         const file = await warehouse.flowRequest(webAction.excel.exportTemplate, {
           templateId: template.id,
           sampleIds,
-          ...(node ? { nodeKey: node.id } : {}),
+          ...(node || template.target_node_key ? { nodeKey: node?.id || template.target_node_key } : {}),
         });
         if (!current()) return;
         if (typeof file.url !== "string" || !/^https:\/\//.test(file.url))

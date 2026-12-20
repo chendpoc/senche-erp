@@ -205,7 +205,11 @@ test(
       assert.equal((await pool.query("SELECT FROM senche.wf_form_submission WHERE task_id='ts2'")).rowCount, 1);
       assert.ok(!(await list({})).rows.some(r => r.id === 'ts2'));
       const templates = await list({}, 'excel.listTemplates');
-      assert.ok(templates.rows.some(t => t.id === 'warehouse_inbound_list' && t.node_names?.N3_SAMPLE_AUDIT));
+      assert.deepEqual(
+        templates.rows.map(t => t.id),
+        ['buyer_initial_list'],
+      );
+      assert.deepEqual((await list({ sampleId: 's1' }, 'excel.listTemplates')).rows, []);
       assert.ok(templates.rows.every(t => !('columns_json' in t) && !('source' in t)));
       const create = { templateId: 'buyer_initial_list', sampleIds: [] };
       await denied('excel.exportTemplate', { templateId: 'food_bom_form', sampleIds: ['s1'] }, 'FORBIDDEN');
@@ -225,6 +229,39 @@ test(
         1,
       );
       assert.equal((await pool.query("SELECT FROM senche.biz_excel_file WHERE purpose='template'")).rowCount, 1);
+      // Only a compatible task is offered. A Web-only assignment must not open the same workbook.
+      await pool.query(`
+        UPDATE senche.biz_excel_template SET workflow_version_id=(
+          SELECT active_version_id FROM senche.wf_definition WHERE id='standard-sample-v21'
+        ) WHERE id='warehouse_inbound_list';
+        UPDATE senche.wf_instance SET current_node_key='N6A_BUYER_DETAIL',
+          state='{"activeNodes":["N6A_BUYER_DETAIL"],"completedNodes":[]}' WHERE id='i1';
+        UPDATE senche.wf_task SET node_id='N6A_BUYER_DETAIL' WHERE id='ts1';
+        INSERT INTO senche.wf_form_submission(id,task_id,form_version_id,actor_id,values_json,field_diffs,
+          action_type,source_client,sample_version)
+          SELECT 'round-a','ts1',active_version_id,'system-bootstrap',
+          '{"storage_requirements":"冷藏保存"}','[]','update','web',2
+          FROM senche.wf_form_schema WHERE id='standard-sample-form';
+      `);
+      const chosen = { templateId: 'warehouse_inbound_list', sampleIds: ['s1'], nodeKey: 'N6A_BUYER_DETAIL' };
+      const scoped = (await list({ sampleId: 's1' }, 'excel.listTemplates')).rows;
+      assert.equal(scoped.length, 1);
+      assert.deepEqual(Object.keys(scoped[0].node_names ?? {}), [chosen.nodeKey]);
+      afterUpload = async () => {};
+      const file = await call('excel.exportTemplate', chosen);
+      assert.equal(file.ok, true, JSON.stringify(file));
+      const workbook = await inspectWorkbook([...files.values()].at(-1)!, storage.secret);
+      assert.match(JSON.stringify(workbook.sheet.getSheetValues()), /冷藏保存/);
+      await pool.query(`
+        INSERT INTO senche.sys_role(id,name,data_scope) VALUES ('only-web','仅后台','ALL');
+        INSERT INTO senche.sys_role_menu(id,role_id,menu_id)
+          SELECT 'web-menu','only-web',id FROM senche.sys_menu WHERE client_scope='web' LIMIT 1;
+        INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('web-role','system-bootstrap','only-web');
+        UPDATE senche.wf_task SET assignee_role_id='only-web' WHERE id='ts1';
+      `);
+      assert.deepEqual((await list({ sampleId: 's1' }, 'excel.listTemplates')).rows, []);
+      await denied('excel.exportTemplate', chosen, 'FORBIDDEN');
+      assert.equal(signed, 2);
       await pool.query('UPDATE senche.biz_excel_template SET enabled=false WHERE workflow_version_id IS NOT NULL');
       assert.deepEqual((await list({}, 'excel.listTemplates')).rows, []);
       await denied('excel.exportTemplate', create, 'NOT_FOUND');

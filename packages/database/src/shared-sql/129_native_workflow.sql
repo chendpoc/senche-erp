@@ -12,6 +12,7 @@ BEGIN
   principal:=senche.native_principal_v1(workspace,app_id,identity_hash,NULL);
   uid:=principal#>>'{user,id}';
   PERFORM set_config('senche.client_scope','miniprogram',true);
+  roles:=ARRAY(SELECT DISTINCT a->>'role_id' FROM jsonb_array_elements(principal->'access') a ORDER BY 1);
   IF operation IN ('workflow.listTasks','excel.listTemplates') THEN
     page_no:=coalesce((input->>'page')::int,1);
     page_size:=coalesce((input->>'pageSize')::int,30);
@@ -22,7 +23,6 @@ BEGIN
     IF NOT EXISTS(SELECT FROM stage_sample_grants(uid,'sample:list:view')) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
     category:=input->>'bucket';
     IF category NOT IN ('supplement','submit','approve','rework') THEN RAISE EXCEPTION 'INVALID_ARGUMENT'; END IF;
-    roles:=ARRAY(SELECT DISTINCT a->>'role_id' FROM jsonb_array_elements(principal->'access') a);
     -- Keep the task buckets and authorization in sync with listTasks and projectFlow.
     WITH actionable AS MATERIALIZED (
       SELECT t.id,t.created_at,s.id AS "sampleId",s.name AS "sampleName",s.code AS "sampleCode",
@@ -58,20 +58,55 @@ BEGIN
   IF NOT EXISTS(SELECT FROM jsonb_array_elements(principal->'access') a WHERE a->>'id'='excel:template:download')
     THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF operation='excel.listTemplates' THEN
+    -- A single-sample picker offers only this member's actionable nodes from that frozen version.
+    WITH eligible AS (
+      SELECT DISTINCT i.definition_version_id,t.node_id,s.id
+      FROM wf_task t JOIN wf_instance i ON i.id=t.instance_id JOIN biz_sample s ON s.id=i.sample_id
+      WHERE i.status='active' AND i.configured_flow AND i.deleted_at IS NULL AND s.archived_at IS NULL
+        AND t.deleted_at IS NULL AND t.status IN ('active','ready','needs_rework')
+        AND (t.assignee_user_id=uid OR t.assignee_role_id=ANY(roles))
+        AND (input->>'sampleId' IS NULL OR s.id=input->>'sampleId')
+        AND stage_sample_visible(uid,s,'excel:template:download')
+        AND NOT coalesce(i.state->'skippedNodes' ? t.node_id,false)
+    )
     SELECT coalesce(jsonb_agg(r ORDER BY r.template_code),'[]') INTO result FROM (
-      SELECT t.id,t.name,t.template_code,t.mode,t.layout AS layout_type,t.target_node_key,
-        jsonb_build_object('node_keys',t.fields->'node_keys') AS fields,
-        (SELECT jsonb_object_agg(n->>'node_key',n->>'title') FROM jsonb_array_elements(v.snapshot->'nodes') n) AS node_names
+      SELECT t.id,t.name,t.template_code,t.mode,t.layout AS layout_type,n.keys[1] AS target_node_key,
+        jsonb_build_object('node_keys',n.keys[2:]) AS fields,
+        (SELECT jsonb_object_agg(x->>'node_key',x->>'title') FROM jsonb_array_elements(v.snapshot->'nodes') x
+          WHERE x->>'node_key'=ANY(n.keys)) AS node_names
       FROM biz_excel_template t JOIN wf_definition_version v ON v.id=t.workflow_version_id
         JOIN wf_definition d ON d.id=v.definition_id
-      WHERE t.enabled AND t.deleted_at IS NULL AND v.deleted_at IS NULL AND d.deleted_at IS NULL
-        AND (t.mode<>'batch_create' OR (d.active_version_id=v.id AND d.state='active'))
+        CROSS JOIN LATERAL (SELECT array_agg(k ORDER BY pos) AS keys FROM
+          jsonb_array_elements_text(jsonb_build_array(t.target_node_key)||coalesce(t.fields->'node_keys','[]'))
+            WITH ORDINALITY a(k,pos)
+          JOIN LATERAL jsonb_array_elements(v.snapshot->'nodes') x ON x->>'node_key'=k
+          WHERE (t.mode='batch_create' AND input->>'sampleId' IS NULL AND d.active_version_id=v.id
+              AND d.state='active' AND EXISTS(SELECT FROM stage_sample_grants(uid,'sample:record:create'))
+              AND EXISTS(SELECT FROM stage_sample_grants(uid,'workflow:node:submit')))
+            OR (t.mode<>'batch_create' AND EXISTS(
+              SELECT FROM eligible e JOIN biz_sample s ON s.id=e.id WHERE e.definition_version_id=v.id AND e.node_id=k
+                AND stage_sample_visible(uid,s,CASE WHEN t.mode='batch_supplement' AND x->'allowed_actions' ? 'supplement'
+                  THEN 'sample:record:supplement' ELSE 'sample:record:update' END)))) n
+      WHERE t.enabled AND t.deleted_at IS NULL AND v.deleted_at IS NULL AND d.deleted_at IS NULL AND n.keys IS NOT NULL
       ORDER BY t.template_code LIMIT page_size+1 OFFSET (page_no-1)*page_size
     ) r;
     RETURN result;
   END IF;
   IF operation IN ('excel.templateExportContext','excel.recordTemplateExport') THEN
     ctx:=senche.excel_context_v1(uid,(input->'context')||'{"purpose":"export"}'::jsonb);
+    -- The shared Excel helper includes Web-only roles. Validate the selected task again
+    -- with the native principal, and use only its roles when projecting workbook fields.
+    IF EXISTS(SELECT FROM jsonb_array_elements(ctx->'samples') x WHERE x->>'archived_at' IS NOT NULL
+        OR coalesce(x#>'{instance,state,skippedNodes}' ? (ctx->>'nodeKey'),false) OR NOT EXISTS(
+      SELECT FROM jsonb_array_elements(x->'tasks') t WHERE t->>'node_id'=ctx->>'nodeKey'
+        AND (t->>'assignee_user_id'=uid OR t->>'assignee_role_id'=ANY(roles))))
+      THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    ctx:=jsonb_set(ctx,'{roles}',to_jsonb(roles));
+    IF ctx#>>'{wf,definition_id}'='standard-sample-v21' THEN
+      ctx:=jsonb_set(ctx,'{samples}',coalesce((SELECT jsonb_agg(x||jsonb_build_object(
+        'selection_values',selection_form_values(x#>>'{instance,id}')) ORDER BY x->>'id')
+        FROM jsonb_array_elements(ctx->'samples') x),'[]'));
+    END IF;
     IF operation='excel.templateExportContext' THEN
       RETURN ctx||jsonb_build_object('userId',uid,'stamp',md5(ctx::text));
     END IF;

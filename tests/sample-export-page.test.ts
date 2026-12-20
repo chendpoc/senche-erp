@@ -136,16 +136,17 @@ test('RBAC template download binds the selected sample and discards a link retur
   let finish;
   t.mock.method(api,'flowRequest',async(action,input)=>{
     calls.push([action,input]);
-    if(action==='excel.listTemplates')return {rows:[{id:'food',name:'食品 BOM',layout_type:'structured_form',mode:'batch_update'}],hasMore:false};
+    if(action==='excel.listTemplates')return {rows:[{id:'food',name:'食品 BOM',layout_type:'structured_form',mode:'batch_update',target_node_key:'N6B_PRICING_BOM'}],hasMore:false};
     return new Promise(resolve=>{finish=resolve;});
   });
   await ui.onShow();
+  assert.equal(calls[0][1].sampleId, 'sample-a');
   assert.equal(ui.data.templates[0].id,'food');
   assert.equal(ui.data.ledgerAllowed,false);
   await ui.previewRows();
   assert.equal(ui.data.preview,null);
   const pending=ui.generateTemplate();
-  assert.deepEqual(calls.at(-1),['excel.exportTemplate',{templateId:'food',sampleIds:['sample-a']}]);
+  assert.deepEqual(calls.at(-1),['excel.exportTemplate',{templateId:'food',sampleIds:['sample-a'],nodeKey:'N6B_PRICING_BOM'}]);
   ui.onHide();
   finish({url:'https://example.invalid/private-sheet.xlsx'});
   await pending;
