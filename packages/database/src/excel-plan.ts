@@ -1,3 +1,4 @@
+import { buildWorkbook, inspectWorkbook } from './excel-workbook.ts';
 import { bindTemplate } from './excel-template.ts';
 import { projectDataset, workbook } from './excel-data.ts';
 import { actionFor, type Template, type Detail } from './excel-shared.ts';
@@ -67,6 +68,25 @@ export function excelData(ctx: ExcelContext, actor: Actor, workspaceId: string, 
     staged.get(key)!.add(id);
   }
   return { b, w, data, paths, allowed, staged, byId: new Map(ctx.samples.map((s) => [s.id, s])) };
+}
+
+export async function renderTemplate(
+  ctx: ExcelContext, actor: Actor, workspace: string, excelSecret: string, read: (id: string) => Promise<Buffer>,
+) {
+  const { w } = excelData(ctx, actor, workspace);
+  const widths: Record<string, number> = {};
+  if (ctx.source) {
+    const { sheet, meta } = await inspectWorkbook(
+      await read(ctx.source),
+      excelSecret,
+    );
+    if (meta.target_node_key === ctx.nodeKey)
+      sheet.columns.forEach((c, i) => {
+        const key = ctx.t.layout === 'structured_form' ? String(i) : meta.column_keys[i];
+        if (key && c.width && c.width >= 5 && c.width <= 100) widths[key] = c.width;
+      });
+  }
+  return { bytes: await buildWorkbook(w.spec, w.rows, excelSecret, widths), total: w.rows.length };
 }
 
 // RPC only accepts closed workflow effects. Reuse the same field calculations and graph traversal as interactive submissions.

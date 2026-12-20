@@ -478,7 +478,7 @@ async function preflight(page, fields) {
 }
 
 Page(guardPage({
-  data: { form: defaults(), loading: true, saving: false, user: {}, id: '', categoryLabel: '', carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', failureDiagnostic: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
+  data: { form: defaults(), showFiles: false, showSupply: false, loading: true, saving: false, user: {}, id: '', categoryLabel: '', carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', failureDiagnostic: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
   onLoad(options = {}) {
     // 退出后回包即失效：卸载标记参与页面有效性判断
     this.unloaded = false; this.formDenied = false;
@@ -569,6 +569,8 @@ Page(guardPage({
     if (otherScope) pendingHint = OTHER_SCOPE_HINT;
     else if (options.id && marker.exists) pendingHint = EDIT_PENDING_HINT;
     this.setData({
+      showFiles: Boolean(form.documents?.length),
+      showSupply: Boolean(form.supplier || form.spec || form.capacity || form.factoryEndorsement),
       progressiveIntake: state.progressiveIntake === true, suppliers: state.suppliers || [],
       user, unavailable: false, checkingAccess: false, types, typeIndex, typeLabel: types[typeIndex].name, draftTypeId: options.typeId || '', firstBatch: Boolean(options.first), intent: form.typeId ? 'useExisting' : (options.first || state.progressiveIntake ? 'createNew' : ''),
       locked: Boolean(options.id && !['onsite', 'pending'].includes(form.status)), form, photoPreviews: form.imageUrls || form.images,
@@ -601,6 +603,12 @@ Page(guardPage({
       this.markDirty();
       this.setData({ 'form.supplierId': selected.id, 'form.supplier': selected.name });
     }
+  },
+  toggleFiles() {
+    if (!this.data.id) this.setData({ showFiles: !this.data.showFiles });
+  },
+  toggleSupply() {
+    if (!this.data.id && this.data.progressiveIntake) this.setData({ showSupply: !this.data.showSupply });
   },
   typeChange(e) {
     if (this.data.draftTypeId || this.data.id) return;
@@ -836,32 +844,37 @@ Page(guardPage({
     if (this.unloaded) return;
     this.dirty = false; wx.disableAlertBeforeUnload(); toast('草稿已保存在本机');
   },
-  validate() {
-    const form = this.data.form;
-    if (!form.name.trim()) return '请填写样品名称';
-    if (this.data.progressiveIntake && !this.data.id) {
-      if (!form.categoryId) return '请选择样品分类';
-      if (!form.description.trim()) return '请填写补充说明';
-      if (!form.images.length) return '请添加至少一张图片';
+  validationIssue() {
+    const { form, progressiveIntake, id } = this.data;
+    if (!form.name.trim()) return ['name', '请填写样品名称'];
+    if (progressiveIntake && !id && !form.categoryId) return ['category', '请选择样品分类'];
+    if (!progressiveIntake && (!Array.isArray(form.category) || !form.category.length)) return ['category', '请选择样品分类'];
+    if (!Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1) return ['quantity', '寄样数量应为正整数'];
+    if (progressiveIntake && !id) {
+      if (!form.description.trim()) return ['description', '请填写补充说明'];
+      if (!form.images.length) return ['images', '请添加至少一张图片'];
     }
-    if (!this.data.progressiveIntake && (!Array.isArray(form.category) || !form.category.length)) return '请选择样品分类';
-    if (!Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1) return '寄样数量应为正整数';
-    if (!this.data.progressiveIntake && !form.supplier.trim()) return '请填写厂家名称';
-    if (!this.data.progressiveIntake && form.deliveryMode !== 'onsite' && !form.trackingNo.trim()) return '请填写快递单号';
-    if (form.cost && (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0)) return '成本应为不小于 0 的金额';
-    return '';
+    if (!progressiveIntake && !form.supplier.trim()) return ['supplier', '请填写厂家名称'];
+    if (!progressiveIntake && form.deliveryMode !== 'onsite' && !form.trackingNo.trim()) return ['tracking', '请填写快递单号'];
+    if (form.cost && (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0)) return ['cost', '成本应为不小于 0 的金额'];
+    return null;
+  },
+  showIssue(field, error) {
+    this.setData({ error });
+    wx.pageScrollTo?.({ selector: '#sample-' + field, duration: 180 });
+    toast(error);
   },
   async submit() {
     if (this.data.saving || this.data.selectingImages || this.data.selectingSheet) return;
     // 同页动作串行：核实或另一次提交还在等回包时不接受本次入口
     await runAction(this, async () => {
       if (this.data.loading || this.data.offline) return;
-      const error = this.validate();
-      if (error) { this.setData({ error }); toast(error); return; }
+      const issue = this.validationIssue();
+      if (issue) return this.showIssue(...issue);
       const creating = !this.data.id;
       if (creating && !this.data.intent) {
         const message = '请选择已有规格档案；确为新规格时请明确选择「新建规格档案」';
-        this.setData({ error: message }); toast(message); return;
+        return this.showIssue('type', message);
       }
       this.setData({ saving: true, error: '', failureDiagnostic: '' });
       try {

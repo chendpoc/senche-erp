@@ -136,16 +136,19 @@ test('RBAC template download binds the selected sample and discards a link retur
   let finish;
   t.mock.method(api,'flowRequest',async(action,input)=>{
     calls.push([action,input]);
-    if(action==='excel.listTemplates')return {rows:[{id:'food',name:'食品 BOM',layout_type:'structured_form',mode:'batch_update'}],hasMore:false};
+    if(action==='excel.listTemplates')return {rows:[{id:'food',name:'食品 BOM',layout_type:'structured_form',mode:'batch_update',target_node_key:'N6A_BUYER_DETAIL',fields:{node_keys:['N6B_PRICING_BOM']}}],hasMore:false};
     return new Promise(resolve=>{finish=resolve;});
   });
   await ui.onShow();
+  assert.equal(calls[0][1].sampleId, 'sample-a');
   assert.equal(ui.data.templates[0].id,'food');
   assert.equal(ui.data.ledgerAllowed,false);
   await ui.previewRows();
   assert.equal(ui.data.preview,null);
+  assert.deepEqual(ui.data.templateNodes.map(n => n.id), ['N6A_BUYER_DETAIL','N6B_PRICING_BOM']);
+  ui.chooseTemplateNode({detail:{value:1}});
   const pending=ui.generateTemplate();
-  assert.deepEqual(calls.at(-1),['excel.exportTemplate',{templateId:'food',sampleIds:['sample-a']}]);
+  assert.deepEqual(calls.at(-1),['excel.exportTemplate',{templateId:'food',sampleIds:['sample-a'],nodeKey:'N6B_PRICING_BOM'}]);
   ui.onHide();
   finish({url:'https://example.invalid/private-sheet.xlsx'});
   await pending;
@@ -210,4 +213,76 @@ test('export accepts the native principal shape, while an explicitly inactive us
   await ui.onShow();
   assert.equal(ui.data.allowed, false);
   assert.equal(ui.data.importAllowed, false);
+});
+
+test('template failure and retry keep ledger preview usable and respect frozen node names', async t => {
+  const { ui, snapshot } = page(t);
+  snapshot.permissions = ['sample:export:xlsx', 'excel:template:download'];
+  let fail = true;
+  t.mock.method(api, 'flowRequest', async (action, input) => {
+    assert.equal(action, 'excel.listTemplates');
+    assert.equal(input.pageSize, 100);
+    if (fail) throw new Error('CLOUD_FUNCTION_ERROR');
+    return {
+      rows: [
+        {
+          id: 'a',
+          layout_type: 'list_table',
+          target_node_key: 'N1',
+          fields: { node_keys: ['N2'] },
+          node_names: { N1: '提报', N2: '收样' },
+        },
+        { id: 'b', enabled: false },
+      ],
+      hasMore: false,
+    };
+  });
+  await ui.onShow();
+  assert.equal(ui.data.templateError, '模板暂时无法加载，请重试');
+  assert.equal(ui.data.error, '');
+  assert.equal(ui.data.ledgerAllowed, true);
+  await ui.previewRows();
+  const preview = ui.data.preview;
+  assert.ok(preview);
+  fail = false;
+  await ui.loadTemplates();
+  assert.equal(ui.data.preview, preview);
+  assert.equal(ui.data.templateError, '');
+  assert.equal(ui.data.templates.length, 1);
+  assert.deepEqual(
+    ui.data.templateNodes.map(n => n.name),
+    ['提报', '收样'],
+  );
+});
+
+test('template results cannot return to the page after it becomes hidden', async t => {
+  const { ui, snapshot } = page(t);
+  snapshot.permissions = ['excel:template:download'];
+  const { promise, resolve } = Promise.withResolvers();
+  t.mock.method(api, 'flowRequest', () => promise);
+  const start = ui.onShow();
+  await new Promise(r => setImmediate(r));
+  assert.equal(ui.data.templateLoading, true);
+  ui.onHide();
+  resolve({ rows: [{ id: 'stale' }] });
+  await start;
+  assert.deepEqual(ui.data.templates, []);
+  assert.equal(ui.data.templateAllowed, false);
+});
+
+test('revoked template access clears earlier template information and download links', async t => {
+  const { ui, snapshot } = page(t);
+  snapshot.permissions = ['excel:template:download'];
+  t.mock.method(api, 'flowRequest', async action => {
+    if (action === 'excel.listTemplates') return { rows: [{ id: 't', mode: 'batch_create' }] };
+    throw Object.assign(new Error('revoked'), { status: 403 });
+  });
+  await ui.onShow();
+  ui.setData({ templateLink: 'https://signed.example/old', selectedSampleIds: ['s'] });
+  await ui.generateTemplate();
+  assert.deepEqual(ui.data.templates, []);
+  assert.deepEqual(ui.data.templateSamples, []);
+  assert.deepEqual(ui.data.selectedSampleIds, []);
+  assert.equal(ui.data.templateLink, '');
+  assert.match(ui.data.templateError, /暂无权限/);
 });

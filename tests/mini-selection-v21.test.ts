@@ -157,3 +157,213 @@ test("shared bound form uploads material, keeps its revision and reads submissio
   assert.deepEqual(calls, [{ sampleId: "s", nodeKey: "start", actionType: "submit", formVersionId: "proof",
     taskId: "task-1", formRevision: 3, expectedVersion: 7, payload: { proof: "cloud://s/报价.docx" }, comment: "" }]);
 });
+
+const inputEvent = (index, value) => ({ currentTarget: { dataset: { index } }, detail: { value } });
+
+test("risk preview blocks stale submission, keeps the latest answer and locates the dependent required field", async t => {
+  const question = {
+    field_key: "risk_free",
+    type: "select",
+    label: "供应商是否无风险",
+    affectsFields: true,
+    permission: "editable",
+    validation: { options: ["yes", "no"] },
+    required: true,
+  };
+  const detail = {
+    field_key: "risk",
+    label: "是：哪里有风险？",
+    type: "short_text",
+    permission: "editable",
+    required: true,
+  };
+  const old = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const { form, calls } = await setup(
+    t,
+    {
+      nodeKey: "N3_SAMPLE_AUDIT",
+      shared: true,
+      allowedActions: ["approve", "reject"],
+      fields: [question],
+    },
+    ({ payload }) => {
+      if (payload.risk_free === "no") {
+        started.resolve();
+        return old.promise;
+      }
+      return { fields: [question, detail] };
+    },
+  );
+  assert.equal(form.data.fields[0].inlineChoice, true);
+  form.change(inputEvent(0, "no"));
+  await started.promise;
+  form.change(inputEvent(0, "yes"));
+  await form.submit();
+  assert.equal(calls.length, 0);
+  assert.equal(form.data.projecting, true);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  old.resolve({ fields: [question] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(form.data.fields[0].display, "是");
+  assert.equal(form.data.fields[1].field_key, "risk");
+  await form.submit();
+  assert.equal(form.data.invalidKey, "field-risk");
+  assert.equal(calls.length, 0);
+  form.change(inputEvent(1, "包装易损"));
+  await form.submit();
+  assert.deepEqual(calls[0].payload, { risk_free: "yes", risk: "包装易损" });
+});
+
+test("projection failure can retry with unsent inputs and rejection bypasses required fields", async t => {
+  const field = {
+    field_key: "source",
+    label: "来源",
+    permission: "editable",
+    type: "select",
+    affectsFields: true,
+    validation: { options: ["yes", "no"] },
+  };
+  let retry = false;
+  const { form, calls } = await setup(
+    t,
+    {
+      nodeKey: "N5_PRODUCT_MEETING",
+      shared: true,
+      allowedActions: ["submit", "reject"],
+      fields: [field],
+    },
+    ({ payload }) => {
+      if (!retry) throw new Error("请重试");
+      assert.deepEqual(payload, { source: "yes" });
+      return {
+        fields: [field, { field_key: "detail", type: "short_text", required: true, permission: "editable" }],
+      };
+    },
+  );
+  form.change(inputEvent(0, "yes"));
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(form.data.projectionError, "请重试");
+  await form.submit();
+  assert.equal(calls.length, 0);
+  retry = true;
+  form.scheduleProjection();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(form.data.projectionError, "");
+  assert.equal(form.data.missingCount, 1);
+  form.choose({ detail: { value: "reject" } });
+  assert.equal(form.data.actionLabel, "打回重新上会");
+  await form.submit();
+  assert.equal(form.data.invalidKey, "reason");
+  form.comment({ detail: { value: "重新审核" } });
+  await form.submit();
+  assert.deepEqual(calls[0].payload, {});
+  assert.equal(calls[0].actionType, "reject");
+});
+
+test("schedule groups preserve field identity and decimal text, and open on a missing item", async t => {
+  const { form, calls } = await setup(t, {
+    nodeKey: "N6E_LOGISTICS",
+    shared: true,
+    allowedActions: ["submit", "update"],
+    fields: [
+      { field_key: "design_days", label: "出图天数", type: "number", permission: "editable", required: true },
+      { field_key: "weight", label: "产品重量", type: "decimal", permission: "editable", required: true },
+      { field_key: "schedule_start_date", label: "排期起算日", type: "date", permission: "editable" },
+      { field_key: "locked", label: "只读", type: "short_text", permission: "readonly", required: true },
+      { field_key: "private", label: "不可查看", type: "short_text", permission: "hidden" },
+    ],
+  });
+  assert.equal(form.data.referenceCount, 1);
+  assert.equal(form.data.scheduleCount, 2);
+  assert.equal(form.data.scheduleMissing, 1);
+  assert.equal(form.data.showSchedule, false);
+  assert.equal(form.data.fields[0].field_key, "weight");
+  form.change(inputEvent(0, "0."));
+  assert.equal(form.data.fields[0].display, "0.");
+  form.change(inputEvent(0, "0.25"));
+  await form.submit();
+  assert.equal(form.data.showSchedule, true);
+  assert.equal(form.data.invalidKey, "field-design_days");
+  const days = form.data.fields.findIndex(f => f.field_key === "design_days");
+  form.change(inputEvent(days, "0"));
+  form.toggleSchedule();
+  assert.equal(form.data.missingCount, 0);
+  await form.submit();
+  assert.deepEqual(calls[0].payload, { weight: 0.25, design_days: 0 });
+});
+
+test("incomplete updates can be stored and node drafts cannot be written across owners", async t => {
+  const view = {
+    nodeKey: "N7_EXEC_OFFICE",
+    shared: true,
+    allowedActions: ["submit", "update"],
+    fields: [
+      { field_key: "quantity", label: "订单量", type: "number", permission: "editable", required: true },
+      { field_key: "notes", label: "意见", type: "short_text", permission: "editable" },
+    ],
+  };
+  const { form, calls } = await setup(t, view);
+  const data = new Map();
+  global.wx.setStorageSync = (slot, changes) => data.set(slot, structuredClone(changes));
+  global.wx.getStorageSync = slot => data.get(slot);
+  api.draftOwner.mock.mockImplementation(() => "workspace/buyer");
+  await form.load();
+  form.change(inputEvent(1, "已确认"));
+  form.saveDraft();
+  const slot = form.slot;
+  assert.deepEqual(data.get(slot), { notes: "已确认" });
+  api.draftOwner.mock.mockImplementation(() => "workspace/other");
+  form.change(inputEvent(1, "不应保存"));
+  form.saveDraft();
+  await form.submit();
+  assert.equal(calls.length, 0);
+  assert.match(form.data.error, /账号已变更/);
+  assert.equal(data.get(slot).notes, "已确认");
+  await form.load();
+  assert.notEqual(form.slot, slot);
+  assert.equal(form.data.fields[1].display, "");
+  api.draftOwner.mock.mockImplementation(() => "workspace/buyer");
+  await form.load();
+  assert.equal(form.data.fields[1].display, "已确认");
+  form.choose({ detail: { value: "update" } });
+  await form.submit();
+  assert.equal(calls[0].actionType, "update");
+  assert.deepEqual(calls[0].payload, { notes: "已确认" });
+});
+
+test("the five specialist forms and executive office group only their writable schedule fields", async t => {
+  const fields = [
+    {
+      field_key: "sample_days",
+      label: "打样天数",
+      permission: "editable",
+      type: "number",
+      required: true,
+      value: 0,
+    },
+    { field_key: "production_days", label: "大货时间", permission: "readonly", type: "number" },
+    { field_key: "schedule_start_date", label: "起算日", permission: "editable", type: "date" },
+    { field_key: "conclusion", label: "本次结论", permission: "editable", type: "short_text" },
+  ];
+  const view = { nodeKey: "N6A_BUYER_DETAIL", fields, shared: true };
+  const { form } = await setup(t, view);
+  for (const nodeKey of [
+    "N6A_BUYER_DETAIL",
+    "N6B_PRICING_BOM",
+    "N6C_QC_AUDIT",
+    "N6D_DESIGN",
+    "N6E_LOGISTICS",
+    "N7_EXEC_OFFICE",
+  ]) {
+    view.nodeKey = nodeKey;
+    await form.load();
+    assert.equal(form.data.scheduleCount, 2);
+    assert.equal(form.data.scheduleMissing, 0);
+    assert.equal(form.data.fields.filter(f => f.writable)[0].field_key, "conclusion");
+    assert.equal(form.data.referenceCount, 1);
+  }
+  view.nodeKey = "N5_PRODUCT_MEETING";
+  await form.load();
+  assert.equal(form.data.scheduleCount, 0);
+});

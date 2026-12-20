@@ -1,12 +1,17 @@
 import { deterministicUuid } from '@senche/database/basic-excel-import';
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { excelData, planExcelRow, type ExcelContext } from '@senche/database/excel-plan';
+import {
+  excelData,
+  renderTemplate,
+  planExcelRow,
+  type ExcelContext,
+} from '@senche/database/excel-plan';
 import { previewRows } from '@senche/database/excel-service';
 import { bindTemplate, validateTemplate } from '@senche/database/excel-template';
 import { hash, parse, display, summarize } from '@senche/database/excel-shared';
 import { scopedReceiptRow } from '@senche/database/excel-job-views';
-import { buildWorkbook, createReceipt, inspectWorkbook } from '@senche/database/excel-workbook';
+import { createReceipt, inspectWorkbook } from '@senche/database/excel-workbook';
 import { structuredBomLayout } from '@senche/database/excel-layout';
 import { conflict, denied } from '@senche/database/rbac-access';
 import { uploadFormAttachment } from '@senche/database/flow-attachment';
@@ -259,30 +264,17 @@ export class ExcelWorkflowService {
         (!p.sampleIds.length || ctx.samples.length !== new Set(p.sampleIds).size)
       )
         denied();
-      const { w } = excelData(ctx, actor, workspace);
-      const widths: Record<string, number> = {};
-      if (ctx.source) {
-        const { sheet, meta } = await inspectWorkbook(
-          await this.files.read(ctx.source),
-          excelSecret,
-        );
-        if (meta.target_node_key === ctx.nodeKey)
-          sheet.columns.forEach((c, i) => {
-            const key = t.layout === 'structured_form' ? String(i) : meta.column_keys[i];
-            if (key && c.width && c.width >= 5 && c.width <= 100) widths[key] = c.width;
-          });
-      }
-      const fileId = await this.files.store(
-        'templates',
-        await buildWorkbook(w.spec, w.rows, excelSecret, widths),
+      const { bytes, total } = await renderTemplate(ctx, actor, workspace, excelSecret, (id) =>
+        this.files.read(id),
       );
+      const fileId = await this.files.store('templates', bytes);
       await call('export', {
         context,
         stamp: ctx.stamp,
         purpose: 'template',
         templateId: t.id,
         version: t.version,
-        total: w.rows.length,
+        total,
         fileId,
       });
       return ok({ url: await this.files.url(fileId), fileName: t.name + '.xlsx', expiresIn: 300 });

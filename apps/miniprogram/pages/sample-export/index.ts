@@ -6,6 +6,7 @@ const { withPagedList } = require('../../miniprogram_npm/@senche/request/index.j
 const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { excelTemplateNodes: nodesForTemplate } = require("../../miniprogram_npm/@senche/utils/sample-view.js");
 const warehouse = require("../../services/warehouse-api");
+const { accessLost, listReadError } = require("../../services/page-utils");
 const statuses = [
   { id: sampleStatus.pending, name: "待寄出" },
   { id: sampleStatus.transit, name: "运输中" },
@@ -110,6 +111,9 @@ Page({
     templateNodes: [],
     templateNodeIndex: 0,
     templates: [],
+    templateAllowed: false,
+    templateError: "",
+    templateLoading: false,
     templateIndex: 0,
     templateLink: "",
     templateSamples: [],
@@ -122,20 +126,27 @@ Page({
   },
   onLoad(options) {
     this.sampleId = options.id || "";
+    this.templateRead = {};
   },
   onUnload() {
     this.importPicker = null;
     this.importDraft = null;
     cancelPageRead(this);
+    cancelPageRead(this.templateRead);
   },
   onHide() {
     cancelPageRead(this);
+    cancelPageRead(this.templateRead);
     this.setData({
       loading: true,
       allowed: false,
+      templateAllowed: false,
+      templateError: "",
+      templateLoading: false,
       importAllowed: false,
       ...emptyImport(),
       templates: [],
+      templateNodes: [],
       templateLink: "",
       templateSamples: [],
       selectedSampleIds: [],
@@ -154,10 +165,14 @@ Page({
     else wx.reLaunch({ url: '/pages/samples/index' });
   },
   async onShow() {
+    cancelPageRead(this.templateRead);
     const current = beginPageRead(this);
     this.setData({
       loading: true,
       allowed: false,
+      templateAllowed: false,
+      templateError: "",
+      templateLoading: false,
       importAllowed: false,
       ...emptyImport(),
       busy: false,
@@ -173,7 +188,7 @@ Page({
       const state = await warehouse.getSnapshot();
       if (!current()) return;
       let ledgerAllowed = isAllowed(state);
-      const templateAllowed=Array.isArray(state.permissions)&&warehouse.hasPerm(permissionCode.excelTemplateDownload,state);
+      const templateAllowed = Array.isArray(state.permissions) && warehouse.hasPerm(permissionCode.excelTemplateDownload, state);
       const canImport = importAllowed(state);
       if (!ledgerAllowed && !templateAllowed && !canImport) {
         this.importDraft = null;
@@ -196,7 +211,7 @@ Page({
           };
           privateDir(this.account);
         } catch (error) {
-          if (!canImport) throw error;
+          if (!canImport && !templateAllowed) throw error;
           ledgerAllowed = false;
           exportError = error.message;
         }
@@ -211,6 +226,7 @@ Page({
         ...exportOptions,
         error: exportError,
         ledgerAllowed,
+        templateAllowed,
         importAllowed: canImport,
         ...importView(this.importDraft),
         templates: [],
@@ -224,19 +240,7 @@ Page({
         loading: false,
         allowed: true,
       });
-      if (templateAllowed) {
-        const all = await withPagedList(
-          page => warehouse.flowRequest(webAction.excel.listTemplates, { page, pageSize: 100 }),
-          current,
-        );
-        if (!current()) return;
-        const templates = all.filter(row => row.enabled !== false);
-        this.setData({
-          templates,
-          templateNodes: nodesForTemplate(templates[0]),
-          templateNodeIndex: 0,
-        });
-      }
+      if (templateAllowed) await this.loadTemplates();
     } catch (error) {
       if (current()) {
         if (!this.data.importAllowed) this.importDraft = null;
@@ -245,6 +249,44 @@ Page({
           error: error.message || "导出暂不可用",
         });
       }
+    }
+  },
+  retryTemplates() {
+    return this.templateAccessLost ? this.onShow() : this.loadTemplates();
+  },
+  templateFailure(error) {
+    this.templateAccessLost = accessLost(error);
+    this.setData({
+      templateError: listReadError(error, "模板"),
+      ...(this.templateAccessLost ? {
+        templates: [], templateNodes: [], templateLink: "", templateSamples: [], selectedSampleIds: [],
+      } : {}),
+    });
+  },
+  async loadTemplates() {
+    if (!this.data.templateAllowed || this.data.templateLoading || this.data.busy) return;
+    this.templateAccessLost = false;
+    const current = beginPageRead(this.templateRead);
+    this.setData({ templateLoading: true, templateError: "", templateLink: "" });
+    try {
+      const all = await withPagedList(
+        page => warehouse.flowRequest(webAction.excel.listTemplates, {
+          page, pageSize: 100, ...(this.sampleId ? { sampleId: this.sampleId } : {}),
+        }),
+        current,
+      );
+      if (!current()) return;
+      const templates = all.filter(row => row.enabled !== false);
+      this.setData({
+        templates,
+        templateIndex: 0,
+        templateNodes: nodesForTemplate(templates[0], templates[0]?.node_names),
+        templateNodeIndex: 0,
+      });
+    } catch (error) {
+      if (current()) this.templateFailure(error);
+    } finally {
+      if (current()) this.setData({ templateLoading: false });
     }
   },
   chooseImportFile() {
@@ -377,7 +419,7 @@ Page({
     this.setData({
       templateIndex,
       templateLink: "",
-      templateNodes: nodesForTemplate(this.data.templates[templateIndex]),
+      templateNodes: nodesForTemplate(this.data.templates[templateIndex], this.data.templates[templateIndex].node_names),
       templateNodeIndex: 0,
     });
   },
@@ -395,6 +437,10 @@ Page({
     if (!template || !this.data.allowed || this.data.busy) return;
     const sampleIds =
       template.mode === "batch_create" ? [] : this.data.selectedSampleIds;
+    if (template.mode !== "batch_create" && !sampleIds.length) {
+      this.setData({ error: "请先选择样品" });
+      return;
+    }
     if (template.layout_type === "structured_form" && sampleIds.length !== 1) {
       this.setData({ error: "BOM 模板需选择一个样品" });
       return;
@@ -406,7 +452,7 @@ Page({
         const file = await warehouse.flowRequest(webAction.excel.exportTemplate, {
           templateId: template.id,
           sampleIds,
-          ...(node ? { nodeKey: node.id } : {}),
+          ...(node || template.target_node_key ? { nodeKey: node?.id || template.target_node_key } : {}),
         });
         if (!current()) return;
         if (typeof file.url !== "string" || !/^https:\/\//.test(file.url))
@@ -416,8 +462,9 @@ Page({
           notice: "模板已生成，可复制临时链接到电脑下载",
         });
       } catch (e) {
-        if (current())
-          this.setData({ error: e.message || "模板生成失败" });
+        if (!current()) return;
+        if (accessLost(e)) this.templateFailure(e);
+        else this.setData({ error: e.message || "模板生成失败" });
       }
     }, { error: "", templateLink: "" }, current);
   },

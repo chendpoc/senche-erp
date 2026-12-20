@@ -1,6 +1,7 @@
 const { beginPageRead, cancelPageRead } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const api = require("../../services/warehouse-api");
+const { accessLost, listReadError } = require("../../services/page-utils");
 const buckets = [
   { id: "", label: "全部" },
   { id: "supplement", label: "待补录" },
@@ -25,7 +26,7 @@ Page({
     error: "",
   },
   onShow() {
-    this.setData({ rows: [], page: 1 });
+    this.setData({ rows: [], page: 1, hasMore: false });
     return this.load(false);
   },
   onHide() {
@@ -36,14 +37,14 @@ Page({
     cancelPageRead(this);
   },
   select(event) {
-    this.setData({ index: Number(event.detail.value), page: 1, rows: [] });
+    this.setData({ index: Number(event.detail.value), page: 1, rows: [], hasMore: false });
     return this.load(false);
   },
   more() {
     if (this.data.hasMore && !this.data.loading) return this.load(true);
   },
   retry() {
-    return this.load(false);
+    return this.load(this.data.rows.length > 0 && this.data.hasMore);
   },
   async load(append: boolean) {
     const currentRead = beginPageRead(this);
@@ -67,7 +68,10 @@ Page({
         hasMore: result.hasMore,
       });
     } catch (e) {
-      if (currentRead()) this.setData({ error: e.message });
+      if (currentRead()) this.setData({
+        error: listReadError(e, '待办'),
+        ...(accessLost(e) ? { rows: [], hasMore: false, page: 1 } : {}),
+      });
     } finally {
       if (currentRead()) this.setData({ loading: false });
     }

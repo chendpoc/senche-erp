@@ -12,16 +12,6 @@
     </picker>
   </view>
   <view
-    wx:if="{{error}}"
-    class="tasks-state tasks-error"
-  >
-    <text>{{error}}</text>
-    <button
-      class="tasks-link"
-      bindtap="retry"
-    >重试</button>
-  </view>
-  <view
     wx:if="{{loading && !rows.length}}"
     class="tasks-state"
   >正在读取待办…</view>
@@ -52,8 +42,18 @@
     wx:if="{{loading && rows.length}}"
     class="tasks-state"
   >正在加载…</view>
+  <view
+    wx:if="{{error}}"
+    class="tasks-state tasks-error"
+  >
+    <text>{{error}}</text>
+    <button
+      class="tasks-link"
+      bindtap="retry"
+    >重试</button>
+  </view>
   <button
-    wx:if="{{hasMore && !loading}}"
+    wx:if="{{hasMore && !loading && !error}}"
     class="tasks-more"
     bindtap="more"
   >加载更多待办</button>

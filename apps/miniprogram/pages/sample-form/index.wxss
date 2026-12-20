@@ -31,7 +31,7 @@ page { background: #f3f3f3; color: #191919; }
   min-height: 94rpx;
   padding: 8px 0;
 }
-.sample-form .field:last-child, .photo-section:last-child { border-bottom: 0; }
+.sample-form .field:last-child, .optional-heading:last-child { border-bottom: 0; }
 .sample-form .field-label { color: #242424; font-size: 26rpx; margin: 0; }
 .field > .field-label { font-weight: 500; }
 .field > input, .field > picker {
@@ -65,9 +65,13 @@ page { background: #f3f3f3; color: #191919; }
 }
 .quantity-control input { width: 75rpx; text-align: center; font-size: 25rpx; min-height: 48rpx; }
 .quantity-unit { font-size: 24rpx; color: #666; }
-.photo-section { padding: 12px 0; border-bottom: 1rpx solid #e9e9e9; }
+.photo-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 0; }
+.has-photos { grid-column: 1 / -1; }
+.photo-section .add-photo { width: 100%; height: 46px; flex-direction: row; font-size: 26rpx; color: #0052d9; background: #f5f8ff; border-color: #b4c7ea; }
+.has-photos .add-photo { width: 136rpx; height: 136rpx; flex-direction: column; font-size: 22rpx; }
 .photo-heading { font-size: 25rpx; font-weight: 500; }
-.sample-form .photo-grid { gap: 8px; margin: 8px 0 0; }
+.sample-form .photo-grid { gap: 8px; margin: 0; }
+.has-photos .photo-grid { margin-top: 6px; }
 .photo-item, .add-photo {
   box-sizing: border-box;
   width: 136rpx;
@@ -103,14 +107,23 @@ page { background: #f3f3f3; color: #191919; }
 .sample-form .notes textarea {
   box-sizing: border-box;
   padding: 8px;
-  min-height: 140rpx;
+  min-height: 80rpx;
   border: 1rpx solid #e7e7e7;
   border-radius: 8rpx;
   background: #fafafa;
   font-size: 26rpx;
 }
 .sample-form .notes .field-label { width: 100%; }
-.submission-info .field { font-size: 24rpx; }
+.submission-info { font-size: 24rpx; color: #666; padding: 0 12px 8px; overflow-wrap: anywhere; }
+.optional-heading { min-height: 46px; gap: 8px; }
+.optional-heading > text { flex: none; }
+.optional-note { display: flex; align-items: center; min-width: 0; gap: 4px; color: #666; }
+.optional-note text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.optional-note t-icon { flex: none; }
+.sample-form:not(.edit-form) .field { min-height: 46px; padding: 6px 0; }
+.sample-form:not(.edit-form) .notes { flex-wrap: nowrap; align-items: flex-start; }
+.sample-form:not(.edit-form) .notes .field-label { flex: none; width: auto; line-height: 36px; }
+.sample-form:not(.edit-form) .notes textarea { flex: 1; min-width: 0; min-height: 42px; }
 .sample-form .footer-actions { padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); }
 .form-error { background: #fff0ed; color: #a62b20; padding: 12px; border-radius: 10rpx; }
 .pending-actions { display: flex; gap: 8px; margin-top: 12px; }
@@ -140,8 +153,7 @@ page { background: #f3f3f3; color: #191919; }
 .private-card { background: #fffaf5; border-color: #efcdb0; padding-bottom: 4px; }
 .private-badge { font-size: 21rpx; color: #965016; font-weight: 500; }
 
-.attachment-heading { border-bottom: 0; }
-.attachment-hint { padding-bottom: 8px; color: #666; font-size: 22rpx; line-height: 1.5; }
+.attachment-hint { padding: 8px 0; color: #666; font-size: 22rpx; line-height: 1.5; }
 .doc-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 10px; }
 .doc-item { display: flex; align-items: center; gap: 10px; padding: 10px; background: #f7f9fc; border: 1rpx solid #e6ecf5; border-radius: 8rpx; }
 .doc-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 64rpx; height: 64rpx; color: #0052d9; background: #eaf2ff; border-radius: 8rpx; }
@@ -158,7 +170,6 @@ page { background: #f3f3f3; color: #191919; }
 .doc-limit { padding: 4px 0 12px; color: #8a94a6; font-size: 22rpx; text-align: center; }
 .sheet-file { box-sizing: border-box; width: 100%; padding: 8px; margin: 0; background: #f5f7fb; border: 1rpx solid #dce3ee; border-radius: 6rpx; }
 .sheet-actions { padding-bottom: 8px; }
-.draft-action { text-align: right; }
 
 .tracking-input { display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; }
 .tracking-input input { flex: 1; min-width: 0; text-align: right; font-size: 26rpx; }
