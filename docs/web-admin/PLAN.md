@@ -57,7 +57,7 @@
 |---|---|---|---|---|---|---|---|
 | <a id="smp-01"></a>SMP-01 | [样品列表与筛选](modules/02-samples.md#smp-001) | M | P0 | WEB-03 | Web、服务 | 部分实现 | [用例](acceptance.md#ac-smp-01) |
 | <a id="smp-02"></a>SMP-02 | [提报、编辑与附件](modules/02-samples.md#smp-002) | L | P0 | SMP-01 | Web、服务 | 部分实现 | [用例](acceptance.md#ac-smp-02) |
-| <a id="smp-03"></a>SMP-03 | [三区详情](modules/02-samples.md#smp-003) | M | P0 | SMP-01、WEB-04 | Web、服务 | 开发中，未合并 | [用例](acceptance.md#ac-smp-03) |
+| <a id="smp-03"></a>SMP-03 | [三区详情与管理员全流程](modules/02-samples.md#smp-003) | M | P0 | SMP-01、WEB-04 | Web、服务 | 开发中，未合并 | [用例](acceptance.md#ac-smp-03) |
 | <a id="smp-04"></a>SMP-04 | [只读流程图](modules/02-samples.md#smp-004) | M | P0 | SMP-03 | Web | 开发中，未合并 | [用例](acceptance.md#ac-smp-04) |
 | <a id="smp-05"></a>SMP-05 | [业务时间线](modules/02-samples.md#smp-005) | M | P0 | SMP-03 | Web、服务 | 开发中，未合并 | [用例](acceptance.md#ac-smp-05) |
 | <a id="smp-06"></a>SMP-06 | [阶段表单与动作](modules/02-samples.md#smp-006) | L | P0 | SMP-03 | Web、服务 | 开发中，未合并 | [用例](acceptance.md#ac-smp-06) |

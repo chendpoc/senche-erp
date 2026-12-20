@@ -107,16 +107,22 @@ Page(guardPage({
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, nodeFlow: Boolean(api.workflowReady?.()), presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [
+    const nodeFlow = Boolean(api.workflowReady?.());
+    const showOverview = !!(nodeFlow && result.user?.stageAdmin && sample.selectionStage);
+    const initial = !this.initialTabSet && !this.receiptId && !this.unitId && showOverview;
+    this.initialTabSet = true;
+    this.setData({ ...result, nodeFlow, showOverview, presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [
+      ...(showOverview ? [{ value:'progress', label:'全流程' }] : []),
       ...(!sample.deleted ? [{ value: 'tasks', label: '当前任务' }] : []),
-      { value: 'progress', label: '流程表单' }, { value: 'archive', label: '样品资料' },
-    ].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: (sample.deleted && this.data.tab === 'tasks') || (!sample.logisticsVisible && this.data.tab === 'logistics') ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+      ...(!showOverview ? [{ value: 'progress', label: '流程表单' }] : []),
+      { value: 'archive', label: '样品资料' },
+    ].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: initial ? 'progress' : (sample.deleted && this.data.tab === 'tasks') || (!sample.logisticsVisible && this.data.tab === 'logistics') ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
     if (this.receiptId && result.receipts[0]?.scanned) {
       wx.nextTick(() => wx.pageScrollTo({ selector: '#scanned-receipt', duration: 0 }));
       this.receiptId = '';
     }
     if (sample.onsiteProgress) await this.loadOnsiteRuntime();
-    else if (this.data.tab === 'progress') void this.loadFlowProgress();
+    else if (!showOverview && this.data.tab === 'progress') void this.loadFlowProgress();
     if (this.unloaded || this.detailHidden || revision !== this.refreshRevision) return;
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
@@ -182,7 +188,7 @@ Page(guardPage({
   changeTab(e) {
     const tab = e.currentTarget.dataset.tab || e.detail.value;
     this.setData({ tab });
-    if (tab === 'progress' && !this.data.sample?.onsiteProgress) void this.loadFlowProgress();
+    if (tab === 'progress' && !this.data.showOverview && !this.data.sample?.onsiteProgress) void this.loadFlowProgress();
   },
   async loadDatasetRows() {
     const { sample, presentationMode, datasetRowsPending } = this.data;

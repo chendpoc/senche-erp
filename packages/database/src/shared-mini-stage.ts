@@ -1,4 +1,5 @@
 import { miniWorkflowActions, sharedMiniWorkflow, type MiniExcelStorage } from './shared-mini-workflow.ts';
+import { reviewedAttachment } from './flow-runtime/stage-overview.ts';
 import { selectionRpc } from './selection-rpc.ts';
 import { z } from 'zod';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -132,6 +133,9 @@ export async function sharedMiniStage(
     const payload = z.looseObject({
       sampleId: z.string().trim().min(1).max(160),
       nodeKey: z.string().trim().min(1).max(160).optional(),
+      overview: z.boolean().optional(),
+      attachmentKey: z.string().startsWith(`cloud://${targetEnvironment}.`).max(2048).optional(),
+      stageKey: z.string().trim().min(1).max(160).optional(),
     }).safeParse(event.args[0]);
     if (!payload.success || event.args.length !== (writing ? 2 : 1)) return failure('INVALID_ARGUMENT');
     const key = event.args[1];
@@ -141,7 +145,15 @@ export async function sharedMiniStage(
       const data = await selectionRpc(apiKey, workspace, hash(ctx.appId,ctx.openId), 'miniprogram',
         payload.data.sampleId, writing ? payload.data : undefined, writing ? key : undefined,
         writing ? undefined : payload.data.nodeKey, request, ctx.appId,
-        event.action === 'workflow.previewFields' ? payload.data : undefined);
+        event.action === 'workflow.previewFields' ? payload.data : undefined,
+        event.action === 'workflow.currentNode' && payload.data.overview ? {stageKey: payload.data.stageKey} : undefined);
+      if (event.action === 'workflow.currentNode' && payload.data.attachmentKey) {
+        const file = reviewedAttachment(data,payload.data.attachmentKey);
+        if (!signPhotoUrls) return failure('UNAVAILABLE');
+        const url = await signPhotoUrls([file.object_key]).then(urls => urls.get(file.object_key)).catch(() => undefined);
+        if (!url) return failure('UNAVAILABLE');
+        return {ok: true as const, data: {...file,url}};
+      }
       if (event.action === 'workflow.previewFields') return { ok: true as const, data: { fields: data?.fields ?? [] } };
       return { ok: true as const, data: !writing && data && typeof data==='object' ? {...data, shared:true} : data };
     } catch (error) {

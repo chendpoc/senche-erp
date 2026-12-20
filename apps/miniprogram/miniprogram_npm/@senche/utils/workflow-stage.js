@@ -1,0 +1,153 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.workflowChoices = exports.workflowActionLabels = void 0;
+exports.emptyWorkflowValue = emptyWorkflowValue;
+exports.canWriteWorkflowField = canWriteWorkflowField;
+exports.stageAction = stageAction;
+exports.actionNeedsComment = actionNeedsComment;
+exports.workflowOptionAllowed = workflowOptionAllowed;
+exports.personalStages = personalStages;
+exports.stageSections = stageSections;
+exports.expandedForms = expandedForms;
+// The workflow instance owns progress. These objects only index data already granted to this reader.
+exports.workflowActionLabels = {
+    submit: '提交',
+    approve: '通过审批',
+    reject: '退回',
+    supplement: '补录空项',
+    update: '更新信息',
+};
+exports.workflowChoices = {
+    selected: '定品',
+    eliminated: '淘汰',
+    keep_sample: '留样',
+    order: '批准下单',
+    decline: '不批准',
+    direct: '工厂直发',
+    destination: '目的仓',
+    jd: '京东物流',
+    third_party: '三方物流',
+    file: '附件',
+    text: '文本',
+    yes: '是',
+    no: '否',
+    food: '食品',
+    nonfood: '非食品',
+};
+function emptyWorkflowValue(value) {
+    return (value == null ||
+        (typeof value === 'string' && !value.trim()) ||
+        (Array.isArray(value) && !value.length));
+}
+function canWriteWorkflowField(field, action) {
+    const submitting = action === 'submit' || action === 'approve';
+    if (field.permission === 'editable')
+        return submitting || action === 'update';
+    if (!emptyWorkflowValue(field.value))
+        return false;
+    if (field.permission === 'supplement_only')
+        return submitting || action === 'supplement';
+    return field.permission === 'fill_once' && submitting;
+}
+function stageAction(view, id) {
+    const action = { id, label: exports.workflowActionLabels[id], enable: true };
+    if (id === 'submit' && view.submitBlocked && !view.formVersionId) {
+        action.enable = false;
+        action.blocked = view.submitBlocked;
+    }
+    if (view.formVersionId) {
+        action.label = id === 'update' ? '暂存' : view.history?.length ? '提交修改' : '提交表单';
+        return action;
+    }
+    if (id === 'reject')
+        action.requiresComment = true;
+    if (view.definitionId !== 'standard-sample-v21')
+        return action;
+    if (view.nodeKey === 'N4_CONFIRM_MEETING' && id === 'submit')
+        action.label = '确认上会';
+    if (view.nodeKey === 'N5_PRODUCT_MEETING' && id === 'reject')
+        action.label = '打回重新上会';
+    if (view.nodeKey === 'N7_EXEC_OFFICE' && id === 'reject')
+        action.chooseTargets = true;
+    if (view.nodeKey === 'N8_CEO_APPROVE' && id === 'approve') {
+        action.label = '提交审批结果';
+        action.decision = { field: 'order_decision', commentOn: 'decline' };
+    }
+    return action;
+}
+function actionNeedsComment(action, decision, skip = false) {
+    return (skip ||
+        !!action?.requiresComment ||
+        (!!action?.decision && decision === action.decision.commentOn));
+}
+function workflowOptionAllowed(view, value) {
+    return (view.definitionId !== 'standard-sample-v21' ||
+        view.nodeKey !== 'END_KEEP' ||
+        ['selected', 'eliminated'].includes(value));
+}
+// References are response-local. Never use them as write keys or draft identities.
+function personalStages(view) {
+    const infos = new Map();
+    function stage(nodeKey, title, status) {
+        if (!infos.has(nodeKey))
+            infos.set(nodeKey, {
+                id: nodeKey,
+                title,
+                status,
+                display: true,
+                actions: [],
+                extraFormRefs: [],
+            });
+        return infos.get(nodeKey);
+    }
+    for (const n of view.activeNodes ?? [])
+        stage(n.nodeKey, n.title, n.status);
+    const selected = stage(view.nodeKey, view.title, view.status);
+    selected.formRef = 'main';
+    selected.actions = view.allowedActions.map((id) => stageAction(view, id));
+    selected.enable = selected.actions.some((a) => a.enable);
+    const forms = { main: view };
+    for (const [index, binding] of (view.boundForms ?? []).entries()) {
+        const ref = 'extra-' + index;
+        forms[ref] = binding;
+        stage(binding.nodeKey, binding.title, 'recorded').extraFormRefs.push(ref);
+    }
+    const sample = {
+        id: view.sampleId,
+        instanceId: view.instanceId,
+        expectedVersion: view.expectedVersion,
+        selectedStageId: view.nodeKey,
+        infos: [...infos.values()],
+        forms,
+    };
+    return { sample, selected };
+}
+function stageSections(overview) {
+    const active = (n) => n.status === 'active' || n.status === 'needs_rework';
+    const visible = overview.infos.filter((n) => n.display);
+    const current = visible.filter(active);
+    return [
+        { title: '当前办理', rows: current },
+        { title: current.length ? '其他环节' : '流程环节', rows: visible.filter((n) => !active(n)) },
+    ].filter((section) => section.rows.length);
+}
+function expandedForms(summary, stageId, detail) {
+    if (!detail ||
+        detail.id !== summary.id ||
+        detail.instanceId !== summary.instanceId ||
+        detail.expectedVersion !== summary.expectedVersion ||
+        detail.selectedStageId !== stageId ||
+        detail.blind !== summary.blind ||
+        detail.archived !== summary.archived)
+        throw new Error('流程已更新，请刷新后查看');
+    const stage = detail.infos.find((n) => n.display && n.id === stageId);
+    if (!stage)
+        throw new Error('环节已变更，请刷新后查看');
+    const refs = stage.formRef ? [stage.formRef, ...stage.extraFormRefs] : stage.extraFormRefs;
+    return refs.map((ref) => {
+        const form = detail.forms[ref];
+        if (!form)
+            throw new Error('资料加载失败，请重试');
+        return form;
+    });
+}

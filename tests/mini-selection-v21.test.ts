@@ -8,13 +8,15 @@ global.Component = (options) => {
 require("../apps/miniprogram/components/node-form/index.ts");
 delete global.Component;
 
-async function setup(t, view, preview) {
+async function setup(t, view, preview, savedDraft) {
   const calls = [];
-  global.wx = { showToast() {}, removeStorageSync() {}, navigateBack() {} };
+  global.wx = { showToast() {}, removeStorageSync() {}, navigateBack() {},
+    getStorageSync: key => savedDraft?.[key],
+  };
   t.after(() => {
     delete global.wx;
   });
-  t.mock.method(api, "draftOwner", () => "");
+  t.mock.method(api, "draftOwner", () => savedDraft ? "me" : "");
   t.mock.method(api, "flowRequest", async (action, input) => {
     if (action === "workflow.currentNode")
       return {
@@ -41,6 +43,43 @@ async function setup(t, view, preview) {
   assert.equal(form.data.error, "");
   return { form, calls };
 }
+
+test("shared schedule restores only this instance version and refreshes calculated dates before submission", async t => {
+  const day = { field_key:"transport_days", type:"number", label:"运输天数", affectsFields:true, permission:"editable",value:1 };
+  const delivery = { field_key:"estimated_delivery_date", type:"date", label:"预计交期", permission:"readonly",value:"2026-12-31" };
+  const done = Promise.withResolvers();
+  const previewed=[];
+  const {form,calls}=await setup(t,{
+    nodeKey:"N7_EXEC_OFFICE",shared:true,fields:[day,delivery],
+  }, ({payload})=>{
+    previewed.push(payload);
+    done.resolve();
+    return {fields:[day,{...delivery,value:"2027-01-04"}]};
+  },{
+    'senche.node-form.v1/["me","s","instance","N7_EXEC_OFFICE",6]':{transport_days:10},
+    'senche.node-form.v1/["me","s","instance","N7_EXEC_OFFICE",7]':{transport_days:"5"},
+  });
+  assert.equal(form.data.projecting,true);
+  await form.submit();
+  assert.equal(calls.length,0);
+  await done.promise;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(form.data.fields.find(f=>f.field_key==="estimated_delivery_date").value,"2027-01-04");
+  assert.deepEqual(previewed,[{transport_days:5}]);
+  await form.submit();
+  assert.deepEqual(calls[0].payload,{transport_days:5});
+});
+
+test("buyer BOM dependency blocks only final submission and retains draft input", async t=>{
+  const {form,calls}=await setup(t,{
+    nodeKey:"N6B_PRICING_BOM",shared:true,submitBlocked:"请先完成买手 BOM 报价",allowedActions:["submit","update"],
+  });
+  assert.ok(form.data.blocked);
+  await form.submit();
+  assert.equal(calls.length,0);
+  form.choose({detail:{value:"update"}});
+  assert.equal(form.data.blocked,"");
+});
 
 test("skipping discards unsent field changes and requires a reason", async (t) => {
   const { form, calls } = await setup(t, {

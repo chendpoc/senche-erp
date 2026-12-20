@@ -7,7 +7,11 @@ import { evaluateCommand, planAction, preparationStatus, transition } from './fl
 import { selectionDefinitionId } from './flow-preset.ts';
 import { denied, type Actor } from './rbac-access.ts';
 
+import { stageOverview } from './flow-runtime/stage-overview.ts';
+import type { ReviewFacts } from './flow-runtime/review-fields.ts';
+
 type Snapshot = {
+  review?: ReviewFacts;
   boundRows?: BoundRow[];
   contexts: Parameters<typeof decodeFlowContexts>[0];
   actor: Actor;
@@ -40,6 +44,7 @@ export function selectionView(snapshot: Snapshot, key?: string, preview?: unknow
   }
   return {
     ...projectFlow(c, snapshot.actor, snapshot, snapshot.history, key, previewValues),
+    ...(snapshot.review && !preview ? { overview: stageOverview(c,snapshot.actor,snapshot,snapshot.review,snapshot.boundRows ?? []) } : {}),
     boundForms: projectBoundForms(c, snapshot.actor, snapshot, snapshot.boundRows ?? []),
   };
 }

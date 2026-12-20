@@ -1,6 +1,8 @@
-import { canSkip } from './selection.ts';
+import { stageOverview } from './stage-overview.ts';
+import type { ReviewFacts } from './review-fields.ts';
+import { canSkip, nodeActions, pricingWaitsForBuyer } from './selection.ts';
 import { selectionDefinitionId, specialistKeys } from '../flow-preset.ts';
-import { boundViews } from './bound-forms.ts';
+import { boundRows, projectBoundForms } from './bound-forms.ts';
 import { permissionCode } from '@senche/constants';
 import { isBlindReviewNode } from '../projection/blind-review.ts';
 import { pageWindow } from '../db/query.ts';
@@ -12,15 +14,24 @@ import { computeFieldPatches, fail, projectFields, type Values, type FieldDiff }
 import { live, permission, parse } from './policy.ts';
 import { nodeValues, ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
 
-export async function view(tx: Tx, c: Context, actor: Actor, key?: string) {
+export async function view(tx: Tx, c: Context, actor: Actor, key?: string, review?: {stageKey?: string}) {
   const access = await loadAccess(tx, actor.userId, actor.clientScope);
   const history = await tx.query(
     'SELECT s.id,s.action_type,s.source_client,s.created_at,s.field_diffs,s.comment,t.node_id FROM wf_form_submission s JOIN wf_task t ON s.task_id=t.id WHERE t.instance_id=$1 ORDER BY s.sample_version,s.id',
     [c.instance.id],
   );
+  const rows = await boundRows(tx, c);
+  let facts: ReviewFacts | null = null;
+  if (review) {
+    await tx.query("SELECT set_config('senche.client_scope',$1,true)", [actor.clientScope]);
+    const result = await tx.query<{facts: ReviewFacts | null}>('SELECT stage_review_facts($1,$2,$3) AS facts',
+      [actor.userId, c.instance.id, review.stageKey ?? null]);
+    facts = result.rows[0].facts;
+  }
   return {
     ...projectFlow(c, actor, access, history.rows, key),
-    boundForms: await boundViews(tx, c, actor, access),
+    ...(facts ? { overview: stageOverview(c,actor,access,facts,rows) } : {}),
+    boundForms: projectBoundForms(c, actor, access, rows),
   };
 }
 
@@ -42,14 +53,10 @@ export function projectFlow(
   const visible = new Set(fields.map((f) => f.field_key));
   const assigned = c.tasks.find((t) => t.node_id === n.node_key && ownerTask(t, actor, access.roleIds));
   const v21 = c.instance.definition_id === selectionDefinitionId;
-  const blind = isBlindReviewNode(n.node_key) || (v21 && access.roleIds.includes('external_buyer'));
+  const hasTask = c.tasks.some(t => ownerTask(t, actor, access.roleIds));
+  const blind = isBlindReviewNode(n.node_key) || (v21 && (access.roleIds.includes('external_buyer') ||
+    c.tasks.some(t => isBlindReviewNode(t.node_id) && ownerTask(t, actor, access.roleIds))));
   const skippedNodes = c.instance.state.skippedNodes ?? [];
-  const restricted =
-    v21 &&
-    ((n.node_key === 'N2_WAREHOUSE_IN' && !!n.form_version_id?.startsWith('standard-sample-form/')) ||
-      skippedNodes.includes(n.node_key) ||
-      (['N8_CEO_APPROVE', 'END_KEEP', 'N4_CONFIRM_MEETING'].includes(n.node_key) &&
-        !access.roleIds.includes('warehouse_manager')));
   return {
     sampleId: c.sample.id,
     ...(v21
@@ -73,16 +80,19 @@ export function projectFlow(
     nodeKey: n.node_key,
     title: n.title,
     status: c.instance.status,
-    activeNodes: c.tasks.map((t) => ({
-      nodeKey: t.node_id,
-      title: node(c, t.node_id).title,
-      status: t.status,
-    })),
+    activeNodes: [...new Set(c.tasks.map(t => t.node_id))].map(nodeKey => {
+      const tasks = c.tasks.filter(t => t.node_id === nodeKey);
+      const mine = tasks.find(t => ownerTask(t,actor,access.roleIds));
+      return {
+        nodeKey,
+        title: node(c,nodeKey).title,
+        status: (mine ?? tasks[0]).status,
+        selectable: hasTask ? !!mine : nodeKey === c.instance.current_node_key,
+      };
+    }),
     fields: v21 && !assigned && access.roleIds.includes('external_buyer') ? [] : fields,
-    allowedActions:
-      assigned && !restricted
-        ? n.allowed_actions.filter((a) => access.permissions.includes(permission[a]))
-        : [],
+    allowedActions: nodeActions(c, n, actor, access),
+    ...(assigned && pricingWaitsForBuyer(c,n.node_key) ? { submitBlocked: '请先完成买手 BOM 报价' } : {}),
     history: history.map((r) => ({
       id: r.id,
       nodeKey: r.node_id,

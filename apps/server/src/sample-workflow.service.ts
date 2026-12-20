@@ -9,6 +9,9 @@ import { idempotentWrite } from '@senche/database/stage-write';
 import { assertDatabaseWorkspace } from '@senche/database/workspace';
 import { validatePrincipal, type AuthRequest } from './auth.guard.js';
 import type { Runtime } from './runtime.js';
+import type { Response } from 'express';
+import { reviewedAttachment } from '@senche/database/flow-runtime/stage-overview';
+import { sendAttachment } from './upload.module.js';
 import type { NativeStorage } from './native-storage.js';
 
 @Injectable()
@@ -23,6 +26,7 @@ export class SampleWorkflowService {
     sampleId: string,
     nodeKey?: string,
     preview?: Record<string, unknown>,
+    review?: { stageKey?: string },
   ) {
     if (this.rt.shared) {
       const hash = createHash('sha256').update(req.auth.accessToken).digest('hex');
@@ -38,6 +42,7 @@ export class SampleWorkflowService {
         this.rt.shared.request,
         undefined,
         preview,
+        review,
       );
       if (preview) return { ok: true, data: { fields: data?.fields ?? [] } };
       return {
@@ -53,9 +58,22 @@ export class SampleWorkflowService {
       return dispatchFlowRuntime(tx, actor, warehouseAction.workflowCurrentNode, {
         sampleId,
         nodeKey,
+        ...(review ? { overview: true, stageKey: review.stageKey } : {}),
       });
     });
     return { ok: true, data };
+  }
+
+  async downloadStage(
+    req: AuthRequest,
+    sampleId: string,
+    stageKey: string,
+    key: string,
+    res: Response,
+  ) {
+    const { data } = await this.current(req, sampleId, undefined, undefined, { stageKey });
+    const file = reviewedAttachment(data, key);
+    return sendAttachment(this.storage, res, key, file);
   }
 
   async execute(req: AuthRequest, input: Record<string, unknown>) {

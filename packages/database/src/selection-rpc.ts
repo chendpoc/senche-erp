@@ -7,12 +7,17 @@ type Reply = { saved?: boolean; snapshot?: Snapshot; stamp?: string };
 
 export async function selectionRpc(
   apiKey: string, workspace: string, accessHash: string, client: 'web' | 'miniprogram',
-  sampleId: string, input?: unknown, key?: string, nodeKey?: string, request = fetch, appId?: string, preview?: unknown,
+  sampleId: string, input?: unknown, key?: string, nodeKey?: string, request = fetch, appId?: string, preview?: unknown, review?: { stageKey?: string },
 ) {
   if (input != null && (!key || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
     throw new AuthError('INVALID_IDEMPOTENCY_KEY', '请提供有效的请求编号', 400);
   async function call(body: unknown, stamp: string | null = null, change: unknown = null) {
-    const response = await sharedRpc('senche_selection_v1', {
+    const response = review && input == null && preview === undefined
+      ? await sharedRpc('senche_stage_view_v1', {
+          workspace, access_hash: accessHash, client, app_id: appId ?? null, sid: sampleId,
+          stage_key: review.stageKey ?? null,
+        }, apiKey, request)
+      : await sharedRpc('senche_selection_v1', {
       workspace, access_hash: accessHash, client, app_id: appId ?? null, sid: sampleId,
       body: body ?? null, request_key: body == null ? null : key, stamp, change,
     }, apiKey, request);

@@ -32,10 +32,12 @@ export async function dispatchFlowRuntime(
   }
   if (action === warehouseAction.workflowUploadAttachment) return attach(tx, actor, input, upload);
   if (action === warehouseAction.workflowListTasks) return listTasks(tx, actor, input);
-  const p = parse(z.object({ sampleId: versionKey, nodeKey: versionKey.optional() }), input);
+  const p = parse(z.object({ sampleId: versionKey, nodeKey: versionKey.optional(),
+    overview: z.boolean().optional(), stageKey: versionKey.optional() }), input);
   await assertSampleAccess(tx, actor, 'sample:list:view', p.sampleId);
   const c = await context(tx, p.sampleId);
   if (!c) return action === webAction.flow.workflowHistory ? [] : null;
-  const result = await view(tx, c, actor, p.nodeKey);
+  const result = await view(tx, c, actor, p.nodeKey, p.overview && action === warehouseAction.workflowCurrentNode
+    ? { stageKey: p.stageKey } : undefined);
   return action === webAction.flow.workflowHistory ? result.history : result;
 }

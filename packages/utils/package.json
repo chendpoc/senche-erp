@@ -10,6 +10,7 @@
     "./calendar": "./src/calendar.ts",
     "./date-time": "./src/date-time.ts",
     "./sample-view": "./src/sample-view.ts",
+    "./workflow-stage": "./src/workflow-stage.ts",
     "./form-schema": "./src/form-schema.ts"
   },
   "dependencies": {

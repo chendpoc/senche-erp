@@ -1,0 +1,253 @@
+// The workflow instance owns progress. These objects only index data already granted to this reader.
+export const workflowActionLabels = {
+  submit: '提交',
+  approve: '通过审批',
+  reject: '退回',
+  supplement: '补录空项',
+  update: '更新信息',
+} as const;
+export type WorkflowAction = keyof typeof workflowActionLabels;
+
+export const workflowChoices: Record<string, string> = {
+  selected: '定品',
+  eliminated: '淘汰',
+  keep_sample: '留样',
+  order: '批准下单',
+  decline: '不批准',
+  direct: '工厂直发',
+  destination: '目的仓',
+  jd: '京东物流',
+  third_party: '三方物流',
+  file: '附件',
+  text: '文本',
+  yes: '是',
+  no: '否',
+  food: '食品',
+  nonfood: '非食品',
+};
+
+export function emptyWorkflowValue(value: unknown): boolean {
+  return (
+    value == null ||
+    (typeof value === 'string' && !value.trim()) ||
+    (Array.isArray(value) && !value.length)
+  );
+}
+
+export function canWriteWorkflowField(
+  field: { permission: string; value?: unknown },
+  action: WorkflowAction,
+) {
+  const submitting = action === 'submit' || action === 'approve';
+  if (field.permission === 'editable') return submitting || action === 'update';
+  if (!emptyWorkflowValue(field.value)) return false;
+  if (field.permission === 'supplement_only') return submitting || action === 'supplement';
+  return field.permission === 'fill_once' && submitting;
+}
+
+interface ActionContext {
+  nodeKey: string;
+  definitionId?: string;
+  formVersionId?: string;
+  history?: readonly unknown[];
+  submitBlocked?: string;
+}
+
+export interface StageAction {
+  id: WorkflowAction;
+  label: string;
+  enable: boolean;
+  blocked?: string;
+  requiresComment?: boolean;
+  chooseTargets?: boolean;
+  decision?: { field: string; commentOn: string };
+}
+
+export function stageAction(view: ActionContext, id: WorkflowAction): StageAction {
+  const action: StageAction = { id, label: workflowActionLabels[id], enable: true };
+  if (id === 'submit' && view.submitBlocked && !view.formVersionId) {
+    action.enable = false;
+    action.blocked = view.submitBlocked;
+  }
+  if (view.formVersionId) {
+    action.label = id === 'update' ? '暂存' : view.history?.length ? '提交修改' : '提交表单';
+    return action;
+  }
+  if (id === 'reject') action.requiresComment = true;
+  if (view.definitionId !== 'standard-sample-v21') return action;
+  if (view.nodeKey === 'N4_CONFIRM_MEETING' && id === 'submit') action.label = '确认上会';
+  if (view.nodeKey === 'N5_PRODUCT_MEETING' && id === 'reject') action.label = '打回重新上会';
+  if (view.nodeKey === 'N7_EXEC_OFFICE' && id === 'reject') action.chooseTargets = true;
+  if (view.nodeKey === 'N8_CEO_APPROVE' && id === 'approve') {
+    action.label = '提交审批结果';
+    action.decision = { field: 'order_decision', commentOn: 'decline' };
+  }
+  return action;
+}
+
+export function actionNeedsComment(
+  action: StageAction | undefined,
+  decision: unknown,
+  skip = false,
+) {
+  return (
+    skip ||
+    !!action?.requiresComment ||
+    (!!action?.decision && decision === action.decision.commentOn)
+  );
+}
+
+export function workflowOptionAllowed(view: ActionContext, value: string) {
+  return (
+    view.definitionId !== 'standard-sample-v21' ||
+    view.nodeKey !== 'END_KEEP' ||
+    ['selected', 'eliminated'].includes(value)
+  );
+}
+
+export interface StageInfo {
+  id: string;
+  title: string;
+  status: string;
+  display: boolean;
+  enable?: boolean;
+  actions: StageAction[];
+  formRef?: string;
+  extraFormRefs: string[];
+}
+
+export interface SampleStageView<F, S extends StageInfo = StageInfo> {
+  id: string;
+  instanceId: string;
+  expectedVersion: number;
+  selectedStageId?: string;
+  infos: S[];
+  forms: Record<string, F>;
+}
+
+interface TaskForm extends ActionContext {
+  title: string;
+  fields: readonly unknown[];
+  allowedActions: readonly WorkflowAction[];
+}
+
+interface TaskView extends TaskForm {
+  sampleId: string;
+  instanceId: string;
+  expectedVersion: number;
+  status: string;
+  activeNodes?: readonly { nodeKey: string; title: string; status: string }[];
+  boundForms?: readonly TaskForm[];
+}
+
+// References are response-local. Never use them as write keys or draft identities.
+export function personalStages<T extends TaskView>(view: T) {
+  const infos = new Map<string, StageInfo>();
+  function stage(nodeKey: string, title: string, status: string) {
+    if (!infos.has(nodeKey))
+      infos.set(nodeKey, {
+        id: nodeKey,
+        title,
+        status,
+        display: true,
+        actions: [],
+        extraFormRefs: [],
+      });
+    return infos.get(nodeKey)!;
+  }
+  for (const n of view.activeNodes ?? []) stage(n.nodeKey, n.title, n.status);
+  const selected = stage(view.nodeKey, view.title, view.status);
+  selected.formRef = 'main';
+  selected.actions = view.allowedActions.map((id) => stageAction(view, id));
+  selected.enable = selected.actions.some((a) => a.enable);
+  const forms: Record<string, TaskForm> & { main: T } = { main: view };
+  for (const [index, binding] of (view.boundForms ?? []).entries()) {
+    const ref = 'extra-' + index;
+    forms[ref] = binding;
+    stage(binding.nodeKey, binding.title, 'recorded').extraFormRefs.push(ref);
+  }
+  const sample = {
+    id: view.sampleId,
+    instanceId: view.instanceId,
+    expectedVersion: view.expectedVersion,
+    selectedStageId: view.nodeKey,
+    infos: [...infos.values()],
+    forms,
+  } satisfies SampleStageView<TaskForm>;
+  return { sample, selected };
+}
+
+export interface ReviewField {
+  id: string;
+  label: string;
+  value: string;
+  missing?: boolean;
+  files?: { id: string; label: string; mime: string; bytes: number }[];
+}
+
+export interface ReviewEntry {
+  id: string;
+  round: number;
+  at: string;
+  action: string;
+  actor: string;
+  source?: string;
+  note?: string;
+  targets?: string[];
+  fields: ReviewField[];
+}
+
+export interface ReviewForm {
+  title: string;
+  status?: string;
+  fields: ReviewField[];
+  history: ReviewEntry[];
+}
+
+export interface ReviewStage extends StageInfo {
+  statusLabel: string;
+  assignee?: string;
+  missing: string[];
+  next: string[];
+  actionable: boolean;
+  hasDetails: boolean;
+  rounds: number;
+  group?: string;
+}
+
+export interface StageOverview extends SampleStageView<ReviewForm, ReviewStage> {
+  blind: boolean;
+  archived: boolean;
+  summary: string;
+}
+
+export function stageSections(overview: StageOverview) {
+  const active = (n: ReviewStage) => n.status === 'active' || n.status === 'needs_rework';
+  const visible = overview.infos.filter((n) => n.display);
+  const current = visible.filter(active);
+  return [
+    { title: '当前办理', rows: current },
+    { title: current.length ? '其他环节' : '流程环节', rows: visible.filter((n) => !active(n)) },
+  ].filter((section) => section.rows.length);
+}
+
+export function expandedForms(summary: StageOverview, stageId: string, detail?: StageOverview) {
+  if (
+    !detail ||
+    detail.id !== summary.id ||
+    detail.instanceId !== summary.instanceId ||
+    detail.expectedVersion !== summary.expectedVersion ||
+    detail.selectedStageId !== stageId ||
+    detail.blind !== summary.blind ||
+    detail.archived !== summary.archived
+  )
+    throw new Error('流程已更新，请刷新后查看');
+  const stage = detail.infos.find((n) => n.display && n.id === stageId);
+  if (!stage) throw new Error('环节已变更，请刷新后查看');
+  const refs = stage.formRef ? [stage.formRef, ...stage.extraFormRefs] : stage.extraFormRefs;
+  return refs.map((ref) => {
+    const form = detail.forms[ref];
+    if (!form) throw new Error('资料加载失败，请重试');
+    return form;
+  });
+}

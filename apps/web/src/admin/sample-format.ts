@@ -1,31 +1,7 @@
-import type { Sample, SampleTimelineEvent, WorkflowAction, WorkflowField } from './model.ts';
+import type { Sample, SampleTimelineEvent } from './model.ts';
+import { workflowActionLabels } from '@senche/utils/workflow-stage';
+export { workflowActionLabels, canWriteWorkflowField } from '@senche/utils/workflow-stage';
 
-export function canWriteWorkflowField(
-  field: Pick<WorkflowField, 'permission' | 'value'>,
-  action: WorkflowAction,
-) {
-  if (action === 'reject') return false;
-  const current = action === 'approve' ? 'submit' : action;
-  if (field.permission === 'editable') return current === 'update' || current === 'submit';
-  const empty =
-    field.value === undefined ||
-    field.value === null ||
-    field.value === '' ||
-    (Array.isArray(field.value) && field.value.length === 0);
-  return (
-    empty &&
-    ((field.permission === 'supplement_only' && ['supplement', 'submit'].includes(current)) ||
-      (field.permission === 'fill_once' && current === 'submit'))
-  );
-}
-
-export const workflowActionLabels: Record<WorkflowAction, string> = {
-  submit: '提交',
-  approve: '通过审批',
-  reject: '退回',
-  supplement: '补录空项',
-  update: '更新信息',
-};
 const actionLabels: Record<string, string> = {
   'samples.create': '提报样品',
   'samples.update': '更新信息',
@@ -39,6 +15,7 @@ const actionLabels: Record<string, string> = {
   'inbound.assignShelf': '补货位',
   'inbound.confirm': '确认入库',
   'inbound.claim': '认领包裹',
+  'workflow.reviewStage': '查看流程资料',
   'workflow.submit': '已提交',
   'workflow.approve': workflowActionLabels.approve,
   'workflow.reject': workflowActionLabels.reject,

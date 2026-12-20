@@ -295,7 +295,11 @@ async function validateGraph(tx: TransactionContext, input: unknown) {
     for (const binding of n.form_bindings ?? []) roleIds.add(binding.role_id);
     for (const role of Object.keys(n.role_permissions ?? {})) roleIds.add(role);
     const a = n.assignee_policy;
-    if (a.kind === 'role' && a.id) roleIds.add(a.id);
+    if (a.kind === 'role') {
+      if (a.id) roleIds.add(a.id);
+      // resolveAssignment creates a task for each selected role key.
+      for (const role of Object.keys(a.routes ?? {})) roleIds.add(role);
+    }
     if (a.kind === 'user' && a.id) users.add(a.id);
     if (a.kind === 'department_head' && a.id) depts.add(a.id);
     if (a.kind === 'category_role') for (const role of Object.values(a.routes ?? {})) roleIds.add(role);

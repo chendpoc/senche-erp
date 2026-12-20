@@ -1,0 +1,116 @@
+.sample-stages {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sample-stages h4 {
+  margin: 16px 0 6px;
+  color: #595959;
+  font-size: 13px;
+}
+.stage-summary,
+.stage-heading,
+.stage-heading > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.stage-summary {
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: #f0f6ff;
+  border-radius: 6px;
+}
+.stage-heading {
+  border-top: 1px solid #eee;
+}
+.stage-heading > button:first-child {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.stage-heading > button:first-child:hover,
+.stage-open {
+  background: #fafafa;
+}
+.stage-arrow {
+  width: 12px;
+  color: #595959;
+  font-size: 18px;
+  line-height: 1;
+}
+.stage-title {
+  margin-right: auto;
+  font-weight: 500;
+}
+.stage-heading small,
+.stage-history span {
+  margin-left: 8px;
+  color: #595959;
+  font-weight: 400;
+}
+.stage-heading .ant-tag {
+  margin-inline-end: 0;
+}
+.stage-missing {
+  color: #a25200;
+}
+.stage-owner,
+.stage-next,
+.stage-empty,
+.stage-summary span,
+.stage-history span {
+  font-size: 13px;
+  color: #595959;
+}
+.stage-detail {
+  padding: 6px 16px 14px 28px;
+}
+.stage-next {
+  margin-top: 10px;
+}
+.stage-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 10px 22px;
+  margin: 10px 0;
+}
+.stage-fields dt {
+  font-size: 12px;
+  color: #595959;
+}
+.stage-fields dd,
+.stage-history p {
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+.stage-fields .ant-btn {
+  white-space: normal;
+  height: auto;
+  max-width: 100%;
+}
+.stage-history summary {
+  color: #0958d9;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.stage-history > div {
+  padding: 10px 0;
+  border-top: 1px solid #eee;
+}
+@media (max-width: 650px) {
+  .stage-owner {
+    flex-basis: 100%;
+    order: 1;
+    margin-left: 20px;
+  }
+  .stage-detail {
+    padding: 4px 12px 12px;
+  }
+}

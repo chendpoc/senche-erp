@@ -3,6 +3,7 @@ import { message } from 'ant-design-vue';
 import type { ConfigField, ConfigNode, PublishedForm, WorkflowDraft } from '../config-model.ts';
 import {
   actionLabels,
+  workflowRoles,
   createNode,
   layoutWorkflow,
   nodeKindLabels,
@@ -17,16 +18,8 @@ import ConfigFormPreview from './config-form-preview.ts';
 const nodeLibrary: ConfigNode['kind'][] = ['start', 'task', 'decision', 'end'];
 const roleOptions = [
   { value: 'owner', label: '样品负责人' },
-  { value: 'warehouse_operator', label: '仓管' },
-  { value: 'sample_manager', label: '样品管理员' },
-  { value: 'quality_control', label: '品控' },
-  { value: 'pricing_food', label: '食品核价' },
-  { value: 'pricing_nonfood', label: '非食品核价' },
-  { value: 'internal_buyer', label: '内部买手' },
+  ...workflowRoles,
   { value: 'external_buyer', label: '外部买手' },
-  { value: 'product_design', label: '产品设计' },
-  { value: 'logistics', label: '仓配' },
-  { value: 'executive_office', label: '总办' },
 ];
 const permissionOptions = Object.entries(permissionLabels).map(([value, label]) => ({
   value,
@@ -182,7 +175,7 @@ export default defineComponent({
       if (kind === 'owner') current.value.assignee_policy = { kind: 'owner' };
       else if (kind === 'department_head')
         current.value.assignee_policy = { kind: 'department_head' };
-      else if (kind === 'role') roles(['quality_control']);
+      else if (kind === 'role') roles([workflowRoles[0].value]);
       else current.value.assignee_policy = { kind: 'role', id: kind };
       update();
     }
@@ -287,6 +280,7 @@ export default defineComponent({
     return {
       nodeLibrary,
       roleOptions,
+      workflowRoles,
       permissionOptions,
       conditionOperators,
       selectedKey,
@@ -365,7 +359,7 @@ export default defineComponent({
               <div v-for="(binding,index) in current.form_bindings" :key="index" class="workflow-bound-form">
                 <a-input v-model:value="binding.title" placeholder="附表名称" @update:value="update" />
                 <a-select v-model:value="binding.form_version_id" :options="formOptions" placeholder="选择已发布表单" @update:value="update" />
-                <a-select v-model:value="binding.role_id" :options="roleOptions.filter(option=>!['owner','department_head','external_buyer'].includes(option.value))" placeholder="负责角色" @update:value="update" />
+                <a-select v-model:value="binding.role_id" :options="workflowRoles" placeholder="负责角色" @update:value="update" />
                 <a-space><a-checkbox v-model:checked="binding.required" @update:checked="update">必填</a-checkbox><a-button type="link" danger @click="removeBoundForm(index)">移除</a-button></a-space>
               </div>
               <a-button type="link" @click="addBoundForm">+ 添加样品附表</a-button>

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { reviewedAttachment } from '../packages/database/src/flow-runtime/stage-overview.ts';
+import { sharedMigration } from './helpers/shared-migration.ts';
 import { withIsolatedPg } from './helpers/postgres.ts';
 import { testWorkspaceId } from '../scripts/fixtures/workspace.ts';
 import { migrate } from '../packages/database/src/migrate.ts';
@@ -15,6 +17,7 @@ test(
   async () => {
     await withIsolatedPg(async (db) => {
       await migrate(db);
+      await db.query(await sharedMigration('130_native_stages'));
       const access = randomBytes(32).toString('hex');
       await db.query('INSERT INTO senche.gateway_workspace(workspace_id) VALUES ($1)', [testWorkspaceId]);
       await db.query(`UPDATE senche.sys_user SET status='active' WHERE id='system-bootstrap';
@@ -74,22 +77,35 @@ test(
         'change',
       ];
       const request: typeof fetch = async (url, options) => {
-        assert.ok(String(url).endsWith('/rpc/senche_selection_v1'));
+        const review = String(url).endsWith('/rpc/senche_stage_view_v1');
+        assert.ok(review || String(url).endsWith('/rpc/senche_selection_v1'));
         const args = JSON.parse(String(options?.body));
         try {
-          const result = await db.query(
+          const result = review ? await db.query(
+            'SELECT public.senche_stage_view_v1($1,$2,$3,$4,$5,$6) result',
+            [args.workspace,args.access_hash,args.client,args.app_id,args.sid,args.stage_key],
+          ) : await db.query(
             'SELECT public.senche_selection_v1($1,$2,$3,$4,$5,$6,$7,$8,$9) result',
             names.map((name) => args[name]),
           );
           return Response.json(result.rows[0].result);
         } catch (error) {
           const cause = error as { code: string; message: string };
+          if (cause.code !== 'P0001') throw error;
           return Response.json({ code: cause.code, message: cause.message }, { status: 400 });
         }
       };
       const run = (input?: object, key?: string) =>
         selectionRpc('fixture', testWorkspaceId, access, 'web', 'rpc', input, key, undefined, request);
       assert.equal((await run())?.nodeKey, 'N4_CONFIRM_MEETING');
+      const review = (stageKey?: string) => selectionRpc('fixture', testWorkspaceId, access, 'web',
+        'rpc', undefined,undefined,undefined,request,undefined,undefined,{stageKey});
+      assert.equal((await run())?.overview, undefined);
+      const summary = (await review())?.overview;
+      assert.ok(summary);
+      assert.deepEqual(summary.forms,{});
+      assert.deepEqual(summary.infos.find(n=>n.id==='N4_CONFIRM_MEETING')?.missing,['合同未提交','报价未提交']);
+      await assert.rejects(review('never-registered'), {code:'INVALID_ARGUMENT'});
       const initial = (await rpc()).snapshot;
       const first = selectionView(initial);
       assert.equal(first.boundForms.length, 2);
@@ -171,6 +187,21 @@ test(
           .rows[0].leaked,
         false,
       );
+      const reviewed = await review('N4_CONFIRM_MEETING');
+      const stage = reviewed?.overview?.infos.find(n=>n.id==='N4_CONFIRM_MEETING');
+      assert.equal(stage?.status,'completed');
+      assert.equal(stage?.actionable,false);
+      assert.equal(stage.extraFormRefs.length,2);
+      const contract = reviewed?.overview?.forms[stage.extraFormRefs[0]];
+      assert.equal(contract?.title,'合同');
+      assert.equal(contract.history.length,2);
+      assert.equal(contract.history[1].fields.find(f=>f.label==='名称')?.value,'未填写 → 合同A');
+      assert.equal(contract.fields.find(f=>f.label==='名称')?.value,'合同B');
+      assert.equal(reviewedAttachment(reviewed,file).bytes,50);
+      assert.throws(()=>reviewedAttachment(reviewed,'cloud://fixture/foreign.pdf'),{code:'FORBIDDEN'});
+      const later = await review('N5_PRODUCT_MEETING');
+      assert.throws(()=>reviewedAttachment(later,file),{code:'FORBIDDEN'});
+      assert.equal((await db.query("SELECT count(*)::int n FROM senche.sys_audit_log WHERE action='workflow.reviewStage' AND object_id='rpc'")).rows[0].n,2);
       assert.equal(after.expectedVersion, view.expectedVersion + 1);
       assert.equal(
         (

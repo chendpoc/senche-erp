@@ -7,9 +7,14 @@ import {
   layoutWorkflow,
   removeNode,
   validateWorkflow,
+  workflowRoles,
   type PublishedForm,
   type WorkflowDraft,
 } from '../apps/web/src/admin/config-model.ts';
+
+test('internal forms only offer the two daily handling roles after the four-role cutover', () => {
+  assert.deepEqual(workflowRoles.map(r => r.value), ['warehouse_manager', 'internal_buyer']);
+});
 
 test('visual configuration generates technical identifiers and preserves layout coordinates', () => {
   const field = createField('reference', []);

@@ -2,7 +2,13 @@ import { computed, defineComponent, reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { fileBase64, request, uploadAttachment } from '../../request/admin-api.ts';
 import type { Option, WorkflowAction, WorkflowField, WorkflowView } from '../model.ts';
-import { canWriteWorkflowField, workflowActionLabels } from '../sample-format.ts';
+import {
+  canWriteWorkflowField,
+  personalStages,
+  actionNeedsComment,
+  workflowChoices as choices,
+  workflowOptionAllowed,
+} from '@senche/utils/workflow-stage';
 
 export default defineComponent({
   name: 'SampleWorkflowForm',
@@ -18,7 +24,9 @@ export default defineComponent({
   emits: ['run', 'open'],
   setup(props, { emit }) {
     const projected = ref<WorkflowField[]>();
-    const fields = computed(() => projected.value ?? props.workflow.fields);
+    const stages = computed(() => personalStages(props.workflow));
+    const fields = computed(() => projected.value ?? stages.value.sample.forms.main.fields);
+    const previewError = ref('');
     const previewing = ref(false);
     let generation = 0;
     const action = ref<WorkflowAction>('submit'),
@@ -26,38 +34,36 @@ export default defineComponent({
       uploading = ref('');
     const skip = ref(false),
       returnNodeKeys = ref<string[]>([]);
-    const v21 = computed(() => props.workflow.definitionId === 'standard-sample-v21');
-    const approval = computed(() => v21.value && props.workflow.nodeKey === 'N8_CEO_APPROVE');
+    const selected = computed(() =>
+      stages.value.selected.actions.find((a) => a.id === action.value),
+    );
+    const decision = computed(() => selected.value?.decision?.field);
     const draft = reactive<Record<string, unknown>>({}),
       changes = reactive<Record<string, unknown>>({});
-    const needsReason = computed(
-      () =>
-        skip.value ||
-        action.value === 'reject' ||
-        (approval.value && action.value === 'approve' && draft.order_decision === 'decline'),
+    const needsReason = computed(() =>
+      actionNeedsComment(
+        selected.value,
+        decision.value ? draft[decision.value] : undefined,
+        skip.value,
+      ),
     );
-    const targeted = computed(
-      () => v21.value && action.value === 'reject' && props.workflow.nodeKey === 'N7_EXEC_OFFICE',
-    );
-    const choices: Record<string, string> = {
-      selected: '定品',
-      eliminated: '淘汰',
-      keep_sample: '留样',
-      order: '批准下单',
-      decline: '不批准',
-      direct: '工厂直发',
-      destination: '目的仓',
-      jd: '京东物流',
-      third_party: '三方物流',
-      file: '附件',
-      text: '文本',
-      yes: '是',
-      no: '否',
-    };
+    const targeted = computed(() => !!selected.value?.chooseTargets);
     watch(action, () => {
       skip.value = false;
       comment.value = '';
       returnNodeKeys.value = [];
+    });
+    watch([action, skip], () => {
+      generation++;
+      previewing.value = false;
+      previewError.value = '';
+      if (
+        action.value !== 'reject' &&
+        !skip.value &&
+        !props.workflow.formVersionId &&
+        fields.value.some((f) => f.affectsFields && Object.hasOwn(changes, f.field_key))
+      )
+        void preview();
     });
     watch(
       () => props.workflow,
@@ -65,6 +71,7 @@ export default defineComponent({
         if (
           workflow.formVersionId &&
           workflow.taskId === previous?.taskId &&
+          workflow.formVersionId === previous?.formVersionId &&
           workflow.formRevision === previous?.formRevision &&
           workflow.allowedActions.join() === previous?.allowedActions.join()
         )
@@ -72,6 +79,7 @@ export default defineComponent({
         generation++;
         previewing.value = false;
         projected.value = undefined;
+        previewError.value = '';
         skip.value = false;
         returnNodeKeys.value = [];
         action.value = workflow.allowedActions[0] ?? 'submit';
@@ -99,6 +107,7 @@ export default defineComponent({
     async function preview() {
       const token = ++generation;
       previewing.value = true;
+      previewError.value = '';
       const { sampleId, workflow } = props;
       try {
         const result = await request<{ fields: WorkflowField[] }>(
@@ -122,13 +131,19 @@ export default defineComponent({
         );
         if (token !== generation) return;
         projected.value = result.fields;
+        const visible = new Set(result.fields.map((f) => f.field_key));
+        for (const key of Object.keys(changes)) {
+          if (visible.has(key)) continue;
+          delete changes[key];
+          delete draft[key];
+        }
         for (const f of result.fields) {
           if (!Object.hasOwn(draft, f.field_key) || f.permission === 'readonly')
             draft[f.field_key] = f.value;
         }
       } catch (error) {
         if (token === generation)
-          message.error(error instanceof Error ? error.message : '刷新表单失败');
+          previewError.value = error instanceof Error ? error.message : '刷新表单失败';
       } finally {
         if (token === generation) previewing.value = false;
       }
@@ -146,9 +161,7 @@ export default defineComponent({
                 : undefined;
       if (source) return source.map((row) => ({ value: row.id, label: row.name }));
       return (field.options ?? field.validation?.options ?? [])
-        .filter(
-          (value) => !v21.value || props.workflow.nodeKey !== 'END_KEEP' || value !== 'keep_sample',
-        )
+        .filter((value) => workflowOptionAllowed(props.workflow, value))
         .map((value) => ({
           value,
           label: choices[value] ?? value,
@@ -176,13 +189,13 @@ export default defineComponent({
         props.busy ||
         previewing.value ||
         uploading.value ||
-        !props.workflow.allowedActions.length
+        previewError.value ||
+        !selected.value?.enable
       )
         return;
       if (needsReason.value && !comment.value.trim()) return message.warning('请填写原因');
       if (targeted.value && !returnNodeKeys.value.length) return message.warning('请选择退回专项');
-      if (approval.value && action.value === 'approve' && !draft.order_decision)
-        return message.warning('请选择审批结果');
+      if (decision.value && !draft[decision.value]) return message.warning('请选择审批结果');
       emit('run', {
         ...(props.workflow.formVersionId
           ? {
@@ -195,10 +208,9 @@ export default defineComponent({
         actionType: action.value,
         ...(skip.value ? { skip: true } : {}),
         ...(targeted.value ? { returnNodeKeys: returnNodeKeys.value } : {}),
-        payload:
-          approval.value && action.value === 'approve'
-            ? { ...payload(), order_decision: draft.order_decision }
-            : payload(),
+        payload: decision.value
+          ? { ...payload(), [decision.value]: draft[decision.value] }
+          : payload(),
         comment: comment.value.trim() || undefined,
       });
     }
@@ -245,7 +257,9 @@ export default defineComponent({
       returnNodeKeys,
       needsReason,
       targeted,
-      approval,
+      selected,
+      preview,
+      previewError,
       comment,
       uploading,
       fields,
@@ -259,19 +273,7 @@ export default defineComponent({
       run,
       upload,
       actionLabel: (a: WorkflowAction) =>
-        props.workflow.formVersionId
-          ? a === 'update'
-            ? '保存草稿'
-            : props.workflow.history?.length
-              ? '保存修改'
-              : '提交表单'
-          : approval.value && a === 'approve'
-            ? '提交审批结果'
-            : v21.value && props.workflow.nodeKey === 'N4_CONFIRM_MEETING' && a === 'submit'
-              ? '确认上会'
-              : v21.value && props.workflow.nodeKey === 'N5_PRODUCT_MEETING' && a === 'reject'
-                ? '打回重新上会'
-                : workflowActionLabels[a],
+        stages.value.selected.actions.find((item) => item.id === a)?.label,
     };
   },
   template: `
@@ -312,7 +314,11 @@ export default defineComponent({
           </a-form-item>
         </div>
         <a-form-item v-if="needsReason" label="操作原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
-        <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading) || previewing">
+        <a-alert v-if="previewError" type="error" :message="previewError" show-icon>
+          <template #action><a-button size="small" @click="preview">重试</a-button></template>
+        </a-alert>
+        <a-alert v-else-if="selected?.blocked" type="info" :message="selected.blocked" show-icon />
+        <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="Boolean(uploading) || previewing || Boolean(previewError) || !selected?.enable">
           {{ skip ? '确认跳过' : actionLabel(action) }}
         </a-button>
 

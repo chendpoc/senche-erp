@@ -34,6 +34,7 @@ import SamplePreparation from '../components/sample-preparation.ts';
 import X6FlowCanvas, { type X6Node } from '../components/x6-flow-canvas.ts';
 import SampleTimeline from '../components/sample-timeline.ts';
 import BatchFields from '../components/batch-fields.ts';
+import SampleStageOverview from '../components/sample-stage-overview.ts';
 import SampleWorkflowForm from '../components/sample-workflow-form.ts';
 import SampleEditor from './sample-editor.ts';
 
@@ -45,6 +46,7 @@ export default defineComponent({
     SamplePreparation,
     SampleTimeline,
     SampleWorkflowForm,
+    SampleStageOverview,
     BatchFields,
     SampleEditor,
   },
@@ -249,7 +251,7 @@ export default defineComponent({
       workflowError.value = '';
       try {
         const data = await request<WorkflowView | null>(`samples/${sampleId.value}/workflow`, {
-          params: { nodeKey },
+          params: { nodeKey, overview: 1 },
         });
         if (current === revision && read === readId) workflow.value = data ?? undefined;
       } catch (cause) {
@@ -258,8 +260,21 @@ export default defineComponent({
           workflowError.value = cause instanceof Error ? cause.message : '当前节点表单加载失败';
         }
       } finally {
-        if (current === revision && read === readId) workflowLoading.value = false;
+        if (current === revision && read === readId) {
+          workflowLoading.value = false;
+          if (view.value === 'overview' && !workflow.value?.overview) view.value = 'task';
+        }
       }
+    }
+    async function handleStage(key: string) {
+      if (
+        busy.value ||
+        workflowLoading.value ||
+        !workflow.value?.overview?.infos.some((n) => n.id === key && n.actionable)
+      )
+        return;
+      view.value = 'task';
+      await loadWorkflow(key);
     }
     async function refresh() {
       const results = await Promise.allSettled([loadWorkspace(), loadWorkflow()]);
@@ -630,6 +645,7 @@ export default defineComponent({
               stockAction.value = 'receive';
             } else if (stockActions.value.length && route.hash === '#inventory')
               view.value = 'inventory';
+            else if (workflow.value?.overview && !route.hash) view.value = 'overview';
             else if (!checklist.value.length && !workflow.value && !workflowError.value)
               view.value = 'info';
             await nextTick();
@@ -701,6 +717,7 @@ export default defineComponent({
       refresh,
       initialLoad,
       runWorkflow,
+      handleStage,
       submitReceive,
       inventory,
       closureReason,
@@ -805,6 +822,11 @@ export default defineComponent({
             <div class="sample-detail-main">
               <a-card :bordered="false" class="work-card" id="inventory">
               <a-tabs v-model:activeKey="view">
+                <a-tab-pane v-if="workflow?.overview" key="overview" tab="全流程">
+                  <sample-stage-overview v-if="view==='overview' && !workflowLoading" :overview="workflow.overview"
+                    :busy="!!busy || loading" @handle="handleStage" @refresh="initialLoad"/>
+                  <a-spin v-else-if="workflowLoading" size="small"/>
+                </a-tab-pane>
                 <a-tab-pane key="task" tab="当前任务">
           <a-card v-if="checklist.length" :bordered="false" size="small" title="入库前资料">
             <template #extra><a-tag color="blue">{{sample.intake.label}}</a-tag></template>
@@ -819,7 +841,7 @@ export default defineComponent({
           </a-card>
                   <a-spin v-if="!checklist.length || sample.selectionStage!=='N2_WAREHOUSE_IN' || workflowError || sample.intake?.forms.some(f=>!f.formVersionId)" :spinning="workflowLoading && !workflow">
                 <a-space v-if="workflow?.activeNodes?.length > 1" class="task-choices" wrap>
-                  <a-button v-for="task in workflow.activeNodes" :key="task.nodeKey" :type="task.nodeKey===workflow.nodeKey?'primary':'default'" :disabled="!!busy || workflowLoading" @click="loadWorkflow(task.nodeKey)">{{task.title}}{{task.status==="ready" ? " · 已完成" : ""}}</a-button>
+                  <a-button v-for="task in workflow.activeNodes" :key="task.nodeKey" :type="task.nodeKey===workflow.nodeKey?'primary':'default'" :disabled="!!busy || workflowLoading || task.selectable===false" @click="loadWorkflow(task.nodeKey)">{{task.title}}{{task.status==="ready" ? " · 已完成" : ""}}</a-button>
                 </a-space>
                 <a-alert v-if="workflowError"  type="warning" show-icon :message="workflowError" />
                 <sample-workflow-form v-else-if="workflow" :sample-id="sampleId" :workflow="workflow"

@@ -286,6 +286,25 @@ test('workbook alignment publishes conditional forms and a shared adjustable sch
     contexts: makeContext(nodeKey), actor: {userId:'user',clientScope:'web' as const},
     roleIds:['warehouse_manager'], permissions:['sample:list:view','workflow:node:submit'], history:[],
   });
+  const { selectionView } = await import('../packages/database/src/selection-plan.ts');
+  for (const key of ['N6E_LOGISTICS','N7_EXEC_OFFICE']) {
+    const current = snapshot(key);
+    const inputs = {
+      design_days: 3, sample_days: 5, inspection_days: 4, packaging_days: 2, bulk_sample_days: 1,
+      production_days: 10, testing_days: 2, oa_contract_payment_days: 4, transport_days: 3,
+      schedule_buffer_days: 1, schedule_start_date: '2026-12-20',
+    };
+    current.contexts.samples[0].extra_data = inputs;
+    const visible = selectionView(current,key).fields;
+    for (const field of visible.filter(f=>Object.hasOwn(inputs,f.field_key))) assert.equal(field.affectsFields,true,field.field_key);
+    const preview = selectionView(current,key,{
+      sampleId:'s',nodeKey:key,actionType:'submit',expectedVersion:1,payload:{transport_days:5},
+    });
+    const get = (fieldKey:string) => preview.fields.find(f=>f.field_key===fieldKey)?.value;
+    assert.equal(get('total_schedule_days'),33);
+    assert.equal(get('estimated_delivery_date'),'2027-01-22');
+    assert.equal(inputs.transport_days,3);
+  }
   const selected = selectionPlan(snapshot('N5_PRODUCT_MEETING'), {
     sampleId:'s',nodeKey:'N5_PRODUCT_MEETING',actionType:'submit',expectedVersion:1,
     payload:{product_decision:'selected'},

@@ -10,7 +10,9 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AuthError } from '@senche/database/auth';
@@ -208,8 +210,32 @@ class SampleController {
     @Req() req: AuthRequest,
     @Param('id') target: string,
     @Query('nodeKey') nodeKey?: string,
+    @Query('overview') overview?: string,
+    @Query('stageKey') stageKey?: string,
   ) {
-    return this.workflow.current(req, parse(id, target), parse(id.optional(), nodeKey));
+    return this.workflow.current(
+      req,
+      parse(id, target),
+      parse(id.optional(), nodeKey),
+      undefined,
+      overview === '1' ? { stageKey: parse(id.optional(), stageKey) } : undefined,
+    );
+  }
+  @Get(':id/workflow/attachment')
+  async downloadStage(
+    @Req() req: AuthRequest,
+    @Param('id') target: string,
+    @Query('stageKey') stageKey: string,
+    @Query('key') key: unknown,
+    @Res() res: Response,
+  ) {
+    return this.workflow.downloadStage(
+      req,
+      parse(id, target),
+      parse(id, stageKey),
+      parse(z.string().startsWith('cloud://').max(2048), key),
+      res,
+    );
   }
   @Post(':id/workflow/preview')
   previewWorkflow(@Req() req: AuthRequest, @Param('id') target: string, @Body() input: unknown) {

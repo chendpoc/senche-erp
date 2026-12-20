@@ -61,10 +61,14 @@ test(
       const request: typeof fetch = async (url, init) => {
         const q = JSON.parse(String(init?.body));
         const selection = String(url).endsWith('/rpc/senche_selection_v1');
-        assert.ok(selection || String(url).endsWith('/rpc/senche_native_workflow_v1'));
-        assert.equal(selection ? q.access_hash : q.identity_hash, identity);
+        const review = String(url).endsWith('/rpc/senche_stage_view_v1');
+        assert.ok(review || selection || String(url).endsWith('/rpc/senche_native_workflow_v1'));
+        assert.equal(selection || review ? q.access_hash : q.identity_hash, identity);
         try {
-          const { rows } = selection
+          const { rows } = review
+            ? await pool.query('SELECT public.senche_stage_view_v1($1,$2,$3,$4,$5,$6) AS result',[
+                q.workspace,q.access_hash,q.client,q.app_id,q.sid,q.stage_key])
+            : selection
             ? await pool.query('SELECT public.senche_selection_v1($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result', [
                 q.workspace,
                 q.access_hash,
@@ -112,6 +116,7 @@ test(
           return 'https://fixture.invalid/template';
         },
       };
+      const signedStageKeys: string[][] = [];
       const call = async (action: string, input: object, key?: string) => {
         assert.ok(supportsSharedMiniStage(productionTarget.envId, action));
         return sharedMiniStage(
@@ -122,8 +127,31 @@ test(
           'test-phone-secret',
           request,
           storage,
+          async keys => {
+            signedStageKeys.push([...keys]);
+            return new Map(keys.map(id => [id,'https://fixture.invalid/review-photo']));
+          },
         );
       };
+      const acl = await pool.query(`SELECT role FROM unnest(ARRAY['anon','authenticated','service_role']) role
+        WHERE has_function_privilege(role,'public.senche_stage_view_v1(text,text,text,text,text,text)','execute')`);
+      assert.deepEqual(acl.rows,[{role:'service_role'}]);
+      const stage = async (sampleId: string,stageKey?: string) => {
+        const reply = await call('workflow.currentNode',{sampleId,overview:true,stageKey});
+        assert.equal(reply.ok,true,JSON.stringify(reply));
+        return (reply.data as {overview?: import('../packages/utils/src/workflow-stage.ts').StageOverview}).overview;
+      };
+      const summary = await stage('s4');
+      assert.ok(summary);
+      assert.deepEqual(summary.forms,{});
+      const initialStage = summary.infos.find(n=>n.id==='N1_SUBMIT');
+      assert.equal(initialStage?.actionable,false);
+      assert.ok(initialStage.assignee);
+      assert.ok(summary.infos.some(n=>n.id==='N8_CEO_APPROVE' && n.status==='pending'));
+      assert.equal((await stage('s5'))?.archived,true);
+      assert.equal((await stage('s3'))?.infos.find(n=>n.id==='N5_PRODUCT_MEETING')?.status,'needs_rework');
+      assert.equal((await stage('s6'))?.infos.find(n=>n.id==='N6D_DESIGN')?.status,'skipped');
+      assert.equal((await stage('s8'))?.infos.find(n=>n.id==='N2_WAREHOUSE_IN')?.actionable,false);
       const list = async (input: object, action = 'workflow.listTasks') => {
         const reply = await call(action, input);
         assert.equal(reply.ok, true, JSON.stringify(reply));
@@ -145,6 +173,25 @@ test(
         assert.equal(reply.ok, false);
         assert.equal(reply.code, code);
       };
+      const photo = 'cloud://'+productionTarget.envId+'.fixture/product.png';
+      await pool.query(`UPDATE senche.biz_sample SET extra_data=jsonb_build_object('product_images',jsonb_build_array($1::text))
+        WHERE id='s4'`,[photo]);
+      await pool.query(`INSERT INTO senche.biz_material_upload(id,actor_id,object_key,mime,bytes,sample_id)
+        VALUES ('photo','system-bootstrap',$1,'image/png',28,'s4')`,[photo]);
+      await pool.query(`INSERT INTO senche.wf_task(id,instance_id,node_id,status,assignee_role_id,created_at)
+        SELECT 'co-assignee',instance_id,node_id,status,'internal_buyer',created_at FROM senche.wf_task WHERE id='ts4'`);
+      const detail = await stage('s4','N1_SUBMIT');
+      assert.equal(detail?.infos.find(n=>n.id==='N1_SUBMIT')?.rounds,1);
+      assert.equal(detail?.forms.main.fields.find(f=>f.id==='product_images')?.files?.[0].id,photo);
+      assert.equal(detail?.forms.main.fields.find(f=>f.id==='category_family')?.value,'非食品');
+      const download = { sampleId:'s4', overview:true, stageKey:'N1_SUBMIT', attachmentKey:photo };
+      const fetched = await call('workflow.currentNode',download);
+      assert.ok(fetched.ok,JSON.stringify(fetched));
+      assert.equal((fetched.data as {url:string}).url,'https://fixture.invalid/review-photo');
+      await denied('workflow.currentNode',{...download,stageKey:'N2_WAREHOUSE_IN'},'FORBIDDEN');
+      await denied('workflow.currentNode',{...download,sampleId:'s1'},'FORBIDDEN');
+      await denied('workflow.currentNode',{...download,attachmentKey:photo+'.absent'},'FORBIDDEN');
+      assert.deepEqual(signedStageKeys,[[photo]]);
       const first = await list({ pageSize: 2 });
       assert.equal(first.hasMore, true);
       assert.deepEqual(
@@ -272,6 +319,9 @@ test(
       await denied('excel.listTemplates', {}, 'FORBIDDEN');
       await denied('excel.exportTemplate', create, 'FORBIDDEN');
       await denied('workflow.listTasks', {}, 'FORBIDDEN');
+      await denied('workflow.currentNode', {sampleId:'s1',overview:true,stageKey:'N1_SUBMIT'}, 'FORBIDDEN');
+      await denied('workflow.currentNode',download,'FORBIDDEN');
+      assert.deepEqual(signedStageKeys,[[photo]]);
       // The same role assignment cannot bypass the buyer's SELF data scope.
       openId = 'fixture-native-task-external';
       identity = nativeIdentityDigest(appId, openId);
@@ -285,11 +335,17 @@ test(
         [appId, identity],
       );
       assert.deepEqual((await list({})).rows, []);
+      await denied('workflow.currentNode',{sampleId:'s4',overview:true},'FORBIDDEN');
       await pool.query("UPDATE senche.biz_sample SET owner_id='buyer' WHERE id='s4'");
+      assert.equal(await stage('s4'),undefined);
+      await denied('workflow.currentNode',{sampleId:'s4',overview:true,stageKey:'N1_SUBMIT'},'FORBIDDEN');
       assert.deepEqual(
         (await list({})).rows.map(r => [r.id, r.bucket]),
         [['ts4', 'supplement']],
       );
+      await pool.query("INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('dual','buyer','warehouse_manager')");
+      assert.equal(await stage('s4'),undefined);
+      await denied('workflow.currentNode',{sampleId:'s4',overview:true,stageKey:'N1_SUBMIT'},'FORBIDDEN');
       await pool.query("UPDATE senche.sys_user_identity SET deleted_at=now() WHERE id='buyer-binding'");
       await denied('workflow.listTasks', {}, 'INVITE_REQUIRED');
     });

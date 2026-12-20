@@ -1,31 +1,10 @@
 const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const api = require("../../services/warehouse-api");
 const { evidenceFile, openSheetDocument } = require("../../services/page-utils");
-const choiceLabels = { direct:'工厂直发', destination:'目的仓', jd:'京东物流', third_party:'三方物流', text:'文本', file:'附件', selected:'定品', eliminated:'淘汰', keep_sample:'留样', order:'批准下单', decline:'不批准', yes:'是', no:'否' };
-const labels = {
-  supplement: "补录空项",
-  update: "更新信息",
-  submit: "提交",
-  approve: "通过审批",
-  reject: "退回",
-};
-const empty = (value) =>
-  value === undefined ||
-  value === null ||
-  (typeof value === "string" && !value.trim()) ||
-  (Array.isArray(value) && !value.length);
-const canChange = (field, action) => {
-  if (action === "reject") return false;
-  if (action === "approve") action = "submit";
-  if (field.permission === "editable")
-    return action === "update" || action === "submit";
-  return (
-    empty(field.value) &&
-    ((field.permission === "supplement_only" &&
-      ["supplement", "submit"].includes(action)) ||
-      (field.permission === "fill_once" && action === "submit"))
-  );
-};
+const {
+  workflowChoices: choiceLabels, workflowActionLabels: labels, emptyWorkflowValue: empty,
+  canWriteWorkflowField: canChange, personalStages, workflowOptionAllowed, actionNeedsComment,
+} = require('../../miniprogram_npm/@senche/utils/workflow-stage.js');
 const missingRequired = field => field.writable && field.required && empty(field.value);
 function fieldValue(field, value) {
   if (!["number", "decimal"].includes(field.type) || empty(value)) return value;
@@ -61,7 +40,7 @@ Component({
     actions: [],
     forms: [],
     uploading: false,
-    action: "",
+    action: "", blocked: "",
     comment: "",
     skip: false, returnNodeKeys: [], targeted:false, needsReason:false,
     error: "",
@@ -108,23 +87,17 @@ Component({
         const binding = this.data.formVersionId && view?.boundForms?.find((form) =>
           form.taskId === this.data.taskId && form.formVersionId === this.data.formVersionId && form.nodeKey === this.data.nodeKey);
         if (this.data.formVersionId && !binding) throw new Error("此附表当前不可查看");
-        const runtime = binding ? { ...binding, shared: view.shared, expectedVersion: view.expectedVersion, instanceId: view.instanceId } : view;
-        if (!runtime) {
+        const current = binding ? { ...binding, shared: view.shared, sampleId: view.sampleId, status: view.status, expectedVersion: view.expectedVersion, instanceId: view.instanceId } : view;
+        if (!current) {
           this.setData({ loaded: true });
           return;
         }
+        const {sample, selected} = personalStages(current);
+        const runtime = sample.forms[selected.formRef];
         this.original = Object.fromEntries(
           runtime.fields.map((f) => [f.field_key, f.value]),
         );
-        const actions = runtime.allowedActions.map((id) => ({
-          id, value: id,
-          label: binding && id === "submit" ? (binding.history.length ? "提交修改" : "提交表单") :
-            binding && id === "update" ? "暂存" :
-            runtime.nodeKey === "N4_CONFIRM_MEETING" && id === "submit" ? "确认上会" :
-            runtime.nodeKey === "N5_PRODUCT_MEETING" && id === "reject" ? "打回重新上会" :
-            runtime.definitionId === "standard-sample-v21" && runtime.nodeKey === "N8_CEO_APPROVE" && id === "approve" ? "提交审批结果" :
-            labels[id] || id,
-        }));
+        const actions = selected.actions.map(item => ({...item, value:item.id}));
         const action = actions[0]?.id || "";
         this.owner = api.draftOwner();
         this.slot =
@@ -186,7 +159,7 @@ Component({
             : f.value;
           const options = (f.options || f.validation?.options || [])
             .map((o) => (typeof o === "string" ? { label: choiceLabels[o] || o, value: o } : o))
-            .filter(o => this.data.runtime.nodeKey !== "END_KEEP" || o.value !== "keep_sample")
+            .filter(o => workflowOptionAllowed(runtime,o.value))
             .map((o) => ({
               ...o,
               checked: Array.isArray(value) && value.includes(o.value),
@@ -206,7 +179,8 @@ Component({
         });
       const schedule = fields.filter(f => f.schedule);
       if (schedule.length) fields = fields.filter(f => !f.schedule).concat(schedule);
-      const decline = runtime.definitionId === 'standard-sample-v21' && runtime.nodeKey === 'N8_CEO_APPROVE' && action === 'approve' && fields.some(f => f.field_key === 'order_decision' && f.value === 'decline');
+      const selected = this.data.actions.find(a=>a.id===action);
+      const decision = selected?.decision && fields.find(f=>f.field_key===selected.decision.field)?.value;
       const completing = !skip && (action === "submit" || action === "approve");
       const writableCount = fields.filter(f => f.writable).length;
       this.setData({
@@ -215,9 +189,10 @@ Component({
         scheduleCount: schedule.length,
         scheduleMissing: completing ? schedule.filter(missingRequired).length : 0,
         scheduleStart: schedule[0]?.field_key || "",
-        targeted: runtime.definitionId === 'standard-sample-v21' && runtime.nodeKey === 'N7_EXEC_OFFICE' && action === 'reject',
-        needsReason: skip || action === 'reject' || decline,
-        actionLabel: this.data.actions.find((a) => a.id === this.data.action)?.label || this.data.action,
+        targeted: !!selected?.chooseTargets,
+        needsReason: actionNeedsComment(selected, decision, skip),
+        actionLabel: selected?.label || action,
+        blocked: selected?.blocked || "",
       });
     },
     toggleReference() { this.setData({ showReference: !this.data.showReference }); },
@@ -244,6 +219,7 @@ Component({
     },
     edit(event) {
       const node = event.currentTarget.dataset.node;
+      if (!event.currentTarget.dataset.form && this.data.runtime?.activeNodes?.some(n=>n.nodeKey===node && n.selectable===false)) return;
       wx.navigateTo({
         url:
           "/pages/sample-form/index?id=" +
@@ -451,7 +427,7 @@ Component({
     },
     async submit() {
       if (this.data.busy || this.data.uploading || this.data.projecting ||
-          this.data.projectionError || !this.data.action || !this.data.editable) return;
+          this.data.projectionError || this.data.blocked || !this.data.action || !this.data.editable) return;
       if (this.owner && this.owner !== api.draftOwner())
         return this.setData({ error: "账号已变更，请重新进入待办" });
       const request = this.request;
@@ -464,10 +440,11 @@ Component({
           .filter((f) => f.writable && Object.hasOwn(this.changes, f.field_key))
           .map((f) => [f.field_key, fieldValue(f, this.changes[f.field_key])]),
       );
-      if (runtime.definitionId === 'standard-sample-v21' && runtime.nodeKey === 'N8_CEO_APPROVE' && action === 'approve') {
-        const decision = this.data.fields.find(field => field.field_key === 'order_decision')?.value;
-        if (!decision) return this.showIssue("field-order_decision", "请选择审批结果");
-        payload.order_decision = decision;
+      const decisionField = this.data.actions.find(a=>a.id===action)?.decision?.field;
+      if (decisionField) {
+        const decision = this.data.fields.find(field => field.field_key === decisionField)?.value;
+        if (!decision) return this.showIssue("field-" + decisionField, "请选择审批结果");
+        payload[decisionField] = decision;
       }
       this.setData({ busy: true, error: "" });
       try {

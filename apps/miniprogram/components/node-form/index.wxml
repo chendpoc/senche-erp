@@ -36,8 +36,8 @@
           wx:key="nodeKey"
           data-node="{{item.nodeKey}}"
           title="{{item.title}}"
-          note="{{item.status === 'ready' ? '已完成' : '查看'}}"
-          arrow
+          note="{{item.status === 'ready' ? '已完成' : item.selectable === false ? '办理中' : '查看'}}"
+          arrow="{{item.selectable !== false}}"
           bind:click="edit"
         />
       </block>
@@ -312,6 +312,9 @@
         wx:elif="{{error}}"
         class="issue">{{error}}</view>
       <view
+        wx:elif="{{blocked}}"
+        class="issue">{{blocked}}</view>
+      <view
         wx:elif="{{writableCount > 6 && missingCount && !projecting}}"
         class="locate"
         role="button"
@@ -329,7 +332,7 @@
             theme="{{action === 'reject' ? 'danger' : 'primary'}}"
             block
             loading="{{busy || projecting}}"
-            disabled="{{busy || uploading || projecting || !!projectionError}}"
+            disabled="{{busy || uploading || projecting || !!projectionError || !!blocked}}"
             bind:tap="submit"
           >{{skip ? '确认跳过' : actionLabel}}</t-button>
         </view>

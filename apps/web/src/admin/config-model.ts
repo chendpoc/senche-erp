@@ -1,3 +1,9 @@
+// Daily assignments and internal forms share the active business role options.
+export const workflowRoles = [
+  { value: 'warehouse_manager', label: '内部管理员' },
+  { value: 'internal_buyer', label: '内部买手' },
+];
+
 export interface ConfigField {
   field_key: string;
   label: string;

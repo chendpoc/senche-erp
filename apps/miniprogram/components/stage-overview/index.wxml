@@ -1,0 +1,157 @@
+<template name="stage-fields">
+  <view
+    wx:for="{{fields}}"
+    wx:key="id"
+    class="field">
+    <text class="muted">{{item.label}}</text>
+    <view>
+      <text class="{{item.missing ? 'attention' : ''}}">{{item.value}}</text>
+      <view
+        wx:for="{{item.files}}"
+        wx:key="id"
+        class="link"
+        role="button"
+        data-file="{{item.id}}"
+        bindtap="openFile">{{item.label}}</view>
+    </view>
+  </view>
+</template>
+<view class="overview">
+  <view
+    wx:if="{{loading}}"
+    class="hint">正在读取全流程…</view>
+  <view
+    wx:elif="{{error}}"
+    class="hint">
+    <text>{{error}}</text>
+    <t-button
+      variant="outline"
+      size="small"
+      bind:tap="load">刷新</t-button>
+  </view>
+  <block wx:else>
+    <view class="summary">
+      <view>{{summary}}</view>
+      <text
+        wx:if="{{blind}}"
+        class="muted">盲审中，部分资料已隐藏</text>
+    </view>
+    <block
+      wx:for="{{sections}}"
+      wx:key="title"
+      wx:for-item="section">
+      <view class="caption">{{section.title}} · {{section.rows.length}}</view>
+      <view
+        wx:for="{{section.rows}}"
+        wx:key="id"
+        wx:for-item="stage"
+        class="row">
+        <view class="head">
+          <view
+            class="toggle"
+            role="button"
+            aria-expanded="{{stage.id === opened}}"
+            data-node="{{stage.id}}"
+            bindtap="toggle">
+            <t-icon
+              name="{{opened === stage.id ? 'chevron-down' : 'chevron-right'}}"
+              size="16" />
+            <view class="title">
+              <view>{{stage.title}}</view>
+              <view
+                wx:if="{{stage.assignee || stage.missing.length || stage.rounds > 1}}"
+                class="muted">
+                <text wx:if="{{stage.rounds > 1}}">第 {{stage.rounds}} 轮　</text>
+                <text>{{stage.assignee}}</text>
+                <text
+                  wx:if="{{stage.missing.length}}"
+                  class="attention"> {{stage.missing.length}} 项待补</text>
+              </view>
+            </view>
+            <t-tag
+              theme="{{stage.theme}}"
+              variant="light"
+              size="small">{{stage.statusLabel}}</t-tag>
+          </view>
+          <t-button
+            wx:if="{{stage.actionable}}"
+            theme="primary"
+            variant="text"
+            size="small"
+            data-node="{{stage.id}}"
+            bind:tap="handle">去办理</t-button>
+        </view>
+        <view
+          wx:if="{{stage.id === opened}}"
+          class="detail">
+          <view
+            wx:if="{{stage.missingText}}"
+            class="attention">{{stage.missingText}}</view>
+          <view
+            wx:if="{{pending}}"
+            class="muted">正在读取资料…</view>
+          <view
+            wx:elif="{{problem}}"
+            class="hint">
+            <text>{{problem}}</text>
+            <t-button
+              size="small"
+              variant="outline"
+              bind:tap="load">刷新流程</t-button>
+          </view>
+          <view
+            wx:elif="{{!forms.length}}"
+            class="muted">{{stage.statusLabel}}</view>
+          <view
+            wx:for="{{forms}}"
+            wx:key="index"
+            wx:for-item="form">
+            <view
+              wx:if="{{form.status}}"
+              class="caption">{{form.title}} · {{form.status}}</view>
+            <template
+              is="stage-fields"
+              data="{{fields: form.fields}}" />
+            <view
+              wx:if="{{form.history.length}}"
+              class="link"
+              role="button"
+              data-index="{{form.index}}"
+              bindtap="history">{{form.expanded ? '收起记录' : '办理记录'}} · {{form.history.length}}</view>
+            <view
+              wx:elif="{{!form.fields.length}}"
+              class="muted">暂无可查看的记录</view>
+            <block wx:if="{{form.expanded}}">
+              <view
+                wx:for="{{form.history}}"
+                wx:key="id"
+                class="record">
+                <view>第 {{item.round}} 轮 · {{item.action}}</view>
+                <view class="muted">{{item.actor}} {{item.at}} {{item.source}}</view>
+                <view wx:if="{{item.note}}">{{item.note}}</view>
+                <view wx:if="{{item.targets}}">退回至 {{item.targets}}</view>
+                <template
+                  is="stage-fields"
+                  data="{{fields: item.fields}}" />
+              </view>
+            </block>
+          </view>
+          <view
+            wx:if="{{stage.next}}"
+            class="muted next">流转方向　{{stage.next}}</view>
+        </view>
+      </view>
+    </block>
+    <block wx:if="{{bindings.length}}">
+      <view class="caption">我的附表</view>
+      <t-cell
+        wx:for="{{bindings}}"
+        wx:key="id"
+        title="{{item.title}}"
+        note="{{item.status}}"
+        arrow
+        data-binding="{{item.id}}"
+        bind:click="handle" />
+    </block>
+  </block>
+</view>

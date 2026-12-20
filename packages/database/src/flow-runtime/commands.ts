@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { stageAction, actionNeedsComment } from '@senche/utils/workflow-stage';
 import { permissionCode } from '@senche/constants';
 import { assertVersionMatch } from '../db/query.ts';
 import { computeFieldDiffs, fieldDiff } from '../audit/index.ts';
@@ -81,8 +82,9 @@ export function evaluateCommand(
   if (!task) denied();
   const n = selectNode(c, actor, access.roleIds, p.nodeKey),
     f = form(c, n);
-  if (p.actionType === 'reject' && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
-  checkSelectionCommand(c, p, access.roleIds);
+  const action = stageAction({ nodeKey: p.nodeKey, definitionId: c.instance.definition_id }, p.actionType);
+  if (actionNeedsComment(action, undefined) && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
+  checkSelectionCommand(c, p, access.roleIds, partial);
   const evaluated = evaluateFieldPermissions(
     n,
     p.skip ? { fields: [] } : f,
