@@ -136,7 +136,7 @@ test('RBAC template download binds the selected sample and discards a link retur
   let finish;
   t.mock.method(api,'flowRequest',async(action,input)=>{
     calls.push([action,input]);
-    if(action==='excel.listTemplates')return {rows:[{id:'food',name:'食品 BOM',layout_type:'structured_form',mode:'batch_update',target_node_key:'N6B_PRICING_BOM'}],hasMore:false};
+    if(action==='excel.listTemplates')return {rows:[{id:'food',name:'食品 BOM',layout_type:'structured_form',mode:'batch_update',target_node_key:'N6A_BUYER_DETAIL',fields:{node_keys:['N6B_PRICING_BOM']}}],hasMore:false};
     return new Promise(resolve=>{finish=resolve;});
   });
   await ui.onShow();
@@ -145,6 +145,8 @@ test('RBAC template download binds the selected sample and discards a link retur
   assert.equal(ui.data.ledgerAllowed,false);
   await ui.previewRows();
   assert.equal(ui.data.preview,null);
+  assert.deepEqual(ui.data.templateNodes.map(n => n.id), ['N6A_BUYER_DETAIL','N6B_PRICING_BOM']);
+  ui.chooseTemplateNode({detail:{value:1}});
   const pending=ui.generateTemplate();
   assert.deepEqual(calls.at(-1),['excel.exportTemplate',{templateId:'food',sampleIds:['sample-a'],nodeKey:'N6B_PRICING_BOM'}]);
   ui.onHide();

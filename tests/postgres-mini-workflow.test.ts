@@ -243,6 +243,8 @@ test(
           '{"storage_requirements":"冷藏保存"}','[]','update','web',2
           FROM senche.wf_form_schema WHERE id='standard-sample-form';
       `);
+      // The N2 task can only submit. Neither update nor supplement is legal here.
+      assert.deepEqual((await list({ sampleId: 's8' }, 'excel.listTemplates')).rows, []);
       const chosen = { templateId: 'warehouse_inbound_list', sampleIds: ['s1'], nodeKey: 'N6A_BUYER_DETAIL' };
       const scoped = (await list({ sampleId: 's1' }, 'excel.listTemplates')).rows;
       assert.equal(scoped.length, 1);

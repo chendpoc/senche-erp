@@ -80,10 +80,14 @@ BEGIN
           jsonb_array_elements_text(jsonb_build_array(t.target_node_key)||coalesce(t.fields->'node_keys','[]'))
             WITH ORDINALITY a(k,pos)
           JOIN LATERAL jsonb_array_elements(v.snapshot->'nodes') x ON x->>'node_key'=k
-          WHERE (t.mode='batch_create' AND input->>'sampleId' IS NULL AND d.active_version_id=v.id
+          WHERE (t.mode='batch_create' AND x->>'kind'='start' AND x->'allowed_actions' ? 'submit'
+              AND input->>'sampleId' IS NULL AND d.active_version_id=v.id
               AND d.state='active' AND EXISTS(SELECT FROM stage_sample_grants(uid,'sample:record:create'))
               AND EXISTS(SELECT FROM stage_sample_grants(uid,'workflow:node:submit')))
-            OR (t.mode<>'batch_create' AND EXISTS(
+            OR (((t.mode='batch_update' AND x->'allowed_actions' ? 'update')
+              OR (t.mode='batch_supplement' AND (x->'allowed_actions' ? 'supplement'
+                OR (t.id='warehouse_inbound_list' AND k<>t.target_node_key AND x->'allowed_actions' ? 'update'))))
+              AND EXISTS(
               SELECT FROM eligible e JOIN biz_sample s ON s.id=e.id WHERE e.definition_version_id=v.id AND e.node_id=k
                 AND stage_sample_visible(uid,s,CASE WHEN t.mode='batch_supplement' AND x->'allowed_actions' ? 'supplement'
                   THEN 'sample:record:supplement' ELSE 'sample:record:update' END)))) n
