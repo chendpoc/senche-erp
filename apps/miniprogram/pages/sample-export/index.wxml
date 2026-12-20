@@ -115,7 +115,7 @@
         <text class="error">{{templateError}}</text>
         <button
           disabled="{{busy}}"
-          bindtap="loadTemplates"
+          bindtap="retryTemplates"
         >重试</button>
       </view>
       <view

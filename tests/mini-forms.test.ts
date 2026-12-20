@@ -210,3 +210,18 @@ test('task loading distinguishes revoked sessions and permissions without exposi
   await page.retry();
   assert.equal(page.data.error, '登录已失效，请重新登录');
 });
+
+test('losing permission while paging clears prior tasks and cannot reopen them', async t => {
+  const page = loadPage(t, 'my-tasks/index.ts');
+  t.mock.method(api, 'flowRequest', async (_action, { page }) => {
+    if (page === 1) return { rows: [{ sampleId: 's', nodeKey: 'n' }], hasMore: true };
+    throw Object.assign(new Error('revoked'), { status: 403 });
+  });
+  await page.onShow();
+  assert.equal(page.data.rows.length, 1);
+  await page.more();
+  assert.deepEqual(page.data.rows, []);
+  assert.equal(page.data.hasMore, false);
+  assert.equal(page.data.page, 1);
+  page.open({ currentTarget: { dataset: { index: 0 } } });
+});

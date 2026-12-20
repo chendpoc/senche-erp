@@ -6,7 +6,7 @@ const { withPagedList } = require('../../miniprogram_npm/@senche/request/index.j
 const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { excelTemplateNodes: nodesForTemplate } = require("../../miniprogram_npm/@senche/utils/sample-view.js");
 const warehouse = require("../../services/warehouse-api");
-const { listReadError } = require("../../services/page-utils");
+const { accessLost, listReadError } = require("../../services/page-utils");
 const statuses = [
   { id: sampleStatus.pending, name: "待寄出" },
   { id: sampleStatus.transit, name: "运输中" },
@@ -146,6 +146,7 @@ Page({
       importAllowed: false,
       ...emptyImport(),
       templates: [],
+      templateNodes: [],
       templateLink: "",
       templateSamples: [],
       selectedSampleIds: [],
@@ -250,8 +251,21 @@ Page({
       }
     }
   },
+  retryTemplates() {
+    return this.templateAccessLost ? this.onShow() : this.loadTemplates();
+  },
+  templateFailure(error) {
+    this.templateAccessLost = accessLost(error);
+    this.setData({
+      templateError: listReadError(error, "模板"),
+      ...(this.templateAccessLost ? {
+        templates: [], templateNodes: [], templateLink: "", templateSamples: [], selectedSampleIds: [],
+      } : {}),
+    });
+  },
   async loadTemplates() {
     if (!this.data.templateAllowed || this.data.templateLoading || this.data.busy) return;
+    this.templateAccessLost = false;
     const current = beginPageRead(this.templateRead);
     this.setData({ templateLoading: true, templateError: "", templateLink: "" });
     try {
@@ -268,7 +282,7 @@ Page({
         templateNodeIndex: 0,
       });
     } catch (error) {
-      if (current()) this.setData({ templateError: listReadError(error, "模板") });
+      if (current()) this.templateFailure(error);
     } finally {
       if (current()) this.setData({ templateLoading: false });
     }
@@ -446,8 +460,9 @@ Page({
           notice: "模板已生成，可复制临时链接到电脑下载",
         });
       } catch (e) {
-        if (current())
-          this.setData({ error: e.message || "模板生成失败" });
+        if (!current()) return;
+        if (accessLost(e)) this.templateFailure(e);
+        else this.setData({ error: e.message || "模板生成失败" });
       }
     }, { error: "", templateLink: "" }, current);
   },

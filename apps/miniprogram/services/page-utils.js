@@ -33,6 +33,8 @@ function listReadError(error, subject) {
   return `${subject}暂时无法加载，请重试`;
 }
 module.exports.listReadError = listReadError;
+module.exports.accessLost = error => [401, 403].includes(error.status) ||
+  [errorCode.forbidden, errorCode.sessionRevoked, errorCode.accountDisabled, errorCode.unauthorized].includes(error.code);
 
 function isAdmissionDenied(code) {
   return ['INVITE_REQUIRED', errorCode.accountDisabled, errorCode.membership, errorCode.identity].includes(code);

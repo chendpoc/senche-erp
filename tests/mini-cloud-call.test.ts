@@ -627,3 +627,36 @@ test('my tasks and workbook templates use the three explicit mini cloud actions'
     cases.map(([action, query]) => [action, [query]]),
   );
 });
+
+test('workflow reads reject old sessions after a different request loses access', async t => {
+  const routes: string[] = [];
+  const late = Promise.withResolvers();
+  const sent = Promise.withResolvers<void>();
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string } }) => {
+        if (data.action === 'auth.mpSession') return { result: { ok: true, data: sessionData() } };
+        if (data.action === 'workflow.listTasks') {
+          sent.resolve();
+          return late.promise;
+        }
+        return { result: { ok: false, status: 401, code: 'SESSION_REVOKED' } };
+      },
+    },
+    reLaunch: ({ url }: { url: string }) => routes.push(url),
+  });
+  Object.assign(globalThis, { getCurrentPages: () => [{ route: 'pages/my-tasks/index' }] });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  const pending = server.callAction('workflow.listTasks', [{}]);
+  await sent.promise;
+  await assert.rejects(server.callAction('excel.listTemplates', [{}]), { code: 'SESSION_REVOKED' });
+  assert.equal(server.sessionReady(), false);
+  late.resolve({ result: { ok: true, data: { rows: [{ id: 'prior' }] } } });
+  await assert.rejects(pending, { code: 'SESSION_REVOKED' });
+  assert.deepEqual(routes, ['/pages/auth-gate/index']);
+});

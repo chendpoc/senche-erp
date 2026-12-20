@@ -266,3 +266,20 @@ test('template results cannot return to the page after it becomes hidden', async
   assert.deepEqual(ui.data.templates, []);
   assert.equal(ui.data.templateAllowed, false);
 });
+
+test('revoked template access clears earlier template information and download links', async t => {
+  const { ui, snapshot } = page(t);
+  snapshot.permissions = ['excel:template:download'];
+  t.mock.method(api, 'flowRequest', async action => {
+    if (action === 'excel.listTemplates') return { rows: [{ id: 't', mode: 'batch_create' }] };
+    throw Object.assign(new Error('revoked'), { status: 403 });
+  });
+  await ui.onShow();
+  ui.setData({ templateLink: 'https://signed.example/old', selectedSampleIds: ['s'] });
+  await ui.generateTemplate();
+  assert.deepEqual(ui.data.templates, []);
+  assert.deepEqual(ui.data.templateSamples, []);
+  assert.deepEqual(ui.data.selectedSampleIds, []);
+  assert.equal(ui.data.templateLink, '');
+  assert.match(ui.data.templateError, /暂无权限/);
+});
