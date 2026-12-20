@@ -14,6 +14,7 @@ export declare function canWriteWorkflowField(field: {
 }, action: WorkflowAction): boolean;
 export declare function workflowVersionConflict(error: unknown): boolean;
 type EditableField = {
+    affectsFields?: boolean;
     field_key: string;
     type: string;
     permission: string;
@@ -29,7 +30,11 @@ type DraftTask = {
     allowedActions: readonly WorkflowAction[];
     fields: readonly EditableField[];
 };
-export declare function reconcileWorkflowDraft(previous: DraftTask, current: DraftTask, action: WorkflowAction, edits: Record<string, unknown>): {
+export type WorkflowDraftRecovery = ReturnType<typeof compareEdits> & {
+    afterPreview?: (fields: readonly EditableField[]) => ReturnType<typeof compareEdits>;
+};
+export declare function reconcileWorkflowDraft(previous: DraftTask, current: DraftTask, action: WorkflowAction, edits: Record<string, unknown>): WorkflowDraftRecovery | undefined;
+declare function compareEdits(before: readonly EditableField[], after: readonly EditableField[], action: WorkflowAction, edits: Record<string, unknown>): {
     values: Record<string, unknown>;
     conflicts: string[];
     dropped: boolean;

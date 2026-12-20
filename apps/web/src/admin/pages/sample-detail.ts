@@ -61,6 +61,7 @@ export default defineComponent({
       loading = ref(false),
       workflowLoading = ref(false),
       recoverDraft = ref(false),
+      retryDraft = ref(false),
       choosing = ref(false),
       denied = ref(false),
       workspaceError = ref(''),
@@ -216,7 +217,7 @@ export default defineComponent({
         message.error(cause instanceof Error ? cause.message : '表单引用数据加载失败');
       }
     }
-    async function loadWorkspace() {
+    async function loadWorkspace(keepOnFailure = false) {
       if (!sampleId.value) return;
       const current = revision;
       loading.value = true;
@@ -233,7 +234,9 @@ export default defineComponent({
           confirm.receiptBatchId = pendingBatches.value[0]?.id;
       } catch (cause) {
         if (current === revision) {
-          denied.value = cause instanceof ApiError && [403, 404].includes(cause.status);
+          denied.value = cause instanceof ApiError && [401, 403, 404].includes(cause.status);
+          if (denied.value) workflow.value = undefined;
+          else if (keepOnFailure) throw cause;
           if (!denied.value)
             workspaceError.value =
               cause instanceof Error && cause.message ? cause.message : '样品详情加载失败';
@@ -256,6 +259,7 @@ export default defineComponent({
           params: { nodeKey, overview: 1 },
         });
         if (current === revision && read === readId) {
+          retryDraft.value = false;
           recoverDraft.value = recover;
           workflow.value = data ?? undefined;
           if (
@@ -267,6 +271,15 @@ export default defineComponent({
         }
       } catch (cause) {
         if (current === revision && read === readId) {
+          if (
+            recover &&
+            cause instanceof ApiError &&
+            (!cause.status || cause.status >= 500 || [408, 429].includes(cause.status))
+          ) {
+            retryDraft.value = true;
+            return;
+          }
+          retryDraft.value = false;
           workflow.value = undefined;
           workflowError.value = cause instanceof Error ? cause.message : '当前节点表单加载失败';
         }
@@ -289,10 +302,21 @@ export default defineComponent({
     }
     async function refreshDraft() {
       if (!workflow.value || workflowLoading.value) return;
-      const key = workflow.value.nodeKey;
-      const result = await Promise.allSettled([loadWorkflow(key, true), loadWorkspace()]);
-      if (result[1].status === 'rejected' && !denied.value)
-        message.warning('样品信息加载失败，请刷新后重试');
+      const current = revision;
+      await loadWorkflow(workflow.value.nodeKey, true);
+      if (current !== revision || retryDraft.value) return;
+      try {
+        await loadWorkspace(true);
+      } catch {
+        if (current === revision && !denied.value)
+          message.warning('样品信息加载失败，请刷新后重试');
+      }
+    }
+    async function clearRevokedWorkflow() {
+      workflow.value = undefined;
+      retryDraft.value = false;
+      await initialLoad();
+      message.warning('办理权限已变化，请查看当前任务');
     }
     async function refresh() {
       const results = await Promise.allSettled([loadWorkspace(), loadWorkflow()]);
@@ -344,11 +368,9 @@ export default defineComponent({
       } catch (cause) {
         if (current !== revision) return;
         if (workflowVersionConflict(cause)) await refreshDraft();
-        else if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
-          workflow.value = undefined;
-          await initialLoad();
-          message.warning('办理权限已变化，请查看当前任务');
-        } else await operationFailed(cause, '流程操作失败');
+        else if (cause instanceof ApiError && [401, 403, 404].includes(cause.status))
+          await clearRevokedWorkflow();
+        else await operationFailed(cause, '流程操作失败');
       } finally {
         if (current === revision) busy.value = '';
       }
@@ -643,6 +665,8 @@ export default defineComponent({
         denied.value = false;
         workspace.value = undefined;
         workflow.value = undefined;
+        retryDraft.value = false;
+        recoverDraft.value = false;
         editing.value = false;
         busy.value = '';
         Object.assign(receive, newReceipt());
@@ -719,6 +743,8 @@ export default defineComponent({
       loading,
       workflowLoading,
       recoverDraft,
+      retryDraft,
+      clearRevokedWorkflow,
       refreshDraft,
       loadWorkflow,
       canViewPreparation,
@@ -810,7 +836,7 @@ export default defineComponent({
             <a-button>样品二维码</a-button>
           </a-popover>
           <a-button @click="$router.push('/samples')">返回列表</a-button>
-          <a-button v-if="!denied" @click="initialLoad" :loading="loading || workflowLoading">刷新</a-button>
+          <a-button v-if="!denied" @click="retryDraft ? refreshDraft() : initialLoad()" :loading="loading || workflowLoading">刷新</a-button>
         </page-header>
         <a-result v-if="denied && !loading" status="403" title="无权限查看此样品" sub-title="样品不存在，或当前账号没有该样品的数据权限。">
           <template #extra><a-button type="primary" @click="$router.push('/samples/detail')">重新选择样品</a-button></template>
@@ -847,7 +873,10 @@ export default defineComponent({
             </a-card>
             <div class="sample-detail-main">
               <a-card :bordered="false" class="work-card" id="inventory">
-              <a-tabs v-model:activeKey="view">
+              <a-alert v-if="retryDraft" type="warning" show-icon message="未能读取最新内容，填写内容已保留">
+                <template #action><a-button size="small" :loading="workflowLoading" @click="refreshDraft">重新核对</a-button></template>
+              </a-alert>
+              <a-tabs v-show="!retryDraft" v-model:activeKey="view">
                 <a-tab-pane v-if="workflow?.overview" key="overview" tab="全流程">
                   <sample-stage-overview v-if="view==='overview' && !workflowLoading" :overview="workflow.overview"
                     :busy="!!busy || loading" @handle="handleStage" @refresh="initialLoad"/>
@@ -871,7 +900,7 @@ export default defineComponent({
                 </a-space>
                 <a-alert v-if="workflowError"  type="warning" show-icon :message="workflowError" />
                 <sample-workflow-form v-else-if="workflow" :sample-id="sampleId" :workflow="workflow"
-                  :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft" @run="runWorkflow" @open="downloadAttachment" />
+                  :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft" @revoked="clearRevokedWorkflow" @run="runWorkflow" @open="downloadAttachment" />
                 <a-empty v-else-if="!checklist.length && !workflowLoading" description="暂无待办任务" />
                   </a-spin>
                 </a-tab-pane>
@@ -879,7 +908,7 @@ export default defineComponent({
                   <a-tabs v-model:activeKey="formTab" size="small">
                     <a-tab-pane v-for="b in workflow.boundForms" :key="b.taskId+':'+b.formVersionId" :tab="b.title+' · '+(b.history?.length?'已提交':b.formRevision?'草稿':'待填写')">
                       <sample-workflow-form :id="'bound-'+b.taskId+'-'+b.formVersionId" :sample-id="sampleId" :workflow="{...b,shared:true,instanceId:workflow.instanceId,sampleId,expectedVersion:workflow.expectedVersion}"
-                        :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft" @run="runWorkflow" @open="downloadAttachment"/>
+                        :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft" @revoked="clearRevokedWorkflow" @run="runWorkflow" @open="downloadAttachment"/>
                     </a-tab-pane>
                   </a-tabs>
                 </a-tab-pane>

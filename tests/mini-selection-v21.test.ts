@@ -486,3 +486,115 @@ test("a second specialist can update independently and the stale task never resu
   assert.deepEqual(form.changes,{});
   assert.equal(form.data.fields[0].value,null);
 });
+
+test("consecutive schedule conflicts reload current versions, but automatic retry is bounded", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const field = {field_key:"transport_days",label:"运输天数",type:"number",affectsFields:true,permission:"editable",value:1};
+  const view = {sampleId:"s",instanceId:"i",activeTaskId:"task",nodeKey:"N6B_PRICING_BOM",history:[],
+    allowedActions:["submit","update"],expectedVersion:7,shared:true,fields:[field]};
+  const {form} = await setup(t,view,undefined,{});
+  const step = async () => {
+    t.mock.timers.tick(260);
+    await new Promise(resolve=>setImmediate(resolve));
+  };
+  let version=8;
+  const attempts=[];
+  api.flowRequest.mock.mockImplementation(async (action,input)=>{
+    if (action==="workflow.currentNode") return {...view,expectedVersion:version};
+    assert.equal(action,"workflow.previewFields");
+    attempts.push(input.expectedVersion);
+    if (version!==input.expectedVersion) throw Object.assign(new Error("stale"),{code:"VERSION_CONFLICT"});
+    return {fields:[{...field,value:input.payload.transport_days}]};
+  });
+  form.change(inputEvent(0,"4"));
+  await step();
+  await step();
+  assert.deepEqual(attempts,[7,8]);
+  version=9;
+  form.change(inputEvent(0,"5"));
+  await step();
+  await step();
+  assert.deepEqual(attempts,[7,8,8,9]);
+  assert.equal(form.data.fields[0].value,"5");
+  version=10;
+  form.change(inputEvent(0,"6"));
+  await step();
+  version=11;
+  await step();
+  await step();
+  assert.deepEqual(attempts,[7,8,8,9,9,10]);
+  assert.match(form.data.projectionError,/核对/);
+  await form.retryProjection();
+  await step();
+  assert.equal(attempts.at(-1),11);
+  assert.equal(form.data.projectionError,"");
+  assert.equal(form.data.fields[0].value,"6");
+});
+
+test("a failed conflict reread can retry offline drafts but cannot retain content on revocation", async t => {
+  const view = {
+    sampleId:"s", instanceId:"i", activeTaskId:"t", expectedVersion:7, shared:true,
+    nodeKey:"N6B_PRICING_BOM", history:[], allowedActions:["submit","update"],
+    fields:[{field_key:"price", label:"指导价",type:"decimal",permission:"editable",value:null}],
+  };
+  const {form} = await setup(t,view,undefined,{});
+  form.choose({detail:{value:"update"}});
+  form.change(inputEvent(0,"11.45"));
+  let reads=0, writes=0;
+  api.flowRequest.mock.mockImplementation(async action=>{
+    if(action==="workflow.executeAction"){
+      writes++;
+      throw Object.assign(new Error("已更新"),{code:"CONFLICT_VERSION_MISMATCH"});
+    }
+    if(++reads===1) throw Object.assign(new Error("网络异常"),{status:503});
+    if(reads===2) return {...view,expectedVersion:8};
+    throw Object.assign(new Error("已撤权"),{status:403,code:"FORBIDDEN"});
+  });
+  await form.submit();
+  assert.equal(form.data.retryDraft,true);
+  await form.submit();
+  assert.equal(writes,1);
+  await form.retryDraftRead();
+  assert.equal(form.data.retryDraft,false);
+  assert.equal(form.data.action,"update");
+  assert.equal(form.data.fields[0].value,"11.45");
+  await form.submit();
+  assert.equal(form.data.runtime,null);
+  assert.equal(form.data.error,"已撤权");
+  assert.deepEqual(form.data.fields,[]);
+  assert.deepEqual(form.changes,{});
+  assert.equal(form.data.retryDraft,false);
+});
+
+test("recover a conditional answer only after a fresh preview still allows the dependent field", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const question={field_key:"supplier_risk_free",label:"供应商是否无风险",type:"select",affectsFields:true,
+    permission:"editable",validation:{options:["yes","no"]},value:"no"};
+  const answer={field_key:"supplier_risk",label:"哪里有风险",type:"short_text",permission:"editable",required:true,value:null};
+  const view = {sampleId:"s",instanceId:"i",activeTaskId:"task",nodeKey:"N3_SAMPLE_AUDIT",history:[],
+    allowedActions:["approve","reject"],expectedVersion:7,shared:true,fields:[question]};
+  const {form} = await setup(t,view,undefined,{});
+  let version = 7;
+  const preview = async () => {t.mock.timers.tick(260);await new Promise(resolve=>setImmediate(resolve));};
+  api.flowRequest.mock.mockImplementation(async (action,input)=>{
+    if (action==="workflow.currentNode") return {...view,expectedVersion:version};
+    if (action==="workflow.previewFields"){
+      assert.deepEqual(input.payload,{supplier_risk_free:"yes"});
+      return {fields:version===9 ? [question] : [question,answer]};
+    }
+    throw Object.assign(new Error("已更新"),{code:"VERSION_CONFLICT"});
+  });
+  form.change(inputEvent(0,"yes"));
+  await preview();
+  form.change(inputEvent(1,"送检待复查"));
+  version=8;
+  await form.submit();
+  assert.equal(form.data.fields.length,1);
+  await preview();
+  assert.equal(form.data.fields[1].value,"送检待复查");
+  version=9;
+  await form.submit();
+  await preview();
+  assert.equal(form.data.fields.length,1);
+  assert.ok(!Object.hasOwn(form.changes,"supplier_risk"));
+});

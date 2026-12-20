@@ -14,6 +14,14 @@
     wx:if="{{!loaded}}"
     class="state">正在读取节点表单…</view>
   <view
+    wx:elif="{{retryDraft}}"
+    class="state">
+    <text>未能读取最新内容，填写内容已保留</text>
+    <t-button
+      size="small"
+      bind:tap="retryDraftRead">重新核对</t-button>
+  </view>
+  <view
     wx:elif="{{conflicts.length}}"
     class="compare">
     <view class="heading">以下内容也被他人修改，请选择要保留的值</view>
@@ -336,7 +344,7 @@
         <text>{{projectionError}}</text>
         <t-button
           size="small"
-          bind:tap="scheduleProjection"
+          bind:tap="retryProjection"
         >重试</t-button>
       </view>
       <view

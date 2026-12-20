@@ -1,12 +1,13 @@
 import { computed, defineComponent, nextTick, reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { session } from '../session.ts';
-import { fileBase64, request, uploadAttachment } from '../../request/admin-api.ts';
+import { ApiError, fileBase64, request, uploadAttachment } from '../../request/admin-api.ts';
 import type { Option, WorkflowAction, WorkflowField, WorkflowView } from '../model.ts';
 import {
   canWriteWorkflowField,
   personalStages,
   reconcileWorkflowDraft,
+  type WorkflowDraftRecovery,
   workflowVersionConflict,
   actionNeedsComment,
   workflowChoices as choices,
@@ -25,18 +26,20 @@ export default defineComponent({
     busy: { type: Boolean, default: false },
     recoverDraft: Boolean,
   },
-  emits: ['run', 'open', 'conflict'],
+  emits: ['run', 'open', 'conflict', 'revoked'],
   setup(props, { emit }) {
     const projected = ref<WorkflowField[]>();
     const stages = computed(() => personalStages(props.workflow));
     const fields = computed(() => projected.value ?? stages.value.sample.forms.main.fields);
     const previewError = ref('');
+    const previewStale = ref(false);
     const conflicts = ref<WorkflowField[]>([]);
     const notice = ref('');
     const noticeBox = ref<HTMLElement>();
     let owner = session.state.profile?.userId;
     const previewing = ref(false);
     let generation = 0;
+    let afterPreview: WorkflowDraftRecovery['afterPreview'];
     const action = ref<WorkflowAction>('submit'),
       comment = ref(''),
       uploading = ref('');
@@ -57,6 +60,7 @@ export default defineComponent({
     );
     const targeted = computed(() => !!selected.value?.chooseTargets);
     watch(action, () => {
+      afterPreview = undefined;
       skip.value = false;
       comment.value = '';
       returnNodeKeys.value = [];
@@ -89,9 +93,15 @@ export default defineComponent({
           return;
         const recovered =
           previous && props.recoverDraft && owner && owner === session.state.profile?.userId
-            ? reconcileWorkflowDraft(previous, workflow, action.value, changes)
+            ? reconcileWorkflowDraft(
+                { ...previous, fields: [...(projected.value ?? []), ...previous.fields] },
+                workflow,
+                action.value,
+                changes,
+              )
             : undefined;
         owner = session.state.profile?.userId;
+        afterPreview = recovered?.afterPreview;
         generation++;
         previewing.value = false;
         projected.value = undefined;
@@ -132,7 +142,7 @@ export default defineComponent({
         !props.workflow.formVersionId &&
         props.workflow.fields.some((f) => f.affectsFields && Object.hasOwn(changes, f.field_key))
       )
-        void preview();
+        void preview(false);
     }
     function resolveConflict(field: WorkflowField, useLatest: boolean) {
       if (useLatest) {
@@ -154,7 +164,8 @@ export default defineComponent({
       changes[field.field_key] = draft[field.field_key];
       if (field.affectsFields && !props.workflow.formVersionId) void preview();
     }
-    async function preview() {
+    async function preview(allowRefresh = true) {
+      previewStale.value = false;
       const token = ++generation;
       previewing.value = true;
       previewError.value = '';
@@ -181,6 +192,13 @@ export default defineComponent({
         );
         if (token !== generation) return;
         projected.value = result.fields;
+        const pending = afterPreview?.(result.fields);
+        afterPreview = undefined;
+        if (pending) {
+          Object.assign(changes, pending.values);
+          Object.assign(draft, pending.values);
+          conflicts.value = result.fields.filter((f) => pending.conflicts.includes(f.field_key));
+        }
         const visible = new Set(result.fields.map((f) => f.field_key));
         for (const key of Object.keys(changes)) {
           if (visible.has(key)) continue;
@@ -193,8 +211,15 @@ export default defineComponent({
         }
       } catch (error) {
         if (token !== generation) return;
-        if (workflowVersionConflict(error) && !notice.value) emit('conflict');
-        else previewError.value = error instanceof Error ? error.message : '刷新表单失败';
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status))
+          return emit('revoked');
+        previewStale.value = workflowVersionConflict(error);
+        if (previewStale.value && allowRefresh) return emit('conflict');
+        previewError.value = previewStale.value
+          ? '流程再次更新，请重新核对'
+          : error instanceof Error
+            ? error.message
+            : '刷新表单失败';
       } finally {
         if (token === generation) previewing.value = false;
       }
@@ -315,7 +340,7 @@ export default defineComponent({
       needsReason,
       targeted,
       selected,
-      preview,
+      retryPreview: () => (previewStale.value ? emit('conflict') : preview()),
       previewError,
       comment,
       uploading,
@@ -389,7 +414,7 @@ export default defineComponent({
         </div>
         <a-form-item v-if="needsReason" label="操作原因" required><a-textarea v-model:value="comment" :rows="3" :maxlength="1000" /></a-form-item>
         <a-alert v-if="previewError" type="error" :message="previewError" show-icon>
-          <template #action><a-button size="small" @click="preview">重试</a-button></template>
+          <template #action><a-button size="small" @click="retryPreview">重试</a-button></template>
         </a-alert>
         <a-alert v-else-if="selected?.blocked" type="info" :message="selected.blocked" show-icon />
         <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="!!conflicts.length || Boolean(uploading) || previewing || Boolean(previewError) || !selected?.enable">

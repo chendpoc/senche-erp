@@ -29,7 +29,7 @@ Component({
   properties: { sampleId: String, nodeKey: String, taskId: String, formVersionId: String, editable: Boolean, currentOnly: Boolean },
   data: {
     runtime: null,
-    conflicts: [], notice: "",
+    conflicts: [], notice: "", retryDraft: false,
     fields: [],
     showReference: false,
     showSchedule: false,
@@ -61,19 +61,18 @@ Component({
     },
   },
   methods: {
-    async load(recover = false) {
-      const {runtime: previous, action: chosen, skip, comment, returnNodeKeys, showSchedule} = this.data;
-      const retry = recover === true && previous && this.owner && this.owner === api.draftOwner();
-      const owner = api.draftOwner();
-      const edits = this.changes;
-      const request = (this.request = {});
-      clearTimeout(this.projectionTimer);
+    clearForm() {
+      this.afterPreview = null;
       this.changes = {};
+      this.original = {};
+      this.slot = "";
+      this.owner = "";
+      this.previewStale = false;
       this.setData({
         showReference: false, showSchedule: false, showHistory: false, projecting: false, projectionError: "", invalidKey: "",
         pickerField: null, pickerIndex: -1, action: "",
         uploading: false,
-        conflicts: [], notice: "",
+        conflicts: [], notice: "", retryDraft: false,
         runtime: null,
         fields: [],
         forms: [],
@@ -85,12 +84,25 @@ Component({
         comment: "",
         skip: false, returnNodeKeys: [], targeted: false, needsReason: false,
       });
+    },
+    async load(recover = false) {
+      const {runtime: previous, action: chosen, skip, comment, returnNodeKeys, showSchedule} = this.data;
+      const retry = recover === true && previous && this.owner && this.owner === api.draftOwner();
+      const owner = api.draftOwner();
+      const edits = this.changes;
+      const request = (this.request = {});
+      clearTimeout(this.projectionTimer);
+      if (retry) this.setData({ loaded: false, busy: true });
+      else this.clearForm();
+      let reading = true;
       try {
         const view = await api.flowRequest(warehouseAction.workflowCurrentNode, {
           sampleId: this.data.sampleId,
           ...(!this.data.formVersionId && (retry || this.data.nodeKey) ? { nodeKey: retry ? previous.nodeKey : this.data.nodeKey } : {}),
         });
         if (request !== this.request) return;
+        reading = false;
+        if (retry) this.clearForm();
         if (owner !== api.draftOwner()) throw new Error("账号已变更，请重新进入待办");
         const binding = this.data.formVersionId && view?.boundForms?.find((form) =>
           form.taskId === this.data.taskId && form.formVersionId === this.data.formVersionId && form.nodeKey === this.data.nodeKey);
@@ -121,10 +133,8 @@ Component({
           ]);
         if (recovered) {
           this.changes = recovered.values;
-          const conflicts = runtime.fields.filter(f => recovered.conflicts.includes(f.field_key)).map(f => ({
-            key: f.field_key, label: f.label,
-            mine: displayValue(f, this.changes[f.field_key]), latest: displayValue(f, f.value),
-          }));
+          this.afterPreview = recovered.afterPreview;
+          const conflicts = this.compareRows(runtime.fields,recovered.conflicts);
           this.setData({
             conflicts, comment, showSchedule, skip: !!(skip && runtime.canSkip),
             returnNodeKeys: returnNodeKeys.filter(key => runtime.returnOptions?.some(o=>o.value === key)),
@@ -162,11 +172,27 @@ Component({
         }));
         this.setData({ runtime, forms, actions, action, history, loaded: true });
         this.renderFields();
-        if (!this.data.conflicts.length && Object.keys(this.changes).length) this.scheduleProjection();
+        if (!this.data.conflicts.length && Object.keys(this.changes).length) this.scheduleProjection(!recovered);
       } catch (e) {
-        if (request === this.request)
-          this.setData({ error: e.message, loaded: true });
+        if (request !== this.request) return;
+        if (retry && reading && owner === api.draftOwner() && !accessLost(e) &&
+            (!e.status || e.status >= 500 || [408, 429].includes(e.status)) &&
+            !["NOT_FOUND", "TARGET", "SCOPE", "INVALID_ARGUMENT"].includes(e.code)) {
+          this.setData({ retryDraft: true, loaded: true, busy: false });
+          return;
+        }
+        this.clearForm();
+        this.setData({ error: e.message, loaded: true });
       }
+    },
+    retryDraftRead() { return this.load(true); },
+    retryProjection() {
+      return this.previewStale ? this.load(true) : this.scheduleProjection();
+    },
+    compareRows(fields, keys) {
+      return fields.filter(f=>keys.includes(f.field_key)).map(f=>({
+        key:f.field_key, label:f.label, mine:displayValue(f,this.changes[f.field_key]), latest:displayValue(f,f.value),
+      }));
     },
     resolveConflict(event) {
       const {key, latest} = event.currentTarget.dataset;
@@ -273,6 +299,7 @@ Component({
     target(event) { this.setData({returnNodeKeys:event.detail.value, error: "", invalidKey: ""}); },
     choose(event) {
       if (this.data.busy || this.data.uploading || event.detail.value === this.data.action) return;
+      this.afterPreview = null;
       this.setData({
         error: "", invalidKey: "", showReference: false,
         action: event.detail.value,
@@ -304,7 +331,8 @@ Component({
       this.renderFields();
       if (!this.data.runtime.shared || f.affectsFields) this.scheduleProjection();
     },
-    scheduleProjection() {
+    scheduleProjection(allowRefresh = true) {
+      this.previewStale = false;
       clearTimeout(this.projectionTimer);
       const epoch = (this.projectionEpoch = {});
       const request = this.request;
@@ -334,6 +362,12 @@ Component({
           });
           if (request !== this.request || epoch !== this.projectionEpoch)
             return;
+          const pending = this.afterPreview?.(res.fields);
+          this.afterPreview = null;
+          if (pending) {
+            Object.assign(this.changes, pending.values);
+            this.setData({conflicts:this.compareRows(res.fields,pending.conflicts)});
+          }
           const keys = new Set(res.fields.map((f) => f.field_key));
           for (const key of Object.keys(this.changes))
             if (!keys.has(key)) delete this.changes[key];
@@ -352,9 +386,10 @@ Component({
           this.renderFields();
         } catch (e) {
           if (request !== this.request || epoch !== this.projectionEpoch) return;
-          if (workflowVersionConflict(e) && !this.data.notice) return this.load(true);
           if (accessLost(e)) return this.load();
-          this.setData({ projectionError: e.message || "字段更新失败", projecting: false });
+          this.previewStale = workflowVersionConflict(e);
+          if (this.previewStale && allowRefresh) return this.load(true);
+          this.setData({ projectionError: this.previewStale ? "流程再次更新，请重新核对" : e.message || "字段更新失败", projecting: false });
         }
       }, 250);
     },
@@ -451,7 +486,7 @@ Component({
       this.setData({ comment: event.detail.value, error: "", invalidKey: "" });
     },
     saveDraft() {
-      if (this.data.conflicts.length || !this.slot || this.data.formVersionId || this.data.busy || this.data.uploading || this.data.projecting) return;
+      if (this.data.retryDraft || this.data.conflicts.length || !this.slot || this.data.formVersionId || this.data.busy || this.data.uploading || this.data.projecting) return;
       if (!this.owner || this.owner !== api.draftOwner())
         return wx.showToast({ title: "请重新进入待办后再保存", icon: "none" });
       try {
@@ -463,7 +498,7 @@ Component({
     },
     async submit() {
       if (this.data.busy || this.data.uploading || this.data.projecting ||
-          this.data.conflicts.length || this.data.projectionError || this.data.blocked || !this.data.action || !this.data.editable) return;
+          this.data.retryDraft || this.data.conflicts.length || this.data.projectionError || this.data.blocked || !this.data.action || !this.data.editable) return;
       if (this.owner && this.owner !== api.draftOwner())
         return this.setData({ error: "账号已变更，请重新进入待办" });
       const request = this.request;

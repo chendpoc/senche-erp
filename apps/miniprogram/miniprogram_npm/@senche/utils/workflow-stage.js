@@ -71,12 +71,30 @@ function reconcileWorkflowDraft(previous, current, action, edits) {
         task(previous) !== task(current) ||
         !current.allowedActions.includes(action))
         return;
+    const result = compareEdits(previous.fields, current.fields, action, edits);
+    // A local selection may reveal a dependent field. Keep it out of the UI and
+    // preview request until the server confirms it is still visible and writable.
+    if (result.dropped &&
+        !current.formVersionId &&
+        current.fields.some((f) => f.affectsFields && Object.hasOwn(result.values, f.field_key))) {
+        const visible = new Set(current.fields.map((f) => f.field_key));
+        const pending = previous.fields.filter((f) => !visible.has(f.field_key) && Object.hasOwn(edits, f.field_key));
+        const deferred = Object.fromEntries(pending.map((f) => [f.field_key, edits[f.field_key]]));
+        if (pending.length)
+            return {
+                ...result,
+                afterPreview: (fields) => compareEdits(pending, fields, action, deferred),
+            };
+    }
+    return result;
+}
+function compareEdits(before, after, action, edits) {
     const values = {};
     const conflicts = [];
-    const baseline = new Map(previous.fields.map((f) => [f.field_key, f]));
+    const baseline = new Map(before.map((f) => [f.field_key, f]));
     const equal = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     let kept = 0;
-    for (const field of current.fields) {
+    for (const field of after) {
         const key = field.field_key;
         if (!Object.hasOwn(edits, key) || !canWriteWorkflowField(field, action))
             continue;
