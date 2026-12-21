@@ -3,6 +3,7 @@ import compiler from 'typescript';
 // Explicit entries keep server modules and local credentials outside the client bundle.
 const entries = {
   'utils/workflow-stage': 'packages/utils/src/workflow-stage.ts',
+  'utils/sample-information': 'packages/utils/src/sample-information.ts',
   'utils/form-schema': 'packages/utils/src/form-schema.ts',
   'constants/error-codes': 'packages/constants/src/error-codes.ts',
   'constants/http': 'packages/constants/src/http.ts',

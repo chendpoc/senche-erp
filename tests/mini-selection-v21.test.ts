@@ -81,6 +81,17 @@ test("buyer BOM dependency blocks only final submission and retains draft input"
   assert.equal(form.data.blocked,"");
 });
 
+test("完成表单后返回档案，即使服务端投影没有流程定义标识", async t=>{
+  const {form,calls}=await setup(t,{
+    nodeKey:"N6B_PRICING_BOM",definitionId:undefined,shared:true,
+  });
+  let returns=0;
+  wx.navigateBack=()=>{returns++;};
+  await form.submit();
+  assert.equal(calls.length,1);
+  assert.equal(returns,1);
+});
+
 test("skipping discards unsent field changes and requires a reason", async (t) => {
   const { form, calls } = await setup(t, {
     nodeKey: "N6D_DESIGN",

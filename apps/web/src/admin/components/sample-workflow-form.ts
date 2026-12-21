@@ -28,6 +28,7 @@ export default defineComponent({
     users: { type: Array as () => Option[], required: true },
     busy: { type: Boolean, default: false },
     recoverDraft: Boolean,
+    hideTitle: Boolean,
   },
   emits: ['run', 'open', 'conflict', 'revoked'],
   setup(props, { emit }) {
@@ -367,7 +368,7 @@ export default defineComponent({
   },
   template: `
     <div class="workflow-form">
-      <div class="workflow-node-heading"><div><span class="section-kicker">{{workflow.formVersionId ? (workflow.required ? '必填附表' : '选填附表') : ''}}</span><h3>{{ workflow.title }}</h3></div></div>
+      <div v-if="!hideTitle || workflow.formVersionId" class="workflow-node-heading"><div><span v-if="workflow.formVersionId" class="section-kicker">{{workflow.required ? '必填附表' : '选填附表'}}</span><h3 v-if="!hideTitle">{{ workflow.title }}</h3></div></div>
       <div v-if="notice" ref="noticeBox" role="alert">
         <a-alert type="warning" show-icon :message="conflicts.length ? '以下内容也被他人修改，请选择要保留的值' : notice">
           <template #description v-if="conflicts.length">

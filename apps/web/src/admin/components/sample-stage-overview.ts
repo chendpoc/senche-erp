@@ -10,22 +10,25 @@ import {
 } from '@senche/utils/workflow-stage';
 import { ApiError, download, request } from '../../request/admin-api.ts';
 import { formatSampleTime } from '../sample-format.ts';
+import {
+  informationField,
+  informationGroupTitle,
+  primaryInformationTab,
+} from '../sample-information-tabs.ts';
 import './sample-stage-overview.css';
 
 const StageFields = defineComponent({
   props: { rows: { type: Array as () => ReviewField[], required: true } },
   emits: ['file'],
   template: `
-    <dl v-if="rows.length" class="stage-fields">
-      <div v-for="field in rows" :key="field.id">
-        <dt>{{ field.label }}</dt>
-        <dd :class="{ 'stage-missing': field.missing }">{{ field.value }}
-          <a-button v-for="file in field.files" :key="file.id" type="link" size="small" @click="$emit('file',file.id)">
-            {{ file.label }}
-          </a-button>
-        </dd>
-      </div>
-    </dl>`,
+    <a-descriptions v-if="rows.length" bordered size="small" :column="{xs:1,sm:1,md:2}">
+      <a-descriptions-item v-for="field in rows" :key="field.id" :label="field.label">
+        <span :class="{ 'stage-missing': field.missing }">{{field.value}}</span>
+        <a-button v-for="file in field.files" :key="file.id" type="link" size="small" @click="$emit('file',file.id)">
+          {{file.label}}
+        </a-button>
+      </a-descriptions-item>
+    </a-descriptions>`,
 });
 
 export default defineComponent({
@@ -34,10 +37,17 @@ export default defineComponent({
   props: {
     overview: { type: Object as () => StageOverview, required: true },
     busy: Boolean,
+    compact: Boolean,
+    fieldTab: String,
+    groupTitle: String,
   },
   emits: ['handle', 'refresh'],
   setup(props, { emit }) {
-    const sections = computed(() => stageSections(props.overview));
+    const sections = computed(() =>
+      props.compact
+        ? [{ title: '资料', rows: props.overview.infos.filter((stage) => stage.display) }]
+        : stageSections(props.overview),
+    );
     const opened = ref(''),
       pending = ref(false),
       problem = ref(''),
@@ -54,7 +64,14 @@ export default defineComponent({
       historyPage.value = 1;
       hasMoreHistory.value = false;
     }
-    watch(() => props.overview, reset);
+    watch(
+      () => props.overview,
+      () => {
+        const previous = opened.value;
+        reset();
+        if (props.compact) openFirst(previous);
+      },
+    );
     onBeforeUnmount(reset);
     function expired(error: unknown) {
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
@@ -89,6 +106,12 @@ export default defineComponent({
         if (token === generation) pending.value = false;
       }
     }
+    function openFirst(previous = '') {
+      const rows = props.overview.infos.filter((stage) => stage.display && stage.hasDetails);
+      const stage = rows.find((node) => node.id === previous) ?? rows[0];
+      if (stage) void toggle(stage);
+    }
+    if (props.compact) openFirst();
     async function openFile(key: string) {
       const token = generation;
       try {
@@ -114,6 +137,18 @@ export default defineComponent({
       pending,
       problem,
       forms,
+      visibleForms(node: ReviewStage) {
+        return forms.value.filter(
+          (form) =>
+            !props.fieldTab || !form.status || props.fieldTab === primaryInformationTab(node.id),
+        );
+      },
+      informationGroupTitle,
+      visibleFields(form: ReviewForm, node: ReviewStage) {
+        return props.fieldTab && !form.status
+          ? form.fields.filter((f) => informationField(props.fieldTab!, node.id, f.id))
+          : form.fields;
+      },
       historyPage,
       hasMoreHistory,
       toggle,
@@ -123,8 +158,8 @@ export default defineComponent({
     };
   },
   template: `
-    <section class="sample-stages" aria-label="全流程">
-      <div class="stage-summary">
+    <section class="sample-stages" :class="{'information-stage':compact}" :aria-label="compact ? '业务资料' : '全流程'">
+      <div v-if="!compact" class="stage-summary">
         <div>
           <strong>{{overview.summary}}</strong>
           <div v-if="overview.nextStep">{{overview.nextStep}}</div>
@@ -132,20 +167,24 @@ export default defineComponent({
         <span v-if="overview.blind">盲审中，部分资料已隐藏</span>
       </div>
       <section v-for="group in sections" :key="group.title">
-        <h4>{{group.title}} · {{group.rows.length}}</h4>
+        <h4 v-if="!compact">{{group.title}} · {{group.rows.length}}</h4>
         <article v-for="n in group.rows" :key="n.id" :class="{'stage-open':opened===n.id}">
           <div class="stage-heading">
-            <button type="button" :aria-expanded="opened===n.id" :disabled="busy" @click="toggle(n)">
+            <button v-if="!compact" type="button" :aria-expanded="opened===n.id" :disabled="busy" @click="toggle(n)">
               <span class="stage-arrow" aria-hidden="true">{{opened===n.id ? '⌄' : '›'}}</span>
               <span class="stage-title">{{n.title}}<small v-if="n.rounds>1">第 {{n.rounds}} 轮</small></span>
               <span class="stage-owner" v-if="n.assignee">{{n.assignee}}</span>
               <span class="stage-missing" v-if="n.missing.length">{{n.missing.length}} 项待补</span>
               <a-tag :color="color[n.status]">{{n.statusLabel}}</a-tag>
             </button>
-            <a-button v-if="n.actionable" type="link" size="small" :disabled="busy" @click="$emit('handle',n.id)">去办理</a-button>
+            <template v-else>
+              <strong class="stage-title">{{groupTitle || informationGroupTitle(fieldTab,n.id,n.title)}}</strong>
+              <a-tag :color="color[n.status]">{{n.statusLabel}}</a-tag>
+            </template>
+            <a-button v-if="n.actionable" type="link" size="small" :disabled="busy" @click="$emit('handle',n.id)">{{compact?'填写':'去办理'}}</a-button>
           </div>
-          <div v-if="opened===n.id" class="stage-detail">
-            <div class="stage-missing" v-if="n.missing.length">{{n.missing.join('、')}}</div>
+          <div v-if="compact || opened===n.id" class="stage-detail">
+            <div class="stage-missing" v-if="!compact && n.missing.length">{{n.missing.join('、')}}</div>
             <a-spin v-if="pending" size="small" />
             <a-alert v-else-if="problem" type="warning" :message="problem">
               <template #action><a-button size="small" @click="$emit('refresh')">刷新流程</a-button></template>
@@ -156,9 +195,9 @@ export default defineComponent({
                 <a-button size="small" :disabled="historyPage<=1 || busy" @click="toggle(n,historyPage-1)">上一页</a-button>
                 <a-button size="small" :disabled="!hasMoreHistory || busy" @click="toggle(n,historyPage+1)">下一页</a-button>
               </div>
-              <section v-for="(form,index) in forms" :key="index">
+              <section v-for="(form,index) in visibleForms(n)" :key="index">
                 <h4 v-if="form.status">{{form.title}} · {{form.status}}</h4>
-                <stage-fields :rows="form.fields" @file="openFile" />
+                <stage-fields :rows="visibleFields(form,n)" @file="openFile" />
                 <details v-if="form.history.length" class="stage-history" :open="!form.fields.length || historyPage > 1">
                   <summary>办理记录 · {{form.history.length}}</summary>
                   <div v-for="event in form.history" :key="event.id">
@@ -171,10 +210,10 @@ export default defineComponent({
                 </details>
                 <div v-else-if="!form.fields.length" class="stage-empty">暂无可查看的记录</div>
               </section>
-              <div v-if="!forms.length" class="stage-empty">{{n.statusLabel}}</div>
+              <div v-if="!visibleForms(n).length" class="stage-empty">{{n.statusLabel}}</div>
             </template>
-            <div class="stage-next" v-if="n.next.length">流转方向　{{n.next.join('　/　')}}</div>
-            <div v-if="overview.definitionNumber" class="stage-next">适用流程　第 {{overview.definitionNumber}} 版</div>
+            <div class="stage-next" v-if="!compact && n.next.length">流转方向　{{n.next.join('　/　')}}</div>
+            <div v-if="!compact && overview.definitionNumber" class="stage-next">适用流程　第 {{overview.definitionNumber}} 版</div>
           </div>
         </article>
       </section>

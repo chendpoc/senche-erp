@@ -11,6 +11,7 @@
     "./date-time": "./src/date-time.ts",
     "./sample-view": "./src/sample-view.ts",
     "./workflow-stage": "./src/workflow-stage.ts",
+    "./sample-information": "./src/sample-information.ts",
     "./form-schema": "./src/form-schema.ts"
   },
   "dependencies": {

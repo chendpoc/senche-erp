@@ -14,6 +14,7 @@
 }
 .has-actions { padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
 .heading { padding: 0 16px 4px; font-size: 32rpx; font-weight: 600; }
+.review-actions { display: flex; justify-content: flex-end; padding: 0 16px; }
 .state, .issue, .actions { display: flex; align-items: center; gap: 10px; }
 .state { padding: 16px; }
 .fields, .choice-card, .history {
