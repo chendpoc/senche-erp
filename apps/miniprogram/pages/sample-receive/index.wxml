@@ -62,6 +62,11 @@
       wx:for="{{draft.files}}"
       wx:key="fileId"
       title="{{item.name}}"
+      description="{{item.previewPath ? '点击预览' : ''}}"
+      data-group="{{group}}"
+      data-index="{{rowIndex}}"
+      data-file="{{index}}"
+      bind:click="previewEvidence"
     >
       <t-button
         slot="right-icon"
@@ -140,16 +145,20 @@
             data-index="{{index}}"
             bind:change="inspectionReason"
           />
+          <view
+            wx:if="{{item.inspectionIssue}}"
+            class="hint"
+          >{{item.inspectionIssue}}</view>
           <t-button
             size="small"
-            disabled="{{saving}}"
+            disabled="{{saving || uploading || !!item.inspectionIssue}}"
             data-index="{{index}}"
             data-outcome="passed"
             bind:tap="inspect"
           >{{item.outcome ? '复检合格' : '质检合格'}}</t-button>
           <t-button
             size="small"
-            disabled="{{saving}}"
+            disabled="{{saving || uploading || !!item.inspectionIssue || !item.reasonReady}}"
             data-index="{{index}}"
             data-outcome="failed"
             bind:tap="inspect"
@@ -157,7 +166,7 @@
           <t-button
             wx:if="{{item.outcome === 'failed'}}"
             size="small"
-            disabled="{{saving}}"
+            disabled="{{saving || uploading || !!item.closeIssue || !item.reasonReady}}"
             data-index="{{index}}"
             data-outcome="closed"
             bind:tap="inspect"
@@ -176,11 +185,22 @@
           <t-button
             wx:if="{{item.reviewStatus === 'approved' || (item.reviewStatus === 'pending' && canApprove)}}"
             theme="primary"
-            disabled="{{saving || item.outcome !== 'passed'}}"
+            disabled="{{saving || uploading || item.outcome !== 'passed' || !item.inboundReady}}"
             data-index="{{index}}"
             bind:tap="confirmInbound"
           >{{item.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</t-button>
           <view wx:else>首次入库请联系管理员审核</view>
+          <view
+            wx:if="{{item.outcome==='passed' && !item.inboundReady}}"
+            class="hint"
+          >{{item.inboundIssue || '正在核对入库资料'}}
+            <t-button
+              wx:if="{{item.inboundIssue}}"
+              size="small"
+              variant="text"
+              bind:tap="retryInboundReadiness"
+            >重新核对</t-button>
+          </view>
         </block>
         <navigator
           class="link"
@@ -530,6 +550,10 @@
             wx:if="{{error}}"
             class="receipt-error danger"
           >{{error}}</view>
+          <view
+            wx:if="{{receiptBlocker}}"
+            class="hint"
+          >{{receiptBlocker}}</view>
           <view class="receipt-buttons">
             <t-button
               id="receipt-cancel"
@@ -543,7 +567,7 @@
               id="receipt-confirm"
               theme="primary"
               block
-              disabled="{{saving || !selectedCount}}"
+              disabled="{{saving || uploading || !selectedCount || !!receiptBlocker}}"
               data-index="{{1}}"
               bind:tap="dialogAction"
             >{{selectedCount > 1 ? '确认 ' + selectedCount + ' 条样品收样' : '登记收样'}}</t-button>

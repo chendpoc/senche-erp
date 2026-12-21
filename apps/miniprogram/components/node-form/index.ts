@@ -6,7 +6,7 @@ const {
   reconcileWorkflowDraft, reconcileWorkflowPreview, hasWorkflowTriggerEdits,
   canRetryWorkflowRead, workflowVersionConflict,
   workflowChoices: choiceLabels, workflowHistoryAction, emptyWorkflowValue: empty,
-  canWriteWorkflowField: canChange, personalStages, workflowOptionAllowed, actionNeedsComment,
+  canWriteWorkflowField: canChange, personalStages, workflowOptionAllowed, actionNeedsComment, workflowApprovalBlocker, workflowSubmitLabel,
 } = require('../../miniprogram_npm/@senche/utils/workflow-stage.js');
 const missingRequired = field => field.writable && field.required && empty(field.value);
 function fieldValue(field, value) {
@@ -245,6 +245,7 @@ Component({
       const schedule = fields.filter(f => f.schedule);
       if (schedule.length) fields = fields.filter(f => !f.schedule).concat(schedule);
       const selected = this.data.actions.find(a=>a.id===action);
+      const values = Object.fromEntries(fields.map(f => [f.field_key, f.value]));
       const decision = selected?.decision && fields.find(f=>f.field_key===selected.decision.field)?.value;
       const completing = !skip && (action === "submit" || action === "approve");
       const writableCount = fields.filter(f => f.writable).length;
@@ -259,8 +260,11 @@ Component({
         scheduleStart: schedule[0]?.field_key || "",
         targeted: !!selected?.chooseTargets,
         needsReason: actionNeedsComment(selected, decision, skip),
-        actionLabel: selected?.label || action,
-        blocked: selected?.blocked || "",
+        hasReason: Boolean(this.data.comment?.trim()),
+        actionLabel: action ? workflowSubmitLabel(runtime, action, values) : "",
+        blocked: selected?.blocked || (!runtime.formVersionId && ['standard-sample-v21', 'standard-sample-v1'].includes(runtime.definitionId)
+          ? workflowApprovalBlocker(runtime.nodeKey, action, values)
+          : ""),
       });
     },
     toggleReference() { this.setData({ showReference: !this.data.showReference }); },
@@ -496,7 +500,7 @@ Component({
       }
     },
     comment(event) {
-      this.setData({ comment: event.detail.value, error: "", invalidKey: "" });
+      this.setData({ comment: event.detail.value, hasReason: Boolean(event.detail.value.trim()), error: "", invalidKey: "" });
     },
     saveDraft() {
       if (this.data.retryDraft || this.data.conflicts.length || !this.slot || this.data.formVersionId || this.data.busy || this.data.uploading || this.data.projecting) return;

@@ -120,7 +120,7 @@ export default defineComponent({
     const filters = ref<Record<string, string>>({});
     const form = ref<Record<string, unknown>>({}),
       files = ref<string[]>([]);
-    const review = reactive({ conclusion: 'approved', note: '' });
+    const review = reactive({ conclusion: '', note: '' });
     const tableRows = computed(() =>
       entity.value === 'categories' ? categoryTree(rows.value) : rows.value,
     );
@@ -320,12 +320,12 @@ export default defineComponent({
     function startReview(row: Row) {
       reviewSubmitted.value = false;
       editing.value = row;
-      Object.assign(review, { conclusion: 'approved', note: '' });
+      Object.assign(review, { conclusion: '', note: '' });
       reviewing.value = true;
     }
     function submitReview() {
       reviewSubmitted.value = true;
-      if (noteMissing.value) return;
+      if (!review.conclusion || noteMissing.value) return;
       return write(editing.value, { ...review }, '/review');
     }
     return {
@@ -501,7 +501,7 @@ export default defineComponent({
         </a-form-item>
       </a-form>
     </a-modal>
-    <a-modal v-model:open="reviewing" title="资质与风险审核" :confirm-loading="saving" @ok="submitReview">
+    <a-modal v-model:open="reviewing" title="资质与风险审核" :confirm-loading="saving" :ok-button-props="{disabled:!review.conclusion || (review.conclusion!=='approved' && !review.note.trim())}" @ok="submitReview">
       <p>{{editing?.name}}</p>
       <a-form layout="vertical">
         <a-form-item label="审核结论"><a-radio-group v-model:value="review.conclusion" :options="decisions" /></a-form-item>

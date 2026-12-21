@@ -401,7 +401,15 @@
         >{{ blocked }}</view
       >
       <view
-        wx:elif="{{ writableCount > 6 && missingCount && !projecting }}"
+        wx:elif="{{ targeted && !returnNodeKeys.length }}"
+        class="issue"
+      >请选择退回专项</view>
+      <view
+        wx:elif="{{ needsReason && !hasReason }}"
+        class="issue"
+      >请填写原因</view>
+      <view
+        wx:elif="{{ (action === 'approve' || action === 'submit' || writableCount > 6) && missingCount && !projecting }}"
         class="locate"
         role="button"
         bindtap="locateMissing"
@@ -428,7 +436,7 @@
             theme="{{ action === 'reject' ? 'danger' : 'primary' }}"
             block
             loading="{{ busy || projecting }}"
-            disabled="{{ busy || uploading || projecting || !!projectionError || !!blocked }}"
+            disabled="{{ busy || uploading || projecting || !!projectionError || !!blocked || ((action === 'approve' || action === 'submit') && missingCount > 0) || (needsReason && !hasReason) || (targeted && !returnNodeKeys.length) }}"
             bind:tap="submit"
             >{{ skip ? "确认跳过" : actionLabel }}</t-button
           >

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { stageAction, actionNeedsComment } from '@senche/utils/workflow-stage';
+import { stageAction, actionNeedsComment, workflowApprovalBlocker } from '@senche/utils/workflow-stage';
 import { permissionCode } from '@senche/constants';
 import { assertVersionMatch } from '../db/query.ts';
 import { computeFieldDiffs, fieldDiff } from '../audit/index.ts';
@@ -138,6 +138,10 @@ export function planAction(
       extra.final_price = price.final_price;
       values.final_price = price.final_price;
     }
+  }
+  if (!partial && [selectionDefinitionId, standardDefinitionId].includes(c.instance.definition_id)) {
+    const blocker = workflowApprovalBlocker(n.node_key, p.actionType, values);
+    if (blocker) fail('INVALID_ARGUMENT', blocker);
   }
   const advance =
     ['submit', 'approve', 'reject'].includes(p.actionType) ||

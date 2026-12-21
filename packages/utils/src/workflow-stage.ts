@@ -249,6 +249,44 @@ export function stageAction(view: ActionContext, id: WorkflowAction): StageActio
   return action;
 }
 
+export function workflowApprovalBlocker(
+  nodeKey: string,
+  action: string,
+  values: Record<string, unknown>,
+) {
+  if (action !== 'approve') return '';
+  if (nodeKey === 'N4_PRE_PRICING') {
+    if (values.quote_market_match === 'no') return '报价不符合市场价，请重新核价';
+    return values.quote_market_match === 'yes' ? '' : '请确认报价符合市场价';
+  }
+  if (nodeKey !== 'N3_SAMPLE_AUDIT') return '';
+  if (values.supplier_risk_free === 'no') return '供应商存在风险，不能审核通过';
+  if (values.credentials_complete === 'no') return '供应商资质不齐全，不能审核通过';
+  if (values.supplier_risk_free !== 'yes' || values.credentials_complete !== 'yes')
+    return '请确认供应商无风险且资质齐全';
+  return '';
+}
+
+export function workflowSubmitLabel(
+  view: ActionContext,
+  action: WorkflowAction,
+  values: Record<string, unknown>,
+) {
+  const label = stageAction(view, action).label;
+  if (view.definitionId !== 'standard-sample-v21' || view.formVersionId) return label;
+  if (action === 'submit') {
+    if (view.nodeKey === 'N6C_QC_AUDIT')
+      return values.qc_passed === 'no' ? '记录不合格' : '提交质检结果';
+    if (view.nodeKey === 'N6D_DESIGN')
+      return values.design_confirmed === 'no' ? '保存待完善' : '确认设计';
+    if (['N5_PRODUCT_MEETING', 'END_KEEP'].includes(view.nodeKey))
+      return ({ selected: '确认定品', keep_sample: '确认留样', eliminated: '确认淘汰' } as Record<string, string>)[String(values.product_decision)] || '提交评审结论';
+  }
+  if (action === 'approve' && view.nodeKey === 'N8_CEO_APPROVE')
+    return values.order_decision === 'decline' ? '确认不批准' : values.order_decision === 'order' ? '确认批准下单' : label;
+  return label;
+}
+
 export function actionNeedsComment(
   action: StageAction | undefined,
   decision: unknown,

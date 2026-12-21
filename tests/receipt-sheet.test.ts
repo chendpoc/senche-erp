@@ -156,15 +156,18 @@ test('confirm validates in the sheet and sends the latest per-row values once', 
   t.after(restore);
   page.toggleAll();
   page.openReceiptSheet();
+  assert.match(page.data.receiptBlocker, /请填写/);
   page.dialogAction(confirm);
   assert.match(page.data.error, /请填写/);
   page.fillExpected(tapRow(0));
   for (const invalid of ['2.5', '5', '0']) {
     page.input(fieldEvent(1, 'quantity', invalid));
+    assert.match(page.data.receiptBlocker, /1 至 4 的整数/);
     page.dialogAction(confirm);
     assert.match(page.data.error, /1 至 4 的整数/);
   }
   page.input(fieldEvent(1, 'quantity', '2'));
+  assert.match(page.data.receiptBlocker, /填写差异说明/);
   page.dialogAction(confirm);
   assert.match(page.data.error, /填写差异说明/);
   pickShelf(page, 0, 'a');
@@ -264,14 +267,18 @@ test('receipt registration precedes shelf assignment and missing forms block con
   assert.equal(page.data.receiptBatches[0].batchLabel, '质检不合格');
   await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 1);
-  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
-  assert.equal(page.data.receiptBatches[0].batchLabel, '待入库');
   const client = require('../apps/miniprogram/services/warehouse-api');
   client.inboundPreview = async () => ['产品图片'];
+  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
+  assert.equal(page.data.receiptBatches[0].batchLabel, '待入库');
+  assert.equal(page.data.receiptBatches[0].inboundReady, false);
+  assert.match(page.data.receiptBatches[0].inboundIssue, /产品图片/);
   await page.confirmInbound(tapRow(0));
   assert.match(page.data.error, /产品图片/);
   assert.equal(received.length, 1);
   client.inboundPreview = async () => [];
+  await page.retryInboundReadiness();
+  assert.equal(page.data.receiptBatches[0].inboundReady, true);
   await page.confirmInbound(tapRow(0));
   assert.equal(received.length, 2);
   assert.equal(page.data.receiptBatches[0].batchLabel, '已入库');
@@ -344,15 +351,21 @@ test('收样、质检分别提交冻结模板、数值和附件，复检不复�
   assert.match(page.data.error, /净重/);
   const input = (group, value) => page.batchField({ currentTarget: { dataset: { group, index: 0, field: 0 } }, detail: { value } });
   const add = (group, name) => {
-    globalThis.wx.chooseMessageFile = ({ success }) => success({ tempFiles: [{ name }] });
+    globalThis.wx.chooseMessageFile = ({ success }) => success({ tempFiles: [{ name, path: "/tmp/" + name }] });
     return page.addFile({ currentTarget: { dataset: { group, index: 0 } } });
   };
   input('entries', '1.5');
   await add('entries', '清单.xlsx');
+  await add('entries', '收样.png');
+  let preview;
+  globalThis.wx.previewImage = (input) => { preview = input; };
+  const imageEvent = { currentTarget: { dataset: { group: 'entries', index: 0, file: 1 } } };
+  page.previewEvidence(imageEvent);
+  assert.deepEqual(preview, { current: '/tmp/收样.png', urls: ['/tmp/收样.png'] });
   await page.dialogAction(confirm);
   assert.equal(received[0].rows[0].formVersionId, 'receive');
   assert.deepEqual(received[0].rows[0].formValues, { weight: 1.5 });
-  assert.deepEqual(received[0].rows[0].evidenceFiles, ['cloud://s/清单.xlsx']);
+  assert.deepEqual(received[0].rows[0].evidenceFiles, ['cloud://s/清单.xlsx', 'cloud://s/收样.png']);
   const inspect = outcome => page.inspect({ currentTarget: { dataset: { index: 0, outcome } } });
   await inspect('passed');
   assert.match(page.data.error, /色泽/);
@@ -369,4 +382,33 @@ test('收样、质检分别提交冻结模板、数值和附件，复检不复�
   await inspect('passed');
   assert.deepEqual(inspections[1].form, { formVersionId: 'inspect', formValues: { color: '深' } });
   assert.equal(inspections[1].version, 2);
+});
+
+
+test('confirming one batch preserves another batch readiness refreshed while confirmation is in flight', async (t) => {
+  const {page, restore} = await receiptPage();
+  t.after(restore);
+  page.toggleAll();
+  page.openReceiptSheet();
+  page.fillExpected(tapRow(0));
+  page.fillExpected(tapRow(1));
+  await page.dialogAction(confirm);
+  await page.inspect({currentTarget:{dataset:{index:0,outcome:'passed'}}});
+  const client = require('../apps/miniprogram/services/warehouse-api');
+  client.inboundPreview = async (id) => id === 'sample-beta' ? ['产品图片'] : [];
+  await page.inspect({currentTarget:{dataset:{index:1,outcome:'passed'}}});
+  assert.equal(page.data.receiptBatches[1].inboundReady, false);
+  const started = Promise.withResolvers();
+  const confirmed = Promise.withResolvers();
+  client.confirmReceipts = async () => { started.resolve(); return confirmed.promise; };
+  const confirmation = page.confirmInbound(tapRow(0));
+  await started.promise;
+  client.inboundPreview = async () => [];
+  await page.retryInboundReadiness();
+  assert.equal(page.data.receiptBatches[1].inboundReady, true);
+  confirmed.resolve([{remainingQuantity:0}]);
+  await confirmation;
+  assert.equal(page.data.receiptBatches[0].finished, true);
+  assert.equal(page.data.receiptBatches[1].inboundReady, true);
+  assert.equal(page.data.receiptBatches[1].inboundIssue, '');
 });

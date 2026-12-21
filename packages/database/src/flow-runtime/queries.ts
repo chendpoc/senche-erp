@@ -80,12 +80,12 @@ export function projectFlow(
   const skippedNodes = c.instance.state.skippedNodes ?? [];
   return {
     sampleId: c.sample.id,
+    definitionId: c.instance.definition_id,
     ...(review ? { overview: stageOverview(c,actor,access,review,rows) } : {}),
     boundForms: detailOnly || review?.blind ? [] : projectBoundForms(c, actor, access, rows),
     ...(v21
       ? {
           v21,
-          definitionId: c.instance.definition_id,
           skippedNodes,
           canSkip:
             !detailOnly && !!assigned &&

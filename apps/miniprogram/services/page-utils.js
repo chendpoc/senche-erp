@@ -153,7 +153,7 @@ const fileExtensions = {
 };
 
 function evidenceFile(fileId, mime, index) {
-  const type = fileExtensions[mime];
+  const type = fileExtensions[mime] || (!mime && /\.(jpe?g|png|webp)$/i.exec(fileId)?.[1]);
   return { fileId, name: '附件 ' + (index + 1) + (type ? '.' + type : '') };
 }
 

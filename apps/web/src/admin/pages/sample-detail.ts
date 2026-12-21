@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, reactive, ref, watch } from 'vue';
+import { computed, defineComponent, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
@@ -89,10 +89,7 @@ export default defineComponent({
     });
     const receive = reactive(newReceipt());
     const closureReason = ref(''),
-      units = ref<Option[]>([]),
-      parcels = ref<Receipt[]>([]),
-      claimOpen = ref(false),
-      tracking = ref('');
+      units = ref<Option[]>([]);
     const move = reactive({ fromShelfId: '', shelfId: '', unitIds: [] as string[] });
     const timelinePage = ref(1);
     const confirm = reactive({
@@ -187,7 +184,6 @@ export default defineComponent({
       if (pendingBatches.value.length && can(permissionCode.inboundConfirm))
         actions.push({ value: 'confirm', label: '确认入库' });
       if (can(permissionCode.inboundReceive)) actions.push({ value: 'receive', label: '登记收样' });
-      if (can(permissionCode.inboundClaim)) actions.push({ value: 'claim', label: '认领快递' });
       if (row.stockByShelf?.length && can(permissionCode.sampleLocationUpdate))
         actions.push({ value: 'move', label: '移库' });
       if (
@@ -430,26 +426,6 @@ export default defineComponent({
         message.error(cause instanceof Error ? cause.message : '实物清单读取失败');
       }
     }
-    async function findParcels() {
-      const current = revision;
-      claimOpen.value = true;
-      parcels.value = [];
-      try {
-        const trackingNumber = tracking.value.trim();
-        const rows: Receipt[] = [];
-        for (;;) {
-          const result = await request<Page<Receipt>>('inbound/unclaimed', {
-            params: { trackingNumber, limit: 200, after: rows.at(-1)?.id },
-          });
-          if (current !== revision || trackingNumber !== tracking.value.trim()) return;
-          rows.push(...result.rows);
-          if (result.rows.length < 200) break;
-        }
-        parcels.value = rows;
-      } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '快递查询失败');
-      }
-    }
     async function evidence(file: File, target: ReturnType<typeof newFields>) {
       if (busy.value || target.evidenceFiles.length >= 12) return false;
       const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
@@ -482,7 +458,7 @@ export default defineComponent({
       return false;
     }
     async function inventory(
-      action: 'inspect' | 'receive' | 'confirm' | 'move' | 'shortClose' | 'claim',
+      action: 'inspect' | 'receive' | 'confirm' | 'move' | 'shortClose',
       body: object,
     ) {
       if (busy.value || !sample.value) return;
@@ -491,7 +467,6 @@ export default defineComponent({
         inspect: 'inbound/inspect',
         receive: 'inbound/receipts',
         confirm: 'inbound/confirm',
-        claim: 'inbound/claim',
         move: '',
         shortClose: '',
       }[action];
@@ -511,12 +486,10 @@ export default defineComponent({
             confirm: '已确认入库',
             move: '移库完成',
             shortClose: '短收已结案',
-            claim: '已认领快递',
           }[action],
         );
         inspection.value = undefined;
         if (action === 'receive') Object.assign(receive, newReceipt());
-        if (action === 'claim') claimOpen.value = false;
         if (action === 'move') resetMove();
         if (action === 'shortClose') closureReason.value = '';
         if (path) {
@@ -529,7 +502,7 @@ export default defineComponent({
           });
         }
         await initialLoad();
-        if (current === revision && ['receive', 'claim', 'inspect', 'confirm'].includes(action))
+        if (current === revision && ['receive', 'inspect', 'confirm'].includes(action))
           view.value = 'receipt';
       } catch (cause) {
         if (current === revision) await operationFailed(cause, '库存操作失败');
@@ -537,19 +510,38 @@ export default defineComponent({
         if (current === revision) busy.value = '';
       }
     }
-    function complete(
+    function batchFormIssue(
       template: BatchFormTemplate | null | undefined,
       values: Record<string, unknown>,
     ) {
-      const missing = template?.fields.filter(
-        (f) => f.validation?.required && !String(values[f.field_key] ?? '').trim(),
-      );
-      if (!missing?.length) return true;
-      message.warning('请填写' + missing.map((f) => f.label).join('、'));
-      return false;
+      for (const field of template?.fields ?? []) {
+        const value = values[field.field_key];
+        const rules = field.validation;
+        if (value == null || !String(value).trim()) {
+          if (rules?.required) return '请填写' + field.label;
+          continue;
+        }
+        if (['number', 'decimal'].includes(field.type)) {
+          const number = Number(value);
+          if (
+            !Number.isFinite(number) ||
+            (field.type === 'number' && !Number.isInteger(number)) ||
+            (rules?.min != null && number < rules.min) ||
+            (rules?.max != null && number > rules.max)
+          )
+            return field.label + '数值不符合要求';
+        }
+      }
+      return '';
     }
+    const receiveBlocker = computed(() => {
+      const quantity = receive.quantity;
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000)
+        return '请输入 1 至 10000 的整数件数';
+      return batchFormIssue(receiptForm.value, receive.formValues);
+    });
     function submitReceive() {
-      if (!complete(receiptForm.value, receive.formValues)) return;
+      if (receiveBlocker.value || busy.value) return;
       return inventory('receive', {
         ...receive,
         formVersionId: receiptForm.value?.id,
@@ -572,8 +564,8 @@ export default defineComponent({
     );
     const confirmErrors = computed(() => {
       const errors: Record<string, string> = {};
-      if (!confirmSubmitted.value) return errors;
-      if (!selectedBatch.value) errors.receiptBatchId = '请选择待入库批次';
+      if (confirmSubmitted.value && !selectedBatch.value)
+        errors.receiptBatchId = '请选择待入库批次';
       const { manufacturedOn, expiresOn } = confirm;
       if (expiresOn && !manufacturedOn) errors.manufacturedOn = '请补充生产日期';
       if (manufacturedOn && !expiresOn) errors.expiresOn = '请补充到期日期';
@@ -613,6 +605,15 @@ export default defineComponent({
     const inspection = ref<Receipt>();
     const outcome = ref('');
     const reason = ref('');
+    const inspectionBlocker = computed(() =>
+      !outcome.value
+        ? '请选择质检结果'
+        : outcome.value !== 'passed' && !reason.value.trim()
+          ? '请填写质检说明'
+          : outcome.value === 'closed'
+            ? ''
+            : batchFormIssue(inspectionForm.value, inspectionFields.formValues),
+    );
     async function intakeAction(row: IntakeRow) {
       const current = sample.value;
       if (!current || busy.value) return;
@@ -652,9 +653,8 @@ export default defineComponent({
     }
     function inspect() {
       const batch = inspection.value;
-      if (!batch || !outcome.value || (outcome.value !== 'passed' && !reason.value.trim())) return;
+      if (!batch || inspectionBlocker.value || busy.value) return;
       const template = outcome.value === 'closed' ? undefined : inspectionForm.value;
-      if (!complete(template, inspectionFields.formValues)) return;
       return inventory('inspect', {
         receiptBatchId: batch.id,
         version: batch.version,
@@ -679,17 +679,32 @@ export default defineComponent({
       editing.value = false;
       await refresh();
     }
+    const attachmentPreview = ref<{ url: string; name: string }>();
+    function closeAttachmentPreview() {
+      if (attachmentPreview.value) URL.revokeObjectURL(attachmentPreview.value.url);
+      attachmentPreview.value = undefined;
+    }
+    onBeforeUnmount(() => {
+      revision++;
+      closeAttachmentPreview();
+    });
     async function downloadAttachment(fileId: string) {
+      const current = revision;
       try {
-        await download('attachments/download', { key: fileId }, '附件');
+        await download('attachments/download', { key: fileId }, '附件', (blob, name) => {
+          if (current !== revision) return;
+          closeAttachmentPreview();
+          attachmentPreview.value = { url: URL.createObjectURL(blob), name };
+        });
       } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '附件下载失败');
+        message.error(cause instanceof Error ? cause.message : '附件打开失败');
       }
     }
     watch(
       sampleId,
       (id) => {
         revision++;
+        closeAttachmentPreview();
         inspection.value = undefined;
         view.value = 'basic';
         closeWorkflow();
@@ -713,9 +728,6 @@ export default defineComponent({
         });
         resetMove();
         closureReason.value = '';
-        claimOpen.value = false;
-        tracking.value = '';
-        parcels.value = [];
         if (id) {
           initialLoad().then(async () => {
             if (sampleId.value !== id) return;
@@ -801,6 +813,8 @@ export default defineComponent({
       receive,
       confirm,
       confirmErrors,
+      receiveBlocker,
+      inspectionBlocker,
       confirmBlocker,
       pendingBatches,
       can,
@@ -816,10 +830,6 @@ export default defineComponent({
       move,
       loadUnits,
       shelfName,
-      claimOpen,
-      parcels,
-      findParcels,
-      tracking,
       evidence,
       inspectionFields,
       fileNames,
@@ -832,6 +842,8 @@ export default defineComponent({
       edit,
       saved,
       downloadAttachment,
+      attachmentPreview,
+      closeAttachmentPreview,
       preparationLabels,
       sampleReviewLabels,
       sampleListStage,
@@ -887,8 +899,9 @@ export default defineComponent({
         <template v-if="workspace && sample">
           <a-modal :open="!!inspection" :title="'寄样质检 · ' + inspection?.id.slice(-8) + ' · ' + inspection?.quantity + ' 件'"
             @cancel="inspection=undefined" ok-text="保存质检结果" :confirm-loading="busy==='inspect'" @ok="inspect"
-            :ok-button-props="{disabled:!!busy || !outcome || (outcome!=='passed' && !reason.trim())}">
+            :ok-button-props="{disabled:!!busy || !!inspectionBlocker}">
             <a-form layout="vertical">
+              <a-alert v-if="inspectionBlocker" type="info" :message="inspectionBlocker" />
               <a-form-item label="质检结果" required><a-radio-group v-model:value="outcome">
                 <a-radio value="passed">合格</a-radio><a-radio value="failed">不合格</a-radio>
                 <a-radio v-if="inspection?.inspections?.at(-1)?.outcome==='failed'" value="closed">关单</a-radio>
@@ -973,7 +986,7 @@ export default defineComponent({
                   <a-empty v-if="!workspace.attachments.length" description="暂无附件" />
                   <div v-for="(file, i) in workspace.attachments" :key="file.id" class="attachment-row">
                     <a-tag>{{ attachmentLabels[i] }}</a-tag><span>附件 {{i+1}}</span>
-                    <a-button type="link" @click="downloadAttachment(file.fileId)">下载</a-button>
+                    <a-button type="link" @click="downloadAttachment(file.fileId)">查看</a-button>
                   </div>
                       </section>
                     </template>
@@ -1013,7 +1026,7 @@ export default defineComponent({
 
                     <a-form-item label="备注"><a-input v-model:value="receive.note" :maxlength="500" /></a-form-item>
                 <batch-fields :fields="receiptForm?.fields" :values="receive.formValues" :files="receive.evidenceFiles" :names="fileNames" :busy="!!busy" :upload="file=>evidence(file,receive)" @change="(k,v)=>receive.formValues[k]=v" @remove="receive.evidenceFiles.splice($event,1)" @open="downloadAttachment" />
-                    <a-button type="primary" html-type="submit" :disabled="!!busy" :loading="busy === 'receive'">登记收样</a-button>
+                    <a-alert v-if="receiveBlocker" type="info" :message="receiveBlocker" /><a-button type="primary" html-type="submit" :disabled="!!busy || !!receiveBlocker" :loading="busy === 'receive'">登记收样</a-button>
                   </a-form>
                 </div>
                 <div v-if="stockAction === 'confirm'" class="stock-form">
@@ -1027,19 +1040,8 @@ export default defineComponent({
                     <a-form-item :help="confirmErrors.shelfId" :validate-status="confirmErrors.shelfId ? 'error' : undefined" label="目标货位"><a-select allow-clear v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="可稍后补录货位" /><a-alert v-if="!confirm.shelfId" type="warning" message="未分配货位，件数仍计入总库存" /></a-form-item>
                     <a-form-item :help="confirmErrors.manufacturedOn" :validate-status="confirmErrors.manufacturedOn ? 'error' : undefined" label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
                     <a-form-item :help="confirmErrors.expiresOn" :validate-status="confirmErrors.expiresOn ? 'error' : undefined" label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item>
-                    <a-button type="primary" html-type="submit" :disabled="!!confirmBlocker || !!workspace.missingFields?.length || sample.intake?.ready===false || !confirm.receiptBatchId" :loading="busy === 'confirm'">{{sample.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</a-button>
+                    <a-button type="primary" html-type="submit" :disabled="!!confirmBlocker || !!workspace.missingFields?.length || sample.intake?.ready===false || !confirm.receiptBatchId || !!Object.keys(confirmErrors).length" :loading="busy === 'confirm'">{{sample.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</a-button>
                   </a-form>
-                </div>
-                <div v-if="stockAction === 'claim'" class="stock-form">
-                  <a-button @click="findParcels">查找待认领快递</a-button>
-                  <a-modal v-model:open="claimOpen" title="认领并关联当前样品" :footer="null">
-                    <a-input-search v-model:value="tracking" placeholder="按运单号查询" @search="findParcels" />
-                    <a-list :data-source="parcels" :pagination="{pageSize:8}">
-                      <template #renderItem="{item}"><a-list-item>{{item.tracking_number}} · {{item.quantity}} 件
-                        <a-button type="link" :disabled="!!busy" @click="inventory('claim',{sampleId,receiptBatchId:item.id,version:item.version})">认领</a-button>
-                      </a-list-item></template>
-                    </a-list>
-                  </a-modal>
                 </div>
                 <div v-if="stockAction === 'close'" class="stock-form">
                   <h4>短收结案 · 差额 {{sample.remainingQuantity}} 件</h4>
@@ -1126,6 +1128,9 @@ export default defineComponent({
               @revoked="clearRevokedWorkflow" @run="runWorkflow" @open="downloadAttachment" />
           </a-modal>
         </template>
+        <a-modal :open="!!attachmentPreview" :title="attachmentPreview?.name" :footer="null" :width="800" @cancel="closeAttachmentPreview">
+          <img v-if="attachmentPreview" :src="attachmentPreview.url" :alt="attachmentPreview.name" style="display:block;max-width:100%;max-height:70vh;margin:auto;object-fit:contain" />
+        </a-modal>
         <sample-editor v-if="editing && sample" :key="editorKey" :sample="sample" :shelves="shelves" :categories="categories" :suppliers="suppliers"
           @saved="saved" @close="editing = false" />
       </template>

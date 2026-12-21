@@ -145,6 +145,7 @@ test("declining order requires a reason and transmits an approval decision", asy
     ],
   });
   assert.equal(form.data.fields[0].display, "不批准");
+  assert.equal(form.data.actionLabel, "确认不批准");
   assert.deepEqual(form.data.history.map(row=>row.actionLabel), ["不批准下单","已审批","退回"]);
   await form.submit();
   assert.equal(calls.length, 0);
@@ -218,7 +219,7 @@ const inputEvent = (index, value) => ({ currentTarget: { dataset: { index } }, d
 
 test("risk preview blocks stale submission, keeps the latest answer and locates the dependent required field", async t => {
   const question = {
-    field_key: "risk_free",
+    field_key: "supplier_risk_free",
     type: "select",
     label: "供应商是否无风险",
     affectsFields: true,
@@ -233,6 +234,7 @@ test("risk preview blocks stale submission, keeps the latest answer and locates 
     permission: "editable",
     required: true,
   };
+  const credentials = { field_key: "credentials_complete", label: "资质齐全", type: "select", permission: "editable", value: "yes" };
   const old = Promise.withResolvers();
   const started = Promise.withResolvers();
   const { form, calls } = await setup(
@@ -241,14 +243,14 @@ test("risk preview blocks stale submission, keeps the latest answer and locates 
       nodeKey: "N3_SAMPLE_AUDIT",
       shared: true,
       allowedActions: ["approve", "reject"],
-      fields: [question],
+      fields: [question, credentials],
     },
     ({ payload }) => {
-      if (payload.risk_free === "no") {
+      if (payload.supplier_risk_free === "no") {
         started.resolve();
         return old.promise;
       }
-      return { fields: [question, detail] };
+      return { fields: [question, detail, credentials] };
     },
   );
   assert.equal(form.data.fields[0].inlineChoice, true);
@@ -259,7 +261,7 @@ test("risk preview blocks stale submission, keeps the latest answer and locates 
   assert.equal(calls.length, 0);
   assert.equal(form.data.projecting, true);
   await new Promise(resolve => setTimeout(resolve, 300));
-  old.resolve({ fields: [question] });
+  old.resolve({ fields: [question, credentials] });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(form.data.fields[0].display, "是");
   assert.equal(form.data.fields[1].field_key, "risk");
@@ -268,7 +270,7 @@ test("risk preview blocks stale submission, keeps the latest answer and locates 
   assert.equal(calls.length, 0);
   form.change(inputEvent(1, "包装易损"));
   await form.submit();
-  assert.deepEqual(calls[0].payload, { risk_free: "yes", risk: "包装易损" });
+  assert.deepEqual(calls[0].payload, { supplier_risk_free: "yes", risk: "包装易损" });
 });
 
 test("projection failure can retry with unsent inputs and rejection bypasses required fields", async t => {
@@ -621,8 +623,9 @@ test("recover a conditional answer only after a fresh preview still allows the d
   const question={field_key:"supplier_risk_free",label:"供应商是否无风险",type:"select",affectsFields:true,
     permission:"editable",validation:{options:["yes","no"]},value:"no"};
   const answer={field_key:"supplier_risk",label:"哪里有风险",type:"short_text",permission:"editable",required:true,value:null};
-  const view = {sampleId:"s",instanceId:"i",activeTaskId:"task",nodeKey:"N3_SAMPLE_AUDIT",history:[],
-    allowedActions:["approve","reject"],expectedVersion:7,shared:true,fields:[question]};
+  const credentials = { field_key: "credentials_complete", label: "资质齐全", type: "select", permission: "editable", value: "yes" };
+  const view = {definitionId:"standard-sample-v21", sampleId:"s",instanceId:"i",activeTaskId:"task",nodeKey:"N3_SAMPLE_AUDIT",history:[],
+    allowedActions:["approve","reject"],expectedVersion:7,shared:true,fields:[question,credentials]};
   const {form} = await setup(t,view,undefined,{});
   let version = 7;
   const preview = async () => {t.mock.timers.tick(260);await new Promise(resolve=>setImmediate(resolve));};
@@ -631,7 +634,7 @@ test("recover a conditional answer only after a fresh preview still allows the d
     if (action==="workflow.previewFields"){
       assert.deepEqual(input.payload,{supplier_risk_free:"yes"});
       if (version===8) throw Object.assign(new Error("已再次更新"),{code:"VERSION_CONFLICT"});
-      return {fields:version===10 ? [question] : [question,answer]};
+      return {fields:version===10 ? [question,credentials] : [question,answer,credentials]};
     }
     throw Object.assign(new Error("已更新"),{code:"VERSION_CONFLICT"});
   });
@@ -640,7 +643,7 @@ test("recover a conditional answer only after a fresh preview still allows the d
   form.change(inputEvent(1,"送检待复查"));
   version=8;
   await form.submit();
-  assert.equal(form.data.fields.length,1);
+  assert.equal(form.data.fields.length,2);
   await preview();
   assert.match(form.data.projectionError,/再次更新/);
   assert.ok(!Object.hasOwn(form.changes,"supplier_risk"));
@@ -651,6 +654,77 @@ test("recover a conditional answer only after a fresh preview still allows the d
   version=10;
   await form.submit();
   await preview();
-  assert.equal(form.data.fields.length,1);
+  assert.equal(form.data.fields.length,2);
   assert.ok(!Object.hasOwn(form.changes,"supplier_risk"));
+});
+
+test("qualification approval blocks negative or missing conclusions and permits return", async t => {
+  const field = key => ({ field_key: key, label: key, type: "select",
+    permission: "editable", validation: { options: ["yes", "no"] }, required: true });
+  const {form, calls} = await setup(t, {
+    nodeKey: "N3_SAMPLE_AUDIT", shared: true, allowedActions: ["approve", "reject"],
+    fields: [field("supplier_risk_free"), field("credentials_complete")],
+  });
+  assert.match(form.data.blocked, /请确认/);
+  form.change(inputEvent(0, "no"));
+  form.change(inputEvent(1, "yes"));
+  assert.match(form.data.blocked, /存在风险/);
+  await form.submit();
+  assert.equal(calls.length, 0);
+  form.change(inputEvent(0, "yes"));
+  form.change(inputEvent(1, "no"));
+  assert.match(form.data.blocked, /资质不齐全/);
+  form.choose({detail:{value:"reject"}});
+  assert.equal(form.data.blocked, "");
+  form.choose({detail:{value:"approve"}});
+  form.change(inputEvent(1, "yes"));
+  assert.equal(form.data.blocked, "");
+  await form.submit();
+  assert.equal(calls.length, 1);
+});
+
+test("核价不符时禁止通过，明确确认后才可审批", async t => {
+  const field = {field_key:"quote_market_match", label:"报价是否符合市场价", type:"select",
+    permission:"editable", validation:{options:["yes","no"]}, required:true};
+  const {form,calls}=await setup(t,{nodeKey:"N4_PRE_PRICING",shared:true,
+    allowedActions:["approve","reject"],fields:[field]});
+  assert.match(form.data.blocked,/请确认报价/);
+  form.change(inputEvent(0,"no"));
+  assert.match(form.data.blocked,/不符合市场价/);
+  await form.submit();
+  assert.equal(calls.length,0);
+  form.choose({detail:{value:"reject"}});
+  assert.equal(form.data.blocked,"");
+  assert.equal(form.data.hasReason,false);
+  form.comment({detail:{value:"请重新核价"}});
+  assert.equal(form.data.hasReason,true);
+  form.choose({detail:{value:"approve"}});
+  form.change(inputEvent(0,"yes"));
+  assert.equal(form.data.blocked,"");
+  await form.submit();
+  assert.equal(calls.length,1);
+});
+
+test("产品会与专项结论使用明确按钮名称", async t => {
+  const {form}=await setup(t,{nodeKey:"N5_PRODUCT_MEETING",shared:true,allowedActions:["submit"],
+    fields:[{field_key:"product_decision",type:"select",permission:"editable",validation:{options:["selected","keep_sample","eliminated"]}}]});
+  form.change(inputEvent(0,"eliminated"));
+  assert.equal(form.data.actionLabel,"确认淘汰");
+  form.change(inputEvent(0,"selected"));
+  assert.equal(form.data.actionLabel,"确认定品");
+});
+
+test("legacy frozen standard flow blocks negative approval even when all required fields are filled", async t => {
+  const {form,calls}=await setup(t,{
+    definitionId:"standard-sample-v1",nodeKey:"N4_PRE_PRICING",shared:true,
+    allowedActions:["approve","reject"],
+    fields:[
+      {field_key:"quote_market_match",label:"报价符合市场价",type:"select",permission:"editable",required:true,validation:{options:["yes","no"]},value:"no"},
+      {field_key:"market_price",label:"市场合理价格",type:"decimal",permission:"editable",required:true,value:25},
+    ],
+  });
+  assert.equal(form.data.missingCount,0);
+  assert.match(form.data.blocked,/报价不符合市场价/);
+  await form.submit();
+  assert.equal(calls.length,0);
 });
