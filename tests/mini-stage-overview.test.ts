@@ -162,3 +162,24 @@ test('mini history paging keeps the selected stage, verifies the page and binds 
   assert.match(page.data.problem, /刷新/);
   assert.equal(page.data.forms.length, 0);
 });
+
+test('分组详情复用首页投影，自动读取对应资料且排期字段不混入核价', async (t) => {
+  const {page, requests} = setup(t);
+  const summary = response('A');
+  summary.overview.infos[0].id = 'N6B_PRICING_BOM';
+  page.data.categoryKey = 'pricing';
+  page.data.stageKey = 'N6B_PRICING_BOM';
+  page.data.providedView = summary;
+  const load = page.load();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].input.stageKey, 'N6B_PRICING_BOM');
+  const selected = response('A','N6B_PRICING_BOM');
+  selected.overview.infos[0] = {...summary.overview.infos[0], formRef:'main'};
+  selected.overview.forms.main.fields = [
+    {id:'pricing_guidance_price',label:'指导价',value:'37.85'},
+    {id:'production_days',label:'生产天数',value:'5'},
+  ];
+  requests[0].resolve(selected);
+  await load;
+  assert.deepEqual(page.data.forms[0].fields.map(f=>f.id), ['pricing_guidance_price']);
+});

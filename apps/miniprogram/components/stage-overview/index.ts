@@ -3,6 +3,7 @@ const {
   stageSections,
   expandedForms,
 } = require('../../miniprogram_npm/@senche/utils/workflow-stage.js');
+const { informationField, informationRecordTitle, primaryInformationTab } = require('../../miniprogram_npm/@senche/utils/sample-information.js');
 const { accessLost, openSheetDocument, evidenceFile } = require('../../services/page-utils');
 const api = require('../../services/warehouse-api');
 
@@ -30,10 +31,41 @@ const theme = {
   returned: 'warning',
   completed: 'success',
 };
+function recordStatus(stage, view, forms) {
+  const ready = view.activeNodes?.some(n=>n.nodeKey===stage.id && n.status==='ready');
+  const approval = view.nodeKey===stage.id && view.allowedActions?.includes('approve');
+  if (stage.status === 'completed' || ready) {
+    const hasValues = forms?.some(form=>form.fields.some(field=>field.files?.length ||
+      !['','未填写','—'].includes(String(field.value ?? '').trim())));
+    const hasRecords = forms?.some(form=>form.history.length);
+    if (forms?.some(form=>form.fields.some(field=>field.missing)))
+      return {statusLabel:'资料缺项',theme:'warning',actionLabel:'修改'};
+    const statusLabel = !forms || hasRecords ? '已有记录' : hasValues ? '已有资料' : '暂无资料';
+    return {statusLabel,theme:statusLabel==='暂无资料'?'default':'success',actionLabel:'修改'};
+  }
+  if (stage.status === 'returned' || stage.status === 'needs_rework') return {statusLabel:'待补充',theme:'warning',actionLabel:'填写'};
+  if (stage.status === 'active') return {
+    statusLabel:approval ? '待审核' : stage.missing.length ? '待填写' : '待办理',
+    theme:'warning', actionLabel:approval ? '审核' : '填写',
+  };
+  if (stage.status === 'skipped') return {statusLabel:'已跳过',theme:'default'};
+  if (stage.status === 'archived') return {statusLabel:'已归档',theme:'default'};
+  return {statusLabel:'暂无资料',theme:'default'};
+}
+const scheduleTitles = {
+  N5_PRODUCT_MEETING:'排期起算',
+  N6A_BUYER_DETAIL:'买手排期',
+  N6B_PRICING_BOM:'核价排期',
+  N6C_QC_AUDIT:'品控排期',
+  N6D_DESIGN:'设计排期',
+  N6E_LOGISTICS:'配送排期',
+  N7_EXEC_OFFICE:'订单排期',
+  N8_CEO_APPROVE:'审批排期',
+};
 Component({
-  properties: { sampleId: String },
+  properties: { sampleId: String, categoryKey: String, stageKey: String, providedView: Object, separateSchedule: Boolean },
   observers: {
-    sampleId(id) {
+    'sampleId,categoryKey,stageKey,providedView'(id) {
       if (id) this.load();
       else this.clearOverview('请选择样品');
     },
@@ -59,12 +91,14 @@ Component({
     detached() {
       this.request = null;
       this.overview = null;
+      this.workflowView = null;
     },
   },
   methods: {
     clearOverview(error) {
       this.request = null;
       this.overview = null;
+      this.workflowView = null;
       this.setData({
         loading: !error,
         opened: '',
@@ -89,30 +123,41 @@ Component({
       this.clearOverview('登录身份已变更，请刷新样品');
       return false;
     },
-    async load() {
+    async load(force = false) {
       this.clearOverview('');
       this.owner = api.draftOwner();
       const request = (this.request = {});
       try {
-        const result = await api.flowRequest(warehouseAction.workflowCurrentNode, {
-          sampleId: this.data.sampleId,
-          overview: true,
-        });
+        const result = !force && this.data.providedView?.overview?.id === this.data.sampleId
+          ? this.data.providedView
+          : await api.flowRequest(warehouseAction.workflowCurrentNode, {
+            sampleId: this.data.sampleId,
+            overview: true,
+          });
         if (!this.current(request)) return;
         const overview = result?.overview;
         if (!overview || overview.id !== this.data.sampleId) {
           this.setData({
             loading: false,
-            error: result ? '全流程暂不可查看，请刷新样品' : '样品尚未启动流程',
+            error: result ? '资料暂不可查看，请刷新样品' : '暂无可查看资料',
           });
           return;
         }
         this.overview = overview;
-        const sections = stageSections(overview).map((section) => ({
+        this.workflowView = result;
+        const selected = this.data.stageKey;
+        const category = this.data.categoryKey;
+        const groups = selected
+          ? [{ title:'资料', rows:overview.infos.filter(n=>n.display && n.id===selected) }]
+          : stageSections(overview);
+        const sections = groups.map((section) => ({
           title: section.title,
           rows: section.rows.map((n) => ({
             ...n,
+            title: category === 'schedule' && this.data.separateSchedule ? scheduleTitles[n.id] || '排期资料'
+              : category ? informationRecordTitle(category,n.id,n.title) : n.title,
             theme: theme[n.status] || 'default',
+            ...(category ? recordStatus(n,result) : {}),
             next: n.next.join(' / '),
             missingText: n.missing.join('、'),
           })),
@@ -129,18 +174,21 @@ Component({
           }));
         this.setData({
           sections,
-          bindings,
+          bindings: category ? [] : bindings,
           loading: false,
           summary: overview.summary,
           nextStep: overview.nextStep || '',
           definitionNumber: overview.definitionNumber || 0,
           blind: overview.blind,
         });
+        if (selected && sections[0]?.rows[0]?.hasDetails)
+          await this.toggle({ currentTarget:{dataset:{node:selected}} });
       } catch (error) {
         if (this.current(request))
-          this.setData({ loading: false, error: error.message || '全流程加载失败' });
+          this.setData({ loading: false, error: error.message || '资料加载失败' });
       }
     },
+    retry() { return this.load(true); },
     async toggle(event) {
       const key = event.currentTarget.dataset.node;
       const overview = this.overview;
@@ -169,9 +217,12 @@ Component({
           historyPage,
         });
         if (!this.current(request)) return;
-        const forms = expandedForms(overview, key, result?.overview, historyPage).map(
+        const category = this.data.categoryKey;
+        const forms = expandedForms(overview, key, result?.overview, historyPage)
+          .filter(form=>!category || !form.status || category===primaryInformationTab(key)).map(
           (form, index) => ({
             ...form,
+            fields: category && !form.status ? form.fields.filter(f=>informationField(category,key,f.id)) : form.fields,
             index,
             expanded: !form.fields.length || historyPage > 1,
             history: form.history.map((row) => ({
@@ -181,10 +232,16 @@ Component({
             })),
           }),
         );
-        this.setData({ forms, pending: false, hasMoreHistory: !!result?.overview?.hasMoreHistory });
+        const presentation = category ? recordStatus(stage,this.workflowView,forms) : null;
+        this.setData({ forms, pending: false, hasMoreHistory: !!result?.overview?.hasMoreHistory,
+          ...(presentation ? {
+            'sections[0].rows[0].statusLabel':presentation.statusLabel,
+            'sections[0].rows[0].theme':presentation.theme,
+            'sections[0].rows[0].actionLabel':presentation.actionLabel,
+          } : {}) });
       } catch (error) {
         if (!this.current(request)) return;
-        if (accessLost(error)) return this.load();
+        if (accessLost(error)) return this.load(true);
         this.setData({ problem: error.message || '资料加载失败', pending: false });
       }
     },
@@ -235,7 +292,7 @@ Component({
         );
       } catch (error) {
         if (!this.current(request)) return;
-        if (accessLost(error)) return this.load();
+        if (accessLost(error)) return this.load(true);
         wx.showToast({ title: error.message || '附件打开失败', icon: 'none' });
       } finally {
         if (this.current(request)) this.setData({ downloading: false });

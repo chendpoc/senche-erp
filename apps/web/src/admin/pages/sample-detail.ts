@@ -38,6 +38,7 @@ import BatchFields from '../components/batch-fields.ts';
 import SampleStageOverview from '../components/sample-stage-overview.ts';
 import SampleWorkflowForm from '../components/sample-workflow-form.ts';
 import SampleEditor from './sample-editor.ts';
+import { informationTabs, primaryInformationTab } from '../sample-information-tabs.ts';
 
 export default defineComponent({
   components: {
@@ -118,17 +119,57 @@ export default defineComponent({
         workspace.value?.batches.filter((batch) => ['pending', 'late'].includes(batch.state)) ?? [],
     );
     const can = session.can;
-    const view = ref('task');
-    const formTab = ref('');
-    watch(
-      () => workflow.value?.boundForms,
-      (forms) => {
-        if (!forms?.some((f) => f.taskId + ':' + f.formVersionId === formTab.value)) {
-          formTab.value = forms?.length ? forms[0].taskId + ':' + forms[0].formVersionId : '';
-          if (!forms?.length && view.value === 'forms') view.value = 'task';
-        }
-      },
+    const view = ref('basic');
+    const workflowEdit = ref(false);
+    const selectedBound = ref('');
+    const dataTabs = computed(() =>
+      informationTabs(workflow.value).map((tab) => ({
+        ...tab,
+        nodes: tab.nodes.map((node) => ({
+          ...node,
+          overview: workflow.value?.overview
+            ? {
+                ...workflow.value.overview,
+                infos: workflow.value.overview.infos.filter((n) => n.id === node.key),
+              }
+            : undefined,
+        })),
+      })),
     );
+    const boundTab = (form: { taskId?: string; formVersionId?: string }) =>
+      'form:' + form.taskId + ':' + form.formVersionId;
+    const modalWorkflow = computed(() => {
+      if (!workflow.value) return;
+      if (!selectedBound.value) return workflow.value;
+      const b = workflow.value.boundForms?.find((form) => boundTab(form) === selectedBound.value);
+      return (
+        b &&
+        ({
+          ...b,
+          shared: true,
+          instanceId: workflow.value.instanceId,
+          sampleId: sampleId.value,
+          expectedVersion: workflow.value.expectedVersion,
+        } as WorkflowView)
+      );
+    });
+    function openBound(form: { taskId?: string; formVersionId?: string }) {
+      selectedBound.value = boundTab(form);
+      workflowEdit.value = true;
+    }
+    function boundForTab(key: string) {
+      return (
+        workflow.value?.boundForms?.filter((form) => primaryInformationTab(form.nodeKey) === key) ??
+        []
+      );
+    }
+    function closeWorkflow() {
+      workflowEdit.value = false;
+      selectedBound.value = '';
+    }
+    watch(dataTabs, (tabs) => {
+      if (!tabs.some((tab) => tab.key === view.value)) view.value = 'basic';
+    });
     const canViewPreparation = computed(
       () =>
         !workspace.value?.blind &&
@@ -137,15 +178,6 @@ export default defineComponent({
         session.state.profile?.roleIds.some((id) =>
           ['warehouse_manager', 'internal_buyer', 'super_admin'].includes(id),
         ),
-    );
-    watch(canViewPreparation, (available) => {
-      if (!available && view.value === 'prep') view.value = 'task';
-    });
-    watch(
-      () => workspace.value?.blind,
-      (blind) => {
-        if (blind && view.value === 'files') view.value = 'task';
-      },
     );
     const stockAction = ref('');
     const stockActions = computed(() => {
@@ -168,14 +200,18 @@ export default defineComponent({
       return actions;
     });
     watch(stockActions, (options) => {
-      if (!options.some((o) => o.value === stockAction.value))
-        stockAction.value = options[0]?.value ?? '';
-      if (!options.length && view.value === 'inventory') view.value = 'info';
+      if (!options.some((o) => o.value === stockAction.value)) stockAction.value = '';
     });
     watch(
       () => route.hash,
       (hash) => {
-        if (hash === '#inventory' && stockActions.value.length) view.value = 'inventory';
+        if (hash === '#inventory' || hash === '#receive') {
+          view.value = 'receipt';
+          stockAction.value =
+            hash === '#receive' && stockActions.value.some((a) => a.value === 'receive')
+              ? 'receive'
+              : (stockActions.value[0]?.value ?? '');
+        }
       },
     );
     const workflowUsers = computed(() => {
@@ -282,7 +318,6 @@ export default defineComponent({
       } finally {
         if (current === revision && read === readId) {
           workflowLoading.value = false;
-          if (view.value === 'overview' && !workflow.value?.overview) view.value = 'task';
         }
       }
     }
@@ -290,11 +325,15 @@ export default defineComponent({
       if (
         busy.value ||
         workflowLoading.value ||
-        !workflow.value?.overview?.infos.some((n) => n.id === key && n.actionable)
+        !dataTabs.value.some((tab) => tab.nodes.some((node) => node.key === key && node.selectable))
       )
         return;
-      view.value = 'task';
+      const current = revision;
       await loadWorkflow(key);
+      if (current === revision && workflow.value?.nodeKey === key) {
+        selectedBound.value = '';
+        workflowEdit.value = true;
+      }
     }
     async function refreshDraft() {
       if (!workflow.value || workflowLoading.value) return;
@@ -309,6 +348,7 @@ export default defineComponent({
       }
     }
     async function clearRevokedWorkflow() {
+      closeWorkflow();
       workflow.value = undefined;
       retryDraft.value = false;
       await initialLoad();
@@ -360,6 +400,7 @@ export default defineComponent({
             ? '审批结果已保存'
             : workflowActionLabels[input.actionType] + '成功',
         );
+        closeWorkflow();
         await initialLoad();
       } catch (cause) {
         if (current !== revision) return;
@@ -489,7 +530,7 @@ export default defineComponent({
         }
         await initialLoad();
         if (current === revision && ['receive', 'claim', 'inspect', 'confirm'].includes(action))
-          view.value = 'task';
+          view.value = 'receipt';
       } catch (cause) {
         if (current === revision) await operationFailed(cause, '库存操作失败');
       } finally {
@@ -591,14 +632,12 @@ export default defineComponent({
           ) {
             return message.warning('当前无法打开此表单，请刷新后重试');
           }
-          formTab.value = row.form.taskId + ':' + row.form.formVersionId;
-          view.value = 'forms';
+          openBound(row.form);
         } else {
-          view.value = 'task';
-          await loadWorkflow(row.form?.nodeKey);
+          if (row.form?.nodeKey) await handleStage(row.form.nodeKey);
         }
       } else if (row.action === 'receive' || row.action === 'confirm') {
-        view.value = 'inventory';
+        view.value = 'receipt';
         stockAction.value = row.action;
         Object.assign(confirm, {
           receiptBatchId: row.batchId,
@@ -608,10 +647,8 @@ export default defineComponent({
         });
       }
       await nextTick();
-      const target =
-        row.form?.formVersionId &&
-        document.getElementById('bound-' + row.form.taskId + '-' + row.form.formVersionId);
-      (target || document.getElementById('inventory'))?.scrollIntoView({ block: 'start' });
+      if (!workflowEdit.value)
+        document.getElementById('inventory')?.scrollIntoView({ block: 'start' });
     }
     function inspect() {
       const batch = inspection.value;
@@ -654,7 +691,8 @@ export default defineComponent({
       (id) => {
         revision++;
         inspection.value = undefined;
-        view.value = 'task';
+        view.value = 'basic';
+        closeWorkflow();
         stockAction.value = '';
         selected.value = undefined;
         workspaceError.value = '';
@@ -685,15 +723,14 @@ export default defineComponent({
               route.hash === '#receive' &&
               stockActions.value.some((a) => a.value === 'receive')
             ) {
-              view.value = 'inventory';
+              view.value = 'receipt';
               stockAction.value = 'receive';
-            } else if (stockActions.value.length && route.hash === '#inventory')
-              view.value = 'inventory';
-            else if (workflow.value?.overview && !route.hash) view.value = 'overview';
-            else if (!checklist.value.length && !workflow.value && !workflowError.value)
-              view.value = 'info';
+            } else if (route.hash === '#inventory') {
+              view.value = 'receipt';
+              stockAction.value = stockActions.value[0]?.value ?? '';
+            }
             await nextTick();
-            if (view.value === 'inventory')
+            if (view.value === 'receipt')
               document.getElementById('inventory')?.scrollIntoView({ block: 'center' });
           });
           loadReferences();
@@ -710,7 +747,13 @@ export default defineComponent({
       sample,
       checklist,
       intakeAction,
-      formTab,
+      dataTabs,
+      boundTab,
+      boundForTab,
+      openBound,
+      workflowEdit,
+      modalWorkflow,
+      closeWorkflow,
       receiptForm,
       inspectionForm,
       inspection,
@@ -826,7 +869,7 @@ export default defineComponent({
         </a-card>
       </template>
       <template v-else>
-        <page-header kicker="SAMPLE DETAIL" :title="sample?.name || '样品详情'" :description="sample ? (sample.productCode || sample.code) : ''">
+        <page-header kicker="SAMPLE DETAIL" :title="sample?.name || '样品详情'" :description="sample ? (sample.productCode || sample.code) + ' · ' + (sampleListStage(sample) || statusLabel[displaySampleStatus(sample)] || '') : ''">
           <a-popover v-if="sample && !denied" trigger="click" title="样品二维码">
             <template #content><a-qrcode :value="sample.qrCode || sample.productCode || sample.code" :size="192" /></template>
             <a-button>样品二维码</a-button>
@@ -854,14 +897,24 @@ export default defineComponent({
                 <batch-fields :fields="outcome==='closed'?[]:inspectionForm?.fields" :values="inspectionFields.formValues" :files="inspectionFields.evidenceFiles" :names="fileNames" :busy="!!busy" :upload="file=>evidence(file,inspectionFields)" @change="(k,v)=>inspectionFields.formValues[k]=v" @remove="inspectionFields.evidenceFiles.splice($event,1)" @open="downloadAttachment" />
             </a-form>
           </a-modal>
+          <a-card :bordered="false" size="small" class="sample-detail-summary">
+            <a-descriptions :column="4" size="small" layout="vertical">
+              <a-descriptions-item v-if="!workspace.blind" label="供应商">{{sample.supplier || '—'}}</a-descriptions-item>
+              <a-descriptions-item v-if="!workspace.blind" label="负责人">{{sample.ownerName || '—'}}</a-descriptions-item>
+              <a-descriptions-item label="实收 / 在库">{{sample.actualReceivedQuantity ?? '—'}} / {{sample.currentStockQuantity ?? sample.stockByShelf?.reduce((sum,row)=>sum+row.quantity,0) ?? '—'}} 件</a-descriptions-item>
+              <a-descriptions-item label="当前待办"><a-space wrap>
+                <a-button v-for="tab in dataTabs.filter(t=>t.pending && t.key!=='schedule')" :key="tab.key" type="link" size="small" @click="view=tab.key">{{tab.title}}</a-button>
+                <a-button v-if="checklist.some(row=>!row.done)" type="link" size="small" @click="view='receipt'">入库前缺项</a-button>
+                <span v-if="!dataTabs.some(t=>t.pending) && !checklist.some(row=>!row.done)">暂无待办</span>
+              </a-space></a-descriptions-item>
+            </a-descriptions>
+          </a-card>
           <a-collapse class="flow-card" :bordered="false"><a-collapse-panel key="progress" header="选品进度">
-            <div class="panel-title">
-              <a-space class="flow-legend"><a-tag color="green">已完成</a-tag><a-tag color="blue">当前阶段</a-tag><a-tag>未到达</a-tag></a-space>
-            </div>
+            <div class="panel-title"><a-space class="flow-legend"><a-tag color="green">已完成</a-tag><a-tag color="blue">当前阶段</a-tag><a-tag>未到达</a-tag></a-space></div>
             <flow-canvas v-if="sample.selectionStage" readonly :completed-nodes="workspace.flow.completedNodes" :nodes="x6Nodes" :transitions="workspace.flow.transitions" />
             <x6-flow-canvas v-else readonly :nodes="x6Nodes" :transitions="workspace.flow.transitions" />
           </a-collapse-panel></a-collapse>
-          <div class="sample-detail-grid">
+          <div class="sample-detail-grid information-detail">
             <a-card :bordered="false" class="timeline-card">
               <div class="panel-title"><div><h3>操作记录</h3></div></div>
               <div class="timeline-scroll" tabindex="0" role="region" aria-label="操作记录" :key="timelinePage"><sample-timeline :events="workspace.timeline.slice((timelinePage-1)*30,timelinePage*30)" /></div>
@@ -869,16 +922,74 @@ export default defineComponent({
             </a-card>
             <div class="sample-detail-main">
               <a-card :bordered="false" class="work-card" id="inventory">
-              <a-alert v-if="retryDraft" type="warning" show-icon message="未能读取最新内容，填写内容已保留">
-                <template #action><a-button size="small" :loading="workflowLoading" @click="refreshDraft">重新核对</a-button></template>
+              <a-alert v-if="workflowError" type="warning" show-icon :message="workflowError">
+                <template #action><a-button size="small" @click="initialLoad">重试</a-button></template>
               </a-alert>
-              <a-tabs v-show="!retryDraft" v-model:activeKey="view">
-                <a-tab-pane v-if="workflow?.overview" key="overview" tab="全流程">
-                  <sample-stage-overview v-if="view==='overview' && !workflowLoading" :overview="workflow.overview"
-                    :busy="!!busy || loading" @handle="handleStage" @refresh="initialLoad"/>
-                  <a-spin v-else-if="workflowLoading" size="small"/>
-                </a-tab-pane>
-                <a-tab-pane key="task" tab="当前任务">
+              <a-tabs v-model:activeKey="view" :tab-bar-gutter="16">
+                <a-tab-pane v-for="tab in dataTabs" :key="tab.key">
+                  <template #tab>{{tab.title}}<a-badge v-if="tab.pending" :count="tab.pending" size="small" class="information-tab-badge"/></template>
+                    <section v-if="tab.key==='pricing' && canViewPreparation" class="information-group">
+                      <sample-preparation :key="sampleId+sample.selectionStage" :sample-id="sampleId" :selection-stage="sample.selectionStage" />
+                    </section>
+                  <template v-if="view===tab.key">
+                    <template v-if="tab.key==='basic'">
+                      <section class="information-group">
+                <div class="panel-title"><div><h3>产品信息</h3></div>
+                  <a-space>
+                    <a-button v-if="can(permissionCode.sampleRecordUpdate) && !workspace.blind && !sample.archivedAt" @click="edit">编辑样品</a-button>
+                    <a-button v-if="can(permissionCode.sampleRecordDelete) && !sample.archivedAt" danger @click="transition('archive')">归档</a-button>
+                    <a-button v-if="can(permissionCode.sampleRecordDelete) && sample.archivedAt" @click="transition('restart')">重新启用</a-button>
+                  </a-space>
+                </div>
+                <a-descriptions bordered :column="2" size="small">
+                  <a-descriptions-item label="样品名">{{ sample.name }}</a-descriptions-item>
+                  <a-descriptions-item label="产品编码">{{ sample.productCode || sample.code }}</a-descriptions-item>
+                  <a-descriptions-item label="品类">{{ sample.categoryName || sample.categoryId || '—' }}</a-descriptions-item>
+                  <a-descriptions-item label="申报样品数量">{{ sample.expectedQuantity ?? sample.material?.quantity ?? '—' }}</a-descriptions-item>
+                  <a-descriptions-item v-if="sample.reviewStatus" label="样品审核">{{sampleReviewLabels[sample.reviewStatus]}}</a-descriptions-item>
+                  <a-descriptions-item v-if="sample.selectionLabel" label="选品进度">{{sampleListStage(sample)}}</a-descriptions-item>
+                  <a-descriptions-item v-else-if="sample.preparationStatus" label="选品进度">{{preparationLabels[sample.preparationStatus]}}</a-descriptions-item>
+                  <a-descriptions-item label="收样状态"><a-tag :color="statusColor[displaySampleStatus(sample)]">{{ statusLabel[displaySampleStatus(sample)] || displaySampleStatus(sample) }}</a-tag></a-descriptions-item>
+                  <a-descriptions-item v-if="sample.inventoryStatus" label="库存状态">{{statusLabel[sample.inventoryStatus]}}</a-descriptions-item>
+                  <a-descriptions-item label="提报方式">{{ sample.deliveryMode === 'courier' ? '快递寄样' : '现场提报' }}</a-descriptions-item>
+                  <a-descriptions-item label="更新时间">{{ formatSampleTime(sample.updatedAt) }}</a-descriptions-item>
+                  <a-descriptions-item label="标签"><a-tag v-for="tag in sample.tags" :key="tag">{{ tag }}</a-tag><span v-if="!sample.tags?.length">—</span></a-descriptions-item>
+                  <a-descriptions-item label="核实状态">{{ sample.verified ? '已核实' : '未核实' }}</a-descriptions-item>
+                  <a-descriptions-item v-if="!workspace.blind" label="产品参数" :span="2">{{ sample.material?.parameters || '—' }}</a-descriptions-item>
+                  <a-descriptions-item v-if="!workspace.blind" label="补充说明" :span="2">{{ sample.material?.notes || '—' }}</a-descriptions-item>
+                </a-descriptions>
+                      </section>
+                      <section v-if="!workspace.blind" class="information-group">
+                        <div class="panel-title"><h3>供应商及工厂</h3></div>
+                        <a-descriptions bordered :column="2" size="small">
+                          <a-descriptions-item label="供应商">{{sample.supplier || sample.supplierId || '—'}}</a-descriptions-item>
+                          <a-descriptions-item label="负责人">{{sample.ownerName || sample.ownerId || '—'}}</a-descriptions-item>
+                          <a-descriptions-item label="工厂背书">{{sample.material?.factoryEndorsement || '—'}}</a-descriptions-item>
+                          <a-descriptions-item label="产能">{{sample.material?.capacity || '—'}}</a-descriptions-item>
+                        </a-descriptions>
+                      </section>
+                      <section v-if="!workspace.blind" class="information-group">
+                        <div class="panel-title"><h3>附件</h3></div>
+                  <a-empty v-if="!workspace.attachments.length" description="暂无附件" />
+                  <div v-for="(file, i) in workspace.attachments" :key="file.id" class="attachment-row">
+                    <a-tag>{{ attachmentLabels[i] }}</a-tag><span>附件 {{i+1}}</span>
+                    <a-button type="link" @click="downloadAttachment(file.fileId)">下载</a-button>
+                  </div>
+                      </section>
+                    </template>
+                    <template v-if="tab.key==='receipt'">
+                      <section class="information-group">
+                        <div class="panel-title"><h3>收样及库存</h3></div>
+                        <a-descriptions bordered :column="2" size="small">
+                          <a-descriptions-item label="提报方式">{{sample.deliveryMode==='courier'?'快递寄样':'现场提报'}}</a-descriptions-item>
+                          <a-descriptions-item label="快递单号">{{sample.trackingNumber || '—'}}</a-descriptions-item>
+                  <a-descriptions-item label="申报 / 实收 / 待收">{{ sample.expectedQuantity ?? '—' }} / {{ sample.actualReceivedQuantity ?? '—' }} / {{ sample.remainingQuantity ?? '—' }}</a-descriptions-item>
+                  <a-descriptions-item label="待入库 / 隔离">{{ sample.pendingInboundQuantity ?? '—' }} / {{ sample.quarantinedQuantity ?? '—' }}</a-descriptions-item>
+                  <a-descriptions-item label="累计入库 / 当前在库">{{ sample.stockedQuantity ?? '—' }} / {{ sample.stockByShelf?.reduce((sum,row)=>sum+row.quantity,0) ?? '—' }}</a-descriptions-item>
+                  <a-descriptions-item label="当前货位"><a-tag v-for="row in sample.stockByShelf" :key="row.shelfId">{{ shelfName(row.shelfId) }} · {{row.quantity}} 件</a-tag><span v-if="!sample.stockByShelf?.length">—</span></a-descriptions-item>
+                  <a-descriptions-item v-if="sample.shortClose" label="短收结案" :span="2">{{formatSampleTime(sample.shortClose.closedAt)}} · 历史差额 {{sample.shortClose.gap}} 件 · {{sample.shortClose.reason}}</a-descriptions-item>
+                        </a-descriptions>
+                      </section>
           <a-card v-if="checklist.length" :bordered="false" size="small" title="入库前资料">
             <template #extra><a-tag color="blue">{{sample.intake.label}}</a-tag></template>
             <a-list size="small" :data-source="checklist">
@@ -890,60 +1001,8 @@ export default defineComponent({
               </template>
             </a-list>
           </a-card>
-                  <a-spin v-if="!checklist.length || sample.selectionStage!=='N2_WAREHOUSE_IN' || workflowError || sample.intake?.forms.some(f=>!f.formVersionId)" :spinning="workflowLoading && !workflow">
-                <a-space v-if="workflow?.activeNodes?.length > 1" class="task-choices" wrap>
-                  <a-button v-for="task in workflow.activeNodes" :key="task.nodeKey" :type="task.nodeKey===workflow.nodeKey?'primary':'default'" :disabled="!!busy || workflowLoading || task.selectable===false" @click="loadWorkflow(task.nodeKey)">{{task.title}}{{task.status==="ready" ? " · 已完成" : ""}}</a-button>
-                </a-space>
-                <a-alert v-if="workflowError"  type="warning" show-icon :message="workflowError" />
-                <sample-workflow-form v-else-if="workflow" :sample-id="sampleId" :workflow="workflow"
-                  :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft" @revoked="clearRevokedWorkflow" @run="runWorkflow" @open="downloadAttachment" />
-                <a-empty v-else-if="!checklist.length && !workflowLoading" description="暂无待办任务" />
-                  </a-spin>
-                </a-tab-pane>
-                <a-tab-pane v-if="workflow?.boundForms?.length" key="forms" :tab="'流程表单 ('+workflow.boundForms.length+')'">
-                  <a-tabs v-model:activeKey="formTab" size="small">
-                    <a-tab-pane v-for="b in workflow.boundForms" :key="b.taskId+':'+b.formVersionId" :tab="b.title+' · '+(b.history?.length?'已提交':b.formRevision?'草稿':'待填写')">
-                      <sample-workflow-form :id="'bound-'+b.taskId+'-'+b.formVersionId" :sample-id="sampleId" :workflow="{...b,shared:true,instanceId:workflow.instanceId,sampleId,expectedVersion:workflow.expectedVersion}"
-                        :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers" :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft" @revoked="clearRevokedWorkflow" @run="runWorkflow" @open="downloadAttachment"/>
-                    </a-tab-pane>
-                  </a-tabs>
-                </a-tab-pane>
-                <a-tab-pane key="info" tab="样品信息">
-                <div class="panel-title"><div><h3>基础信息</h3></div>
-                  <a-space>
-                    <a-button v-if="can(permissionCode.sampleRecordUpdate) && !workspace.blind && !sample.archivedAt" @click="edit">编辑样品</a-button>
-                    <a-button v-if="can(permissionCode.sampleRecordDelete) && !sample.archivedAt" danger @click="transition('archive')">归档</a-button>
-                    <a-button v-if="can(permissionCode.sampleRecordDelete) && sample.archivedAt" @click="transition('restart')">重新启用</a-button>
-                  </a-space>
-                </div>
-                <a-descriptions bordered :column="2" size="small">
-                  <a-descriptions-item label="样品名">{{ sample.name }}</a-descriptions-item>
-                  <a-descriptions-item label="产品编码">{{ sample.productCode || sample.code }}</a-descriptions-item>
-                  <a-descriptions-item label="品类">{{ sample.categoryName || sample.categoryId || '—' }}</a-descriptions-item>
-                  <a-descriptions-item v-if="sample.reviewStatus" label="样品审核">{{sampleReviewLabels[sample.reviewStatus]}}</a-descriptions-item>
-                  <a-descriptions-item v-if="sample.selectionLabel" label="选品进度">{{sampleListStage(sample)}}</a-descriptions-item>
-                  <a-descriptions-item v-else-if="sample.preparationStatus" label="选品进度">{{preparationLabels[sample.preparationStatus]}}</a-descriptions-item>
-                  <a-descriptions-item label="收样状态"><a-tag :color="statusColor[displaySampleStatus(sample)]">{{ statusLabel[displaySampleStatus(sample)] || displaySampleStatus(sample) }}</a-tag></a-descriptions-item>
-                  <a-descriptions-item v-if="sample.inventoryStatus" label="库存状态">{{statusLabel[sample.inventoryStatus]}}</a-descriptions-item>
-                  <a-descriptions-item v-if="!workspace.blind" label="负责人">{{ sample.ownerName || sample.ownerId || '—' }}</a-descriptions-item>
-                  <a-descriptions-item v-if="!workspace.blind" label="供应商">{{ sample.supplier || sample.supplierId || '—' }}</a-descriptions-item>
-                  <a-descriptions-item label="申报 / 实收 / 待收">{{ sample.expectedQuantity ?? '—' }} / {{ sample.actualReceivedQuantity ?? '—' }} / {{ sample.remainingQuantity ?? '—' }}</a-descriptions-item>
-                  <a-descriptions-item label="待入库 / 隔离">{{ sample.pendingInboundQuantity ?? '—' }} / {{ sample.quarantinedQuantity ?? '—' }}</a-descriptions-item>
-                  <a-descriptions-item label="累计入库 / 当前在库">{{ sample.stockedQuantity ?? '—' }} / {{ sample.stockByShelf?.reduce((sum,row)=>sum+row.quantity,0) ?? '—' }}</a-descriptions-item>
-                  <a-descriptions-item label="当前货位"><a-tag v-for="row in sample.stockByShelf" :key="row.shelfId">{{ shelfName(row.shelfId) }} · {{row.quantity}} 件</a-tag><span v-if="!sample.stockByShelf?.length">—</span></a-descriptions-item>
-                  <a-descriptions-item v-if="sample.shortClose" label="短收结案" :span="2">{{formatSampleTime(sample.shortClose.closedAt)}} · 历史差额 {{sample.shortClose.gap}} 件 · {{sample.shortClose.reason}}</a-descriptions-item>
-                  <a-descriptions-item label="提报方式">{{ sample.deliveryMode === 'courier' ? '快递寄样' : '现场提报' }}</a-descriptions-item>
-                  <a-descriptions-item label="更新时间">{{ formatSampleTime(sample.updatedAt) }}</a-descriptions-item>
-                  <a-descriptions-item label="标签"><a-tag v-for="tag in sample.tags" :key="tag">{{ tag }}</a-tag><span v-if="!sample.tags?.length">—</span></a-descriptions-item>
-                  <a-descriptions-item label="核实状态">{{ sample.verified ? '已核实' : '未核实' }}</a-descriptions-item>
-                  <a-descriptions-item v-if="!workspace.blind && sample.material?.parameters" label="产品参数" :span="2">{{ sample.material.parameters }}</a-descriptions-item>
-                  <a-descriptions-item v-if="!workspace.blind && sample.material?.notes" label="补充说明" :span="2">{{ sample.material.notes }}</a-descriptions-item>
-                </a-descriptions>
-                </a-tab-pane>
-                <a-tab-pane v-if="canViewPreparation" key="prep" tab="会前资料">
-              <sample-preparation :key="sampleId+sample.selectionStage" :sample-id="sampleId" :selection-stage="sample.selectionStage" />
-                </a-tab-pane>
-                <a-tab-pane v-if="stockActions.length" key="inventory" tab="收样与库存">
+                      <section v-if="stockActions.length" class="information-group">
+                        <div class="panel-title"><h3>仓储操作</h3></div>
                   <a-radio-group v-model:value="stockAction" :options="stockActions" option-type="button" button-style="solid" :disabled="!!busy" />
                 <div v-if="stockAction === 'receive'" class="stock-form">
 
@@ -960,7 +1019,7 @@ export default defineComponent({
                 <div v-if="stockAction === 'confirm'" class="stock-form">
 
                   <a-alert v-if="workspace.missingFields?.length || sample.intake?.ready===false" type="warning" :message="workspace.missingFields?.length?'请先补齐 '+workspace.missingFields.join('、'):'请先补齐入库资料'">
-                    <template #action><a-button size="small" @click="view='task'">查看缺项</a-button></template>
+                    <template #action><a-button size="small" @click="stockAction=''">查看缺项</a-button></template>
                   </a-alert>
                   <a-alert v-if="confirmBlocker" type="warning" :message="confirmBlocker" />
                   <a-form layout="vertical" class="form-grid" @submit.prevent="submitConfirm">
@@ -997,8 +1056,9 @@ export default defineComponent({
                     <a-button html-type="submit" :loading="busy==='move'" :disabled="!move.unitIds.length||!move.shelfId">移库 {{move.unitIds.length}} 件</a-button>
                   </a-form>
                 </div>
-                </a-tab-pane>
-                <a-tab-pane key="batches" :tab="'收样批次 (' + workspace.batches.length + ')'">
+                      </section>
+                      <section class="information-group">
+                        <div class="panel-title"><h3>收样批次 ({{workspace.batches.length}})</h3></div>
                 <a-table :columns="batchColumns" :data-source="workspace.batches" :pagination="false" :scroll="{ x: 720 }" size="small" row-key="id">
                   <template #expandedRowRender="{record}">
                     <a-descriptions size="small" title="收样登记" :column="2">
@@ -1026,18 +1086,45 @@ export default defineComponent({
                     <template v-else-if="column.key === 'receivedAt'">{{ formatSampleTime(record.receivedAt) }}</template>
                   </template>
                 </a-table>
-                </a-tab-pane>
-                <a-tab-pane v-if="!workspace.blind" key="files" :tab="'附件 (' + workspace.attachments.length + ')'">
-                  <a-empty v-if="!workspace.attachments.length" description="暂无附件" />
-                  <div v-for="(file, i) in workspace.attachments" :key="file.id" class="attachment-row">
-                    <a-tag>{{ attachmentLabels[i] }}</a-tag><span>附件 {{i+1}}</span>
-                    <a-button type="link" @click="downloadAttachment(file.fileId)">下载</a-button>
-                  </div>
+                      </section>
+                    </template>
+                    <section v-if="tab.key==='pricing' && !workspace.blind && sample.material?.referencePrice != null" class="information-group">
+                      <div class="panel-title"><h3>样品报价</h3></div>
+                      <a-descriptions bordered :column="2" size="small">
+                        <a-descriptions-item label="参考价格">{{sample.material.referencePrice}}</a-descriptions-item>
+                      </a-descriptions>
+                    </section>
+                    <a-list v-if="tab.nodes.length || boundForTab(tab.key).length" class="information-list" :data-source="tab.nodes" size="small">
+                      <template #renderItem="{item:node}">
+                        <a-list-item>
+                          <sample-stage-overview v-if="node.overview" :overview="node.overview" :field-tab="tab.key" :group-title="tab.key==='schedule' && tab.nodes.length>1 ? node.title : undefined" compact :busy="!!busy || loading || workflowLoading"
+                            @handle="handleStage" @refresh="initialLoad"/>
+                          <div v-else class="panel-title"><h3>{{node.title}}</h3><a-button type="link" :disabled="!!busy || workflowLoading" @click="handleStage(node.key)">{{node.actionable?'填写':'查看'}}</a-button></div>
+                        </a-list-item>
+                      </template>
+                      <template #footer v-if="boundForTab(tab.key).length">
+                        <a-list size="small" :data-source="boundForTab(tab.key)">
+                          <template #renderItem="{item:b}"><a-list-item><a-space>{{b.title}}<a-tag>{{b.history?.length?'已提交':b.formRevision?'已暂存':'待填写'}}</a-tag></a-space><template #actions><a-button type="link" :disabled="!!busy || workflowLoading" @click="openBound(b)">{{b.allowedActions.length?'填写':'查看'}}</a-button></template></a-list-item></template>
+                        </a-list>
+                      </template>
+                    </a-list>
+                    <a-empty v-else-if="!['basic','receipt'].includes(tab.key) && !workflowLoading" description="暂无可查看资料" />
+                    <a-spin v-if="workflowLoading" size="small" />
+                  </template>
                 </a-tab-pane>
               </a-tabs>
               </a-card>
             </div>
           </div>
+          <a-modal v-model:open="workflowEdit" :title="modalWorkflow?.title || '办理资料'" :footer="null" :width="900" :mask-closable="false" :closable="!busy" :keyboard="!busy" @cancel="closeWorkflow">
+            <a-alert v-if="retryDraft" type="warning" show-icon message="未能读取最新内容，填写内容已保留">
+              <template #action><a-button size="small" :loading="workflowLoading" @click="refreshDraft">重新核对</a-button></template>
+            </a-alert>
+            <sample-workflow-form v-if="workflowEdit && modalWorkflow" :sample-id="sampleId" :workflow="modalWorkflow" hide-title
+              v-show="!retryDraft" :categories="categories" :shelves="shelves" :suppliers="suppliers" :users="workflowUsers"
+              :busy="!!busy || workflowLoading" :recover-draft="recoverDraft" @conflict="refreshDraft"
+              @revoked="clearRevokedWorkflow" @run="runWorkflow" @open="downloadAttachment" />
+          </a-modal>
         </template>
         <sample-editor v-if="editing && sample" :key="editorKey" :sample="sample" :shelves="shelves" :categories="categories" :suppliers="suppliers"
           @saved="saved" @close="editing = false" />

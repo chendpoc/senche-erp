@@ -1025,3 +1025,49 @@ code {
     height: clamp(340px, calc(100dvh - 270px), 680px);
   }
 }
+
+.information-detail {
+  grid-template-columns: minmax(220px, 1.1fr) minmax(0, 4fr);
+}
+.information-tab-badge {
+  margin-left: 6px;
+}
+
+.information-group {
+  padding: 14px 16px;
+  border: 1px solid #f0f0f0;
+  border-radius: 4px;
+  margin-bottom: 14px;
+}
+.information-group h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.information-list .ant-list-item {
+  display: block;
+}
+.information-stage .stage-heading {
+  border-top: 0;
+  padding: 0 0 10px;
+}
+.information-stage .stage-detail {
+  padding: 0;
+}
+.information-stage .stage-open {
+  background: white;
+}
+.information-stage .ant-descriptions {
+  margin-bottom: 8px;
+}
+.information-stage .stage-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+@media (max-width: 1000px) {
+  .information-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .information-detail > .timeline-card {
+    order: 1;
+  }
+}

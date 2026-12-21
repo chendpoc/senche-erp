@@ -1,4 +1,5 @@
 const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
+const { informationRecordTitle, primaryInformationTab } = require('../../miniprogram_npm/@senche/utils/sample-information.js');
 const api = require("../../services/warehouse-api");
 const { accessLost, evidenceFile, openSheetDocument } = require("../../services/page-utils");
 const {
@@ -172,7 +173,8 @@ Component({
           ...form, identity: form.taskId + "/" + form.formVersionId,
           statusLabel: form.history.length ? "已提交" : form.formRevision ? "已暂存" : form.required ? "待填写" : "选填",
         }));
-        this.setData({ runtime, forms, actions, action, history, loaded: true });
+        const recordTitle = binding ? runtime.title : informationRecordTitle(primaryInformationTab(runtime.nodeKey),runtime.nodeKey,runtime.title);
+        this.setData({ runtime, recordTitle, forms, actions, action, history, loaded: true });
         this.renderFields();
         if (!this.data.conflicts.length && Object.keys(this.changes).length) this.scheduleProjection(!recovered);
       } catch (e) {
@@ -246,8 +248,11 @@ Component({
       const decision = selected?.decision && fields.find(f=>f.field_key===selected.decision.field)?.value;
       const completing = !skip && (action === "submit" || action === "approve");
       const writableCount = fields.filter(f => f.writable).length;
+      const reviewPair = this.data.actions.some(a=>a.id==='approve') && this.data.actions.some(a=>a.id==='reject');
       this.setData({
         fields, writableCount, referenceCount: fields.length - writableCount, completing,
+        reviewPair,
+        reviewOtherActions: reviewPair ? this.data.actions.filter(a=>!['approve','reject'].includes(a.id)) : [],
         missingCount: completing ? fields.filter(missingRequired).length : 0,
         scheduleCount: schedule.length,
         scheduleMissing: completing ? schedule.filter(missingRequired).length : 0,
@@ -300,6 +305,11 @@ Component({
       if (!this.data.skip) this.scheduleProjection();
     },
     target(event) { this.setData({returnNodeKeys:event.detail.value, error: "", invalidKey: ""}); },
+    selectReview(event) {
+      const action = event.currentTarget.dataset.action;
+      if (!this.data.reviewPair || !this.data.actions.some(a=>a.id===action)) return;
+      this.choose({detail:{value:action}});
+    },
     choose(event) {
       if (this.data.busy || this.data.uploading || event.detail.value === this.data.action) return;
       this.pendingEdits = null;
@@ -536,7 +546,7 @@ Component({
         if (this.request !== request) return;
         if (!this.data.formVersionId) wx.removeStorageSync(this.slot);
         wx.showToast({ title: "已保存", icon: "success" });
-        if (runtime.definitionId === 'standard-sample-v21' && !this.data.formVersionId && ['submit','reject','approve'].includes(action)) {
+        if (['submit','reject','approve'].includes(action)) {
           wx.navigateBack();
         } else await this.load();
       } catch (e) {
