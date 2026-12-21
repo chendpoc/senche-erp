@@ -90,3 +90,23 @@ test('admin transport clears only unauthorized sessions and propagates forbidden
   assert.equal(cleared, 1);
   assert.deepEqual(hits, ['/api/workflow/draft', '/api/samples', '/api/auth/me']);
 });
+
+test('image attachments use the preview callback while office documents download', async (t) => {
+  mockWindow();
+  const { download } = await import('../apps/web/src/request/admin-api.ts');
+  let mime = 'image/png';
+  t.mock.method(globalThis, 'fetch', async () => new Response('file', {
+    headers: { 'Content-Type': mime, 'Content-Disposition': "attachment; filename*=UTF-8''proof.png" },
+  }));
+  const previews: string[] = [];
+  const preview = (blob: Blob, name: string) => { previews.push(blob.type + ':' + name); };
+  await download('attachments/download', { key: 'proof' }, '附件', preview);
+  assert.deepEqual(previews, ['image/png:proof.png']);
+  let downloaded = false;
+  Object.assign(globalThis, { document: { createElement: () => ({ click() { downloaded = true; } }) } });
+  t.after(() => Reflect.deleteProperty(globalThis, 'document'));
+  mime = 'application/pdf';
+  await download('attachments/download', { key: 'report' }, '附件', preview);
+  assert.equal(downloaded, true);
+  assert.equal(previews.length, 1);
+});

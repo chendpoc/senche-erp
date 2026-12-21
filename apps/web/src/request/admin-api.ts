@@ -40,7 +40,12 @@ export async function request<T>(
   });
 }
 
-export async function download(path: string, params: Record<string, unknown>, fallback: string) {
+export async function download(
+  path: string,
+  params: Record<string, unknown>,
+  fallback: string,
+  previewImage?: (blob: Blob, name: string) => void,
+) {
   const fetchFile = () =>
     fetch('/api/' + path + query(params), {
       credentials: 'same-origin',
@@ -77,7 +82,12 @@ export async function download(path: string, params: Record<string, unknown>, fa
   const disposition = response.headers.get('content-disposition') ?? '';
   const encoded = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
   const name = encoded ? decodeURIComponent(encoded) : fallback;
-  const url = URL.createObjectURL(await response.blob());
+  const blob = await response.blob();
+  if (previewImage && ['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) {
+    previewImage(blob, name);
+    return;
+  }
+  const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = name;

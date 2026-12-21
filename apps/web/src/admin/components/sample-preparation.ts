@@ -71,6 +71,18 @@ export default defineComponent({
         .filter((item) => item.kind === kind.value)
         .sort((a, b) => b.revision - a.revision),
     );
+    const missing = computed(() =>
+      (definition.value?.fields ?? []).filter(
+        (field) =>
+          field.required &&
+          (draft.value[field.field_key] == null ||
+            String(draft.value[field.field_key]).trim() === ''),
+      ),
+    );
+    function riskBlocker(item: Revision) {
+      if (item.kind !== 'risk') return '';
+      return item.values?.supplier_risk_free === 'yes' ? '' : '请确认供应商无风险';
+    }
     function choose(value: Kind) {
       kind.value = value;
       const previous = history.value[0]?.values ?? {};
@@ -138,6 +150,8 @@ export default defineComponent({
       draft,
       definition,
       history,
+      missing,
+      riskBlocker,
       choose,
       write,
       busy,
@@ -169,7 +183,7 @@ export default defineComponent({
             <a-space v-else-if="field.type==='file'"><a-upload accept=".pdf,.xls,.xlsx,.doc,.docx,.jpg,.jpeg,.png" :show-upload-list="false" :before-upload="file=>upload(file,field.field_key)"><a-button :disabled="busy">{{draft[field.field_key]?'更换附件':'选择附件'}}</a-button></a-upload><a-button v-if="draft[field.field_key]" type="link" @click="open(draft[field.field_key])">查看附件</a-button><a-button v-if="draft[field.field_key]" type="link" @click="draft[field.field_key]=null">移除</a-button></a-space>
             <a-input v-else v-model:value="draft[field.field_key]" :type="field.type==='date'?'date':'text'" />
           </a-form-item>
-          <a-button :disabled="busy" html-type="submit">提交本表</a-button>
+          <a-alert v-if="missing.length" type="info" :message="'请填写'+missing.map(f=>f.label).join('、')" /><a-button :disabled="busy || !!missing.length" html-type="submit">提交本表</a-button>
         </a-form>
         <a-list :data-source="history" :locale="{emptyText:'暂无可见版本'}">
           <template #renderItem="{item}"><a-list-item><div>
@@ -177,7 +191,7 @@ export default defineComponent({
             <p>{{item.actorId}} · {{item.at}}</p><dl v-if="item.formVersionId"><template v-for="field in item.fields" :key="field.field_key"><dt>{{field.label}}</dt><dd style="white-space:pre-wrap"><a-button v-if="field.type==='file' && field.value" type="link" @click="open(field.value)">查看附件</a-button><template v-else>{{Array.isArray(field.value)?field.value.join('、'):(field.value ?? '—')}}</template></dd></template></dl>
             <p v-else style="white-space:pre-wrap">{{item.content}}</p>
             <a-space v-if="state.status==='preparing' && state.canReview && item.revision===history[0]?.revision && item.result==='pending'">
-              <a-button :disabled="busy" @click="write('review',{kind,revision:item.revision,result:'passed'})">审核通过</a-button>
+              <a-alert v-if="riskBlocker(item)" type="warning" :message="riskBlocker(item)" /><a-button :disabled="busy || !!riskBlocker(item)" @click="write('review',{kind,revision:item.revision,result:'passed'})">审核通过</a-button>
               <a-button :disabled="busy" @click="write('review',{kind,revision:item.revision,result:'rejected'})">审核不通过</a-button>
             </a-space>
           </div></a-list-item></template>

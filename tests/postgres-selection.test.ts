@@ -136,8 +136,17 @@ test(
         `SELECT stage_sample_list_v1('system-bootstrap','samples.list','{"status":"stored"}')->'rows' AS items`
       );
       assert.equal(stored.rows[0].items[0].selectionStage, 'N3_SAMPLE_AUDIT');
+      await assert.rejects(() => send('N3_SAMPLE_AUDIT', 'approve', {
+        supplier_risk_free: 'no', credentials_complete: 'yes', risk_reason: '风险未解除',
+      }), /存在风险/);
+      await assert.rejects(() => send('N3_SAMPLE_AUDIT', 'approve', {
+        supplier_risk_free: 'yes', credentials_complete: 'no', credentials_missing_reason: '缺少资质',
+      }), /资质不齐全/);
+      assert.equal((await current()).current_node_key, 'N3_SAMPLE_AUDIT');
       await send('N3_SAMPLE_AUDIT', 'approve', { supplier_risk_free: 'yes', credentials_complete: 'yes' });
       assert.equal((await scan('normal')).available, false);
+      await assert.rejects(() => send('N4_PRE_PRICING', 'approve', { quote_market_match: 'no', market_price: 9 }), /不符合市场价/);
+      assert.equal((await current()).current_node_key, 'N4_PRE_PRICING');
       await send('N4_PRE_PRICING', 'approve', { quote_market_match: 'yes' });
       assert.equal((await current()).current_node_key, 'N4_CONFIRM_MEETING');
       assert.equal((await readSample()).selectionLabel, '初筛通过');

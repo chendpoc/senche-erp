@@ -12,6 +12,9 @@ import {
   type WorkflowDraftRecovery,
   workflowVersionConflict,
   actionNeedsComment,
+  emptyWorkflowValue,
+  workflowApprovalBlocker,
+  workflowSubmitLabel,
   workflowChoices as choices,
   workflowHistoryAction,
   workflowOptionAllowed,
@@ -49,12 +52,35 @@ export default defineComponent({
       uploading = ref('');
     const skip = ref(false),
       returnNodeKeys = ref<string[]>([]);
-    const selected = computed(() =>
-      stages.value.selected.actions.find((a) => a.id === action.value),
-    );
-    const decision = computed(() => selected.value?.decision?.field);
     const draft = reactive<Record<string, unknown>>({}),
       changes = reactive<Record<string, unknown>>({});
+    const selected = computed(() => {
+      const selected = stages.value.selected.actions.find((a) => a.id === action.value);
+      const blocked =
+        !props.workflow.formVersionId &&
+        ['standard-sample-v21', 'standard-sample-v1'].includes(props.workflow.definitionId ?? '')
+          ? workflowApprovalBlocker(props.workflow.nodeKey, action.value, draft)
+          : '';
+      const missing =
+        ['approve', 'submit'].includes(action.value) &&
+        !skip.value &&
+        fields.value.some(
+          (field) =>
+            field.required && writable(field) && emptyWorkflowValue(draft[field.field_key]),
+        );
+      const reason = blocked || (missing ? '请补齐必填资料' : '');
+      return selected && reason ? { ...selected, enable: false, blocked: reason } : selected;
+    });
+    const qualificationReview = computed(
+      () =>
+        ['N3_SAMPLE_AUDIT', 'N4_PRE_PRICING'].includes(props.workflow.nodeKey) &&
+        props.workflow.allowedActions.includes('approve') &&
+        props.workflow.allowedActions.includes('reject'),
+    );
+    const otherReviewActions = computed(() =>
+      props.workflow.allowedActions.filter((item) => item !== 'approve' && item !== 'reject'),
+    );
+    const decision = computed(() => selected.value?.decision?.field);
     const needsReason = computed(() =>
       actionNeedsComment(
         selected.value,
@@ -63,6 +89,13 @@ export default defineComponent({
       ),
     );
     const targeted = computed(() => !!selected.value?.chooseTargets);
+    const submitBlocker = computed(
+      () =>
+        selected.value?.blocked ||
+        (targeted.value && !returnNodeKeys.value.length ? '请选择退回专项' : '') ||
+        (needsReason.value && !comment.value.trim() ? '请填写原因' : '') ||
+        (decision.value && !draft[decision.value] ? '请选择审批结果' : ''),
+    );
     watch(action, () => {
       pendingEdits = undefined;
       skip.value = false;
@@ -271,7 +304,8 @@ export default defineComponent({
         previewing.value ||
         uploading.value ||
         previewError.value ||
-        !selected.value?.enable
+        !selected.value?.enable ||
+        submitBlocker.value
       )
         return;
       if (needsReason.value && !comment.value.trim()) return message.warning('请填写原因');
@@ -348,6 +382,10 @@ export default defineComponent({
       needsReason,
       targeted,
       selected,
+      qualificationReview,
+      submitBlocker,
+      submitLabel: computed(() => workflowSubmitLabel(props.workflow, action.value, draft)),
+      otherReviewActions,
       retryPreview: () => (previewStale.value ? emit('conflict') : preview()),
       previewError,
       comment,
@@ -387,7 +425,7 @@ export default defineComponent({
         </a-alert>
       </div>
       <a-form v-show="!conflicts.length" layout="vertical" aria-label="当前节点表单" :disabled="busy || !!conflicts.length" @submit.prevent="run">
-        <a-form-item v-if="workflow.allowedActions.length > 1" label="选择操作">
+        <a-form-item v-if="workflow.allowedActions.length > 1 && !qualificationReview" label="选择操作">
           <a-radio-group v-model:value="action" :disabled="busy || Boolean(uploading)">
             <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ actionLabel(item) }}</a-radio-button>
           </a-radio-group>
@@ -424,10 +462,16 @@ export default defineComponent({
         <a-alert v-if="previewError" type="error" :message="previewError" show-icon>
           <template #action><a-button size="small" @click="retryPreview">重试</a-button></template>
         </a-alert>
-        <a-alert v-else-if="selected?.blocked" type="info" :message="selected.blocked" show-icon />
-        <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="!!conflicts.length || Boolean(uploading) || previewing || Boolean(previewError) || !selected?.enable">
-          {{ skip ? '确认跳过' : actionLabel(action) }}
-        </a-button>
+        <a-alert v-else-if="submitBlocker" type="info" :message="submitBlocker" show-icon />
+        <a-space>
+          <template v-if="qualificationReview">
+            <a-button :disabled="busy || Boolean(uploading) || previewing" @click="action=action==='approve'?'reject':'approve'">{{action==='approve'?'退回':'返回审核'}}</a-button>
+            <a-button v-for="item in otherReviewActions" :key="item" type="text" :disabled="busy || Boolean(uploading) || previewing || action===item" @click="action=item">{{actionLabel(item)}}</a-button>
+          </template>
+          <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="!!conflicts.length || Boolean(uploading) || previewing || Boolean(previewError) || !selected?.enable || !!submitBlocker">
+            {{ skip ? '确认跳过' : submitLabel }}
+          </a-button>
+        </a-space>
 
       </a-form>
       <a-collapse v-if="workflow.history?.some(r=>workflow.formVersionId || r.nodeKey===workflow.nodeKey)" ghost>

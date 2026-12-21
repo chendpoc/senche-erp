@@ -1,5 +1,5 @@
 import { attach as attachWorkflowFile } from '../packages/database/src/flow-runtime/attachments.ts';
-import { executeFlowAction, startFlowInstance } from '../packages/database/src/flow-runtime.ts';
+import { dispatchFlowRuntime, executeFlowAction, startFlowInstance } from '../packages/database/src/flow-runtime.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -359,6 +359,10 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       buyer_channel: 'internal',
     }, 'buyer-user');
     await handleNode('N2_WAREHOUSE_IN', 'submit', { inbound_at: '2026-12-15' });
+    const legacyReview = await transaction(pool, tx => dispatchFlowRuntime(tx,
+      { userId: 'web-admin', clientScope: 'web' }, 'workflow.currentNode',
+      { sampleId, nodeKey: 'N3_SAMPLE_AUDIT' }));
+    assert.equal((legacyReview as { definitionId: string }).definitionId, 'standard-sample-v1');
     await handleNode('N3_SAMPLE_AUDIT', 'approve', { supplier_risk_free: 'yes', credentials_complete: 'yes' });
     const confirmed = await webConfirm('web-confirm');
     assert.ok(confirmed.ok, JSON.stringify(confirmed));
