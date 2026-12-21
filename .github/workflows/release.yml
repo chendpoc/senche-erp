@@ -107,6 +107,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           if [[ "$SUITE" == server ]]; then
+            pnpm build:web
             pnpm test:server
           else
             pnpm test:postgres --test-shard="${SUITE#pg-}/4"

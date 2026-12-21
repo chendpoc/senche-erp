@@ -37,6 +37,7 @@ test('release refs run the full isolated release gate', () => {
     assert.ok(workflow.includes(`pnpm ${command}`));
     assert.ok(source('scripts/test-release.ts').includes(`'${command}'`));
   }
+  assert.match(workflow, /pnpm build:web\s+pnpm test:server/);
   assert.match(workflow, /test "\$CHECKS_RESULT" = success/);
   assert.match(workflow, /test "\$DATABASE_RESULT" = success/);
   assert.match(source('scripts/test-postgres.ts'), /\.\.\.process\.argv\.slice\(2\)/);
