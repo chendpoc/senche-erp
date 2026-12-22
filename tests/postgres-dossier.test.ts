@@ -81,6 +81,17 @@ test('independent dossier without task', { skip: !process.env.PG_TEST_URL }, asy
     await db.query("insert into senche.biz_category(id,name,is_food) values('food-test','走查乳品',true),('other-test','日用',false)");
     await call('category', { ...basic, value: 'food-test', policy: 'keep' }, 'food');
     const food = await call('detail');
+    const upgrade = readFileSync(new URL('../packages/database/src/sql/112_sample_walkthrough.sql', import.meta.url), 'utf8');
+    const tx = await db.connect();
+    try {
+      await tx.query(`BEGIN;
+        CREATE OR REPLACE FUNCTION senche.dossier_family(cid text) RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'other'::text $$;
+        UPDATE senche.dossier_record SET vals=vals||'{"other_bom_file":"legacy.xlsx"}' WHERE sid='d1'`);
+      await assert.rejects(tx.query(upgrade), /BOM_CATEGORY_REVIEW_REQUIRED/);
+    } finally {
+      await tx.query('ROLLBACK');
+      tx.release();
+    }
     assert.equal((await call('list', { categoryId: 'food-test' })).total, 1);
     assert.equal((await call('list', { categoryId: 'other-test' })).total, 0);
     await call('save', { revision: food.revision, version: food.version, group:'basic', changes: {shelf_life_days:'90'} }, 'days');

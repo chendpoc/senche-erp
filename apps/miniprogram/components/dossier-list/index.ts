@@ -116,7 +116,8 @@ Component({
         await this.find();
         if (failed.length) this.setData({ error: '未更新 · ' + failed.join('、') });
       } catch (err) {
-        this.setData({ error: err.message });
+        if (op === 'clear') await this.find();
+        if (!this.data.error) this.setData({ error: err.message });
       } finally {
         this.setData({ busy: false });
       }

@@ -1,5 +1,16 @@
 SET LOCAL search_path=senche,pg_catalog,pg_temp;
 
+-- Never hide a populated BOM during an upgrade. Resolve affected records before retrying.
+DO $guard$
+BEGIN
+ IF EXISTS (
+   SELECT FROM dossier_record d JOIN biz_sample s ON s.id=d.sid
+   LEFT JOIN biz_category c ON c.id=s.category_id
+   WHERE dossier_family(s.category_id)<>CASE WHEN c.is_food THEN 'food' ELSE 'other' END
+     AND nullif(d.vals->>(CASE WHEN c.is_food THEN 'other_bom_file' ELSE 'buyer_bom_file' END),'') IS NOT NULL
+ ) THEN RAISE EXCEPTION 'BOM_CATEGORY_REVIEW_REQUIRED'; END IF;
+END $guard$;
+
 CREATE OR REPLACE FUNCTION dossier_family(cid text) RETURNS text LANGUAGE sql STABLE
 SET search_path=pg_catalog,senche,pg_temp AS $$
  SELECT CASE WHEN (SELECT is_food FROM biz_category WHERE id=cid) THEN 'food' ELSE 'other' END

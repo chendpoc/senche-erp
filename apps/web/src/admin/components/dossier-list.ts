@@ -118,7 +118,10 @@ export default defineComponent({
         emit('mode', data.enabled, data.rows);
       } catch (e) {
         if (seq !== id) return;
-        error.value = e instanceof Error ? e.message : '加载失败';
+        closeSlide();
+        selected.value = [];
+        result.value = undefined;
+        error.value = e instanceof Error ? e.message || '加载失败' : '加载失败';
       } finally {
         if (seq === id) busy.value = false;
       }
