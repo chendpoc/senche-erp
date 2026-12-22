@@ -340,7 +340,7 @@ BEGIN
 EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format OR invalid_text_representation THEN RAISE EXCEPTION 'INVALID_ARGUMENT';
 END $$;
 
-CREATE FUNCTION public.senche_dossier_v1(workspace text,access_hash text,client text,app_id text,sid text,body jsonb,request_key text)
+CREATE OR REPLACE FUNCTION public.senche_dossier_v1(workspace text,access_hash text,client text,app_id text,sid text,body jsonb,request_key text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,senche,pg_temp SET jit=off AS $$
 DECLARE principal jsonb; roles text[];
 BEGIN
