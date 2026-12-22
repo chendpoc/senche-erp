@@ -72,6 +72,10 @@
         class="admin-library-tabs"
       >
         <text class="admin-library-current">样品库</text>
+        <navigator
+          wx:if="{{dossier && dossier.admin}}"
+          class="buyer-button"
+          url="/pages/meeting/index?roster=1">上会名单</navigator>
         <button
           class="buyer-button"
           bindtap="receive"
@@ -120,7 +124,7 @@
             range-key="label"
             value="{{stageIndex}}"
             bindchange="pickStage"
-            aria-label="筛选业务阶段">
+            aria-label="{{dossier && dossier.enabled?'筛选资料和决定':'筛选业务阶段'}}">
             <view class="buyer-filter {{stage ? 'buyer-filter-active' : ''}}"><text class="buyer-filter-label">{{stageOptions[stageIndex].label}}</text><t-icon
                 name="chevron-down"
                 size="12" /></view>

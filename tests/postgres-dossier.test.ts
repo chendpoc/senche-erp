@@ -1,0 +1,147 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { withIsolatedPg } from './helpers/postgres.ts';
+import { migrate } from '../packages/database/src/migrate.ts';
+
+test('independent dossier without task', { skip: !process.env.PG_TEST_URL }, async () => {
+  await withIsolatedPg(async (db) => {
+    await migrate(db);
+    await db.query(`INSERT INTO senche.biz_sample(id,code,name,status) VALUES('d1','D01','样品','draft');
+    UPDATE senche.biz_sample SET extra_data='{"remarks":"收样记录","product_images":["cover","other"],"factory_endorsement":"认证","factory_capacity":"每日100件"}' WHERE id='d1';
+    INSERT INTO senche.preparation_form(sample_id,kind,revision,content,actor_id) VALUES
+      ('d1','bom',1,'旧说明','system-bootstrap'),('d1','bom',2,'新说明','system-bootstrap');
+    SELECT senche.dossier_seed();SELECT senche.dossier_seed()`);
+    await db.query(`UPDATE senche.sys_user SET status='active' WHERE id='system-bootstrap';
+    INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('admin','system-bootstrap','warehouse_manager') ON CONFLICT DO NOTHING;
+    UPDATE senche.dossier_state SET enabled=true;SELECT set_config('senche.client_scope','web',false)`);
+    const call = async (op: string, extra: object = {}, key = 'key-' + op, id = 'd1') =>
+      (
+        await db.query(
+          "SELECT senche.dossier_run('system-bootstrap',ARRAY['warehouse_manager'],$1,$2,$3) AS data",
+          [id, { op, template: 1, version: 1, ...extra }, key],
+        )
+      ).rows[0].data;
+    assert.equal((await call('detail')).revision, 1);
+    const seeded = (await call('detail')).values;
+    assert.equal(seeded.memo, '收样记录');
+    assert.equal(seeded.picture,'cover');
+    assert.equal(seeded.endorsement,'认证');
+    assert.equal(seeded.capacity,'每日100件');
+    const library = await call('list', { view: 'library' });
+    assert.equal(library.labels.d1.stock, 0);
+    assert.equal(library.labels.d1.received, 0);
+    assert.equal(library.labels.d1.values, undefined);
+    assert.equal((await call('detail')).values.price_note, '新说明');
+    for (const op of ['qa', 'bid', 'decision', 'add', 'clear', 'publish']) {
+      await assert.rejects(
+        db.query("SELECT senche.dossier_run('system-bootstrap',ARRAY['external_buyer'],'d1',$1,$2)", [
+          { op, value: '通过' },
+          'denied-' + op,
+        ]),
+        /FORBIDDEN/,
+      );
+    }
+    await call('decision', { value: '留样', revision: 1 });
+    await call('decision', { value: '留样', revision: 1 });
+    await assert.rejects(call('decision', { value: '定品', revision: 1 }), /IDEMPOTENCY_CONFLICT/);
+    await call('rejoin', { revision: 2 });
+    await call('note', { value: '试饮', revision: 3 });
+    assert.equal((await call('list', { roster: 'false' })).total, 1);
+    await call('decision', { value: '定品', revision: 4 }, 'later');
+    assert.equal((await call('list', { roster: 'true' })).total, 1);
+    await assert.rejects(call('clear', { revision: 1 }, 'clear', '_'), /VERSION_CONFLICT/);
+    await call('clear', { revision: 2 }, 'clear', '_');
+    await assert.rejects(
+      call('save', { revision: 6, group: 'basic', changes: { decision: '淘汰' } }),
+      /FORBIDDEN/,
+    );
+    await call('save', { revision: 6, group: 'basic', changes: { product_parameters: '300ml' } });
+    const detail = await call('detail');
+    assert.equal(detail.decisions.decision, '定品');
+    assert.equal(detail.values.product_parameters, '300ml');
+    for (const op of ['config','publish']) {
+      await assert.rejects(call(op, {}, op, '_'), /FORBIDDEN/);
+    }
+    assert.deepEqual([...new Set(detail.fields.map((f: { group: string }) => f.group))],
+      ['basic','qualification','pricing','quality','factory','product','logistics','order']);
+    const basic = { revision: detail.revision, version: detail.version, group: 'basic' };
+    await assert.rejects(call('save', { ...basic, changes: { custom_color: '绿' } }, 'custom'), /FORBIDDEN/);
+    await assert.rejects(call('save', { ...basic, template: 2, changes: {} }, 'stale'), /VERSION_CONFLICT/);
+    await db.query("insert into senche.biz_category(id,name) values('food-test','食品'),('other-test','日用')");
+    await call('category', { ...basic, value: 'food-test', policy: 'keep' }, 'food');
+    const food = await call('detail');
+    await call('save', { revision: food.revision, version: food.version, group:'basic', changes: {shelf_life_days:'90'} }, 'days');
+    const saved = await call('detail');
+    const switchTo = { value: 'other-test', version: saved.version, revision: saved.revision };
+    assert.equal((await call('preview', switchTo)).affected[0].key, 'shelf_life_days');
+    await call('category', { ...switchTo, policy: 'clear' });
+    assert.equal(
+      (await db.query("select vals->>'shelf_life_days' val from senche.dossier_record where sid='d1'")).rows[0]
+        .val,
+      null,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "select before_data#>>'{vals,shelf_life_days}' val from senche.dossier_event where request_key='key-category'",
+        )
+      ).rows[0].val,
+      '90',
+    );
+    assert.equal((await db.query('select * from senche.dossier_record')).rowCount, 1);
+    await db.query(`UPDATE senche.biz_sample SET owner_id='system-bootstrap' WHERE id='d1';
+      INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES('qc','system-bootstrap','quality_control')`);
+    for (const op of ['list', 'detail']) {
+      const result = await call(op);
+      const visible = op === 'list' ? result.rows[0] : result;
+      assert.equal(visible.owner, null);
+      assert.deepEqual(visible.decisions, {});
+      assert.equal(visible.admin, false);
+      if (op === 'detail') {
+        assert.deepEqual(visible.history, []);
+        assert.equal(visible.values.price_note, undefined);
+      }
+    }
+  });
+});
+
+test(
+  'cutover refuses field collisions and preserves independent risk notes without deciding risk',
+  { skip: !process.env.PG_TEST_URL },
+  async () => {
+    const script = readFileSync(new URL('../scripts/activate-dossier.sql', import.meta.url), 'utf8');
+    await withIsolatedPg(async (db) => {
+      await migrate(db);
+      const tx = await db.connect();
+      try {
+        await tx.query(`INSERT INTO senche.biz_sample(id,code,name,status) VALUES ('s','S','旧档','draft');
+        UPDATE senche.biz_sample SET extra_data='{"custom_legacy_risk":"已填资料"}' WHERE id='s';
+        INSERT INTO senche.preparation_form(sample_id,kind,revision,content,actor_id)
+        VALUES('s','risk',1,'风险记录','system-bootstrap')`);
+        await assert.rejects(tx.query(script), /Resolve legacy form mappings/);
+        await tx.query('ROLLBACK');
+        assert.equal((await tx.query('SELECT enabled FROM senche.dossier_state')).rows[0].enabled, false);
+        assert.equal((await tx.query('SELECT * FROM senche.dossier_record')).rowCount, 0);
+        await tx.query("UPDATE senche.biz_sample SET extra_data='{}' WHERE id='s'");
+        await tx.query(script);
+        assert.equal((await tx.query('SELECT enabled FROM senche.dossier_state')).rows[0].enabled, true);
+        assert.equal(
+          (await tx.query("SELECT vals->>'custom_legacy_risk' note FROM senche.dossier_record WHERE NOT vals?'supplier_risk_free' AND decisions='{}'")).rows[0].note,
+          '风险记录',
+        );
+        const revert = readFileSync(new URL('../scripts/revert-dossier-before-write.sql',import.meta.url),'utf8');
+        await tx.query(revert);
+        assert.equal((await tx.query('SELECT enabled FROM senche.dossier_state')).rows[0].enabled, false);
+        await tx.query(script);
+        await tx.query("UPDATE senche.biz_sample SET name='切换后更新' WHERE id='s'");
+        await assert.rejects(tx.query(revert), /Writes detected/);
+        await tx.query('ROLLBACK');
+        assert.equal((await tx.query('SELECT enabled FROM senche.dossier_state')).rows[0].enabled, true);
+        assert.equal((await tx.query("SELECT name FROM senche.biz_sample WHERE id='s'")).rows[0].name,'切换后更新');
+      } finally {
+        tx.release();
+      }
+    });
+  },
+);

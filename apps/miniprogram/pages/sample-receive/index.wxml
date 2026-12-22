@@ -190,12 +190,12 @@
             <view class="picker-value">{{item.shelfName || '货位待补，仍计入总库存'}}</view>
           </picker>
           <t-button
-            wx:if="{{item.reviewStatus === 'approved' || (item.reviewStatus === 'pending' && canApprove)}}"
+            wx:if="{{independent || item.reviewStatus === 'approved' || (item.reviewStatus === 'pending' && canApprove)}}"
             theme="primary"
             disabled="{{saving || uploading || !item.inboundReady}}"
             data-index="{{index}}"
             bind:tap="confirmInbound"
-          >{{item.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</t-button>
+          >{{!independent && item.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</t-button>
           <view wx:else>首次入库请联系管理员审核</view>
           <view
             wx:if="{{!item.inboundReady && (item.reviewStatus==='approved' || canApprove)}}"

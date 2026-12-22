@@ -5,9 +5,9 @@ type Card = {id: string; name: string; photos: string[]};
 type Tap = {currentTarget: {dataset: {id: string}}};
 
 Page({
-  data: { loading: true, error: '', cards: [], sample: null, isDetail: false },
-  onLoad(options: {id?: string}) {
-    this.setData({ isDetail: Boolean(options.id) });
+  data: { dossier:null, roster:false,loading: true, error: '', cards: [], sample: null, isDetail: false },
+  onLoad(options: {id?: string;roster?:string}) {
+    this.setData({ roster:options.roster==='1', isDetail: Boolean(options.id) });
     try {
       this.sampleId = options.id ? decodeURIComponent(options.id) : '';
     } catch {
@@ -20,6 +20,15 @@ Page({
     this.setData({ loading: true, error: '', cards: [], sample: null });
     try {
       if (this.sampleId === null) throw new Error('样品链接无效');
+      if(this.data.roster && api.callAction){
+        const dossier=await require('../../services/dossier').read('_','list',{roster:'all'});
+        if(!current())return;
+        if (dossier.enabled) {
+          wx.setNavigationBarTitle({ title: '上会名单' });
+          this.setData({ dossier });
+          return;
+        }
+      }
       const rows: Card[] = await api.meetingSamples(this.sampleId);
       if (!current()) return;
       if (this.sampleId) this.setData({ sample: rows[0] });
@@ -52,7 +61,7 @@ Page({
   },
   onHide() {
     cancelPageRead(this);
-    this.setData({ sample: null, cards: [], loading: true });
+    this.setData({ dossier: null, sample: null, cards: [], loading: true });
   },
   onUnload() { cancelPageRead(this); },
 });

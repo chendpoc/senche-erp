@@ -28,6 +28,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 
 Page(guardPage({
   data: {
+    dossier:null,
     access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false },
     accessDenied: false, error: '', profileComplete: true,
     presentationMode: false,
@@ -66,7 +67,8 @@ Page(guardPage({
     this.activeLookup = null;
     this.pendingCamera = null;
     this.cameraLookup = null;
-    this.setData({ user: {}, access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false }, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
+    this.libraryLabels = null;
+    this.setData({ dossier:null, user: {}, access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false }, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
       counts: {}, shelves: [], types: [], parcels: [], pendingReceive: [], workspace: null,
       scanVisible: false, categoryVisible: false, logsVisible: false, tab: 'library',
       keyword: '', stage: '', stageIndex: 0, stageOptions: [{ value: '', label: '全部阶段' }], relationIndex: 0, archiveScopeIndex: 0, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
@@ -99,6 +101,22 @@ Page(guardPage({
         }
       }
       state = await api.getSnapshot({ thumbnails: true });
+      state.dossier = api.callAction && !state.presentationMode
+        ? await require('../../services/dossier').read('_', 'list', { view: 'library' })
+        : null;
+      if (this.unloaded || revision !== this.refreshRevision) return;
+      if (state.dossier?.enabled) {
+        const { labels, admin } = state.dossier;
+        state.samples = state.samples.map(sample => {
+          const info = labels[sample.id];
+          const decision = info?.decisions.decision || '';
+          const stageLabel = info?.missing ? '待补充 ' + info.missing + ' 项' : '';
+          const meetingLabel = info?.listed && !info.done ? [decision, '待评审'].filter(Boolean).join(' · ') : decision;
+          return { ...sample, dossierStock:info?.stock, stageLabel, meetingLabel, reviewLabel: '', preparationLabel: '', meetingOutcome: null };
+        });
+        this.libraryLabels = labels;
+        state.dossier = { enabled: true, admin };
+      } else this.libraryLabels = null;
     } catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
       this.clearWarehouse(error);
@@ -115,6 +133,7 @@ Page(guardPage({
     const access = { meeting: state.user.canWorkbench && allowed(permissionCode.samplePresentationView, false), tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false) || allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true), archive: allowed(permissionCode.sampleRecordDelete, admin) };
+    if (state.dossier?.enabled) access.tasks = false;
     const candidates = state.user.canWorkbench && state.user.canReceive ? state.samples.filter(sampleReceiptCandidate) : [];
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
     if (!state.receiptTotalsReady && typeof api.getSample === 'function') {
@@ -163,9 +182,29 @@ Page(guardPage({
     const archiveScopeIndex = this.data.access.archive ? this.data.archiveScopeIndex : 0;
     const archived = this.data.archivedSamples || [];
     const source = archiveScopeIndex === 1 ? archived : archiveScopeIndex === 2 ? samples.concat(archived) : samples;
-    const stageOptions = [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(source, stage)];
+    const independent = this.data.dossier?.enabled;
+    const stageOptions = independent
+      ? ['', '资料待补充', '资料已完善', '已实收', '未实收', '30天内到期', '已过期',
+        ...(this.data.dossier.admin ? ['资质待审核', '资质通过', '资质不通过', '报价待审核', '报价通过', '报价不通过', '待评审', '已评审', '定品', '留样', '淘汰'] : [])
+      ].map(value => ({value, label:value || '全部状态'}))
+      : [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(source, stage)];
     const stageIndex = Math.max(0, stageOptions.findIndex(option => option.value === stage));
-    const eligible = source.filter(s => sampleStageMatches(s, stage) && (!status || (s.inventoryStatus || s.status) === status) &&
+    const selected = stageOptions[stageIndex].value;
+    const today = new Date();
+    today.setHours(0,0,0,0);
+    const matchesState = s => {
+      if (!independent) return sampleStageMatches(s, stage);
+      if (!selected) return true;
+      const info = this.libraryLabels?.[s.id];
+      if (!info) return false;
+      const {qa,bid,decision} = info.decisions;
+      const days = (Date.parse(info.expires + 'T00:00:00') - today.getTime()) / 86400000;
+      return [info.missing ? '资料待补充' : '资料已完善', info.received > 0 ? '已实收' : '未实收',
+        days < 0 ? '已过期' : days <= 30 ? '30天内到期' : '',
+        '资质' + (qa || '待审核'), '报价' + (bid || '待审核'), decision,
+        info.listed ? (info.done ? '已评审' : '待评审') : ''].includes(selected);
+    };
+    const eligible = source.filter(s => matchesState(s) && (!status || (s.inventoryStatus || s.status) === status) &&
       (relationIndex !== 1 || s.submitterId === user.id) && (relationIndex !== 2 || s.ownerId === user.id) &&
       category.every((c, i) => s.category[i] === c) &&
       (!shelfId || shelfStock(s, shelfId).length > 0));
@@ -192,7 +231,7 @@ Page(guardPage({
     for (const sample of individualBatches) matchingIds.add(sample.id);
     const filtered = eligible.filter(s => matchingIds.has(s.id));
     const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
-    const filters = [stage && '阶段「' + stageOptions[stageIndex].label + '」', category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
+    const filters = [stage && (independent ? selected : '阶段「' + stageOptions[stageIndex].label + '」'), category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
       relationIndex && this.data.relations[relationIndex], archiveScopeIndex && this.data.archiveScopes[archiveScopeIndex], shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
     const emptySummary = [filters.join('、'), query ? '未找到匹配「' + keyword.trim() + '」的样品记录（共 0 条）' : '共 0 条样品记录'].filter(Boolean).join('，');
     const categoryLabel = category.length ? '分类：' + category[category.length - 1] : '全部分类';
@@ -207,7 +246,7 @@ Page(guardPage({
   search(e) { this.setData({ keyword: e.detail.value }); this.applyFilters(); },
   pickStage(e: PickerEvent) {
     const stage = this.data.stageOptions[Number(e.detail.value)]?.value || '';
-    const archiveScopeIndex = this.data.access.archive && ['淘汰', 'meeting:eliminated'].includes(stage) ? 1 : this.data.archiveScopeIndex;
+    const archiveScopeIndex = !this.data.dossier?.enabled && this.data.access.archive && ['淘汰', 'meeting:eliminated'].includes(stage) ? 1 : this.data.archiveScopeIndex;
     this.setData({ stage, archiveScopeIndex });
     this.applyFilters();
   },
@@ -250,21 +289,28 @@ Page(guardPage({
     const request = this.quickRequest = {};
     this.setData({ quickId: id, quickSample: null, quickError: '' });
     try {
-      const { sample, user } = await api.getSample(id);
+      const [result, record] = await Promise.all([
+        api.getSample(id),
+        this.data.dossier?.enabled ? require('../../services/dossier').read(id) : null,
+      ]);
+      const { sample, user } = result;
       if (request !== this.quickRequest || this.unloaded || this.data.user.id !== member.id || this.data.user.role !== 'admin') return;
       if (user?.role !== 'admin' || user.active === false || user.id !== member.id || sample?.id !== id) {
         this.setData({ quickError: '当前身份无法查看此档案' });
         return;
       }
       const privateVisible = this.data.user.sensitiveView === true && user.sensitiveView === true && sample.sensitiveVisible === true;
+      const independent = Boolean(record?.enabled);
+      const meeting = independent ? [record.decisions.decision, record.round && !record.done ? '本轮待评审' : ''].filter(Boolean).join(' · ') : '';
       this.setData({ quickSample: {
-        name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.inventoryLabel || sample.statusLabel, archived: Boolean(sample.archived || sample.deleted), stageLabel: sampleListStage(sample),
+        independent, stock:record?.stock, received:record?.received,
+        name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.inventoryLabel || sample.statusLabel, archived: Boolean(sample.archived || sample.deleted), stageLabel: independent ? meeting : sampleListStage(sample),
         reviewLabel: sample.reviewLabel, preparationLabel: sample.preparationLabel,
         image: (sample.imageUrls || [])[0] || sample.thumbnailUrl || '',
         tracking: sample.logisticsVisible && sample.trackingNo ? [sample.carrier, sample.trackingNo].filter(Boolean).join(' · ') : '',
         category: (sample.category || []).join(' / '), quantity: sample.quantity,
         submitter: sample.submitterName, at: sample.createdAt, points: sample.sellingPoints || sample.description,
-        privateVisible, cost: privateVisible ? sample.cost : '', contact: privateVisible ? sample.contact : '',
+        privateVisible:privateVisible && !independent, cost: privateVisible && !independent ? sample.cost : '', contact: privateVisible && !independent ? sample.contact : '',
         canEdit: sample.canEdit && !sample.deleted, canReceive: sample.canReceive && !sample.deleted,
       } });
     } catch (error) {

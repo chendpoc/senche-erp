@@ -1,0 +1,6 @@
+/* Reuse the archive page heading, panel, row and field styles. */
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 16rpx; }
+.meeting-body { padding: 12rpx 28rpx 24rpx; }
+.meeting-body > .actions { margin-top: 16rpx; }
+.field-value { font-size: 28rpx; line-height: 1.5; overflow-wrap: anywhere; }
+.note { display: block; margin-top: 16rpx; }

@@ -3,6 +3,7 @@ export type { WorkflowAction } from '@senche/utils/workflow-stage';
 import type { BatchFormTemplate, IntakeProgress, preparationLabels } from '@senche/constants';
 
 export interface Sample {
+  independent?: boolean;
   intake?: IntakeProgress;
   receiptForm?: BatchFormTemplate | null;
   inspectionForm?: BatchFormTemplate | null;

@@ -15,6 +15,7 @@
     "selling-card": "/components/selling-card/index",
     "schema-form": "/components/schema-form/index",
     "workflow-task": "/components/workflow-task/index",
-    "t-icon": "tdesign-miniprogram/icon/icon"
+    "t-icon": "tdesign-miniprogram/icon/icon",
+    "dossier": "/components/dossier/index"
   }
 }

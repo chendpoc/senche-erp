@@ -25,6 +25,18 @@ export const deterministicUuid = (
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 export const basicExcelContext = z.object({
+  revision: z.number().int().positive().optional(),
+  additional: z
+    .array(
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        group: z.string(),
+        type: z.enum(["text", "date", "number", "select"]),
+        options: z.record(z.string(), z.string()).optional(),
+      }),
+    )
+    .optional(),
   rows: z.array(
     z.object({
       sampleId: z.string(),
@@ -170,17 +182,50 @@ export function basicExcelSpec(
   return {
     template_id: "buyer_basics_v1",
     template_version: 1,
-    workflow_version_id: "v1",
+    workflow_version_id: context.revision
+      ? "dossier-" + context.revision
+      : "v1",
     target_node_key: "BASIC",
     mode: "batch_update",
     layout_type: "list_table",
     tamper_policy: "reject_row",
     audience: hash(JSON.stringify([workspace, actorId])),
-    columns: basicExcelColumns.map((column) =>
-      column.field_key === "supplier_id" || column.field_key === "category_id"
-        ? { ...column, options: context.choices[column.field_key] }
-        : column,
-    ),
+    columns: [
+      ...basicExcelColumns.map((column) =>
+        column.field_key === "supplier_id" || column.field_key === "category_id"
+          ? { ...column, options: context.choices[column.field_key] }
+          : column,
+      ),
+      ...(context.additional ?? []).map((f): WorkbookColumn => ({
+        field_key: "attr_" + f.key,
+        column_key: "attr_" + f.key,
+        header_label:
+          (
+            {
+              basic: "样品",
+              qualification: "工厂",
+              pricing: "核价",
+              quality: "品控",
+              factory: "验厂",
+              product: "设计",
+              logistics: "仓配",
+              order: "下单",
+            } as Record<string, string>
+          )[f.group] +
+          " · " +
+          f.label,
+        type:
+          f.type === "number"
+            ? "decimal"
+            : f.type === "date"
+              ? "date"
+              : f.type === "select"
+                ? "reference"
+                : "long_text",
+        ...(f.options ? { options: Object.values(f.options) } : {}),
+        is_editable: true,
+      })),
+    ],
   };
 }
 
@@ -197,19 +242,36 @@ export async function prepareBasicExcelPreview(
     .map((row) => row.sampleId)
     .filter((value): value is string => Boolean(value));
   const context = basicExcelContext.parse(await loadContext(sampleIds));
-  const rows: Row[] = parseImport(
-    inspected,
-    basicExcelSpec(workspace, actorId, context),
-    context.rows,
-  ).map((row) => {
+  const spec = basicExcelSpec(workspace, actorId, context);
+  const labels = new Map(
+    spec.columns.map((c) => [c.field_key, c.header_label]),
+  );
+  const rows: Row[] = parseImport(inspected, spec, context.rows).map((row) => {
+    for (const f of context.additional ?? []) {
+      const key = "attr_" + f.key;
+      const cell = row.payload[key];
+      if (cell == null || cell === "") continue;
+      if (f.options) {
+        const matches = Object.entries(f.options).filter(
+          ([, label]) => label === cell,
+        );
+        if (matches.length !== 1) row.errors.push("选项无效或重复：" + f.label);
+        else row.payload[key] = matches[0][0];
+      } else if (f.type === "number" && Number(cell) < 0)
+        row.errors.push("数值不能小于零：" + f.label);
+    }
     const current = context.rows.find((item) => item.sampleId === row.sampleId);
     return {
       ...row,
+      ...(context.revision ? { dossierRevision: context.revision } : {}),
       status: row.errors.length ? "invalid" : "valid",
       field_diffs: Object.entries(row.payload).map(([field, after]) => ({
-        field,
+        field: context.revision ? (labels.get(field) ?? field) : field,
         before: current?.values[field] ?? null,
-        after,
+        after:
+          context.additional?.find((f) => "attr_" + f.key === field)?.options?.[
+            String(after)
+          ] ?? after,
       })),
     };
   });

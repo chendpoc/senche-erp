@@ -26,15 +26,14 @@ export default defineComponent({
       expiresOn: '',
     });
     const batches = ref<Batch[]>([]);
-    const reviewStatus = computed(
-      () => samples.value.find((row) => row.id === confirm.sampleId)?.reviewStatus,
-    );
+    const selected = computed(() => samples.value.find((row) => row.id === confirm.sampleId));
     const blocker = computed(() =>
       confirm.sampleId
         ? inboundBlocker(
-            reviewStatus.value,
+            selected.value?.reviewStatus,
             batches.value.find((row) => row.id === confirm.receiptBatchId),
             session.can(permissionCode.workflowNodeApprove),
+            selected.value?.independent,
           )
         : '',
     );
@@ -151,7 +150,7 @@ export default defineComponent({
       batchLabel,
       blocker,
       dateBlocker,
-      reviewStatus,
+      selected,
       missing,
       reading,
       selectSample,
@@ -203,7 +202,7 @@ export default defineComponent({
             <div class="form-grid"><a-form-item label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
               <a-form-item label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item></div>
             <a-alert v-if="dateBlocker" type="warning" :message="dateBlocker" />
-            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || !!blocker || !!dateBlocker || missing.length > 0 || !confirm.receiptBatchId || !session.can(permissionCode.inboundConfirm)">{{ reviewStatus==='pending' ? '通过并入库' : '确认入库' }}</a-button>
+            <a-button type="primary" html-type="submit" :loading="confirming" :disabled="reading || !!blocker || !!dateBlocker || missing.length > 0 || !confirm.receiptBatchId || !session.can(permissionCode.inboundConfirm)">{{ !selected?.independent && selected?.reviewStatus==='pending' ? '通过并入库' : '确认入库' }}</a-button>
           </a-form>
         </a-card>
       </div>
