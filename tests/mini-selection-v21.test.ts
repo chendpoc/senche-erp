@@ -286,7 +286,7 @@ test("projection failure can retry with unsent inputs and rejection bypasses req
   const { form, calls } = await setup(
     t,
     {
-      nodeKey: "N5_PRODUCT_MEETING",
+      nodeKey: "node_custom",
       shared: true,
       allowedActions: ["submit", "reject"],
       fields: [field],
@@ -310,7 +310,7 @@ test("projection failure can retry with unsent inputs and rejection bypasses req
   assert.equal(form.data.projectionError, "");
   assert.equal(form.data.missingCount, 1);
   form.choose({ detail: { value: "reject" } });
-  assert.equal(form.data.actionLabel, "打回重新上会");
+  assert.equal(form.data.actionLabel, "退回");
   await form.submit();
   assert.equal(form.data.invalidKey, "reason");
   form.comment({ detail: { value: "重新审核" } });
@@ -683,48 +683,28 @@ test("qualification approval blocks negative or missing conclusions and permits 
   assert.equal(calls.length, 1);
 });
 
-test("核价不符时禁止通过，明确确认后才可审批", async t => {
-  const field = {field_key:"quote_market_match", label:"报价是否符合市场价", type:"select",
-    permission:"editable", validation:{options:["yes","no"]}, required:true};
-  const {form,calls}=await setup(t,{nodeKey:"N4_PRE_PRICING",shared:true,
-    allowedActions:["approve","reject"],fields:[field]});
-  assert.match(form.data.blocked,/请确认报价/);
-  form.change(inputEvent(0,"no"));
-  assert.match(form.data.blocked,/不符合市场价/);
-  await form.submit();
-  assert.equal(calls.length,0);
-  form.choose({detail:{value:"reject"}});
-  assert.equal(form.data.blocked,"");
-  assert.equal(form.data.hasReason,false);
-  form.comment({detail:{value:"请重新核价"}});
-  assert.equal(form.data.hasReason,true);
-  form.choose({detail:{value:"approve"}});
-  form.change(inputEvent(0,"yes"));
-  assert.equal(form.data.blocked,"");
+test("上传 BOM Excel 后可审批", async t => {
+  const field = {field_key:"buyer_bom_file", label:"BOM 报价表", type:"file",permission:"editable",required:true};
+  const {form,calls}=await setup(t,{nodeKey:"N4_PRE_PRICING",shared:true,allowedActions:["approve","reject"],fields:[field]});
+  assert.equal(form.data.missingCount,1);
+  form.change(inputEvent(0,'cloud://env/bom.xlsx'));
   await form.submit();
   assert.equal(calls.length,1);
 });
 
-test("产品会与专项结论使用明确按钮名称", async t => {
-  const {form}=await setup(t,{nodeKey:"N5_PRODUCT_MEETING",shared:true,allowedActions:["submit"],
-    fields:[{field_key:"product_decision",type:"select",permission:"editable",validation:{options:["selected","keep_sample","eliminated"]}}]});
-  form.change(inputEvent(0,"eliminated"));
-  assert.equal(form.data.actionLabel,"确认淘汰");
-  form.change(inputEvent(0,"selected"));
-  assert.equal(form.data.actionLabel,"确认定品");
-});
-
-test("legacy frozen standard flow blocks negative approval even when all required fields are filled", async t => {
-  const {form,calls}=await setup(t,{
-    definitionId:"standard-sample-v1",nodeKey:"N4_PRE_PRICING",shared:true,
-    allowedActions:["approve","reject"],
-    fields:[
-      {field_key:"quote_market_match",label:"报价符合市场价",type:"select",permission:"editable",required:true,validation:{options:["yes","no"]},value:"no"},
-      {field_key:"market_price",label:"市场合理价格",type:"decimal",permission:"editable",required:true,value:25},
-    ],
+for (const choice of ['selected','keep_sample','eliminated','note','resume']) {
+  test('产品会页内操作 '+choice,async t=>{
+    const {form,calls}=await setup(t,{nodeKey:choice==='resume'?'END_KEEP':'N5_PRODUCT_MEETING',shared:true,
+      allowedActions:['submit','update'],fields:[
+        {field_key:'product_decision',type:'select',permission:'editable',required:true},
+        {field_key:'meeting_feedback',type:'long_text',permission:'editable'},
+      ]});
+    assert.deepEqual(form.data.fields.map(f=>f.field_key),['meeting_feedback']);
+    if(choice!=='resume') form.change(inputEvent(0,'评审意见'));
+    await form.decide({currentTarget:{dataset:{choice}}});
+    assert.equal(calls[0].actionType,choice==='note'?'update':'submit');
+    assert.deepEqual(calls[0].payload,choice==='resume'?{}:{
+      meeting_feedback:'评审意见',...(choice==='note'?{}:{product_decision:choice})
+    });
   });
-  assert.equal(form.data.missingCount,0);
-  assert.match(form.data.blocked,/报价不符合市场价/);
-  await form.submit();
-  assert.equal(calls.length,0);
-});
+}

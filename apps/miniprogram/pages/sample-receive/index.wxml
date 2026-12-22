@@ -132,7 +132,14 @@
       <view>{{item.name}} · {{item.quantity}} 件</view>
       <view>{{item.batchLabel}}</view>
       <block wx:if="{{!item.finished}}">
-        <block wx:if="{{canReceive}}">
+        <t-button
+          wx:if="{{canReceive}}"
+          size="small"
+          variant="text"
+          data-index="{{index}}"
+          bind:tap="toggleInspection"
+        >{{item.showInspection ? '收起质检' : item.outcome === 'failed' ? '质检不合格' : item.outcome === 'passed' ? '质检合格' : '记录质检（选填）'}}</t-button>
+        <block wx:if="{{canReceive && item.showInspection}}">
           <template
             is="batch-fields"
             data="{{draft: item.draft, group: 'receiptBatches', rowIndex: index, uploading: uploading, saving: saving}}"
@@ -185,13 +192,13 @@
           <t-button
             wx:if="{{item.reviewStatus === 'approved' || (item.reviewStatus === 'pending' && canApprove)}}"
             theme="primary"
-            disabled="{{saving || uploading || item.outcome !== 'passed' || !item.inboundReady}}"
+            disabled="{{saving || uploading || !item.inboundReady}}"
             data-index="{{index}}"
             bind:tap="confirmInbound"
           >{{item.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</t-button>
           <view wx:else>首次入库请联系管理员审核</view>
           <view
-            wx:if="{{item.outcome==='passed' && !item.inboundReady}}"
+            wx:if="{{!item.inboundReady && (item.reviewStatus==='approved' || canApprove)}}"
             class="hint"
           >{{item.inboundIssue || '正在核对入库资料'}}
             <t-button

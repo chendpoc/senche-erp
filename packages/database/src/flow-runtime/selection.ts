@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { fail, type Values } from '../flow-fields.ts';
 import { selectionDefinitionId, specialistKeys } from '../flow-preset.ts';
 import { denied } from '../rbac-access.ts';
-import { ownerTask, type Context } from './context.ts';
+import { correctionTask, ownerTask, type Context } from './context.ts';
 import type { NodeConfig } from '../flow-fields.ts';
 import type { Actor } from '../rbac-access.ts';
 import { permission } from './policy.ts';
@@ -35,6 +35,8 @@ function intakeOnly(n: NodeConfig) {
 }
 
 export function nodeActions(c: Context, n: NodeConfig, actor: Actor, access: { roleIds: string[]; permissions: string[] }) {
+  if (correctionTask(c,n.node_key,actor,access.roleIds))
+    return access.permissions.includes(permission.update) ? ['update' as const] : [];
   if (c.sample.archived_at || c.instance.status === 'completed' ||
     !c.tasks.some(t => t.node_id === n.node_key && ownerTask(t, actor, access.roleIds))) return [];
   if (c.instance.definition_id === selectionDefinitionId &&
@@ -68,6 +70,10 @@ export function checkSelectionCommand(c: Context, p: Command, roles: string[], p
     !roles.includes('warehouse_manager')
   )
     denied();
+  if (key.startsWith('info_')) {
+    if (p.actionType!=='update' || !roles.some(role=>['warehouse_manager','super_admin'].includes(role)) || p.skip || p.returnNodeKeys) denied();
+    return;
+  }
   if (intakeOnly(c.nodes.get(key)!))
     fail('INBOUND_REQUIRED', '请通过寄样入库办理');
   const field = conclusionFields[key];
@@ -107,6 +113,8 @@ export function selectionNext(c: Context, p: Command, values: Values, next: stri
   const field = conclusionFields[key];
   if (field && values[field] === 'no') return [];
   const view = { nodeKey: key, definitionId: c.instance.definition_id };
+  if (key === 'END_KEEP' && p.actionType === 'submit' && !Object.keys(p.payload).length)
+    return ['N5_PRODUCT_MEETING'];
   if (key === 'END_KEEP' && !workflowOptionAllowed(view, String(p.payload.product_decision)))
     fail('INVALID_ARGUMENT', '请选择转定品或转淘汰');
   if (key === 'N8_CEO_APPROVE') {

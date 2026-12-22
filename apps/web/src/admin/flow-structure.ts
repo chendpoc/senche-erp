@@ -35,6 +35,36 @@ export function canInsert(d: WorkflowDraft, index: number) {
     members(d, edge.from).length === 1
   );
 }
+// A return to a completed group reopens its fork, never the automatic join.
+function returnTarget(d: WorkflowDraft, key: string) {
+  const previous = (id: string) => d.transitions.find((e) => !e.rework && e.to === id)?.from;
+  const prior = previous(key);
+  if (!prior) throw Error('审核步骤缺少前置步骤');
+  if (d.nodes.find((n) => n.node_key === prior)?.kind !== 'parallel_join') return prior;
+  const fork = previous(previous(prior) ?? '');
+  if (!fork) throw Error('找不到退回的专项组');
+  return fork;
+}
+
+function syncReturns(d: WorkflowDraft) {
+  for (const node of d.nodes.filter(
+    (n) => n.node_key.startsWith('node_') && n.kind === 'approval',
+  )) {
+    const edge = d.transitions.find((e) => e.from === node.node_key && e.rework);
+    const to = returnTarget(d, node.node_key);
+    if (edge) edge.to = to;
+    else d.transitions.push({ from: node.node_key, to, rework: true });
+  }
+}
+
+export function setStepKind(d: WorkflowDraft, node: ConfigNode, kind: 'task' | 'approval') {
+  node.kind = kind;
+  node.allowed_actions = kind === 'approval' ? ['approve', 'reject'] : ['submit'];
+  if (kind === 'approval') node.assignee_policy = { kind: 'role', id: 'warehouse_manager' };
+  else d.transitions = d.transitions.filter((e) => !(e.from === node.node_key && e.rework));
+  syncReturns(d);
+}
+
 export function insertStep(d: WorkflowDraft, index: number, special: boolean) {
   if (!canInsert(d, index)) throw Error('此处不能新增步骤');
   const { from, to, label: edgeLabel } = d.transitions[index];
@@ -59,6 +89,7 @@ export function insertStep(d: WorkflowDraft, index: number, special: boolean) {
     }
   }
   d.transitions.push({ from: last.node_key, to });
+  syncReturns(d);
   return first.node_key;
 }
 export function deleteStep(d: WorkflowDraft, key: string) {
@@ -71,13 +102,14 @@ export function deleteStep(d: WorkflowDraft, key: string) {
         if (join.kind === 'parallel_join') drop.add(join.node_key);
     }
   }
-  const before = d.transitions.filter((e) => drop.has(e.to) && !drop.has(e.from));
-  const after = d.transitions.filter((e) => drop.has(e.from) && !drop.has(e.to));
+  const before = d.transitions.filter((e) => !e.rework && drop.has(e.to) && !drop.has(e.from));
+  const after = d.transitions.filter((e) => !e.rework && drop.has(e.from) && !drop.has(e.to));
   if (before.length !== 1 || after.length !== 1 || before[0].rework || after[0].rework)
     throw Error('无法删除有分支的步骤');
   d.nodes = d.nodes.filter((n) => !drop.has(n.node_key));
   d.transitions = d.transitions.filter((e) => !drop.has(e.from) && !drop.has(e.to));
   d.transitions.push({ ...before[0], to: after[0].to });
+  syncReturns(d);
 }
 export function supportsBatchFields(form: PublishedForm) {
   return form.snapshot.fields.every(

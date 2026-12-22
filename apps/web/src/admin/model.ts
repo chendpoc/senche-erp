@@ -181,6 +181,9 @@ export interface WorkflowField {
   reference?: 'biz_category' | 'biz_shelf' | 'biz_supplier' | 'sys_user';
 }
 export interface WorkflowView {
+  manageRecords?: boolean;
+  records?: Record<string, WorkflowField[]>;
+  highlights?: { risk?: string; credentials?: string; quote?: number; bom?: boolean };
   overview?: StageOverview;
   submitBlocked?: string;
   shared?: boolean;

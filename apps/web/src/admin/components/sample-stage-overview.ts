@@ -140,7 +140,9 @@ export default defineComponent({
       visibleForms(node: ReviewStage) {
         return forms.value.filter(
           (form) =>
-            !props.fieldTab || !form.status || props.fieldTab === primaryInformationTab(node.id),
+            !props.fieldTab ||
+            !form.status ||
+            props.fieldTab === primaryInformationTab(node.id, props.overview),
         );
       },
       informationGroupTitle,

@@ -77,11 +77,12 @@ export interface StageAction {
     };
 }
 export declare function stageAction(view: ActionContext, id: WorkflowAction): StageAction;
-export declare function workflowApprovalBlocker(nodeKey: string, action: string, values: Record<string, unknown>): "" | "报价不符合市场价，请重新核价" | "请确认报价符合市场价" | "供应商存在风险，不能审核通过" | "供应商资质不齐全，不能审核通过" | "请确认供应商无风险且资质齐全";
+export declare function workflowApprovalBlocker(nodeKey: string, action: string, values: Record<string, unknown>): "" | "供应商存在风险，不能审核通过" | "供应商资质不齐全，不能审核通过" | "请确认供应商无风险且资质齐全";
 export declare function workflowSubmitLabel(view: ActionContext, action: WorkflowAction, values: Record<string, unknown>): any;
 export declare function actionNeedsComment(action: StageAction | undefined, decision: unknown, skip?: boolean): boolean;
 export declare function workflowOptionAllowed(view: ActionContext, value: string): any;
 export interface StageInfo {
+    informationTab?: string;
     id: string;
     title: string;
     status: string;
@@ -182,4 +183,9 @@ export interface StageOverview extends SampleStageView<ReviewForm, ReviewStage> 
 }
 export declare function stageSections(overview: StageOverview): any;
 export declare function expandedForms(summary: StageOverview, stageId: string, detail?: StageOverview, historyPage?: number): any;
+export declare function reviewChoice(key: string, value: string): any;
+export declare const meetingChoices: {
+    value: string;
+    label: string;
+}[];
 export {};

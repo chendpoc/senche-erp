@@ -210,6 +210,7 @@ export function stageOverview(
     return {
       id,
       title: n.title,
+      ...(n.information_tab ? { informationTab: n.information_tab } : {}),
       status,
       statusLabel: labels[status],
       display: true,

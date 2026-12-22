@@ -250,19 +250,29 @@ test(
         const { fields } = preview.data as { fields: { field_key: string; required: boolean }[] };
         assert.equal(
           fields.some(f => f.field_key === 'risk_reason' && f.required),
-          answer === 'yes',
+          answer === 'no',
         );
       }
       const payload = { supplier_risk_free: 'yes', credentials_complete: 'yes' };
-      const blocked = await call('workflow.executeAction', { ...approval, payload }, 'approval-incomplete');
+      const blocked = await call('workflow.executeAction', { ...approval, payload: { ...payload, supplier_risk_free: 'no' } }, 'approval-incomplete');
       assert.equal(blocked.ok, false);
       assert.equal(blocked.code, 'FIELD_REQUIRED');
-      const complete = { ...approval, payload: { ...payload, risk_reason: '包装存在破损风险' } };
+      const complete = { ...approval, payload };
       const saved = await call('workflow.executeAction', complete, 'approval-complete');
       assert.equal(saved.ok, true, JSON.stringify(saved));
       assert.equal((await call('workflow.executeAction', complete, 'approval-complete')).ok, true);
       assert.equal((await pool.query("SELECT FROM senche.wf_form_submission WHERE task_id='ts2'")).rowCount, 1);
       assert.ok(!(await list({})).rows.some(r => r.id === 'ts2'));
+      const info=await call('workflow.currentNode',{sampleId,nodeKey:'info_quality'});
+      assert.equal(info.ok,true,JSON.stringify(info));
+      const editor=info.data as {records:Record<string,unknown>;expectedVersion:number};
+      assert.equal(Object.keys(editor.records).length,8);
+      const update={sampleId,nodeKey:'info_quality',actionType:'update',expectedVersion:editor.expectedVersion,
+        payload:{quality_result:'yes',quality_notes:'核对合格'}};
+      const corrected=await call('workflow.executeAction',update,'quality-update');
+      assert.equal(corrected.ok,true,JSON.stringify(corrected));
+      const readback=await call('workflow.currentNode',{sampleId,nodeKey:'info_quality'});
+      assert.equal((readback.data as {fields:{field_key:string;value:string}[]}).fields.find(f=>f.field_key==='quality_notes')?.value,'核对合格');
       const templates = await list({}, 'excel.listTemplates');
       assert.deepEqual(
         templates.rows.map(t => t.id),

@@ -1,3 +1,4 @@
+import { correctionTask } from './context.ts';
 import type { z } from 'zod';
 import { stageAction, actionNeedsComment, workflowApprovalBlocker } from '@senche/utils/workflow-stage';
 import { permissionCode } from '@senche/constants';
@@ -77,10 +78,15 @@ export function evaluateCommand(
 ) {
   if (c.sample.id !== p.sampleId || !access.permissions.includes(permission[p.actionType])) denied();
   assertVersionMatch(c.sample.version, p.expectedVersion, conflict);
-  const task = c.tasks.find((t) => t.node_id === p.nodeKey && ownerTask(t, actor, access.roleIds));
+  const task = c.tasks.find((t) => t.node_id === p.nodeKey && ownerTask(t, actor, access.roleIds)) ??
+    (p.actionType==='update' && correctionTask(c,p.nodeKey,actor,access.roleIds));
   if (!task) denied();
   const n = selectNode(c, actor, access.roleIds, p.nodeKey),
     f = form(c, n);
+  for (const key of ['buyer_bom_file','pricing_bom_file']) {
+    const value = p.payload[key];
+    if (value && !/\.xlsx?$/i.test(String(value))) fail('FILE_INVALID','请上传 Excel 格式的 BOM 文件');
+  }
   const action = stageAction({ nodeKey: p.nodeKey, definitionId: c.instance.definition_id }, p.actionType);
   if (actionNeedsComment(action, undefined) && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
   checkSelectionCommand(c, p, access.roleIds, partial);
@@ -253,7 +259,7 @@ export function transition(plan: ReturnType<typeof planAction>) {
       taskStatus = parallel ? 'ready' : 'completed';
       if (!parallel) state.activeNodes = state.activeNodes.filter((k) => k !== n.node_key);
     }
-  } else if (task.status === 'ready' && !plan.complete) {
+  } else if (!p.nodeKey.startsWith('info_') && task.status === 'ready' && !plan.complete) {
     state.completedNodes = state.completedNodes.filter((k) => k !== n.node_key);
     taskStatus = 'active';
   }
@@ -299,6 +305,9 @@ export async function executeFlowAction(
   const { returned, taskStatus, submission } = transition(plan);
   const state = c.instance.state;
   if (next.length) {
+    if (n.node_key === 'END_KEEP' && next.includes('N5_PRODUCT_MEETING')) {
+      state.completedNodes = state.completedNodes.filter(k => !['END_KEEP','N5_PRODUCT_MEETING'].includes(k));
+    }
     if (returned.length) {
       await tx.query(
         "UPDATE wf_task SET status='returned',updated_at=now(),version=version+1 WHERE instance_id=$1 AND node_id=ANY($2::text[]) AND status IN " +
@@ -322,7 +331,7 @@ export async function executeFlowAction(
         actor.userId,
       ]);
     }
-  } else if (task.status === 'ready' && !plan.complete) {
+  } else if (!p.nodeKey.startsWith('info_') && task.status === 'ready' && !plan.complete) {
     await tx.query("UPDATE wf_task SET status='active',updated_at=now(),version=version+1 WHERE id=$1", [
       task.id,
     ]);

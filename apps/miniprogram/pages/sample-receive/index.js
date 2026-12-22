@@ -403,6 +403,10 @@ Page(guardPage({
       if (!this.unloaded) this.setData({ uploading: false });
     }
   },
+  toggleInspection(event) {
+    const i = event.currentTarget.dataset.index;
+    this.setData({ ['receiptBatches[' + i + '].showInspection']: !this.data.receiptBatches[i].showInspection });
+  },
   inspectionReason(event) {
     const index = event.currentTarget.dataset.index;
     this.setData({ [`receiptBatches[${index}].reason`]: event.detail.value, [`receiptBatches[${index}].reasonReady`]: Boolean(event.detail.value?.trim()) });
@@ -435,7 +439,7 @@ Page(guardPage({
   retryInboundReadiness() { return this.refreshInboundReadiness(true); },
   async refreshInboundReadiness(force = false) {
     const token = this.snapshotToken;
-    const rows = this.data.receiptBatches.filter(row => !row.finished && row.outcome === 'passed' && (force || (!row.inboundReady && !row.inboundIssue)));
+    const rows = this.data.receiptBatches.filter(row => !row.finished && row.outcome !== 'closed' && (force || (!row.inboundReady && !row.inboundIssue)));
     const samples = [...new Set(rows.map(row => row.id))];
     if (!this.data.canConfirm || !samples.length) return;
     const revision = this.inboundReadinessRevision = (this.inboundReadinessRevision || 0) + 1;
@@ -461,7 +465,7 @@ Page(guardPage({
     const rows = this.data.receiptBatches;
     const row = rows[event.currentTarget.dataset.index];
     if (!row || row.finished || !this.data.allowed || !this.data.canConfirm || this.data.saving || this.data.phase !== 'registered') return;
-    if (row.outcome !== 'passed') return this.fail('本批次须先质检合格');
+    if (row.outcome === 'closed') return this.fail('本批已关单');
     if (row.reviewStatus !== 'approved' && !(row.reviewStatus === 'pending' && this.data.canApprove))
       return this.fail('首次入库请联系管理员审核');
     const token = this.snapshotToken;

@@ -13,7 +13,7 @@ import type { TransactionContext as Tx } from '../database.ts';
 import { accessibleSampleIds, denied, invalid, loadAccess, type Actor } from '../rbac-access.ts';
 import { computeFieldPatches, fail, type NodeConfig, type Values, type FieldDiff } from '../flow-fields.ts';
 import { live, permission, parse } from './policy.ts';
-import { nodeValues, ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
+import { recordFields,correctionTask, nodeValues, ownerTask, contexts, type Context, form, node, selectNode } from './context.ts';
 
 export async function view(tx: Tx, c: Context, actor: Actor, key?: string, review?: StageQuery) {
   const access = await loadAccess(tx, actor.userId, actor.clientScope);
@@ -67,6 +67,7 @@ export function projectFlow(
   review?: ReviewFacts | null,
 ) {
   const n = selectNode(c, actor, access.roleIds, key);
+  if (key?.startsWith('info_') && (!access.permissions.includes(permission.update) || review?.blind)) denied();
   const detailOnly = !!review?.selected;
   const fields = detailOnly ? [] : taskFields(c, n,
     previewValues ?? computeFieldPatches([...c.forms.values()], nodeValues(c, n)).values,
@@ -79,6 +80,14 @@ export function projectFlow(
     c.tasks.some(t => isBlindReviewNode(t.node_id) && ownerTask(t, actor, access.roleIds))));
   const skippedNodes = c.instance.state.skippedNodes ?? [];
   return {
+    ...(!blind && access.permissions.includes(permission.update) && correctionTask(c,'info_basic',actor,access.roleIds)
+      ? { manageRecords:true, records:Object.fromEntries(Object.keys(recordFields).map(key=>{
+          const record=selectNode(c,actor,access.roleIds,key);
+          return [key,taskFields(c,record,nodeValues(c,record),actor,access.roleIds)];
+        })), highlights:{
+          risk:c.values.supplier_risk_free,credentials:c.values.credentials_complete,
+          quote:c.values.buyer_quoted_price, bom:!!c.values.buyer_bom_file
+        }} : {}),
     sampleId: c.sample.id,
     definitionId: c.instance.definition_id,
     ...(review ? { overview: stageOverview(c,actor,access,review,rows) } : {}),

@@ -11,6 +11,7 @@ import {
   type WorkflowDraft,
 } from '../config-model.ts';
 import {
+  setStepKind,
   canInsert,
   members,
   transitionLabel,
@@ -20,6 +21,7 @@ import {
   supportsBatchFields,
   validateStructure,
 } from '../flow-structure.ts';
+import { informationTabOptions } from '@senche/utils/sample-information';
 import FlowCanvas from './flow-canvas.ts';
 import ConfigFormPreview from './config-form-preview.ts';
 import './selection-designer.css';
@@ -341,6 +343,12 @@ export default defineComponent({
     expose({ requestClose });
     return {
       edit,
+      setStepKind,
+      informationTabOptions,
+      stepKinds: [
+        { value: 'task', label: '资料填写' },
+        { value: 'approval', label: '审核' },
+      ],
       rows,
       canvas,
       canvasNodes,
@@ -367,6 +375,10 @@ export default defineComponent({
       groupProgress,
       outgoing,
       targetTitle,
+      returnTitle(node: ConfigNode) {
+        const edge = outgoing(node).find((e) => e.rework);
+        return edge ? targetTitle(edge) : '请选择前置步骤';
+      },
       routeType,
       insertionIndex,
       transitionLabel,
@@ -421,7 +433,7 @@ export default defineComponent({
               <div v-else><strong>{{row.node.title}}</strong><small v-if="row.node.kind==='parallel_fork'">并行填报</small><small v-else-if="row.node.kind==='parallel_join'">齐套</small></div>
             </div>
             <div class="selection-role">
-              <a-select v-if="isCustom(row.node)&&row.node.assignee_policy.kind==='role'&&row.node.allowed_actions.length" v-model:value="row.node.assignee_policy.id" :options="roles" :disabled="busy" aria-label="办理角色"/>
+              <a-select v-if="isCustom(row.node)&&row.node.kind!=='approval'&&row.node.assignee_policy.kind==='role'&&row.node.allowed_actions.length" v-model:value="row.node.assignee_policy.id" :options="roles" :disabled="busy" aria-label="办理角色"/>
               <span v-else>{{roleLabel(row.node)}}</span>
               <small v-if="row.node.assignee_policy.kind==='role'&&row.node.allowed_actions.length" :class="{'selection-role-empty':roleCounts[row.node.assignee_policy.id]===0}">在职 {{roleCounts[row.node.assignee_policy.id]??'—'}} 人</small>
             </div>
@@ -448,6 +460,15 @@ export default defineComponent({
               <span v-else>流程结束</span>
             </div>
             <a-button v-if="isCustom(row.node)&&!row.group&&row.node.kind!=='parallel_join'" type="link" danger size="small" :disabled="busy" @click="remove(row.node.node_key)">删除</a-button>
+              <div class="selection-step-options" v-if="isCustom(row.node)&&row.node.allowed_actions.length">
+                <label v-if="!row.group">办理类型
+                  <a-select :value="row.node.kind" :options="stepKinds" :disabled="busy" aria-label="办理类型" @change="kind=>setStepKind(edit,row.node,kind)"/>
+                </label>
+                <label>资料归属
+                  <a-select :value="row.node.information_tab||'basic'" :options="informationTabOptions" :disabled="busy" aria-label="资料归属" @change="tab=>row.node.information_tab=tab"/>
+                </label>
+                <span v-if="row.node.kind==='approval'">退回至 {{returnTitle(row.node)}}</span>
+              </div>
           </div>
           <div v-if="formsOpen.includes(row.node.node_key)" class="selection-details">
             <div class="selection-detail-heading"><strong>表单配置</strong>

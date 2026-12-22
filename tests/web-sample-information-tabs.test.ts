@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   informationField,
+  informationGroupTitle,
   informationTabs,
 } from "../apps/web/src/admin/sample-information-tabs.ts";
 import type { WorkflowView } from "../apps/web/src/admin/model.ts";
@@ -52,6 +53,7 @@ test("业务信息固定顺序合并两次核价，保留自定义阶段，同�
     node("N4_PRE_PRICING"),
     node("N3_SAMPLE_AUDIT"),
     node("custom"),
+    { ...node("node_legal", true), informationTab: "qualification" },
     node("hidden", false, false),
     node("END"),
   ];
@@ -75,26 +77,20 @@ test("业务信息固定顺序合并两次核价，保留自定义阶段，同�
   assert.deepEqual(
     tabs.map((tab) => tab.title),
     [
-      "基础资料",
-      "收样与库存",
-      "资质与初筛",
-      "BOM 核价",
-      "产品与设计",
-      "仓储配送",
-      "生产排期",
-      "订单与审批",
+      "样品基础信息","工厂基础信息","核价与 BOM","品控","验厂","设计","仓配","下单",
     ],
   );
+  assert.deepEqual(
+    tabs.filter(tab => tab.nodes.some(n => n.key === "node_legal")).map(t => t.key),
+    ["qualification"],
+  );
+  assert.ok(tabs.find(t => t.key === "basic")?.nodes.some(n => n.key === "custom"));
   const pricing = tabs.find((tab) => tab.key === "pricing")!;
   assert.deepEqual(
     pricing.nodes.map((n) => n.key),
     ["N4_PRE_PRICING", "N6B_PRICING_BOM"],
   );
   assert.equal(pricing.pending, 1);
-  assert.equal(
-    tabs.find((tab) => tab.key === "schedule")?.nodes[0].key,
-    "N6B_PRICING_BOM",
-  );
   assert.equal(
     tabs.some((tab) =>
       tab.nodes.some((node) => node.key === "hidden" || node.key === "END"),
@@ -121,7 +117,7 @@ test("个人视图保留八个标签，只允许已授权的活动节点办理",
 test("独立归类核价与共享排期字段", () => {
   assert.equal(
     informationField("qualification", "N4_PRE_PRICING", "market_price"),
-    true,
+    false,
   );
   assert.equal(
     informationField("qualification", "N4_PRE_PRICING", "buyer_bom_file"),
@@ -141,7 +137,7 @@ test("独立归类核价与共享排期字段", () => {
   );
   assert.equal(
     informationField("basic", "N6A_BUYER_DETAIL", "production_days"),
-    false,
+    true,
   );
 });
 
@@ -160,14 +156,19 @@ test("历史标准节点和自定义资料也归入八个标签", () => {
   assert.equal(tabs.length, 8);
   assert.deepEqual(
     tabs.find((tab) => tab.key === "product")?.nodes.map((n) => n.key),
-    ["N5_SELECTED_CONFIRM", "N9_BULK_AND_OA", "N9_QC_SEAL"],
+    ["N9_BULK_AND_OA"],
   );
   assert.equal(
     tabs.find((tab) => tab.key === "order")?.nodes[0].key,
     "N9_OA_SYNC",
   );
   assert.equal(
-    tabs.find((tab) => tab.key === "basic")?.nodes[0].key,
-    "custom-1",
+    tabs.find((tab) => tab.key === "basic")?.nodes.some(n=>n.key==="custom-1"),
+    true,
   );
+});
+
+test("自建步骤在排期分类保留原始标题和自定义字段", () => {
+  assert.equal(informationGroupTitle("schedule", "node_legal", "法务审核"), "法务审核");
+  assert.equal(informationField("schedule", "node_legal", "field_notes"), true);
 });

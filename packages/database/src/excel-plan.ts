@@ -119,6 +119,7 @@ export async function planExcelRow(
   if (!task || !ownerTask(task, actor, roles)) denied();
   const id = sample?.id ?? 'new';
   const c: Context = {
+    previousTasks: [],
     sample: sample ?? {
       id,
       version: 2,

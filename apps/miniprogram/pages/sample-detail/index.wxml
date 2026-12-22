@@ -176,7 +176,31 @@
           >重试</t-button
         >
       </view>
+      <view
+        class="panel"
+        wx:if="{{infoView.highlights}}"
+      >
+        <t-cell
+          title="供应商风险"
+          note="{{infoView.highlights.risk==='no'?'有风险':infoView.highlights.risk==='yes'?'无风险':'待填写'}}"
+        />
+        <t-cell
+          title="供应商资质"
+          note="{{infoView.highlights.credentials==='yes'?'齐全':infoView.highlights.credentials==='no'?'不齐全':'待填写'}}"
+        />
+        <t-cell
+          title="报价"
+          note="{{infoView.highlights.quote != null ? infoView.highlights.quote : infoView.highlights.bom ? 'BOM 已上传' : '待填写'}}"
+        />
+      </view>
       <view class="panel archive-category-list">
+        <t-cell
+          title="收样与库存"
+          note="{{stockLocation}}"
+          arrow
+          data-tab="receipt"
+          bind:click="changeTab"
+        />
         <view class="archive-section-heading">样品资料</view>
         <t-cell-group>
           <t-cell
@@ -725,12 +749,65 @@
         </view>
       </block>
     </block>
+    <view
+      class="panel"
+      wx:if="{{tab==='qualification'}}"
+    >
+      <t-cell
+        title="工厂名称"
+        note="{{sample.supplier || '—'}}"
+      />
+      <t-cell
+        title="工厂背书"
+        note="{{sample.factoryEndorsement || '—'}}"
+      />
+      <t-cell
+        title="产能"
+        note="{{sample.capacity || '—'}}"
+      />
+      <t-cell
+        title="负责人"
+        note="{{sample.ownerName || '—'}}"
+      />
+      <t-cell
+        title="补充说明"
+        note="{{sample.description || '—'}}"
+      />
+      <t-cell
+        title="快递单号"
+        note="{{sample.trackingNo || '—'}}"
+      />
+      <t-button
+        wx:if="{{sample.canEdit && !sample.deleted}}"
+        variant="outline"
+        size="small"
+        bind:tap="edit"
+      >编辑工厂信息</t-button>
+    </view>
     <sample-preparation
       selection-stage="{{ sample.selectionStage }}"
-      wx:if="{{ tab === 'pricing' && user.canViewPreparation && (!sample.selectionStage || sample.selectionStage === 'N4_CONFIRM_MEETING' || sample.selectionStage === 'N5_PRODUCT_MEETING') && sample.reviewStatus === 'approved' && sample.id && !sample.deleted && !presentationMode }}"
+      wx:if="{{ tab === 'pricing' && user.canViewPreparation && !sample.selectionStage && sample.reviewStatus === 'approved' && sample.id && !sample.deleted && !presentationMode }}"
       sample-id="{{ sample.id }}"
     />
     <block wx:if="{{ activeGroup }}">
+      <view
+        class="panel"
+        wx:if="{{infoView.manageRecords && activeGroup.record.length}}"
+      >
+        <view class="panel-title">{{tab==='basic'?'其他信息':activeGroup.title}}</view>
+        <t-cell
+          wx:for="{{activeGroup.record}}"
+          wx:key="field_key"
+          title="{{item.label}}"
+          note="{{item.display}}"
+        />
+        <t-button
+          theme="primary"
+          block
+          data-node-key="{{activeGroup.recordKey}}"
+          bind:tap="openInformationForm"
+        >编辑资料</t-button>
+      </view>
       <view
         wx:if="{{ informationLoading }}"
         class="panel"
@@ -790,7 +867,7 @@
           />
         </view>
         <view
-          wx:if="{{ !activeGroup.nodes.length && !activeGroup.boundForms.length && tab !== 'basic' && tab !== 'receipt' }}"
+          wx:if="{{ !activeGroup.record.length && !activeGroup.nodes.length && !activeGroup.boundForms.length && tab !== 'basic' && tab !== 'receipt' }}"
           class="panel information-empty"
           >暂无可查看资料</view
         >

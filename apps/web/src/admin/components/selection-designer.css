@@ -112,6 +112,21 @@
   width: 100%;
 }
 
+.selection-step-options {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-left: 34px;
+  color: #526174;
+}
+
+.selection-step-options .ant-select {
+  width: 150px;
+  margin-left: 8px;
+}
+
 .selection-routes {
   display: flex;
   align-items: center;
