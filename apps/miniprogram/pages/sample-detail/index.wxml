@@ -1073,7 +1073,7 @@
             wx:for="{{item.previous}}"
             wx:for-item="prior"
             wx:key="label"
-            title="{{prior.label}}修改前"
+            title="{{prior.label}}"
             note="{{prior.file || prior.text || '附件不可用'}}"
             arrow="{{!!prior.file}}"
             data-key="{{prior.fileKey}}"

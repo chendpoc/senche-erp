@@ -97,7 +97,16 @@ BEGIN
       FROM preparation_form WHERE sample_id=s.id AND kind IN ('bom','design','risk') ORDER BY kind,revision DESC
     ) latest
   ) prep
-  CROSS JOIN LATERAL (SELECT dossier_material(prep.notes||s.extra_data||coalesce(selection_form_values(w.id)->'$standard','{}')) data) v
+  CROSS JOIN LATERAL (
+    SELECT jsonb_object_agg(k.key,k.value ORDER BY b.sample_version,b.id) AS fields
+    FROM wf_form_submission b JOIN wf_task t ON t.id=b.task_id
+    CROSS JOIN LATERAL jsonb_each(b.values_json) k
+    WHERE t.instance_id=w.id AND t.deleted_at IS NULL AND b.deleted_at IS NULL
+      AND b.form_version_id IN ('standard-sample-form/1','standard-sample-form/3','standard-sample-form/4')
+      AND b.action_type NOT IN ('reject','skip') AND k.key NOT IN ('snapshot','skippedNodes','returnNodeKeys')
+  ) standard
+  CROSS JOIN LATERAL (SELECT dossier_material(prep.notes||s.extra_data||
+    coalesce(selection_form_values(w.id)->'$standard','{}')||coalesce(standard.fields,'{}')) data) v
   LEFT JOIN LATERAL (
     SELECT (array_agg(CASE WHEN b.action_type='approve' THEN '通过' END ORDER BY b.sample_version DESC,b.created_at DESC,b.id DESC)
         FILTER(WHERE t.node_id='N3_SAMPLE_AUDIT' AND b.action_type IN ('approve','reject','return','rework'))) [1] qa,
@@ -162,6 +171,16 @@ BEGIN
         AND old_val IS DISTINCT FROM (e.subsequent#>>ARRAY['vals',f->>'key'])))
       ORDER BY e.id DESC),'[]') INTO history
     FROM snapshots e JOIN sys_user u ON u.id=e.actor JOIN dossier_template t ON t.revision=e.template;
+    -- Original intake checks remain read-only and never become a review decision.
+    SELECT history || coalesce(jsonb_agg(jsonb_build_object(
+      'at',b.created_at,'actor',u.name,'op','intakeCheck','previous',jsonb_build_array(
+        jsonb_build_object('label','核验内容','text',b.values_json->>'field_text'),
+        jsonb_build_object('label','核验附件','fileKey',b.values_json->>'field_file')))
+      ORDER BY b.created_at DESC,b.id),'[]') INTO history
+    FROM wf_instance w JOIN wf_task t ON t.instance_id=w.id
+    JOIN wf_bound_submission b ON b.task_id=t.id JOIN sys_user u ON u.id=b.actor_id
+    WHERE w.sample_id=s.id AND w.deleted_at IS NULL AND w.configured_flow
+      AND t.node_id='N2_WAREHOUSE_IN' AND b.values_json<>'{}';
   END IF;
   SELECT coalesce(jsonb_object_agg(m.object_key,jsonb_build_object('mime',m.mime,'name',coalesce(m.original_name,'附件'))),'{}')
     INTO files FROM biz_material_upload m WHERE m.sample_id=s.id AND m.status='ready'

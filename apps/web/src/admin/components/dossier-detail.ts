@@ -170,6 +170,7 @@ export default defineComponent({
       open,
       groups,
       labels: {
+        intakeCheck: '收样核验',
         qa: '资质审核',
         bid: '报价审核',
         decision: '产品会',
@@ -231,7 +232,7 @@ export default defineComponent({
  <a-space><a-button :disabled="busy" @click="cat='';affected=undefined">取消</a-button><a-button v-if="affected.length" danger @click="run('category',cat,'clear')">清空当前值并保留历史</a-button><a-button type="primary" @click="run('category',cat,'keep')">保留并切换</a-button></a-space></div></div>
  </a-card>
  <a-collapse v-if="r.history.length"><a-collapse-panel key="log" header="操作记录"><a-list :data-source="r.history"><template #renderItem="{item}"><a-list-item><a-space direction="vertical" size="small"><span>{{item.actor}} · {{labels[item.op]}} {{groups[item.group]||item.value}}　{{new Date(item.at).toLocaleString()}}</span>
- <span v-for="a in item.previous" :key="a.label">{{a.label}}修改前 ·
+ <span v-for="a in item.previous" :key="a.label">{{a.label}}{{item.op==='intakeCheck'?'':'修改前'}} ·
  <a-button v-if="a.fileKey && r.files[a.fileKey]" type="link" size="small" @click="open(a.fileKey)">{{r.files[a.fileKey].name}}</a-button>
  <template v-else>{{a.text||'附件不可用'}}</template></span></a-space></a-list-item></template></a-list></a-collapse-panel></a-collapse>`,
 });

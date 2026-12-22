@@ -271,7 +271,7 @@ Page(guardPage({
       });
       info.primaryAction = null;
       decisionHistory = dossier.history.map(e=>({
-        previous:(e.previous || []).map(a=>({...a,file:dossier.files[a.fileKey]?.name})),
+        previous:(e.previous || []).map(a=>({...a,label:a.label+(e.op==='intakeCheck'?'':'修改前'),file:dossier.files[a.fileKey]?.name})),
         title:[labels[e.op], names[e.group] || e.value].filter(Boolean).join(' · '),
         description:e.actor+' · '+e.at.slice(0,16).replace('T',' '),
       }));

@@ -10,6 +10,7 @@ const names = {
   order: '下单',
 };
 const labels = {
+  intakeCheck: '收样核验',
   qa: '资质审核',
   bid: '报价审核',
   decision: '产品会',

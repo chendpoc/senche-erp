@@ -16,12 +16,19 @@ SELECT sample_id,'multiple_flows' AS reason FROM instances WHERE configured_flow
 UNION
 SELECT i.sample_id,'bound:'||b.form_version_id FROM instances i
   JOIN wf_task t ON t.instance_id=i.id JOIN wf_bound_submission b ON b.task_id=t.id
-  WHERE b.values_json<>'{}'
+  WHERE b.values_json<>'{}' AND NOT coalesce((
+    i.configured_flow AND t.node_id='N2_WAREHOUSE_IN'
+    AND b.values_json-ARRAY['field_text','field_file']='{}'
+    AND jsonb_typeof(b.values_json->'field_text')='string'
+    AND jsonb_typeof(b.values_json->'field_file')='string'
+    AND EXISTS(SELECT FROM biz_material_upload m WHERE m.sample_id=i.sample_id
+      AND m.object_key=b.values_json->>'field_file' AND m.status='ready')
+  ),false)
 UNION
 SELECT i.sample_id,'form:'||coalesce(b.form_version_id,'unknown') FROM instances i
   JOIN wf_task t ON t.instance_id=i.id JOIN wf_form_submission b ON b.task_id=t.id
   WHERE b.deleted_at IS NULL AND b.values_json<>'{}'
-    AND (NOT i.configured_flow OR b.form_version_id IS DISTINCT FROM 'standard-sample-form/1')
+    AND (NOT i.configured_flow OR coalesce(b.form_version_id,'') NOT IN ('standard-sample-form/1','standard-sample-form/3','standard-sample-form/4'))
 UNION
 SELECT p.sample_id,'preparation:'||p.kind FROM preparation_form p JOIN biz_sample s ON s.id=p.sample_id
   WHERE s.deleted_at IS NULL AND p.kind='risk' AND btrim(p.content)<>'' AND s.extra_data?'custom_legacy_risk';
