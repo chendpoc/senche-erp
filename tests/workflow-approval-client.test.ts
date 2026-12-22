@@ -201,3 +201,36 @@ test('档案首页从服务端当前待办打开审核，分类跳转独立页�
     '/pages/sample-detail/index?id=sample-1&group=logistics&sub=1',
   ]);
 });
+
+test('自建审核在指定资料分类显示待办，打开对应节点', async () => {
+  const { page } = fixture(true, async () => null);
+  const routes: string[] = [];
+  globals.wx = { navigateTo: ({ url }: { url: string }) => routes.push(url) };
+  const api = require(apiPath);
+  api.workflowReady = () => true;
+  api.draftOwner = () => 'scope/auditor';
+  api.getSample = async () => ({
+    sample: { id: 'sample-1', name: '样品', status: 'stored', selectionStage: 'node_legal' },
+    user: { id: 'auditor', role: 'admin' },
+  });
+  api.flowRequest = async () => ({
+    sampleId: 'sample-1', nodeKey: 'node_legal', title: '法务审核', allowedActions: ['approve', 'reject'],
+    fields: [], history: [],
+    overview: { id: 'sample-1', infos: [{
+      id: 'node_legal', title: '法务审核', display: true, actionable: true, hasDetails: true,
+      status: 'active', missing: [], informationTab: 'qualification',
+    }] },
+  });
+  Object.assign(page, { id: 'sample-1' });
+  await page.refresh();
+  const data = page.data as typeof page.data & {
+    primaryAction: { label: string; group: string; title: string };
+    infoGroups: { key: string; status: string }[];
+  };
+  assert.equal(data.primaryAction.title, '法务审核');
+  assert.equal(data.primaryAction.group, 'qualification');
+  assert.equal(data.primaryAction.label, '查看并审核');
+  assert.equal(data.infoGroups.find(g => g.key === 'qualification')?.status, '待审核');
+  page.startPrimary();
+  assert.deepEqual(routes, ['/pages/sample-form/index?id=sample-1&nodeKey=node_legal']);
+});

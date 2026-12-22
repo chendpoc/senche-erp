@@ -29,17 +29,17 @@ test('first inbound requires approval and each receipt requires its own latest p
   assert.match(inboundBlocker('pending', inspected, false), /审核权/);
   assert.equal(inboundBlocker('pending', inspected, true), '');
   assert.equal(inboundBlocker('approved', inspected, false), '');
-  assert.match(inboundBlocker('approved', {}, true), /质检/);
-  assert.match(inboundBlocker('approved', { inspections: [passed, failed] }, true), /质检/);
+  assert.equal(inboundBlocker('approved', {}, true), '');
+  assert.equal(inboundBlocker('approved', { inspections: [passed, failed] }, true), '');
   assert.equal(inboundBlocker('approved', { inspections: [failed, { ...passed, revision: 3 }] }, false), '');
 });
 
 test('batch labels distinguish a hidden inspection history, a new receipt, reinspection and closure', () => {
   const row = batch('a', 'pending');
   const failed = { revision: 1, outcome: 'failed' as const, actorId: 'one', recordedAt: '', reason: '破损' };
-  assert.match(batchLabel(row), /^已收样/);
-  assert.match(batchLabel({ ...row, inspections: [] }), /^待质检/);
-  assert.match(batchLabel({ ...row, inspections: [failed] }), /^质检不合格/);
+  assert.match(batchLabel(row), /^待入库/);
+  assert.match(batchLabel({ ...row, inspections: [] }), /^待入库/);
+  assert.match(batchLabel({ ...row, inspections: [failed] }), /^待入库/);
   assert.match(batchLabel({ ...row, inspections: [failed, { ...failed, revision: 2, outcome: 'passed' }] }), /^待入库/);
   assert.match(batchLabel({ ...row, state: 'voided', inspections: [failed, { ...failed, revision: 2, outcome: 'closed' }] }), /^已关单/);
   assert.match(batchLabel({ ...row, state: 'confirmed' }), /^已入库/);
@@ -60,10 +60,10 @@ test('入库前准备按表单、批次和权限给出下一步，关单不会�
   assert.doesNotMatch(JSON.stringify(rows),/送审|提交审核/);
   assert.equal(intakeRows({...p,categoryRequired:false},'pending')[0].action,'edit');
   assert.equal(rows.find(r=>r.action==='form')?.form?.taskId,'t');
-  assert.equal(rows.find(r=>r.batchId==='one')?.button,'复检或关单');
+  assert.equal(rows.find(r=>r.batchId==='one')?.button,'记录质检');
   assert.ok(!rows.some(r=>r.action==='confirm'));
   const ready={...p,ready:true,waitingForOthers:false,missing:[],forms:[]};
-  assert.equal(intakeRows(ready,'pending').find(r=>r.action==='confirm')?.batchId,'two');
+  assert.equal(intakeRows(ready,'pending').find(r=>r.action==='confirm')?.batchId,'one');
   assert.equal(intakeRows(ready,'approved').find(r=>r.action==='confirm')?.button,'去入库');
   assert.ok(!intakeRows({...ready,confirm:false,receive:false},'pending').some(r=>r.action));
 });

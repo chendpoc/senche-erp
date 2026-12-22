@@ -9,6 +9,7 @@ import {
   deleteStep,
   diagram,
   insertStep,
+  setStepKind,
   members,
   selectionRows,
   validateStructure,
@@ -124,4 +125,24 @@ test("列表按流转顺序展示新步骤、专项成员及汇合，留样恢�
   assert.ok(rows.filter((row) => row.group === fork).every((row) => row.depth === 1));
   draft.transitions.push({ from: "N4_PRE_PRICING", to: "N1_SUBMIT", rework: true });
   assert.equal(selectionRows(draft).length, draft.nodes.length);
+});
+
+test("顺序审核退回上一个步骤，插删前置步骤同步退回目标", () => {
+  const draft = sample();
+  const key = insertStep(draft, 2, false);
+  const step = draft.nodes.find(n => n.node_key === key)!;
+  setStepKind(draft, step, "approval");
+  const target = () => draft.transitions.find(e => e.from === key && e.rework)?.to;
+  assert.deepEqual(step.allowed_actions, ["approve", "reject"]);
+  assert.equal(target(), "N3_SAMPLE_AUDIT");
+  for (const parallel of [false, true]) {
+    const index = draft.transitions.findIndex(e => e.to === key && !e.rework);
+    const prior = insertStep(draft, index, parallel);
+    assert.equal(target(), prior);
+    deleteStep(draft, prior);
+    assert.equal(target(), "N3_SAMPLE_AUDIT");
+  }
+  setStepKind(draft, step, "task");
+  assert.deepEqual(step.allowed_actions, ["submit"]);
+  assert.equal(target(), undefined);
 });

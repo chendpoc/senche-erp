@@ -5,7 +5,7 @@ const { accessLost, evidenceFile, openSheetDocument } = require("../../services/
 const {
   reconcileWorkflowDraft, reconcileWorkflowPreview, hasWorkflowTriggerEdits,
   canRetryWorkflowRead, workflowVersionConflict,
-  workflowChoices: choiceLabels, workflowHistoryAction, emptyWorkflowValue: empty,
+  reviewChoice, meetingChoices, workflowChoices: choiceLabels, workflowHistoryAction, emptyWorkflowValue: empty,
   canWriteWorkflowField: canChange, personalStages, workflowOptionAllowed, actionNeedsComment, workflowApprovalBlocker, workflowSubmitLabel,
 } = require('../../miniprogram_npm/@senche/utils/workflow-stage.js');
 const missingRequired = field => field.writable && field.required && empty(field.value);
@@ -223,7 +223,7 @@ Component({
             ? this.changes[f.field_key]
             : f.value;
           const options = (f.options || f.validation?.options || [])
-            .map((o) => (typeof o === "string" ? { label: choiceLabels[o] || o, value: o } : o))
+            .map((o) => (typeof o === "string" ? { label: reviewChoice(f.field_key,o), value: o } : o))
             .filter(o => workflowOptionAllowed(runtime,o.value))
             .map((o) => ({
               ...o,
@@ -242,6 +242,9 @@ Component({
               options.every(o => typeof o.value === "string" && o.label?.length <= 6),
           };
         });
+      const meeting = !this.data.formVersionId && runtime.definitionId === 'standard-sample-v21' &&
+        ['END_KEEP','N5_PRODUCT_MEETING'].includes(runtime.nodeKey) && this.data.actions.some(a=>a.id==='submit') && this.data.editable;
+      if (meeting) fields = fields.filter(f=>f.field_key==='meeting_feedback');
       const schedule = fields.filter(f => f.schedule);
       if (schedule.length) fields = fields.filter(f => !f.schedule).concat(schedule);
       const selected = this.data.actions.find(a=>a.id===action);
@@ -251,6 +254,7 @@ Component({
       const writableCount = fields.filter(f => f.writable).length;
       const reviewPair = this.data.actions.some(a=>a.id==='approve') && this.data.actions.some(a=>a.id==='reject');
       this.setData({
+        meeting, meetingChoices, canSaveNote:meeting && this.data.actions.some(a=>a.id==='update'),
         fields, writableCount, referenceCount: fields.length - writableCount, completing,
         reviewPair,
         reviewOtherActions: reviewPair ? this.data.actions.filter(a=>!['approve','reject'].includes(a.id)) : [],
@@ -261,7 +265,7 @@ Component({
         targeted: !!selected?.chooseTargets,
         needsReason: actionNeedsComment(selected, decision, skip),
         hasReason: Boolean(this.data.comment?.trim()),
-        actionLabel: action ? workflowSubmitLabel(runtime, action, values) : "",
+        actionLabel: runtime.nodeKey.startsWith("info_") ? "保存资料" : action ? workflowSubmitLabel(runtime, action, values) : "",
         blocked: selected?.blocked || (!runtime.formVersionId && ['standard-sample-v21', 'standard-sample-v1'].includes(runtime.definitionId)
           ? workflowApprovalBlocker(runtime.nodeKey, action, values)
           : ""),
@@ -443,11 +447,14 @@ Component({
         }>((resolve, reject) =>
           wx.chooseMessageFile({
             count: 1,
-            type: field.type === "image" ? "image" : "all",
+            type: field.field_key.endsWith('_bom_file') ? 'file' : field.type === "image" ? "image" : "all",
+            ...(field.field_key.endsWith('_bom_file') ? {extension:['xls','xlsx']} : {}),
             success: (r) => resolve(r.tempFiles[0]),
             fail: reject,
           }),
         );
+        if (field.field_key.endsWith('_bom_file') && !/\.xlsx?$/i.test(file?.name || ''))
+          throw new Error('请上传填好的 Excel 文件');
         if (!file || !/\.(pdf|xlsx?|docx?|jpe?g|png)$/i.test(file.name))
           throw new Error("请选择 PDF、Excel、Word、JPG 或 PNG");
         if (!this.data.runtime.shared && file.size > 2 * 1024 * 1024)
@@ -513,13 +520,20 @@ Component({
         wx.showToast({ title: "草稿未保存，请检查本机空间", icon: "none" });
       }
     },
-    async submit() {
+    decide(event) {
+      if (!this.data.meeting) return;
+      return this.submit(event.currentTarget.dataset.choice);
+    },
+    async submit(choice) {
       if (this.data.busy || this.data.uploading || this.data.projecting ||
           this.data.retryDraft || this.data.conflicts.length || this.data.projectionError || this.data.blocked || !this.data.action || !this.data.editable) return;
       if (this.owner && this.owner !== api.draftOwner())
         return this.setData({ error: "账号已变更，请重新进入待办" });
       const request = this.request;
-      const { runtime, action, comment, skip, needsReason, targeted, returnNodeKeys } = this.data;
+      const { runtime, comment, skip, needsReason, targeted, returnNodeKeys } = this.data;
+      const action = this.data.meeting ? (choice==='note'?'update':'submit') : this.data.action;
+      if (this.data.meeting && (!this.data.actions.some(a=>a.id===action) ||
+        (runtime.nodeKey==='END_KEEP' ? choice!=='resume' : choice!=='note' && !meetingChoices.some(c=>c.value===choice)))) return;
       if (targeted && !returnNodeKeys.length) return this.showIssue("targets", "请选择退回专项");
       if (this.data.missingCount) return this.locateMissing();
       if (needsReason && !comment.trim()) return this.showIssue("reason", "请填写原因");
@@ -528,6 +542,7 @@ Component({
           .filter((f) => f.writable && Object.hasOwn(this.changes, f.field_key))
           .map((f) => [f.field_key, fieldValue(f, this.changes[f.field_key])]),
       );
+      if (this.data.meeting && action==='submit' && choice!=='resume') payload.product_decision = choice;
       const decisionField = this.data.actions.find(a=>a.id===action)?.decision?.field;
       if (decisionField) {
         const decision = this.data.fields.find(field => field.field_key === decisionField)?.value;
@@ -550,7 +565,7 @@ Component({
         if (this.request !== request) return;
         if (!this.data.formVersionId) wx.removeStorageSync(this.slot);
         wx.showToast({ title: "已保存", icon: "success" });
-        if (['submit','reject','approve'].includes(action)) {
+        if (runtime.nodeKey.startsWith('info_') || ['submit','reject','approve'].includes(action)) {
           wx.navigateBack();
         } else await this.load();
       } catch (e) {

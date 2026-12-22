@@ -113,14 +113,11 @@ test(
         quantity: 1,
         state: 'pending',
       });
-      await checkProgress('待质检');
+      await checkProgress('待入库审核');
       const label = receiptQr(receipt.id);
       assert.equal((await scan('normal', label)).available, false);
       const batch = { receiptBatchId: receipt.id, version: receipt.version };
-      await assert.rejects(inbound('inbound.confirm', batch));
-      const inspected = await inbound('inbound.inspect', { ...batch, outcome: 'passed' });
-      await checkProgress('待入库审核');
-      const confirmed = { ...batch, version: inspected.version };
+      const confirmed = batch;
       await inbound('inbound.confirm', confirmed);
       await assert.rejects(inbound('inbound.confirm', confirmed));
       assert.equal(await progress(), null);
@@ -145,10 +142,16 @@ test(
       assert.equal((await current()).current_node_key, 'N3_SAMPLE_AUDIT');
       await send('N3_SAMPLE_AUDIT', 'approve', { supplier_risk_free: 'yes', credentials_complete: 'yes' });
       assert.equal((await scan('normal')).available, false);
-      await assert.rejects(() => send('N4_PRE_PRICING', 'approve', { quote_market_match: 'no', market_price: 9 }), /不符合市场价/);
-      assert.equal((await current()).current_node_key, 'N4_PRE_PRICING');
-      await send('N4_PRE_PRICING', 'approve', { quote_market_match: 'yes' });
-      assert.equal((await current()).current_node_key, 'N4_CONFIRM_MEETING');
+      const bom='cloud://env/workflow/bom.xlsx';
+      await query("INSERT INTO wf_field_attachment(file_id,sample_id,node_key,field_key,actor_id,byte_size) VALUES ($1,'sample','N4_PRE_PRICING','buyer_bom_file','system-bootstrap',99)",[bom]);
+      await assert.rejects(send('N4_PRE_PRICING','approve',{buyer_bom_file:'cloud://env/foo.pdf'}));
+      await send('N4_PRE_PRICING','approve',{buyer_bom_file:bom});
+      assert.equal((await current()).current_node_key,'N4_CONFIRM_MEETING');
+      await send('info_quality','update',{quality_result:'no',quality_notes:'已复核'});
+      await send('info_factory','update',{qc_passed:'yes'});
+      await assert.rejects(send('info_factory','approve',{qc_passed:'yes'}));
+      await assert.rejects(send('info_factory','update',{product_decision:'selected'}));
+      assert.equal((await current()).current_node_key,'N4_CONFIRM_MEETING');
       assert.equal((await readSample()).selectionLabel, '初筛通过');
       assert.equal((await scan('normal')).available, true);
       const scanned = await scan('normal', label);
@@ -264,7 +267,7 @@ test(
       assert.equal((await readSample()).meetingOutcome, null);
       await send('N5_PRODUCT_MEETING', 'submit', {
         product_decision: 'keep_sample',
-        schedule_start_date: '2026-12-18',
+
       });
       assert.equal((await readSample()).selectionMeetingReady, false);
       await transaction(db, async (tx) => {
@@ -281,7 +284,11 @@ test(
         assert.equal(pool[0].currentStockQuantity, 1);
         await tx.query('ROLLBACK TO SAVEPOINT before_elimination');
       });
-      await send('END_KEEP', 'submit', { product_decision: 'selected' });
+      await send('END_KEEP', 'submit');
+      assert.equal((await current()).current_node_key,'N5_PRODUCT_MEETING');
+      await send('N5_PRODUCT_MEETING','update',{meeting_feedback:'复评意见'});
+      assert.equal((await current()).current_node_key,'N5_PRODUCT_MEETING');
+      await send('N5_PRODUCT_MEETING', 'submit', { product_decision: 'selected' });
       const blindStages = await readStages('N1_SUBMIT');
       assert.equal(blindStages.blind, true);
       const masked = (await query(timelineSql)).rows[0].events;
@@ -289,7 +296,7 @@ test(
       assert.ok(masked.every(event=>event.orderDecision===undefined && !Array.isArray(event.detail)));
       assert.equal(blindStages.infos.filter(n=>n.status==='active').length, 5);
       assert.doesNotMatch(JSON.stringify(blindStages),/system-bootstrap|owner_id|buyer_phone|cloud:\/\//);
-      assert.equal(blindStages.infos.find(n=>n.id==='END_KEEP')?.status,'completed');
+
       assert.equal(blindStages.infos.find(n=>n.id==='END_ELIMINATED')?.status,'unselected');
       const scoped = await query(`SELECT stage_sample_blind('system-bootstrap','sample') AS here,
         stage_sample_blind('system-bootstrap','unrelated') AS elsewhere`);

@@ -250,8 +250,6 @@ test('workbook alignment publishes conditional forms and a shared adjustable sch
   const nodes: NodeConfig[] = JSON.parse(sql.split('$nodes$')[1].replaceAll('@workbook_form@','standard-sample-form/3'));
   const node = (key: string) => nodes.find(n => n.node_key === key)!;
   const fields = (key: string, values: Record<string, unknown>) => projectFields(node(key), schema, values);
-  assert.ok(fields('N3_SAMPLE_AUDIT', {supplier_risk_free:'yes'}).some(f=>f.field_key==='risk_reason' && f.required));
-  assert.ok(!fields('N3_SAMPLE_AUDIT', {supplier_risk_free:'no'}).some(f=>f.field_key==='risk_reason'));
   assert.ok(fields('N1_SUBMIT', {buyer_bom_format:'text'}).some(f=>f.field_key==='buyer_bom_lines' && !f.required));
   assert.ok(fields('N6A_BUYER_DETAIL', {buyer_bom_format:'file'}).some(f=>f.field_key==='buyer_bom_file' && f.required));
   assert.ok(fields('N6E_LOGISTICS', {picked_fulfilment:['direct','destination']}).some(f=>f.field_key==='direct_address' && f.required));
@@ -282,6 +280,13 @@ test('workbook alignment publishes conditional forms and a shared adjustable sch
     tasks: [{id:'t',instance_id:'i',node_id:nodeKey,assignee_user_id:'user',assignee_role_id:null,status:'active'}],
     categoryPaths: [] as [string,string[]][],
   });
+  const [frozen] = decodeFlowContexts(makeContext('N3_SAMPLE_AUDIT'));
+  const audit = frozen.nodes.get('N3_SAMPLE_AUDIT')!;
+  const frozenForm = frozen.forms.get(audit.form_version_id!)!;
+  const reason = (answer: string) => projectFields(audit, frozenForm, {supplier_risk_free:answer})
+    .find(f => f.field_key === 'risk_reason');
+  assert.equal(reason('yes'), undefined);
+  assert.equal(reason('no')?.required, true);
   const snapshot = (nodeKey: string) => ({
     contexts: makeContext(nodeKey), actor: {userId:'user',clientScope:'web' as const},
     roleIds:['warehouse_manager'], permissions:['sample:list:view','workflow:node:submit'], history:[],

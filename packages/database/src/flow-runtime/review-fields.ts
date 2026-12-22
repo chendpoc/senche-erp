@@ -2,7 +2,7 @@ import { reportAttachmentMime, sampleStatusLabels } from '@senche/constants';
 import {
   canWriteWorkflowField,
   emptyWorkflowValue,
-  workflowChoices,
+  workflowChoices, reviewChoice,
   workflowHistoryAction,
   type ReviewEntry,
   type ReviewField,
@@ -107,7 +107,7 @@ function display(c: Context, facts: ReviewFacts, field: Projected, value: unknow
       : '已记录';
   }
   if (['select', 'multi_select'].includes(field.type) && Object.hasOwn(workflowChoices, code))
-    return workflowChoices[code];
+    return reviewChoice(field.field_key,code);
   return code;
 }
 

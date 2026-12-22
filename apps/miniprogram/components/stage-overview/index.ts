@@ -154,7 +154,7 @@ Component({
           title: section.title,
           rows: section.rows.map((n) => ({
             ...n,
-            title: category === 'schedule' && this.data.separateSchedule ? scheduleTitles[n.id] || '排期资料'
+            title: category === 'schedule' && this.data.separateSchedule && !n.id.startsWith('node_') ? scheduleTitles[n.id] || '排期资料'
               : category ? informationRecordTitle(category,n.id,n.title) : n.title,
             theme: theme[n.status] || 'default',
             ...(category ? recordStatus(n,result) : {}),
@@ -219,7 +219,7 @@ Component({
         if (!this.current(request)) return;
         const category = this.data.categoryKey;
         const forms = expandedForms(overview, key, result?.overview, historyPage)
-          .filter(form=>!category || !form.status || category===primaryInformationTab(key)).map(
+          .filter(form=>!category || !form.status || category===primaryInformationTab(key,overview)).map(
           (form, index) => ({
             ...form,
             fields: category && !form.status ? form.fields.filter(f=>informationField(category,key,f.id)) : form.fields,

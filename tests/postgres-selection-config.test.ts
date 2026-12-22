@@ -5,7 +5,7 @@ import { withIsolatedPg } from './helpers/postgres.ts';
 import { migrate } from '../packages/database/src/migrate.ts';
 import { graphObject, parseForm } from '../packages/database/src/flow-fields.ts';
 import { validateFlowTopology } from '../packages/database/src/flow-definition.ts';
-import { insertStep } from '../apps/web/src/admin/flow-structure.ts';
+import { insertStep, setStepKind } from '../apps/web/src/admin/flow-structure.ts';
 import type { WorkflowDraft } from '../apps/web/src/admin/config-model.ts';
 
 test(
@@ -70,6 +70,8 @@ test(
       }
       const task = draft.nodes.find((n) => n.node_key === key)!;
       await pool.query("INSERT INTO senche.biz_category(id,name) VALUES('test-cat','测试品类')");
+      setStepKind(draft, task, 'approval');
+      task.information_tab = 'qualification';
       task.category_forms = { 'test-cat': form.id };
       draft.transitions[index].label = '进入新增办理';
       draft.transitions.find((e) => e.from === 'N5_PRODUCT_MEETING')!.label = '评审结论';
@@ -101,6 +103,9 @@ test(
           /INVALID_ARGUMENT/,
         );
       }
+      await reject(d => { d.nodes.find(n => n.node_key === key)!.information_tab = 'unknown'; });
+      await reject(d => { d.nodes.find(n => n.node_key === key)!.allowed_actions = ['submit']; });
+      await reject(d => { d.transitions.find(e => e.from === key && e.rework)!.to = 'N2_WAREHOUSE_IN'; });
       await reject((d) => d.transitions.push({ from: 'N2_WAREHOUSE_IN', to: 'END', label: '伪造路径' }));
       await reject((d) => d.transitions.push({ ...d.transitions[0], label: '重复路径' }));
       await reject((d) => { d.transitions[0].label = '过'.repeat(129); });

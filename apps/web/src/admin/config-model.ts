@@ -43,6 +43,7 @@ export interface ConfigNode {
   title: string;
   kind: 'start' | 'task' | 'approval' | 'decision' | 'parallel_fork' | 'parallel_join' | 'end';
   stage_code: string;
+  information_tab?: string;
   assignee_policy: {
     kind: 'owner' | 'role' | 'department_head' | 'user' | 'category_role';
     id?: string;

@@ -15,9 +15,10 @@ import {
   emptyWorkflowValue,
   workflowApprovalBlocker,
   workflowSubmitLabel,
-  workflowChoices as choices,
   workflowHistoryAction,
   workflowOptionAllowed,
+  reviewChoice,
+  meetingChoices,
 } from '@senche/utils/workflow-stage';
 
 export default defineComponent({
@@ -32,6 +33,7 @@ export default defineComponent({
     busy: { type: Boolean, default: false },
     recoverDraft: Boolean,
     hideTitle: Boolean,
+    decisionOnly: Boolean,
   },
   emits: ['run', 'open', 'conflict', 'revoked'],
   setup(props, { emit }) {
@@ -276,7 +278,7 @@ export default defineComponent({
         .filter((value) => workflowOptionAllowed(props.workflow, value))
         .map((value) => ({
           value,
-          label: choices[value] ?? value,
+          label: reviewChoice(field.field_key, value),
         }));
     }
     function display(field: WorkflowField) {
@@ -297,7 +299,32 @@ export default defineComponent({
           .map((field) => [field.field_key, changes[field.field_key]]),
       );
     }
+    const meeting = computed(
+      () =>
+        !props.workflow.formVersionId &&
+        props.workflow.definitionId === 'standard-sample-v21' &&
+        ['N5_PRODUCT_MEETING', 'END_KEEP'].includes(props.workflow.nodeKey) &&
+        props.workflow.allowedActions.includes('submit'),
+    );
+    function decide(value?: string) {
+      if (
+        !meeting.value ||
+        props.busy ||
+        previewing.value ||
+        previewError.value ||
+        conflicts.value.length
+      )
+        return;
+      const actionType = value === 'note' ? 'update' : 'submit';
+      if (!props.workflow.allowedActions.includes(actionType)) return;
+      const payload: Record<string, unknown> = {};
+      if (Object.hasOwn(changes, 'meeting_feedback'))
+        payload.meeting_feedback = changes.meeting_feedback;
+      if (value && value !== 'note') payload.product_decision = value;
+      emit('run', { actionType, payload });
+    }
     function run() {
+      if (meeting.value) return;
       if (
         props.busy ||
         conflicts.value.length ||
@@ -331,6 +358,10 @@ export default defineComponent({
     }
     async function upload(file: File, field: WorkflowField) {
       if (props.busy || uploading.value || !writable(field)) return false;
+      if (field.field_key.endsWith('_bom_file') && !/\.xlsx?$/i.test(file.name)) {
+        message.warning('请上传填好的 Excel 文件（.xls 或 .xlsx）');
+        return false;
+      }
       const limit = props.workflow.shared ? 10 : 2;
       if (!file.size || file.size > limit * 1024 * 1024) {
         message.warning('请选择不超过 ' + limit + ' MB 的附件');
@@ -383,8 +414,22 @@ export default defineComponent({
       targeted,
       selected,
       qualificationReview,
+      meeting,
+      meetingChoices,
+      decide,
+      shownFields: computed(() =>
+        props.decisionOnly && qualificationReview.value
+          ? []
+          : meeting.value
+            ? fields.value.filter((f) => f.field_key === 'meeting_feedback')
+            : fields.value,
+      ),
       submitBlocker,
-      submitLabel: computed(() => workflowSubmitLabel(props.workflow, action.value, draft)),
+      submitLabel: computed(() =>
+        props.workflow.nodeKey.startsWith('info_')
+          ? '保存资料'
+          : workflowSubmitLabel(props.workflow, action.value, draft),
+      ),
       otherReviewActions,
       retryPreview: () => (previewStale.value ? emit('conflict') : preview()),
       previewError,
@@ -425,7 +470,7 @@ export default defineComponent({
         </a-alert>
       </div>
       <a-form v-show="!conflicts.length" layout="vertical" aria-label="当前节点表单" :disabled="busy || !!conflicts.length" @submit.prevent="run">
-        <a-form-item v-if="workflow.allowedActions.length > 1 && !qualificationReview" label="选择操作">
+        <a-form-item v-if="workflow.allowedActions.length > 1 && !qualificationReview && !meeting" label="选择操作">
           <a-radio-group v-model:value="action" :disabled="busy || Boolean(uploading)">
             <a-radio-button v-for="item in workflow.allowedActions" :key="item" :value="item">{{ actionLabel(item) }}</a-radio-button>
           </a-radio-group>
@@ -437,8 +482,9 @@ export default defineComponent({
           <a-checkbox-group v-model:value="returnNodeKeys" :options="workflow.returnOptions"/>
         </a-form-item>
         <div v-if="!skip" class="form-grid">
-          <a-form-item v-for="field in fields" :key="field.field_key" :label="field.label" :required="field.required">
-            <a-button v-if="!writable(field) && ['file','image'].includes(field.type) && draft[field.field_key]" type="link" @click="$emit('open',draft[field.field_key])">查看附件</a-button>
+          <a-form-item v-for="field in shownFields" :key="field.field_key" :style="['meeting_feedback','risk_reason'].includes(field.field_key)?{gridColumn:'1 / -1'}:{}" :label="field.label"  :required="field.required">
+            <a-radio-group v-if="writable(field) && ['supplier_risk_free','credentials_complete','quality_result','qc_passed','order_decision'].includes(field.field_key)" v-model:value="draft[field.field_key]" :options="options(field)" @change="mark(field)"/>
+            <a-button v-else-if="!writable(field) && ['file','image'].includes(field.type) && draft[field.field_key]" type="link" @click="$emit('open',draft[field.field_key])">查看附件</a-button>
             <span v-else-if="!writable(field)" class="readonly-field">{{ display(field) }}</span>
             <a-select v-else-if="field.type === 'select' || field.type === 'reference'" v-model:value="draft[field.field_key]"
               :options="options(field)" show-search option-filter-prop="label" placeholder="请选择" @change="mark(field)" />
@@ -449,9 +495,9 @@ export default defineComponent({
             <a-input-number v-else-if="field.type === 'number' || field.type === 'decimal'" v-model:value="draft[field.field_key]"
               :min="field.validation?.min" :max="field.validation?.max" style="width: 100%" @change="mark(field)" />
             <div v-else-if="field.type === 'image' || field.type === 'file'" class="workflow-upload">
-              <a-upload :accept="field.type === 'image' ? 'image/jpeg,image/png,image/webp' : workflow.shared ? '.jpg,.jpeg,.png,.pdf,.xls,.xlsx,.doc,.docx' : '.jpg,.jpeg,.png,.pdf,.xlsx,.docx'"
+              <a-upload :accept="field.field_key.endsWith('_bom_file') ? '.xls,.xlsx' : field.type === 'image' ? 'image/jpeg,image/png,image/webp' : workflow.shared ? '.jpg,.jpeg,.png,.pdf,.xls,.xlsx,.doc,.docx' : '.jpg,.jpeg,.png,.pdf,.xlsx,.docx'"
                 :show-upload-list="false" :before-upload="file => upload(file, field)">
-                <a-button :loading="uploading === field.field_key">{{ display(field) === '—' ? '选择附件' : '更换附件' }}</a-button>
+                <a-button :loading="uploading === field.field_key">{{ draft[field.field_key] ? '更换附件' : field.field_key.endsWith('_bom_file') ? '上传 Excel' : '选择附件' }}</a-button>
               </a-upload>
               <a-button v-if="draft[field.field_key]" type="link" @click="$emit('open',draft[field.field_key])">查看附件</a-button>
             </div>
@@ -462,11 +508,18 @@ export default defineComponent({
         <a-alert v-if="previewError" type="error" :message="previewError" show-icon>
           <template #action><a-button size="small" @click="retryPreview">重试</a-button></template>
         </a-alert>
-        <a-alert v-else-if="submitBlocker" type="info" :message="submitBlocker" show-icon />
-        <a-space>
+        <a-alert v-else-if="!meeting && submitBlocker" type="info" :message="submitBlocker" show-icon />
+        <a-space v-if="meeting" wrap :size="12">
+          <a-button v-if="workflow.nodeKey==='END_KEEP'" type="primary" :disabled="busy" @click="decide()">重新上会</a-button>
+          <template v-else>
+            <a-button v-if="workflow.allowedActions.includes('update')" :disabled="busy" @click="decide('note')">保存备注</a-button>
+            <a-button v-for="choice in meetingChoices" :key="choice.value" :type="choice.value==='selected'?'primary':'default'" :danger="choice.value==='eliminated'" :disabled="busy" @click="decide(choice.value)">{{choice.label}}</a-button>
+          </template>
+        </a-space>
+        <a-space v-else wrap>
           <template v-if="qualificationReview">
             <a-button :disabled="busy || Boolean(uploading) || previewing" @click="action=action==='approve'?'reject':'approve'">{{action==='approve'?'退回':'返回审核'}}</a-button>
-            <a-button v-for="item in otherReviewActions" :key="item" type="text" :disabled="busy || Boolean(uploading) || previewing || action===item" @click="action=item">{{actionLabel(item)}}</a-button>
+            <a-button v-for="item in decisionOnly ? [] : otherReviewActions" :key="item" type="text" :disabled="busy || Boolean(uploading) || previewing || action===item" @click="action=item">{{actionLabel(item)}}</a-button>
           </template>
           <a-button v-if="workflow.allowedActions.length" type="primary" html-type="submit" :loading="busy" :disabled="!!conflicts.length || Boolean(uploading) || previewing || Boolean(previewError) || !selected?.enable || !!submitBlocker">
             {{ skip ? '确认跳过' : submitLabel }}

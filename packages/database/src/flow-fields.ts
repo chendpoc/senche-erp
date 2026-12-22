@@ -124,6 +124,7 @@ export const nodeObject = z.strictObject({
     flowNodeKind.end,
   ]),
   stage_code: key,
+  information_tab: z.enum(['basic','receipt','qualification','pricing','product','logistics','schedule','order','factory','quality']).optional(),
   assignee_policy: z.strictObject({
     kind: z.enum(['owner', 'role', 'department_head', 'user', 'category_role']),
     id: versionKey.optional(),

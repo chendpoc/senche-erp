@@ -255,10 +255,6 @@ export function workflowApprovalBlocker(
   values: Record<string, unknown>,
 ) {
   if (action !== 'approve') return '';
-  if (nodeKey === 'N4_PRE_PRICING') {
-    if (values.quote_market_match === 'no') return '报价不符合市场价，请重新核价';
-    return values.quote_market_match === 'yes' ? '' : '请确认报价符合市场价';
-  }
   if (nodeKey !== 'N3_SAMPLE_AUDIT') return '';
   if (values.supplier_risk_free === 'no') return '供应商存在风险，不能审核通过';
   if (values.credentials_complete === 'no') return '供应商资质不齐全，不能审核通过';
@@ -308,6 +304,7 @@ export function workflowOptionAllowed(view: ActionContext, value: string) {
 }
 
 export interface StageInfo {
+  informationTab?: string;
   id: string;
   title: string;
   status: string;
@@ -470,3 +467,14 @@ export function expandedForms(
     return form;
   });
 }
+
+export function reviewChoice(key: string, value: string) {
+  if (['quality_result','qc_passed'].includes(key)) return value==='yes'?'合格':'不合格';
+  if (key === 'supplier_risk_free') return value === 'no' ? '有风险' : '无风险';
+  if (key === 'credentials_complete') return value === 'yes' ? '齐全' : '不齐全';
+  return workflowChoices[value] ?? value;
+}
+
+export const meetingChoices = [
+  {value:'selected',label:'定品'}, {value:'keep_sample',label:'留样'}, {value:'eliminated',label:'淘汰'},
+];

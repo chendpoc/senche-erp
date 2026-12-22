@@ -112,7 +112,7 @@
       </block>
     </t-cell-group>
     <view
-      wx:if="{{ editable && actions.length > 1 && !reviewPair }}"
+      wx:if="{{ editable && actions.length > 1 && !reviewPair && !meeting }}"
       class="choice-card"
     >
       <t-radio-group
@@ -415,7 +415,43 @@
         bindtap="locateMissing"
         >还有 {{ missingCount }} 项必填 · 去填写 ›</view
       >
-      <view class="actions">
+      <view
+        wx:if="{{meeting}}"
+        class="actions"
+      >
+        <t-button
+          wx:if="{{runtime.nodeKey==='END_KEEP'}}"
+          theme="primary"
+          block
+          disabled="{{busy || projecting}}"
+          data-choice="resume"
+          bind:tap="decide"
+        >重新上会</t-button>
+        <block wx:else>
+          <t-button
+            wx:if="{{canSaveNote}}"
+            size="small"
+            variant="text"
+            disabled="{{busy || projecting}}"
+            data-choice="note"
+            bind:tap="decide"
+          >保存备注</t-button>
+          <t-button
+            wx:for="{{meetingChoices}}"
+            wx:key="value"
+            size="small"
+            theme="{{item.value==='selected'?'primary':item.value==='eliminated'?'danger':'default'}}"
+            variant="{{item.value==='selected'?'base':'outline'}}"
+            disabled="{{busy || projecting}}"
+            data-choice="{{item.value}}"
+            bind:tap="decide"
+          >{{item.label}}</t-button>
+        </block>
+      </view>
+      <view
+        wx:else
+        class="actions"
+      >
         <t-button
           wx:if="{{ reviewPair }}"
           variant="outline"

@@ -2,9 +2,9 @@ import { uploadFormAttachment } from '../flow-attachment.ts';
 import { z } from 'zod';
 import type { TransactionContext as Tx } from '../database.ts';
 import { assertSampleAccess, loadAccess, denied, type Actor } from '../rbac-access.ts';
-import { projectFields, versionKey } from '../flow-fields.ts';
+import { fail,projectFields, versionKey } from '../flow-fields.ts';
 import { permission, parse } from './policy.ts';
-import { ownerTask, context, form, selectNode } from './context.ts';
+import { correctionTask,ownerTask, context, form, selectNode } from './context.ts';
 import { boundViews } from './bound-forms.ts';
 import { previewFields } from './commands.ts';
 
@@ -47,7 +47,8 @@ export async function attach(tx: Tx, actor: Actor, input: unknown, upload?: Uplo
   }
   const { roleIds, permissions } = access;
   const n = selectNode(c, actor, roleIds, p.nodeKey);
-  const task = c.tasks.find((t) => t.node_id === n.node_key && ownerTask(t, actor, roleIds));
+  const task = c.tasks.find((t) => t.node_id === n.node_key && ownerTask(t, actor, roleIds)) ?? correctionTask(c,p.nodeKey,actor,roleIds);
+  if (p.fieldKey.endsWith('_bom_file') && !/\.xlsx?$/i.test(p.fileName)) fail('FILE_INVALID','请上传 Excel 文件');
   const visible = p.payload
     ? (
         await previewFields(tx, actor, {
