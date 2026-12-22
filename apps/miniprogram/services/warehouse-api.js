@@ -33,6 +33,7 @@ function mapSample(row) {
   const shelf = snapshot?.shelves?.find(item => item.id === row.shelfId);
   return {
     id: row.id, code: row.productCode || row.code, productCode: row.productCode, qrCode: row.qrCode,
+    dossierTags: row.dossierTags,
     name: row.name, status: row.status, deliveryMode: row.deliveryMode, categoryId: row.categoryId,
     category: category?.path || (category ? [category.name] : []), typeId: row.categoryId, typeCode: category?.codePrefix || category?.code || '',
     submitterId: row.submitterId || '', ownerId: row.ownerId || '', submitterName: row.submitterName || row.submitterId || '', ownerName: row.ownerName || row.ownerId || '',
@@ -83,21 +84,22 @@ async function samplePages(path) {
 async function quickQueryOptions() {
   await server.startSession();
   const user = currentUser();
-  const [categories, shelves, owners] = await Promise.all([
+  const [categories, shelves, owners, mode] = await Promise.all([
     server.call('master/categories/lookup'),
     server.call('master/shelves/lookup'),
     server.hasPerm(permissionCode.sysUserManage) ? server.call('rbac/users?pageSize=200') : Promise.resolve({ rows: [] }),
+    server.callAction('workflow.currentNode', [{ sampleId: '_', dossier: { op: 'list', view: 'mode' } }]),
   ]);
   const categoryNodes = categoryTree(categories.rows);
   snapshot = { categories: categories.rows, categoryNodes, shelves: shelves.rows };
-  return { user, categories: categoryNodes, shelves: shelves.rows, owners: owners.rows };
+  return { user, categories: categoryNodes, shelves: shelves.rows, owners: owners.rows, mode };
 }
-async function querySamples(filters, page = 1) {
+async function querySamples(filters, page = 1, independent = false) {
   const pageSize = 50;
   const query = { page, pageSize, keyword: filters.keyword?.trim(), inventoryStatus: filters.status, stageLabel: filters.stage,
     shelfId: filters.shelf, ownerId: filters.owner, categoryId: filters.type };
   const url = (path, params) => path + '?' + Object.entries(params).filter(([,value]) => value !== undefined && value !== '').map(([key,value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value)).join('&');
-  const archivedOnly = ['淘汰', 'meeting:eliminated'].includes(filters.stage);
+  const archivedOnly = !independent && ['淘汰', 'meeting:eliminated'].includes(filters.stage);
   const requests = archivedOnly ? [] : [server.call(url('samples', query))];
   if (server.hasPerm(permissionCode.sampleRecordDelete) && (archivedOnly || (!filters.type && (filters.shelf || query.keyword)))) {
     requests.push(server.call(url('samples/pool', archivedOnly || filters.shelf ? query : { ...query, keyword: '', exactCode: query.keyword })));
