@@ -207,6 +207,19 @@ class SampleController {
   @Get(':id/workspace') workspace(@Req() req: AuthRequest, @Param('id') target: string) {
     return this.service.run(req, 'samples.detail', { id: parse(id, target), workspace: 'true' });
   }
+  @Get(':id/dossier-file')
+  dossierFile(
+    @Req() req: AuthRequest,
+    @Param('id') target: string,
+    @Query('key') key: string,
+    @Res() res: Response,
+  ) {
+    return this.workflow.dossierFile(req, parse(id, target), key, res);
+  }
+  @Post(':id/dossier')
+  dossier(@Req() req: AuthRequest, @Param('id') target: string, @Body() input: unknown) {
+    return this.workflow.dossier(req, target === '_' ? '_' : parse(id, target), input);
+  }
   @Get(':id/workflow') currentWorkflow(
     @Req() req: AuthRequest,
     @Param('id') target: string,

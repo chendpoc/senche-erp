@@ -1,0 +1,2 @@
+@import "../../styles/sample.wxss";
+.list-actions { flex-wrap: wrap; gap: 16rpx; margin: 24rpx 0; }

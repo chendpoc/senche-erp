@@ -1,0 +1,179 @@
+const api = require('../../services/warehouse-api');
+const { names, labels, fields, read, write } = require('../../services/dossier');
+Component({
+  properties: { record: Object, section: String },
+  data: {
+    active: '',
+    draft: {},
+    editing: false,
+    busy: false,
+    choices: ['定品', '留样', '淘汰'],
+    verdict: ['通过', '不通过'],
+  },
+  observers: {
+    'record, section'(r, section) {
+      if (!r?.enabled) return;
+      this.categoryRequest = (this.categoryRequest || 0) + 1;
+      const values = r.values;
+      const risk = { yes: '无风险', no: '有风险' }[values.supplier_risk_free] || '风险待填';
+      const credentials = { yes: '资质齐全', no: '资质不齐全' }[values.credentials_complete] || '资质待填';
+      const quote =
+        values.buyer_quoted_price == null || values.buyer_quoted_price === ''
+          ? '报价待填'
+          : values.buyer_quoted_price + ' 元';
+      const bom = values.buyer_bom_file || values.other_bom_file ? 'BOM 已上传' : 'BOM 待上传';
+      const reviews = ['qa', 'bid'].map((key) => ({
+        key,
+        title: labels[key],
+        summary: key === 'qa' ? risk + ' · ' + credentials : quote + ' · ' + bom,
+        status: r.decisions[key] || '待审核',
+      }));
+      const active = r.rights[section] ? section : '';
+      const note =
+        r.admin && r.id === this.lastId && this.data.note !== this.savedNote
+          ? this.data.note
+          : r.decisions.note || '';
+      this.lastId = r.id;
+      this.savedNote = r.decisions.note || '';
+      this.setData({
+        group: { title: names[active] || '' },
+        reviews,
+        busy: false,
+        active,
+        note,
+        editing: false,
+        draft: {},
+        fields: fields(r, active, r.values),
+        error: '',
+        categories: null,
+        category: null,
+      });
+    },
+  },
+  methods: {
+    showGroup(e) {
+      this.triggerEvent('section', { value: e.currentTarget.dataset.key });
+    },
+    edit() {
+      this.setData({ editing: true, fileNames: {}, draft: { ...this.data.record.values } });
+    },
+    cancel() {
+      this.setData({
+        editing: false,
+        fields: fields(this.data.record, this.data.active, this.data.record.values),
+        error: '',
+      });
+    },
+    input(e) {
+      if (this.data.busy) return;
+      const { key, value } = e.currentTarget.dataset;
+      const draft = { ...this.data.draft, [key]: value ?? e.detail.value };
+      this.setData({
+        draft,
+        fields: fields(this.data.record, this.data.active, draft),
+      });
+    },
+    noteInput(e) {
+      this.setData({ note: e.detail.value });
+    },
+    async run(e) {
+      const { op, value, policy } = e.currentTarget.dataset;
+      const { record: r, busy, active, fields: list, draft, note } = this.data;
+      if (busy) return;
+      const data = {};
+      if (value !== undefined) data.value = value;
+      if (op === 'note') data.value = note;
+      if (op === 'decision') data.note = note;
+      if (op === 'category') Object.assign(data, { value: this.data.category.id, policy });
+      if (op === 'save') {
+        data.group = active;
+        data.changes = {};
+        for (const f of list)
+          if (draft[f.key] !== r.values[f.key]) data.changes[f.key] = draft[f.key] ?? null;
+      }
+      const fingerprint = JSON.stringify([r.id, r.revision, op, data]);
+      if (this.intent?.fingerprint !== fingerprint)
+        this.intent = {
+          fingerprint,
+          key: 'record-' + Date.now() + '-' + Math.random().toString(36).slice(2),
+        };
+      this.setData({ busy: true, error: '' });
+      try {
+        await write(r, op, data, this.intent.key);
+        this.intent = null;
+        // Only the refreshed record has the revision needed for the next write.
+        this.triggerEvent('reload');
+      } catch (error) {
+        this.setData({
+          busy: false,
+          error:
+            error.code === 'VERSION_CONFLICT'
+              ? '资料已更新，本次修改未保存。'
+              : error.message || '保存失败，请重试',
+        });
+      }
+    },
+    async chooseCategory() {
+      try {
+        const { rows } = await api.call('master/categories/lookup');
+        this.setData({
+          categories: rows.filter((c) => c.id !== this.data.record.category),
+        });
+      } catch (e) {
+        this.setData({ error: e.message });
+      }
+    },
+    async previewCategory(e) {
+      const category = this.data.categories[Number(e.detail.value)];
+      const seq = ++this.categoryRequest;
+      this.setData({ category: null, error: '' });
+      try {
+        const { affected } = await read(this.data.record.id, 'preview', {
+          value: category.id,
+        });
+        if (seq !== this.categoryRequest) return;
+        this.setData({
+          category,
+          affected: affected.map((f) => f.label).join('、'),
+        });
+      } catch (err) {
+        if (seq === this.categoryRequest) this.setData({ error: err.message });
+      }
+    },
+    cancelCategory() {
+      this.categoryRequest++;
+      this.setData({ categories: null, category: null });
+    },
+    upload(e) {
+      if (this.data.busy) return;
+      const { key, type } = e.currentTarget.dataset;
+      this.triggerEvent('pickfile', { key, type, draft: this.data.draft, names: this.data.fileNames || {} });
+    },
+    resumeFile({ draft, names, error = '', busy = false }) {
+      const { record, active } = this.data;
+      this.setData({
+        editing: true,
+        busy,
+        error,
+        draft,
+        fileNames: names,
+        fields: fields(record, active, draft),
+      });
+    },
+    async openFile(e) {
+      const r = this.data.record,
+        key = e.currentTarget.dataset.key;
+      try {
+        await require('../../services/dossier').openAttachment(r, key, (error) => this.setData({ error }));
+      } catch (err) {
+        this.setData({ error: err.message });
+      }
+    },
+    qrRefresh() {
+      this.triggerEvent('reload');
+    },
+    roster() {
+      wx.navigateTo({ url: '/pages/meeting/index?roster=1' });
+    },
+  },
+});

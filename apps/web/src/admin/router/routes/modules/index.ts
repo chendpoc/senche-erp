@@ -4,12 +4,7 @@ import { permissionCode as p } from '@senche/constants';
 const master = () => import('@/pages/master.ts');
 const sample = () => import('@/pages/sample-detail.ts');
 const access = () => import('@/pages/access.ts');
-const excel = [
-  p.workflowDefManage,
-  p.sampleExportXlsx,
-  p.sampleImportXlsx,
-  p.excelTemplateDownload,
-];
+const excel = [p.sampleExportXlsx, p.sampleImportXlsx];
 const roles = [p.sysRoleManage, p.sysMenuManage];
 
 function details(
@@ -84,25 +79,23 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/configuration',
     name: 'Configuration',
-    meta: { title: '流程与模板配置中心', icon: 'ant-design:apartment-outlined' },
+    meta: { title: '样品属性', icon: 'ant-design:apartment-outlined' },
     children: [
       {
         path: '/flows',
-        name: 'Flows',
-        component: () => import('@/pages/flows.ts'),
-        meta: { title: '流程配置', permission: p.workflowDefManage },
+        redirect: '/excel',
+        meta: { hideInMenu: true, permission: excel },
       },
       {
         path: '/forms',
-        name: 'Forms',
-        component: () => import('@/pages/forms.ts'),
-        meta: { title: '表单管理', permission: p.workflowDefManage },
+        redirect: '/excel',
+        meta: { hideInMenu: true, permission: excel },
       },
       {
         path: '/excel',
         name: 'Excel',
         component: () => import('@/pages/excel.ts'),
-        meta: { title: 'Excel 管理', permission: excel },
+        meta: { title: 'Excel 台账', permission: excel },
       },
     ],
   },

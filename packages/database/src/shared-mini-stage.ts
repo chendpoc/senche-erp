@@ -143,6 +143,23 @@ export async function sharedMiniStage(
     if (writing && (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
       return failure('INVALID_IDEMPOTENCY_KEY');
     try {
+      if (payload.data.dossier) {
+        const body = payload.data.dossier as Record<string,unknown>;
+        if (writing === ['detail','list','config','preview'].includes(String(body.op))) return failure('INVALID_ARGUMENT');
+        const response = await sharedRpc('senche_dossier_v1', {
+          workspace, app_id:ctx.appId, client:'miniprogram', access_hash:hash(ctx.appId,ctx.openId),
+          sid:payload.data.sampleId, body, request_key:writing?key:null,
+        },apiKey,request);
+        if (!response.ok) return response;
+        if (payload.data.attachmentKey) {
+          const fileId = payload.data.attachmentKey;
+          const view = response.body as {files?:Record<string,unknown>};
+          if (body.op!=='detail'||!view.files||!Object.hasOwn(view.files,fileId)||!signPhotoUrls) return failure('FORBIDDEN');
+          const url = (await signPhotoUrls([fileId])).get(fileId);
+          return url ? {ok:true as const,data:{url}} : failure('UNAVAILABLE');
+        }
+        return {ok:true as const,data:response.body};
+      }
       const data = await selectionRpc(apiKey, workspace, hash(ctx.appId,ctx.openId), 'miniprogram',
         payload.data.sampleId, writing ? payload.data : undefined, writing ? key : undefined,
         writing ? undefined : payload.data.nodeKey, request, ctx.appId,

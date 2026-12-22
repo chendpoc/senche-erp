@@ -448,6 +448,8 @@ Page(guardPage({
         ? { ...row, inboundReady: false, inboundIssue: '' } : row) });
     const results = await Promise.all(samples.map(async id => {
       try {
+        const view=api.callAction?await require('../../services/dossier').read(id):null;
+        if(view?.enabled){this.setData({independent:true});return [id,'']}
         const missing = await api.inboundPreview(id);
         return [id, missing.length ? '入库前请补齐' + missing.join('、') : ''];
       } catch { return [id, '入库资料读取失败，请刷新重试']; }
@@ -466,12 +468,12 @@ Page(guardPage({
     const row = rows[event.currentTarget.dataset.index];
     if (!row || row.finished || !this.data.allowed || !this.data.canConfirm || this.data.saving || this.data.phase !== 'registered') return;
     if (row.outcome === 'closed') return this.fail('本批已关单');
-    if (row.reviewStatus !== 'approved' && !(row.reviewStatus === 'pending' && this.data.canApprove))
+    if (!this.data.independent && row.reviewStatus !== 'approved' && !(row.reviewStatus === 'pending' && this.data.canApprove))
       return this.fail('首次入库请联系管理员审核');
     const token = this.snapshotToken;
     this.setData({ saving: true, error: '' });
     try {
-      const missing = await api.inboundPreview(row.id);
+      const missing = this.data.independent ? [] : await api.inboundPreview(row.id);
       if (this.unloaded || token !== this.snapshotToken || !this.data.allowed) return;
       if (missing.length) {
         const inboundIssue = '入库前请补齐' + missing.join('、');

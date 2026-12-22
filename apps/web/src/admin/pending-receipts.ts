@@ -38,9 +38,12 @@ export function inboundBlocker(
   status: 'draft' | 'pending' | 'approved' | undefined,
   batch: Pick<Receipt, 'inspections'> | undefined,
   canApprove: boolean,
+  independent = false,
 ) {
-  if (status === 'pending' && !canApprove) return '首次入库需由有审核权的管理员办理';
-  if (status !== 'pending' && status !== 'approved') return '无法核对入库审核状态，请刷新';
+  if (!independent && status === 'pending' && !canApprove)
+    return '首次入库需由有审核权的管理员办理';
+  if (!independent && status !== 'pending' && status !== 'approved')
+    return '无法核对入库审核状态，请刷新';
   const outcome = batch?.inspections?.at(-1)?.outcome;
   if (outcome === 'closed') return '本批已关单';
   return '';

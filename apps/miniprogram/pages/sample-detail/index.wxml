@@ -102,7 +102,12 @@
         <view class="summary-body">
           <view class="summary-line">
             <view class="summary-name">{{ sample.name }}</view>
-            <text class="status {{ sample.status }}">{{
+            <text
+              wx:if="{{dossier.enabled}}"
+              class="status {{sample.status}}">{{dossier.decisions.decision || sample.inventoryLabel || sample.statusLabel}}</text>
+            <text
+              wx:else
+              class="status {{ sample.status }}">{{
               (sample.selectionStage && sample.selectionStage !== "N2_WAREHOUSE_IN"
                 ? sample.selectionLabel
                 : sample.intake.label) ||
@@ -127,14 +132,13 @@
         >
       </view>
       <view class="archive-summary-facts">
-        <view wx:if="{{ sample.supplier }}"
-          ><text>供应商</text><text>{{ sample.supplier }}</text></view
+        <view wx:if="{{ dossier.enabled ? dossier.values.supplier : sample.supplier }}"
+          ><text>供应商</text><text>{{ dossier.enabled ? dossier.values.supplier : sample.supplier }}</text></view
         >
         <view
           ><text>实收 / 在库</text
           ><text
-            >{{ sample.receivedQuantity == null ? "—" : sample.receivedQuantity }} /
-            {{ sample.stockQuantity == null ? "—" : sample.stockQuantity }} 件</text
+            >{{ sample.receivedQuantity == null ? "—" : sample.receivedQuantity }} / {{ sample.stockQuantity == null ? "—" : sample.stockQuantity }} 件</text
           ></view
         >
         <view
@@ -142,7 +146,7 @@
         >
       </view>
       <view
-        wx:if="{{ primaryAction }}"
+        wx:if="{{ !dossier.enabled && primaryAction }}"
         class="panel pending-archive-action"
       >
         <view class="pending-archive-title">{{ primaryAction.title }}</view>
@@ -153,13 +157,13 @@
         >
       </view>
       <view
-        wx:elif="{{ !sample.deleted && onsiteRuntime.actions.length }}"
+        wx:elif="{{ !dossier.enabled && !sample.deleted && onsiteRuntime.actions.length }}"
         class="panel pending-archive-action"
       >
         {{ onsiteRuntime.actions[0].title }}
       </view>
       <view
-        wx:elif="{{ !sample.deleted && flowRuntime.tasks.length }}"
+        wx:elif="{{ !dossier.enabled && !sample.deleted && flowRuntime.tasks.length }}"
         class="panel pending-archive-action"
       >
         {{ flowRuntime.tasks[0].title || "待办理" }}
@@ -193,6 +197,11 @@
           note="{{infoView.highlights.quote != null ? infoView.highlights.quote : infoView.highlights.bom ? 'BOM 已上传' : '待填写'}}"
         />
       </view>
+      <dossier
+        wx:if="{{dossier.admin}}"
+        record="{{dossier}}"
+        bind:section="changeTab"
+        bind:reload="reloadDossier"/>
       <view class="panel archive-category-list">
         <t-cell
           title="收样与库存"
@@ -243,6 +252,13 @@
         >
       </view>
     </block>
+    <dossier
+      wx:if="{{tab === 'dossier' && dossier.rights[section]}}"
+      record="{{dossier}}"
+      section="{{section}}"
+      id="dossier-form"
+      bind:pickfile="pickDossierFile"
+      bind:reload="reloadDossier"/>
     <block wx:if="{{ tab === 'basic' }}">
       <view class="panel detail-facts">
         <view class="facts-heading">产品信息</view>
@@ -415,7 +431,7 @@
     </block>
     <block wx:if="{{ tab === 'receipt' }}">
       <view
-        wx:if="{{ sample.intake && !presentationMode && !sample.deleted }}"
+        wx:if="{{ !dossier.enabled && sample.intake && !presentationMode && !sample.deleted }}"
         class="panel"
       >
         <view class="section-title">入库前资料</view>
@@ -1044,6 +1060,26 @@
       </view>
     </block>
     <block wx:if="{{ tab === 'history' }}">
+      <view
+        wx:if="{{decisionHistory.length}}"
+        class="panel">
+        <block
+          wx:for="{{decisionHistory}}"
+          wx:key="index">
+          <t-cell
+            title="{{item.title}}"
+            description="{{item.description}}"/>
+          <t-cell
+            wx:for="{{item.previous}}"
+            wx:for-item="prior"
+            wx:key="label"
+            title="{{prior.label}}"
+            note="{{prior.file || prior.text || '附件不可用'}}"
+            arrow="{{!!prior.file}}"
+            data-key="{{prior.fileKey}}"
+            bind:tap="{{prior.file ? 'openHistoricalFile' : ''}}"/>
+        </block>
+      </view>
       <view class="row between history-note">
         <t-button
           wx:if="{{ sample.canEdit && !sample.deleted }}"
@@ -1071,7 +1107,7 @@
       </view>
     </block>
     <view
-      wx:if="{{ !sample.deleted && tab === 'home' && (primaryAction || onsiteRuntime.actions.length || flowRuntime.tasks.length || sample.canEdit || sample.canReceive || sample.canConfirm || (sample.canVerify && !sample.verified)) }}"
+      wx:if="{{ !dossier.enabled && !sample.deleted && tab === 'home' && (primaryAction || onsiteRuntime.actions.length || flowRuntime.tasks.length || sample.canEdit || sample.canReceive || sample.canConfirm || (sample.canVerify && !sample.verified)) }}"
       class="footer-actions"
     >
       <view class="primary">

@@ -1,1 +1,10 @@
-{"navigationStyle": "default", "navigationBarTitleText": "产品会演示", "usingComponents": {"sample-qr": "/components/sample-qr/index"}, "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black"}
+{
+  "navigationStyle": "default",
+  "navigationBarTitleText": "产品会演示",
+  "usingComponents": {
+    "sample-qr": "/components/sample-qr/index",
+    "dossier-list": "/components/dossier-list/index"
+  },
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black"
+}

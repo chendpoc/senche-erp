@@ -1,3 +1,4 @@
+import DossierList from '../components/dossier-list.ts';
 import { samplePages } from '../sample-pages.ts';
 import { computed, defineComponent, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -24,8 +25,10 @@ import { formatSampleTime } from '../sample-format.ts';
 const blindRoles = new Set(['pricing_food', 'pricing_nonfood', 'quality_control']);
 
 export default defineComponent({
-  components: { SampleEditor, PageHeader, DataTable },
+  components: { DossierList, SampleEditor, PageHeader, DataTable },
   setup() {
+    const independent = ref<boolean>();
+    const refreshKey = ref(0);
     const router = useRouter();
     const sourceRows = ref<Sample[]>([]),
       shelves = ref<Option[]>([]),
@@ -206,6 +209,10 @@ export default defineComponent({
     }
     function saved() {
       creating.value = false;
+      if (independent.value) {
+        refreshKey.value++;
+        return;
+      }
       editing.value = undefined;
       return load();
     }
@@ -288,9 +295,15 @@ export default defineComponent({
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '筛选项加载失败');
       }
-      await load();
     });
+    function mode(enabled: boolean) {
+      independent.value = enabled;
+      if (!enabled) void load();
+    }
     return {
+      independent,
+      refreshKey,
+      mode,
       permissionCode,
       columns,
       queryError,
@@ -340,7 +353,9 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <page-header kicker="SAMPLE WORKSPACE" title="样品列表" description="按阶段、品类、批次和负责人定位样品，进入详情办理当前任务。">
+      <dossier-list :key="refreshKey" @mode="mode"><a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating=true">新增样品</a-button></dossier-list>
+      <template v-if="independent===false">
+      <page-header kicker="SAMPLE WORKSPACE"  title="样品列表" description="按阶段、品类、批次和负责人定位样品，进入详情办理当前任务。">
         <a-button v-if="can(permissionCode.inboundReceive)&&!blind" @click="parcelOpen=true">登记快递</a-button>
         <a-button v-if="can(permissionCode.sampleRecordReassign)&&!blind" @click="reassignVisible = true">批量转派</a-button>
         <a-button @click="load" :loading="loading">刷新</a-button>
@@ -388,7 +403,7 @@ export default defineComponent({
             <a-button v-if="can(permissionCode.sampleRecordDelete) && pool" type="link" @click="transition(record, 'restart')">重新启用</a-button>
           </div></template>
         </template>
-      </data-table>
+      </data-table></template>
       <sample-editor v-if="editing || creating" :key="editorKey" :sample="editing" :shelves="shelves" :categories="categories" :suppliers="suppliers" @saved="saved" @close="editing = undefined; creating = false" />
       <a-modal v-model:open="parcelOpen" title="按运单登记快递" :confirm-loading="saving" @ok="receiveParcel">
         <p>自动匹配已有样品，未匹配的快递可在样品详情认领。</p>

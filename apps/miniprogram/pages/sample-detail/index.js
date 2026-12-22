@@ -105,12 +105,13 @@ function businessInfo(view, sample, checklist) {
 Page(guardPage({
   data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'home', infoGroups: [], infoView: null, informationLoading: false, informationError: '', primaryAction: null, activeGroup: null, user: {}, logs: [], busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [],
     onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
-  onUnload() { this.unloaded = true; },
+  onUnload() { this.unloaded = true; this.fileDraft = null; },
   onLoad(options) {
     this.id = options.id;
     this.receiptId = options.receiptId;
     this.unitId = options.unitId || '';
     this.detailSubpage = options.sub === '1';
+    this.section = options.section || '';
     const tab = detailPages.includes(options.group) ? options.group : this.unitId || this.receiptId ? 'receipt' : 'home';
     this.setData({ tab });
     if (tab !== 'home') this.setDetailTitle(tab);
@@ -118,7 +119,74 @@ Page(guardPage({
     if (options.saved) toast('样品资料已保存');
   },
   onHide() { this.detailHidden = true; this.clearDetail(); this.setData({ loading: true }); },
-  async onShow() { this.detailHidden = false; await this.refresh(); },
+  async onShow() {
+    this.detailHidden = false;
+    await this.refresh();
+    if (this.fileDraft && !this.detailHidden) wx.nextTick(() => this.resumeDossierFile());
+  },
+  // The native file picker hides this page and disposes the form. Keep the
+  // unsaved draft only on this page until the refreshed access check succeeds.
+  pickDossierFile({ detail }) {
+    const { dossier, user } = this.data;
+    if (!user.id || this.fileDraft || dossier?.rights[this.section] !== 2) return;
+    const pending = this.fileDraft = {
+      ...detail, user: user.id, sample: dossier.id, section: this.section,
+      revision: dossier.revision, version: dossier.version, template: dossier.template,
+    };
+    const selected = (file, error = '') => {
+      if (pending !== this.fileDraft) return;
+      Object.assign(pending, { file, error, selected: true });
+      this.resumeDossierFile();
+    };
+    wx.chooseMessageFile({
+      count: 1,
+      type: detail.type === 'image' ? 'image' : 'file',
+      ...(detail.type === 'excel' ? { extension: ['xls', 'xlsx'] } : {}),
+      success: ({ tempFiles }) => selected(tempFiles[0]),
+      fail: (e) => selected(null, /cancel/.test(e.errMsg) ? '' : '文件选择失败，请重试'),
+    });
+  },
+  async resumeDossierFile() {
+    const p = this.fileDraft;
+    if (!p?.selected || this.detailHidden || this.unloaded || this.data.loading) return;
+    const { user, dossier: r } = this.data;
+    if (!r || p.user !== user.id || p.sample !== r.id || p.section !== this.section ||
+        r.archived || r.rights[p.section] !== 2 || p.template !== r.template ||
+        p.revision !== r.revision || p.version !== r.version) {
+      this.fileDraft = null;
+      toast('资料已更新，请核对后重新编辑');
+      return;
+    }
+    const form = this.selectComponent('#dossier-form');
+    if (!form) return;
+    if (p.file) {
+      form.resumeFile({ ...p, busy: true });
+      if (p.busy) return;
+      p.busy = true;
+      try {
+        const value = await api.uploadFlowFile(p.file, p.sample);
+        p.draft[p.key] = value;
+        p.names[p.key] = p.file.name;
+      } catch (err) {
+        p.error = err.message || '上传失败，请重试';
+      }
+      p.file = null;
+      p.busy = false;
+      return this.resumeDossierFile();
+    }
+    this.fileDraft = null;
+    form.resumeFile(p);
+    if (p.names[p.key] && !p.error) toast('已上传，请保存修改');
+  },
+  async reloadDossier() {
+    try {
+      await this.refresh();
+    } catch {
+      if (this.unloaded || this.detailHidden) return;
+      this.clearDetail();
+      this.setData({ error: '资料刷新失败，请重新打开样品' });
+    }
+  },
   async refresh() {
     if (this.detailHidden) return;
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
@@ -189,17 +257,38 @@ Page(guardPage({
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    const nodeFlow = Boolean(api.workflowReady?.());
+    const dossier = api.callAction ? await require('../../services/dossier').read(sample.id) : null;
+    if(this.unloaded||this.detailHidden||revision!==this.refreshRevision)return;
+    const nodeFlow = !dossier?.enabled && Boolean(api.workflowReady?.());
     const info = businessInfo(null, sample, result.intakeRows);
-    const tab = this.data.tab === 'shipping' && !sample.logisticsVisible ? 'home' : this.data.tab;
-    this.setData({ ...result, ...info, activeGroup: info.infoGroups.find(group=>group.key===tab) || null,
-      nodeFlow, infoView:null, informationLoading:nodeFlow, informationError:'', presentationMode:false,
+    let tab = this.data.tab === 'shipping' && !sample.logisticsVisible ? 'home' : this.data.tab;
+    let decisionHistory = [];
+    if (dossier?.enabled) {
+      const { names, labels } = require('../../services/dossier');
+      info.infoGroups = Object.keys(names).filter(key=>dossier.rights[key]).map(key=>{
+        const count = dossier.fields.filter(f=>f.group===key && dossier.missing.includes(f.key)).length;
+        return { key, title:names[key], description:'', status:count ? '待补充 '+count+' 项' : '已完善', theme:count?'warning':'success' };
+      });
+      info.primaryAction = null;
+      decisionHistory = dossier.history.map(e=>({
+        previous:(e.previous || []).map(a=>({...a,label:a.label+(e.op==='intakeCheck'?'':'修改前'),file:dossier.files[a.fileKey]?.name})),
+        title:[labels[e.op], names[e.group] || e.value].filter(Boolean).join(' · '),
+        description:e.actor+' · '+e.at.slice(0,16).replace('T',' '),
+      }));
+      if (dossier.rights[this.section]) {
+        tab = 'dossier';
+        wx.setNavigationBarTitle?.({title:names[this.section]});
+      } else if (!['receipt','shipping','history','more'].includes(tab)) tab = 'home';
+    }
+    this.setData({ ...result, ...info, decisionHistory, section:this.section, activeGroup: dossier?.enabled ? null : info.infoGroups.find(group=>group.key===tab) || null,
+      dossier,nodeFlow, infoView:null, informationLoading:nodeFlow, informationError:'', presentationMode:false,
       error:'', categoryLabel:(sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections:pictures,
       tab, loading:false, sellingPoints:String(sample.sellingPoints || '').split(/[；;\n]+/).map(s=>s.trim()).filter(Boolean) });
     if (this.receiptId && result.receipts[0]?.scanned) {
       wx.nextTick(() => wx.pageScrollTo({ selector: '#scanned-receipt', duration: 0 }));
       this.receiptId = '';
     }
+    if (dossier?.enabled) { if(this.showCreatedQr){this.showCreatedQr=false;await this.openCode()} return; }
     if (sample.onsiteProgress) await this.loadOnsiteRuntime();
     if (nodeFlow) await this.loadInformation(revision);
     else if (!sample.onsiteProgress && (this.data.tab === 'published' || this.data.tab === 'home')) void this.loadFlowProgress();
@@ -220,7 +309,7 @@ Page(guardPage({
     this.detailScope = '';
     this.pendingDetail = null;
     this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
-    this.setData({ loading: false, presentationMode: false, error: '', sample: null, photoSections: [], intakeRows: [], workflowRecords:[], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
+    this.setData({ loading: false, presentationMode: false, error: '', sample: null, dossier:null, photoSections: [], intakeRows: [], workflowRecords:[], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
       logs: [], timeline: [], infoView:null, infoGroups:[], primaryAction:null, activeGroup:null, informationLoading:false, informationError:'', flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
       onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
@@ -238,6 +327,12 @@ Page(guardPage({
   },
   // 主动查询：只在用户点击时出站，回包带查询时间与来源；失败不保留上一次结果。
   // 每次查询领一个代次，回包（成功或失败）先核对代次与当前票，换票或失权后的旧回包直接丢弃。
+  async openHistoricalFile(event) {
+    const fail = title => wx.showToast({ title, icon: 'none' });
+    try {
+      await require('../../services/dossier').openAttachment(this.data.dossier, event.currentTarget.dataset.key, fail);
+    } catch (err) { fail(err.message); }
+  },
   async queryTracking() {
     if (this.unloaded || this.data.trackingPending) return;
     const sample = this.data.sample;
@@ -277,6 +372,10 @@ Page(guardPage({
       if (this.detailSubpage) return wx.navigateBack({delta:1});
       this.setData({tab,activeGroup:null});
       return this.setDetailTitle(tab);
+    }
+    if (this.data.dossier?.rights?.[tab]) {
+      const url = '/pages/sample-detail/index?id=' + encodeURIComponent(this.id) + '&section=' + encodeURIComponent(tab) + '&sub=1';
+      return wx.navigateTo({url});
     }
     if (!detailPages.includes(tab) || (tab === 'shipping' && !this.data.sample.logisticsVisible)) return;
     const url = '/pages/sample-detail/index?id=' + encodeURIComponent(this.id) + '&group=' + encodeURIComponent(tab) + '&sub=1';
