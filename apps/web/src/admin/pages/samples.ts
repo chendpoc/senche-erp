@@ -1,3 +1,4 @@
+import type { Summary } from '../dossier.ts';
 import DossierList from '../components/dossier-list.ts';
 import { samplePages } from '../sample-pages.ts';
 import { computed, defineComponent, onMounted, reactive, ref, watch } from 'vue';
@@ -71,8 +72,17 @@ export default defineComponent({
         serverBlind.value ||
         Boolean(session.state.profile?.roleIds.some((role) => blindRoles.has(role))),
     );
+    const dossierSelection = ref<Summary[]>([]);
+    function startTransfer(items: Summary[]) {
+      dossierSelection.value = items;
+      filters.fromUserId = items[0]?.ownerId || '';
+      filters.toUserId = '';
+      reassignVisible.value = true;
+    }
     const selectedRows = computed(() =>
-      rows.value.filter((row) => selectedKeys.value.includes(row.id)),
+      independent.value
+        ? dossierSelection.value
+        : rows.value.filter((row) => selectedKeys.value.includes(row.id)),
     );
     const columns = computed(() => [
       { title: '样品名', key: 'sample', width: 240, fixed: 'left' as const },
@@ -281,7 +291,8 @@ export default defineComponent({
       } finally {
         saving.value = false;
         reassignVisible.value = false;
-        await load();
+        if (independent.value) refreshKey.value++;
+        else await load();
       }
     }
     function progressPercent(row: Sample) {
@@ -296,13 +307,22 @@ export default defineComponent({
         message.error(cause instanceof Error ? cause.message : '筛选项加载失败');
       }
     });
-    function mode(enabled: boolean) {
+    function mode(enabled: boolean, items: Summary[] = []) {
+      if (enabled && !blind.value && !can(permissionCode.sysUserManage)) {
+        const known = new Map(owners.value.map((row) => [row.id, row]));
+        for (const row of items) {
+          if (row.ownerId && row.owner)
+            known.set(row.ownerId, { id: row.ownerId, name: row.owner });
+        }
+        owners.value = [...known.values()];
+      }
       independent.value = enabled;
       if (!enabled) void load();
     }
     return {
       independent,
       refreshKey,
+      startTransfer,
       mode,
       permissionCode,
       columns,
@@ -353,7 +373,9 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <dossier-list :key="refreshKey" @mode="mode"><a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating=true">新增样品</a-button></dossier-list>
+      <dossier-list :key="refreshKey" :categories="categories" :suppliers="suppliers" :owners="ownerOptions" :blind="blind"
+        :can-archive="can(permissionCode.sampleRecordDelete) && !blind" :can-transfer="can(permissionCode.sampleRecordReassign) && !blind"
+        @transfer="startTransfer" @mode="mode"><a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating=true">新增样品</a-button></dossier-list>
       <template v-if="independent===false">
       <page-header kicker="SAMPLE WORKSPACE"  title="样品列表" description="按阶段、品类、批次和负责人定位样品，进入详情办理当前任务。">
         <a-button v-if="can(permissionCode.inboundReceive)&&!blind" @click="parcelOpen=true">登记快递</a-button>

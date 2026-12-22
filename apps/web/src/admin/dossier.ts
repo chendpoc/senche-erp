@@ -35,6 +35,8 @@ export type Summary = {
   missing: string[];
   decisions: Record<string, string>;
   owner: string;
+  ownerId?: string;
+  productCode?: string;
   stock: number;
   received: number;
 };
@@ -62,6 +64,7 @@ export type List = {
   total: number;
   admin: boolean;
   listed: number;
+  rosterTotal: number;
   finished: number;
   revision: number;
 };

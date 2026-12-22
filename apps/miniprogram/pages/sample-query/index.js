@@ -75,8 +75,8 @@ function projectCard(sample, shelf, shelfNames) {
     code: sample.code || '—',
     owner: sample.ownerName || '—',
     status: sample.status,
-    stageLabel: sampleListStage(sample),
-    meetingLabel: sample.meetingLabel,
+    stageLabel: sample.dossierTags ? sample.dossierTags.join(' · ') : sampleListStage(sample),
+    meetingLabel: sample.dossierTags ? '' : sample.meetingLabel,
     inventoryLabel: inventoryStatusLabels[sample.inventoryStatus],
     inventoryStatus: sample.inventoryStatus,
     statusLabel: sample.inventoryStatus ? inventoryStatusLabels[sample.inventoryStatus] : sample.selectionLabel || progress?.label || sample.statusLabel || STATUS_OPTIONS.find((option) => option.value === sample.status)?.label || '—',
@@ -218,7 +218,8 @@ Page({
     try {
       const options = await warehouse.quickQueryOptions();
       if (!current()) return;
-      const identity = JSON.stringify([options.user.id, options.user.role]);
+      this._mode = options.mode;
+      const identity = JSON.stringify([options.user.id, options.user.role, options.mode?.enabled, options.mode?.admin]);
       if (identity !== this._identity) {
         this._filters = emptyFilters();
         this._submitted = null;
@@ -242,7 +243,11 @@ Page({
     const filters = this._filters;
     const submitted = this._submitted || emptyFilters();
     const shelfOptions = [{ value: '', label: '全部货架' }, ...Array.from(scope.shelves, ([value,label]) => ({ value,label }))];
-    const stageOptions = [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(scope.all, filters.stage)];
+    const stageOptions = this._mode?.enabled
+      ? [{ value: '', label: '全部决定' }, ...(this._mode.admin
+        ? ['资质待审核', '资质通过', '资质不通过', '报价待审核', '报价通过', '报价不通过', '待评审', '已评审', '定品', '留样', '淘汰']
+          .map(value => ({ value, label: value })) : [])]
+      : [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(scope.all, filters.stage)];
     const knownOwners = new Map(this._remoteOwners.map(row => [row.id, row]));
     for (const sample of scope.all) if (sample.ownerId && !knownOwners.has(sample.ownerId))
       knownOwners.set(sample.ownerId, { id: sample.ownerId, name: sample.ownerName });
@@ -270,7 +275,7 @@ Page({
     }
     this.setData({ queryPending: true, queryError: '' });
     try {
-      const result = await warehouse.querySamples(query, page);
+      const result = await warehouse.querySamples(query, page, Boolean(this._mode?.enabled));
       if (revision !== this._queryRevision || scope !== this._scope) return;
       for (const sample of result.samples) {
         if (scope.byId.has(sample.id)) continue;

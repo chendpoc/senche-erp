@@ -50,6 +50,16 @@ test('independent dossier without task', { skip: !process.env.PG_TEST_URL }, asy
     assert.equal((await call('list', { roster: 'false' })).total, 1);
     await call('decision', { value: '定品', revision: 4 }, 'later');
     assert.equal((await call('list', { roster: 'true' })).total, 1);
+    const query = async (stageLabel: string) =>
+      (await db.query("select senche.stage_sample_list_v1('system-bootstrap','samples.list',$1) data", [
+        { stageLabel },
+      ])).rows[0].data.rows;
+    assert.ok((await query('定品'))[0].dossierTags.includes('已评审'));
+    assert.deepEqual(await query('淘汰'), []);
+    const filtered = await call('list', { q: '无匹配' });
+    assert.equal(filtered.total, 0);
+    assert.equal(filtered.rosterTotal, 1);
+    assert.equal((await call('list', { view: 'mode' })).admin, true);
     await assert.rejects(call('clear', { revision: 1 }, 'clear', '_'), /VERSION_CONFLICT/);
     await call('clear', { revision: 2 }, 'clear', '_');
     await assert.rejects(
@@ -68,9 +78,11 @@ test('independent dossier without task', { skip: !process.env.PG_TEST_URL }, asy
     const basic = { revision: detail.revision, version: detail.version, group: 'basic' };
     await assert.rejects(call('save', { ...basic, changes: { custom_color: '绿' } }, 'custom'), /FORBIDDEN/);
     await assert.rejects(call('save', { ...basic, template: 2, changes: {} }, 'stale'), /VERSION_CONFLICT/);
-    await db.query("insert into senche.biz_category(id,name) values('food-test','食品'),('other-test','日用')");
+    await db.query("insert into senche.biz_category(id,name,is_food) values('food-test','走查乳品',true),('other-test','日用',false)");
     await call('category', { ...basic, value: 'food-test', policy: 'keep' }, 'food');
     const food = await call('detail');
+    assert.equal((await call('list', { categoryId: 'food-test' })).total, 1);
+    assert.equal((await call('list', { categoryId: 'other-test' })).total, 0);
     await call('save', { revision: food.revision, version: food.version, group:'basic', changes: {shelf_life_days:'90'} }, 'days');
     const saved = await call('detail');
     const switchTo = { value: 'other-test', version: saved.version, revision: saved.revision };
@@ -92,6 +104,8 @@ test('independent dossier without task', { skip: !process.env.PG_TEST_URL }, asy
     assert.equal((await db.query('select * from senche.dossier_record')).rowCount, 1);
     await db.query(`UPDATE senche.biz_sample SET owner_id='system-bootstrap' WHERE id='d1';
       INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES('qc','system-bootstrap','quality_control')`);
+    assert.deepEqual(await query('定品'), []);
+    assert.equal((await call('list', { ownerId: 'system-bootstrap' })).total, 0);
     for (const op of ['list', 'detail']) {
       const result = await call(op);
       const visible = op === 'list' ? result.rows[0] : result;

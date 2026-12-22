@@ -1,10 +1,21 @@
-import { defineComponent, ref, reactive, nextTick, onMounted, computed } from 'vue';
+import {
+  defineComponent,
+  ref,
+  reactive,
+  nextTick,
+  onMounted,
+  computed,
+  onBeforeUnmount,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
-import { dossier, write, type List, type Summary } from '../dossier.ts';
+import { download } from '../../request/admin-api.ts';
+import { transitionSample } from '../pages/sample-transition.ts';
+import { dossier, write, type Detail, type List, type Summary } from '../dossier.ts';
 
 export default defineComponent({
-  emits: ['mode'],
+  props: ['categories', 'suppliers', 'owners', 'blind', 'canTransfer', 'canArchive'],
+  emits: ['mode', 'transfer'],
   setup(_, { emit }) {
     const route = useRoute(),
       router = useRouter(),
@@ -13,8 +24,13 @@ export default defineComponent({
       error = ref(''),
       selected = ref<string[]>([]),
       slide = ref(-1);
+    const keyword = ref('');
     const filter = reactive({
       q: '',
+      archived: false,
+      categoryId: undefined,
+      supplierId: undefined,
+      ownerId: undefined,
       roster: String(route.query.roster || ''),
       page: 1,
       missing: '',
@@ -24,9 +40,73 @@ export default defineComponent({
       decisions: { qa: '', bid: '', decision: '' },
     });
     const current = computed(() => result.value?.rows[slide.value]);
+    const position = computed(() => (filter.page - 1) * 30 + slide.value + 1);
+    const selection = computed(
+      () => result.value?.rows.filter((row) => selected.value.includes(row.id)) ?? [],
+    );
+    const picture = ref(''),
+      parameters = ref(''),
+      slideError = ref('');
+    let ticket = 0;
+    function closeSlide() {
+      ticket++;
+      slide.value = -1;
+      if (picture.value) URL.revokeObjectURL(picture.value);
+      picture.value = parameters.value = slideError.value = '';
+    }
+    onBeforeUnmount(closeSlide);
+    async function show(index: number) {
+      if (!result.value || busy.value) return;
+      const page = filter.page;
+      if (index < 0 || index >= result.value.rows.length) {
+        filter.page += index < 0 ? -1 : 1;
+        const original = ticket;
+        await load();
+        if (ticket !== original) return;
+        if (error.value) {
+          filter.page = page;
+          return;
+        }
+        index = index < 0 ? result.value.rows.length - 1 : 0;
+      }
+      closeSlide();
+      slide.value = index;
+      const item = current.value;
+      if (!item) return;
+      const token = ticket;
+      try {
+        const detail = await dossier<Detail>(item.id, 'detail');
+        if (token !== ticket) return;
+        parameters.value = detail.values.product_parameters || '';
+        const key = detail.values.picture;
+        if (key && detail.files[key]?.mime.startsWith('image/'))
+          await download(
+            'samples/' + encodeURIComponent(item.id) + '/dossier-file',
+            { key },
+            detail.files[key].name,
+            (blob) => {
+              if (ticket === token) picture.value = URL.createObjectURL(blob);
+            },
+          );
+      } catch {
+        if (ticket === token) slideError.value = '展示资料加载失败，请重试';
+      }
+    }
+    function archive(row: Summary) {
+      transitionSample(row, filter.archived ? 'restart' : 'archive', () => load(true));
+    }
+    function togglePool() {
+      filter.archived = !filter.archived;
+      filter.roster = '';
+      filter.decisions = { qa: '', bid: '', decision: '' };
+      return load(true);
+    }
     let seq = 0;
     async function load(reset = false) {
-      if (reset) filter.page = 1;
+      if (reset) {
+        filter.page = 1;
+        filter.q = keyword.value;
+      }
       const id = ++seq;
       busy.value = true;
       try {
@@ -35,7 +115,7 @@ export default defineComponent({
         error.value = '';
         result.value = data;
         selected.value = [];
-        emit('mode', data.enabled);
+        emit('mode', data.enabled, data.rows);
       } catch (e) {
         if (seq !== id) return;
         error.value = e instanceof Error ? e.message : '加载失败';
@@ -79,6 +159,7 @@ export default defineComponent({
     onMounted(async () => {
       if (history.state?.dossierFilter)
         Object.assign(filter, JSON.parse(history.state.dossierFilter));
+      keyword.value = filter.q;
       await load();
       await nextTick();
       if (history.state?.dossierFilter) {
@@ -88,6 +169,7 @@ export default defineComponent({
     });
     return {
       filter,
+      keyword,
       result,
       busy,
       selected,
@@ -96,6 +178,15 @@ export default defineComponent({
       batch,
       open,
       current,
+      show,
+      closeSlide,
+      picture,
+      parameters,
+      slideError,
+      position,
+      archive,
+      togglePool,
+      selection,
       slide,
       choices: { qa: '资质审核', bid: '报价审核', decision: '产品会' },
       extra: { missing: '资料待补充', stock: '有库存', received: '已实收' },
@@ -103,29 +194,45 @@ export default defineComponent({
   },
   template: `
  <a-alert v-if="error" type="error" :message="error"><template #action><a-button @click="load()">重试</a-button></template></a-alert>
- <a-card v-if="result?.enabled" :title="filter.roster?'上会名单':'样品列表'">
- <template #extra><slot/></template>
- <a-space wrap style="margin-bottom:16px" v-if="result.admin">
+ <a-card v-if="result?.enabled" :title="filter.archived?'归档样品':filter.roster?'上会名单':'样品列表'">
+ <template #extra><a-space>
+ <a-button v-if="canArchive" :disabled="busy" @click="togglePool">{{filter.archived?'返回样品列表':'归档样品'}}</a-button>
+ <a-button v-if="canTransfer&&!filter.archived" :disabled="busy||!selection.length" @click="$emit('transfer',selection)">批量转派</a-button>
+ <slot v-if="!filter.archived"/></a-space></template>
+ <a-space wrap style="margin-bottom:16px" v-if="result.admin&&!filter.archived">
  <a-radio-group v-model:value="filter.roster" @change="load(true)">
  <a-radio-button value="">全部样品</a-radio-button><a-radio-button value="all">上会名单 {{result.listed}}</a-radio-button>
  <a-radio-button value="false">待评审 {{result.listed-result.finished}}</a-radio-button><a-radio-button value="true">已评审 {{result.finished}}</a-radio-button></a-radio-group>
  <a-button :disabled="busy||!selected.length" @click="batch(filter.roster?'remove':'add')">{{filter.roster?'移出名单':'加入上会名单'}}</a-button>
- <template v-if="filter.roster"><a-button :disabled="!result.rows.length" @click="slide=0">开始展示</a-button>
- <a-popconfirm title="清空全部上会名单？历史结论会保留。" @confirm="batch('clear')"><a-button danger>清空名单</a-button></a-popconfirm></template></a-space>
- <a-space wrap><a-input v-model:value="filter.q" placeholder="样品名 / 编码" allow-clear @pressEnter="load(true)"/>
+ <template v-if="filter.roster"><a-button :disabled="!result.rows.length" @click="show(0)">开始展示</a-button>
+ <a-popconfirm :title="'清空全部 '+result.rosterTotal+' 件上会样品？包含筛选外的样品，保留历史结论。'" @confirm="batch('clear')"><a-button danger :disabled="busy||!result.rosterTotal">清空名单</a-button></a-popconfirm></template></a-space>
+ <a-space wrap><a-input v-model:value="keyword" placeholder="样品名 / 编码" allow-clear @pressEnter="load(true)"/>
+ <a-select allow-clear show-search option-filter-prop="label" placeholder="全部品类" v-model:value="filter.categoryId" :options="categories.map(x=>({value:x.id,label:x.name}))" style="width:150px" @change="load(true)"/>
+ <a-select v-if="!blind" allow-clear show-search option-filter-prop="label" placeholder="全部供应商" v-model:value="filter.supplierId" :options="suppliers.map(x=>({value:x.id,label:x.name}))" style="width:150px" @change="load(true)"/>
+ <a-select v-if="!blind" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" v-model:value="filter.ownerId" :options="owners" style="width:150px" @change="load(true)"/>
  <template v-if="result.admin"><a-select v-for="(title,k) in choices" v-model:value="filter.decisions[k]" style="width:122px" @change="load(true)">
- <a-select-option value="">{{title}}</a-select-option><a-select-option value="pending">{{k==='decision'?'未评审':'待审核'}}</a-select-option>
+ <a-select-option value="">{{title}}</a-select-option><a-select-option value="pending">{{k==='decision'?'从未评审':'待审核'}}</a-select-option>
  <a-select-option v-for="v in k==='decision'?['定品','留样','淘汰']:['通过','不通过']" :value="v">{{v}}</a-select-option></a-select></template>
  <a-select v-for="(title,k) in extra" v-model:value="filter[k]" style="width:145px" @change="load(true)"><a-select-option value="">{{title}}</a-select-option><a-select-option v-for="v in ['true','false']" :value="v">{{title}} · {{v==='true'?'是':'否'}}</a-select-option></a-select>
  <a-select v-model:value="filter.expiry" style="width:130px" @change="load(true)"><a-select-option v-for="(t,v) in {'':'保质期',soon:'30 天内到期',expired:'已过期',ok:'正常'}" :value="v">{{t}}</a-select-option></a-select>
  <a-button type="primary" @click="load(true)">查询</a-button></a-space>
  <a-list :data-source="result.rows" :loading="busy"><template #renderItem="{item}"><a-list-item>
- <a-space><a-checkbox v-if="result.admin" :checked="selected.includes(item.id)" @change="e=>selected=e.target.checked?[...selected,item.id]:selected.filter(id=>id!==item.id)"/>
- <a-button type="link" @click="open(item)">{{item.name}}</a-button>{{item.code}}　{{item.owner}}　实收 {{item.received}} / 在库 {{item.stock}}
+ <a-space><a-checkbox v-if="!filter.archived&&(result.admin||canTransfer)" :checked="selected.includes(item.id)" @change="e=>selected=e.target.checked?[...selected,item.id]:selected.filter(id=>id!==item.id)"/>
+ <a-button type="link" @click="open(item)">{{item.name}}</a-button>{{item.productCode||item.code}}　{{item.owner}}　实收 {{item.received}} / 在库 {{item.stock}}
  <a-tag :color="item.missing.length?'orange':'green'">{{item.missing.length?'待补充 '+item.missing.length+' 项':'已完善'}}</a-tag></a-space>
  <a-space wrap><template v-if="result.admin">资质 {{item.decisions.qa||'待审核'}}　报价 {{item.decisions.bid||'待审核'}}<a-tag>{{item.decisions.decision||'未评审'}}</a-tag><a-tag v-if="item.round" color="blue">{{item.done?'已评审':'待评审'}}</a-tag></template>
+ <a-button v-if="canArchive" :danger="!filter.archived" :disabled="busy" @click="archive(item)">{{filter.archived?'重新启用':'归档'}}</a-button>
  <a-button @click="open(item)">详情</a-button></a-space></a-list-item></template></a-list>
  <a-pagination v-model:current="filter.page" :page-size="30" :total="result.total" :show-size-changer="false" @change="load()"/>
- <a-modal :open="!!current" :footer="null" @cancel="slide=-1"><div v-if="current" style="text-align:center"><h2>{{current.name}}</h2><p>{{current.code}}</p><a-space><a-button :disabled="slide===0" @click="slide--">上一件</a-button><a-button :disabled="slide===result.rows.length-1" @click="slide++">下一件</a-button></a-space></div></a-modal>
+ <a-modal :open="!!current" :footer="null" @cancel="closeSlide">
+ <div v-if="current" style="text-align:center">
+ <h2>{{current.name}}</h2><p>{{current.productCode||current.code}}</p>
+ <a-image v-if="picture" :src="picture" :alt="current.name" :width="300"/>
+ <p v-if="parameters">{{parameters}}</p>
+ <a-button v-if="slideError" type="link" @click="show(slide)">{{slideError}}</a-button>
+ <a-space><a-button :disabled="busy||position===1" @click="show(slide-1)">上一件</a-button>
+ {{position}} / {{result.total}}
+ <a-button :disabled="busy||position>=result.total" @click="show(slide+1)">下一件</a-button></a-space>
+ </div></a-modal>
  </a-card>`,
 });

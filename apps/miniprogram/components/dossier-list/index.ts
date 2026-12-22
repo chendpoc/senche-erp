@@ -4,12 +4,13 @@ Component({
   data: {
     result: { rows: [] },
     selected: [],
+    keyword: '',
     filters: { page: 1, decisions: {} },
     busy: false,
     conditions: [
       ['资质审核', '待审核', '通过', '不通过'],
       ['报价审核', '待审核', '通过', '不通过'],
-      ['品审', '未评审', '定品', '留样', '淘汰'],
+      ['品审', '从未评审', '定品', '留样', '淘汰'],
       ['资料', '待补充', '已完善'],
       ['实收', '已实收', '未实收'],
       ['库存', '有库存', '无库存'],
@@ -43,10 +44,10 @@ Component({
       }
     },
     search(e) {
-      this.setData({ 'filters.q': e.detail.value });
+      this.setData({ keyword: e.detail.value });
     },
     find() {
-      this.setData({ 'filters.page': 1 });
+      this.setData({ 'filters.page': 1, 'filters.q': this.data.keyword });
       return this.reload();
     },
     condition(e) {
@@ -93,7 +94,8 @@ Component({
         rows = this.data.selected;
       if (
         op === 'clear' &&
-        !(await wx.showModal({ title: '清空上会名单？', content: '保留样品和历史结论' })).confirm
+        !(await wx.showModal({ title: '清空全部上会名单？',
+          content: '共 ' + this.data.result.rosterTotal + ' 件，包含筛选外的样品。保留样品和历史结论。' })).confirm
       )
         return;
       if (this.data.busy || this.data.result.revision !== revision) {
@@ -119,11 +121,42 @@ Component({
         this.setData({ busy: false });
       }
     },
-    slide(e) {
-      this.setData({
-        presenting: this.data.result.rows[Number(e.currentTarget.dataset.index)] || null,
-        slideIndex: Number(e.currentTarget.dataset.index),
-      });
+    async slide(e) {
+      const token = (this.slideToken = (this.slideToken || 0) + 1);
+      if (e.currentTarget.dataset.end) {
+        this.setData({ presenting: null, slideError: '', turning: false });
+        return;
+      }
+      let index = Number(e.currentTarget.dataset.index);
+      let { page } = this.data.filters;
+      let { result } = this.data;
+      this.setData({ slideError: '' });
+      try {
+        if (index < 0 || index >= result.rows.length) {
+          this.setData({ turning: true });
+          page += index < 0 ? -1 : 1;
+          result = await read('_', 'list', { ...this.data.filters, page });
+          if (this.slideToken !== token) return;
+          index = index < 0 ? result.rows.length - 1 : 0;
+        }
+        const row = result.rows[index];
+        if (!row) throw Error('名单已更新，请重新查询');
+        this.setData({
+          result, 'filters.page': page, selected: [], marks: {}, presenting: row,
+          slideIndex: index, position: (page - 1) * 30 + index + 1,
+          picture: '', parameters: '', turning: false,
+        });
+        const detail = await read(row.id);
+        if (this.slideToken !== token) return;
+        this.setData({ parameters: detail.values.product_parameters || '' });
+        const key = detail.values.picture;
+        if (key && detail.files[key]?.mime.startsWith('image/')) {
+          const file = await read(row.id, 'detail', {}, key);
+          if (this.slideToken === token) this.setData({ picture: file.url });
+        }
+      } catch (err) {
+        if (this.slideToken === token) this.setData({ slideError: err.message, turning: false });
+      }
     },
   },
 });

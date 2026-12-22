@@ -93,6 +93,7 @@
           </view>
         </picker>
         <picker
+          wx:if="{{stageOptions.length > 1}}"
           range="{{stageOptions}}"
           range-key="label"
           value="{{stageIndex}}"
