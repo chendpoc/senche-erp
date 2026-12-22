@@ -141,8 +141,7 @@ test(
             buyer_bom_lines: '买手姓名测试',
             buyer_bom_file: 'cloud://fixture/buyer-photo.xlsx',
             buyer_bom_quote: 12,
-            pricing_bom_format: 'text',
-            pricing_bom_lines: '核价逐项输入',
+            pricing_bom_file: 'cloud://fixture/pricing.xlsx',
           },
         };
         pricing.history = [
@@ -172,7 +171,7 @@ test(
           nodeKey: pricingKey,
           expectedVersion: first.expectedVersion,
           actionType: 'update',
-          payload: { pricing_bom_format: 'text' },
+          payload: { pricing_bom_file: 'cloud://fixture/pricing.xlsx' },
         };
         for (const view of [
           projected,
@@ -180,14 +179,14 @@ test(
           selectionView(pricing, pricingKey, input),
         ]) {
           assert.equal(
-            view.fields.find((f) => f.field_key === 'pricing_bom_lines')?.value,
-            '核价逐项输入',
+            view.fields.find((f) => f.field_key === 'pricing_bom_file')?.value,
+            'cloud://fixture/pricing.xlsx',
           );
           assert.equal(
-            view.fields.find((f) => f.field_key === 'pricing_bom_lines')?.permission,
+            view.fields.find((f) => f.field_key === 'pricing_bom_file')?.permission,
             'editable',
           );
-          assert.equal(view.fields.find((f) => f.field_key === 'buyer_bom_quote')?.value, 12);
+          assert.ok(!view.fields.some((f) => /_bom_(format|lines|quote)$/.test(f.field_key)));
           assert.doesNotMatch(
             JSON.stringify(view),
             /买手姓名测试|buyer-photo\.xlsx|buyer_bom_(?:lines|file)/,
