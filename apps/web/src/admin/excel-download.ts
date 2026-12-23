@@ -1,9 +1,19 @@
 import { request } from '../request/admin-api.ts';
-export async function downloadWorkbook(kind: 'ledger' | 'template', sampleIds?: string[]) {
-  if (sampleIds && !sampleIds.length) return;
+export async function downloadWorkbook(
+  body:
+    | { kind: 'template'; sampleIds: string[] }
+    | {
+        kind: 'archive';
+        scope: 'all' | 'filtered' | 'selected';
+        format: 'xlsx' | 'zip';
+        sampleIds?: string[];
+        filters?: object;
+      },
+) {
+  if (body.sampleIds && !body.sampleIds.length) return;
   const result = await request<{ url: string; fileName: string }>('excel/export', {
     method: 'POST',
-    body: { kind, sampleIds },
+    body,
   });
   const link = document.createElement('a');
   link.href = result.url;

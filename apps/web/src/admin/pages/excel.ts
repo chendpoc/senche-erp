@@ -38,7 +38,6 @@ export default defineComponent({
   components: { BomList, PageHeader, DataTable },
   setup() {
     const canImport = computed(() => session.can(permissionCode.sampleImportXlsx));
-    const canExport = computed(() => session.can(permissionCode.sampleExportXlsx));
     const history = ref<object[]>([]);
     const historyColumns = [
       { title: '时间', key: 'time', width: 200 },
@@ -74,10 +73,11 @@ export default defineComponent({
         if (id === searchId) message.error('样品查询失败，请重试');
       }
     }
-    async function exportFile(kind: 'ledger' | 'template') {
+    async function downloadTemplate() {
+      if (!sampleIds.value.length || busy.value) return;
       busy.value = true;
       try {
-        await downloadWorkbook(kind, sampleIds.value.length ? sampleIds.value : undefined);
+        await downloadWorkbook({ kind: 'template', sampleIds: sampleIds.value });
         void loadHistory();
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '导出失败');
@@ -142,7 +142,6 @@ export default defineComponent({
     }
     return {
       canImport,
-      canExport,
       history,
       historyColumns,
       loadHistory,
@@ -154,7 +153,7 @@ export default defineComponent({
       preview,
       commitMode,
       importState,
-      exportFile,
+      downloadTemplate,
       selectFile,
       commit,
       columns,
@@ -164,16 +163,15 @@ export default defineComponent({
     <div class="page-stack">
       <page-header title="Excel 台账" />
       <a-tabs>
-        <a-tab-pane key="transfer" tab="导入导出">
+        <a-tab-pane key="transfer" tab="资料导入">
       <div class="excel-transfer-grid">
-        <a-card v-if="canImport || canExport" :bordered="false" class="work-card">
-          <h3>下载工作簿</h3>
+        <a-card v-if="canImport" :bordered="false" class="work-card">
+          <h3>下载填写模板</h3>
           <a-form layout="vertical"><a-form-item label="样品">
             <a-select show-search mode="multiple" v-model:value="sampleIds" :options="options" :filter-option="false" allow-clear placeholder="搜索样品名或编码" @focus="search('')" @search="search"/>
           </a-form-item></a-form>
           <a-space wrap class="panel-actions">
-            <a-button v-if="canExport" type="primary" :loading="busy" @click="exportFile('ledger')">导出台账 XLSX</a-button>
-            <a-button v-if="canImport" :disabled="busy || !sampleIds.length" @click="exportFile('template')">下载模板</a-button>
+            <a-button v-if="canImport" :disabled="busy || !sampleIds.length" @click="downloadTemplate()">下载模板</a-button>
           </a-space>
 
         </a-card>

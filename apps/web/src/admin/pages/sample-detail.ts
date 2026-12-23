@@ -1,3 +1,4 @@
+import SampleExport from '../components/sample-export.ts';
 import DossierDetail from '../components/dossier-detail.ts';
 import { dossier, type Detail } from '../dossier.ts';
 import { computed, defineComponent, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
@@ -42,6 +43,7 @@ import { informationTabs, primaryInformationTab } from '../sample-information-ta
 export default defineComponent({
   components: {
     DossierDetail,
+    SampleExport,
     PageHeader,
     SampleTimeline,
     SampleWorkflowForm,
@@ -942,6 +944,7 @@ export default defineComponent({
       </template>
       <template v-else>
         <page-header kicker="SAMPLE DETAIL" :title="sample?.name || '样品详情'" :description="record?(sample?.productCode || record.code):sample ? (sample.productCode || sample.code) + ' · ' + (sampleListStage(sample) || statusLabel[displaySampleStatus(sample)] || '') : ''">
+          <sample-export v-if="record && sample && !sample.archivedAt && !workspace?.blind && !denied && can(permissionCode.sampleExportXlsx)" :key="record.id" :sample-id="record.id" :disabled="!!busy || loading || !!workspaceError"/>
           <a-popover v-if="sample && !denied" trigger="click" title="样品二维码">
             <template #content><a-qrcode :value="sample.qrCode || sample.productCode || sample.code" :size="192" /></template>
             <a-button>样品二维码</a-button>
