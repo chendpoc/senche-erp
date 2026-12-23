@@ -120,9 +120,25 @@ test('independent dossier without task', { skip: !process.env.PG_TEST_URL }, asy
     const workbooks = (family: string) => call('list', { view: 'bom', family }, 'list-bom', '_');
     assert.equal((await workbooks('other')).rows[0].filename, '报价.xlsx');
     assert.equal((await workbooks('food')).total, 0);
+    // Pool clients are discarded after a rejected query. Bind scope to each export.
+    const archive = async (filters: object = {}, client = 'web') =>
+      (await db.query(`WITH scope AS MATERIALIZED (SELECT set_config('senche.client_scope',$1,true))
+        SELECT senche.dossier_run('system-bootstrap',ARRAY['warehouse_manager'],'_',$2,NULL) AS data FROM scope`,
+        [client, { op: 'list', view: 'export', ...filters }])).rows[0].data;
+    await assert.rejects(archive(), /FORBIDDEN/);
+    await db.query(`UPDATE senche.sys_user SET service_fields='{"attributes":{"sampleExport":true}}' WHERE id='system-bootstrap'`);
+    const entry = (await archive({sampleIds:['d1']})).rows[0];
+    assert.equal(entry.files.other_bom_file.name, '报价.xlsx');
+    assert.equal(entry.values.product_parameters, '300ml');
+    assert.equal(entry.category, '日用');
+    assert.equal(entry.history, undefined);
+    await assert.rejects(archive({}, 'miniprogram'), /FORBIDDEN/);
+    assert.equal((await archive({q:'没有此样品'})).total, 0);
+    await assert.rejects(archive({sampleIds:['missing']}), /FORBIDDEN/);
     await db.query(`UPDATE senche.biz_sample SET owner_id='system-bootstrap' WHERE id='d1';
       INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES('qc','system-bootstrap','quality_control')`);
     assert.equal((await workbooks('other')).total, 0);
+    await assert.rejects(archive(), /FORBIDDEN/);
     assert.deepEqual(await query('定品'), []);
     assert.equal((await call('list', { ownerId: 'system-bootstrap' })).total, 0);
     for (const op of ['list', 'detail']) {

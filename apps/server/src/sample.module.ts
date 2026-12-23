@@ -331,5 +331,6 @@ class SampleController {
   imports: [UploadModule],
   controllers: [SampleController],
   providers: [SampleWorkflowService],
+  exports: [SampleWorkflowService],
 })
 export class SampleModule {}

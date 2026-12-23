@@ -1,4 +1,4 @@
-import { downloadWorkbook } from '../excel-download.ts';
+import SampleExport from './sample-export.ts';
 import {
   defineComponent,
   ref,
@@ -15,6 +15,7 @@ import { transitionSample } from '../pages/sample-transition.ts';
 import { dossier, write, type Detail, type List, type Summary } from '../dossier.ts';
 
 export default defineComponent({
+  components: { SampleExport },
   props: ['categories', 'suppliers', 'owners', 'blind', 'canExport', 'canTransfer', 'canArchive'],
   emits: ['mode', 'transfer'],
   setup(_, { emit }) {
@@ -114,6 +115,7 @@ export default defineComponent({
       filter.decisions = { qa: '', bid: '', decision: '' };
       return load(true);
     }
+    const applied = ref<object>();
     let seq = 0;
     async function load(reset = false) {
       if (reset) {
@@ -123,9 +125,12 @@ export default defineComponent({
       const id = ++seq;
       busy.value = true;
       try {
-        const data = await dossier<List>('_', 'list', filter);
+        const { page, archived, ...criteria } = filter;
+        const snapshot = { ...criteria, decisions: { ...criteria.decisions } };
+        const data = await dossier<List>('_', 'list', { ...snapshot, page, archived });
         if (seq !== id) return;
         error.value = '';
+        applied.value = snapshot;
         result.value = data;
         selected.value = [];
         emit('mode', data.enabled, data.rows);
@@ -183,21 +188,8 @@ export default defineComponent({
         container.scrollTo(0, history.state.positionY || 0);
       }
     });
-    const exporting = ref(false);
-    async function exportRows(ids: string[]) {
-      if (!ids.length || exporting.value || busy.value) return;
-      exporting.value = true;
-      try {
-        await downloadWorkbook('ledger', ids);
-      } catch (e) {
-        message.error(e instanceof Error ? e.message : '导出失败');
-      } finally {
-        exporting.value = false;
-      }
-    }
     return {
-      exporting,
-      exportRows,
+      applied,
       filter,
       keyword,
       result,
@@ -226,9 +218,9 @@ export default defineComponent({
  <a-alert v-if="error" type="error" :message="error"><template #action><a-button @click="load()">重试</a-button></template></a-alert>
  <a-card v-if="result?.enabled" :title="filter.archived?'归档样品':filter.roster?'上会名单':'样品列表'">
  <template #extra><a-space wrap>
- <a-button v-if="canExport&&!filter.archived" :disabled="busy||exporting||!selection.length" @click="exportRows(selection.map(row=>row.id))">批量导出（{{selection.length}}）</a-button>
  <a-button v-if="canArchive" :disabled="busy" @click="togglePool">{{filter.archived?'返回样品列表':'归档样品'}}</a-button>
  <a-button v-if="canTransfer&&!filter.archived" :disabled="busy||!selection.length" @click="$emit('transfer',selection)">批量转派</a-button>
+ <sample-export v-if="canExport&&!filter.archived" :disabled="busy" :selected="selected" :filters="applied" :total="result.total"/>
  <slot v-if="!filter.archived"/></a-space></template>
  <a-space wrap style="margin-bottom:16px" v-if="result.admin&&!filter.archived">
  <a-radio-group v-model:value="filter.roster" @change="load(true)">
@@ -253,7 +245,6 @@ export default defineComponent({
  <a-tag :color="item.missing.length?'orange':'green'">{{item.missing.length?'待补充 '+item.missing.length+' 项':'已完善'}}</a-tag></a-space>
  <a-space wrap><template v-if="result.admin">资质 {{item.decisions.qa||'待审核'}}　报价 {{item.decisions.bid||'待审核'}}<a-tag>{{item.decisions.decision||'未评审'}}</a-tag><a-tag v-if="item.round" color="blue">{{item.done?'已评审':'待评审'}}</a-tag></template>
  <a-button v-if="canArchive" :danger="!filter.archived" :disabled="busy" @click="archive(item)">{{filter.archived?'重新启用':'归档'}}</a-button>
- <a-button v-if="canExport&&!filter.archived" :disabled="busy||exporting" @click="exportRows([item.id])">导出</a-button>
  <a-button @click="open(item)">详情</a-button></a-space></a-list-item></template></a-list>
  <a-pagination v-model:current="filter.page" :page-size="30" :total="result.total" :show-size-changer="false" @change="load()"/>
  <a-modal :open="!!current" :title="current?.name" :width="800" :footer="null" @cancel="closeSlide">
