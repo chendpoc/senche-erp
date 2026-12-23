@@ -312,7 +312,7 @@ code {
 }
 .stock-form .form-grid {
   gap: 16px;
-  align-items: end;
+  align-items: start;
 }
 .stock-form .ant-form-item {
   margin: 0;
@@ -952,17 +952,6 @@ code {
 .compact-editor .ant-form-item,
 .form-designer .ant-form-item {
   margin-bottom: 12px;
-}
-@media (min-width: 960px) {
-  .sample-editor .form-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .sample-editor .ant-form-item {
-    margin-bottom: 8px;
-  }
-  .sample-editor .ant-form-item .ant-form-item-label {
-    padding-bottom: 4px;
-  }
 }
 .config-version-bar,
 .field-tools {

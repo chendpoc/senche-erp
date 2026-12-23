@@ -373,7 +373,7 @@ export default defineComponent({
   },
   template: `
     <div class="page-stack">
-      <dossier-list :key="refreshKey" :categories="categories" :suppliers="suppliers" :owners="ownerOptions" :blind="blind"
+      <dossier-list :can-export="!blind&&can(permissionCode.sampleExportXlsx)" :key="refreshKey" :categories="categories" :suppliers="suppliers" :owners="ownerOptions" :blind="blind"
         :can-archive="can(permissionCode.sampleRecordDelete) && !blind" :can-transfer="can(permissionCode.sampleRecordReassign) && !blind"
         @transfer="startTransfer" @mode="mode"><a-button v-if="can(permissionCode.sampleRecordCreate)" type="primary" @click="creating=true">新增样品</a-button></dossier-list>
       <template v-if="independent===false">

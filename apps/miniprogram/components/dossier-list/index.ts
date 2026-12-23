@@ -1,4 +1,4 @@
-const { read, write } = require('../../services/dossier');
+const { read, write, fields } = require('../../services/dossier');
 Component({
   properties: { initial: Object, meeting: Boolean },
   data: {
@@ -53,9 +53,15 @@ Component({
     condition(e) {
       const n = Number(e.currentTarget.dataset.index),
         i = Number(e.detail.value),
-        k = ['decisions.qa', 'decisions.bid', 'decisions.decision', 'missing', 'received', 'stock', 'expiry'][
-          n
-        ];
+        k = [
+          'decisions.qa',
+          'decisions.bid',
+          'decisions.decision',
+          'missing',
+          'received',
+          'stock',
+          'expiry',
+        ][n];
       const value = !i
         ? ''
         : n === 6
@@ -69,11 +75,15 @@ Component({
       this.find();
     },
     progress(e) {
-      this.setData({ 'filters.roster': e.detail.value === 'library' ? '' : e.detail.value });
+      this.setData({
+        'filters.roster': e.detail.value === 'library' ? '' : e.detail.value,
+      });
       this.find();
     },
     page(e) {
-      this.setData({ 'filters.page': this.data.filters.page + Number(e.currentTarget.dataset.delta) });
+      this.setData({
+        'filters.page': this.data.filters.page + Number(e.currentTarget.dataset.delta),
+      });
       this.reload();
     },
     open(e) {
@@ -85,7 +95,10 @@ Component({
       const i = e.currentTarget.dataset.index,
         marks = { ...this.data.marks };
       marks[i] = !marks[i];
-      this.setData({ marks, selected: this.data.result.rows.filter((r, n) => marks[n]) });
+      this.setData({
+        marks,
+        selected: this.data.result.rows.filter((r, n) => marks[n]),
+      });
     },
     async batch(e) {
       if (this.data.busy) return;
@@ -94,8 +107,13 @@ Component({
         rows = this.data.selected;
       if (
         op === 'clear' &&
-        !(await wx.showModal({ title: '清空全部上会名单？',
-          content: '共 ' + this.data.result.rosterTotal + ' 件，包含筛选外的样品。保留样品和历史结论。' })).confirm
+        !(
+          await wx.showModal({
+            title: '清空全部上会名单？',
+            content:
+              '共 ' + this.data.result.rosterTotal + ' 件，包含筛选外的样品。保留样品和历史结论。',
+          })
+        ).confirm
       )
         return;
       if (this.data.busy || this.data.result.revision !== revision) {
@@ -123,6 +141,7 @@ Component({
       }
     },
     async slide(e) {
+      if (!e.currentTarget.dataset.end && (this.data.busy || this.data.turning)) return;
       const token = (this.slideToken = (this.slideToken || 0) + 1);
       if (e.currentTarget.dataset.end) {
         this.setData({ presenting: null, slideError: '', turning: false });
@@ -143,13 +162,24 @@ Component({
         const row = result.rows[index];
         if (!row) throw Error('名单已更新，请重新查询');
         this.setData({
-          result, 'filters.page': page, selected: [], marks: {}, presenting: row,
-          slideIndex: index, position: (page - 1) * 30 + index + 1,
-          picture: '', parameters: '', turning: false,
+          result,
+          'filters.page': page,
+          selected: [],
+          marks: {},
+          presenting: row,
+          slideIndex: index,
+          position: (page - 1) * 30 + index + 1,
+          picture: '',
+          basics: [],
+          turning: false,
         });
         const detail = await read(row.id);
         if (this.slideToken !== token) return;
-        this.setData({ parameters: detail.values.product_parameters || '' });
+        const basics = fields(detail, 'basic', detail.values)
+          .filter((f) => f.key !== 'picture' && f.key !== 'name')
+          .map((f) => ({ label: f.label, value: f.labelValue }));
+        if (detail.categoryName) basics.unshift({ label: '品类', value: detail.categoryName });
+        this.setData({ basics });
         const key = detail.values.picture;
         if (key && detail.files[key]?.mime.startsWith('image/')) {
           const file = await read(row.id, 'detail', {}, key);

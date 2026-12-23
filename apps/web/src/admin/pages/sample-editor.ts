@@ -218,42 +218,49 @@ export default defineComponent({
     };
   },
   template: `
-    <a-modal class="sample-editor compact-editor" centered :open="visible" :title="creating ? '新建样品' : '编辑样品'" width="900px" :confirm-loading="busy"
+    <a-modal class="sample-editor compact-editor" centered :open="visible" :title="creating ? '新建样品' : '编辑样品'" width="760px" :confirm-loading="busy"
       ok-text="保存" @ok="save" @cancel="$emit('close')">
       <a-form layout="vertical">
-        <div class="form-grid">
-          <a-form-item data-field="name" label="产品名称" required><a-input v-model:value="form.name" :maxlength="200" required /></a-form-item>
-          <a-form-item data-field="category" label="品类" :required="creating"><tree-select v-model:value="form.categoryId" :tree-data-simple-mode="{ id: 'id', pId: 'parentId' }" :tree-data="categories" :field-names="{ value: 'id', label: 'name' }" placeholder="请选择品类" /></a-form-item>
-          <a-form-item data-field="notes" label="补充说明" :required="creating"><a-textarea v-model:value="form.notes" :rows="2" :maxlength="4000" /></a-form-item>
-          <a-form-item data-field="images" label="产品图片" :required="creating"><a-upload accept="image/jpeg,image/png,image/webp" multiple :show-upload-list="false" :before-upload="file => upload(file, 'images')"><a-button>上传图片</a-button></a-upload><span class="field-hint">{{ images.length }} 个已上传</span>
+        <h3>样品信息</h3>
+        <a-row :gutter="20">
+          <a-col :xs="24" :sm="12"><a-form-item data-field="name" label="产品名称" required><a-input v-model:value="form.name" :maxlength="200" required /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item data-field="category" label="品类" :required="creating"><tree-select v-model:value="form.categoryId" :tree-data-simple-mode="{ id: 'id', pId: 'parentId' }" :tree-data="categories" :field-names="{ value: 'id', label: 'name' }" placeholder="请选择品类" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item label="样品数量"><a-input-number style="width:100%" v-model:value="form.quantity" :min="1" :max="100000" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item label="参考价格"><a-input-number style="width:100%" v-model:value="form.referencePrice" :min="0" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item label="关联供应商"><a-select v-model:value="form.supplierId" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择供应商" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12" v-if="creating"><a-form-item label="负责人">{{ currentUserName }}</a-form-item></a-col>
+          <a-col :xs="24" :sm="24"><a-form-item data-field="images" label="产品图片" :required="creating"><a-upload accept="image/jpeg,image/png,image/webp" multiple :show-upload-list="false" :before-upload="file => upload(file, 'images')"><a-button>上传图片</a-button></a-upload><span class="field-hint">{{ images.length }} 个已上传</span>
             <div v-for="(_, i) in images" :key="i">图片 {{ i + 1 }}
               <a-select v-model:value="photoKinds[i]" style="width:140px">
                 <a-select-option value="">未分类图片</a-select-option>
                 <a-select-option v-for="kind in samplePhotoKinds" :key="kind" :value="kind">{{ kind }}</a-select-option>
               </a-select>
             </div>
-          </a-form-item>
-          <a-form-item v-if="creating" label="提报方式"><a-radio-group v-model:value="form.deliveryMode"><a-radio-button value="courier">快递寄样</a-radio-button><a-radio-button value="onsite">现场提报</a-radio-button></a-radio-group></a-form-item>
-          <a-form-item label="样品数量"><a-input-number v-model:value="form.quantity" :min="1" :max="100000" /></a-form-item>
-          <a-form-item label="关联供应商（可后补）"><a-select v-model:value="form.supplierId" :options="suppliers.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择供应商" /></a-form-item>
-          <a-form-item v-if="form.deliveryMode==='courier'" label="快递公司"><a-input v-model:value="form.carrier" /></a-form-item>
-          <a-form-item v-if="form.deliveryMode==='courier'" label="快递单号"><a-input v-model:value="form.trackingNumber" /></a-form-item>
-          <a-form-item label="参考价格"><a-input-number v-model:value="form.referencePrice" :min="0" /></a-form-item>
-          <a-form-item v-if="creating" label="负责人">{{ currentUserName }}</a-form-item>
-          <a-form-item v-if="!creating && canLocation" label="货位"><a-select v-model:value="form.shelfId" allow-clear :options="shelves.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
-          <a-form-item v-if="!creating && canLocation" label="状态"><a-select v-model:value="form.status" allow-clear :options="[{ value: 'stored', label: '已入库' }, { value: 'sealed', label: '已封存' }]" placeholder="不改变当前状态" /></a-form-item>
-          <a-form-item v-if="!creating" label="标签"><a-input v-model:value="form.tags" placeholder="多个标签用逗号分隔，最多 20 个" /></a-form-item>
-          <a-form-item label="产品参数"><a-textarea v-model:value="form.parameters" :rows="2" :maxlength="4000" /></a-form-item>
-          <a-form-item label="工厂背书"><a-textarea v-model:value="form.factoryEndorsement" :rows="2" /></a-form-item>
-          <a-form-item label="产能"><a-input v-model:value="form.capacity" /></a-form-item>
-          <a-form-item label="文件附件">
+          </a-form-item></a-col>
+          <a-col :xs="24" :sm="24"><a-form-item data-field="notes" label="补充说明" :required="creating"><a-textarea v-model:value="form.notes" :rows="2" :maxlength="4000" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="24"><a-form-item label="产品参数"><a-textarea v-model:value="form.parameters" :rows="2" :maxlength="4000" /></a-form-item></a-col>
+        </a-row>
+        <h3>收样信息</h3>
+        <a-row :gutter="20">
+          <a-col :xs="24" :sm="24" v-if="creating"><a-form-item label="提报方式"><a-radio-group v-model:value="form.deliveryMode"><a-radio-button value="courier">快递寄样</a-radio-button><a-radio-button value="onsite">现场提报</a-radio-button></a-radio-group></a-form-item></a-col>
+          <a-col :xs="24" :sm="12" v-if="form.deliveryMode==='courier'"><a-form-item label="快递公司"><a-input v-model:value="form.carrier" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12" v-if="form.deliveryMode==='courier'"><a-form-item label="快递单号"><a-input v-model:value="form.trackingNumber" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12" v-if="!creating && canLocation"><a-form-item label="货位"><a-select v-model:value="form.shelfId" allow-clear :options="shelves.map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12" v-if="!creating && canLocation"><a-form-item label="状态"><a-select v-model:value="form.status" allow-clear :options="[{ value: 'stored', label: '已入库' }, { value: 'sealed', label: '已封存' }]" placeholder="不改变当前状态" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="24" v-if="!creating"><a-form-item label="标签"><a-input v-model:value="form.tags" placeholder="多个标签用逗号分隔，最多 20 个" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="24" v-if="!creating && !sample?.verified && canVerify"><a-form-item label="人工核实"><a-checkbox v-model:checked="form.verified">保存时标记为“已核实”</a-checkbox></a-form-item></a-col>
+        </a-row>
+        <h3>工厂与附件</h3>
+        <a-row :gutter="20">
+          <a-col :xs="24" :sm="12"><a-form-item label="工厂背书"><a-textarea v-model:value="form.factoryEndorsement" :rows="2" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item label="产能"><a-input v-model:value="form.capacity" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item label="文件附件">
             <a-upload accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'documents')"><a-button>上传文件</a-button></a-upload>
             <a-upload accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,.jpg,.jpeg,.png,.webp" multiple :show-upload-list="false" :before-upload="file => upload(file, 'report')"><a-button>上传检测报告</a-button></a-upload><span class="field-hint">每个不超过 10 MB，最多 10 个</span>
             <div v-for="(doc,i) in documents" :key="i">{{ doc.kind ? doc.kind + " · " : "" }}{{ doc.name }} <a-button type="link" :disabled="busy" @click="documents.splice(i,1)">移除</a-button></div>
-          </a-form-item>
-          <a-form-item label="资质附件"><a-upload accept="image/jpeg,image/png,image/webp,application/pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'qualifications')"><a-button>上传资质</a-button></a-upload><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item>
-          <a-form-item v-if="!creating && !sample?.verified && canVerify" label="人工核实"><a-checkbox v-model:checked="form.verified">保存时标记为“已核实”</a-checkbox></a-form-item>
-        </div>
+          </a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item label="资质附件"><a-upload accept="image/jpeg,image/png,image/webp,application/pdf" multiple :show-upload-list="false" :before-upload="file => upload(file, 'qualifications')"><a-button>上传资质</a-button></a-upload><span class="field-hint">{{ qualifications.length }} 个已上传</span></a-form-item></a-col>
+        </a-row>
       </a-form>
     </a-modal>`,
 });

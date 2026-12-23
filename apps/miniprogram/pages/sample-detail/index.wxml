@@ -721,7 +721,7 @@
             {{
               item.shelfName ||
                 item.shelfId ||
-                (item.state === "confirmed" ? "货位待补" : "未入库")
+                (item.state === "confirmed" ? "未分配货位" : "未入库")
             }}
             <view class="muted small">{{ item.receivedAt }} · {{ item.receiver }}</view>
             <view
@@ -748,7 +748,7 @@
               />
             </view>
             <picker
-              wx:if="{{ sample.canLocation && !sample.deleted && item.state === 'confirmed' && !item.shelfId && shelves.length }}"
+              wx:if="{{ !dossier.enabled && sample.canLocation && !sample.deleted && item.state === 'confirmed' && !item.shelfId && shelves.length }}"
               range="{{ shelves }}"
               range-key="name"
               data-id="{{ item.id }}"

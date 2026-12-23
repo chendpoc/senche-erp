@@ -81,6 +81,7 @@ test('independent dossier without task', { skip: !process.env.PG_TEST_URL }, asy
     await db.query("insert into senche.biz_category(id,name,is_food) values('food-test','走查乳品',true),('other-test','日用',false)");
     await call('category', { ...basic, value: 'food-test', policy: 'keep' }, 'food');
     const food = await call('detail');
+    assert.equal(food.categoryName, '走查乳品');
     const upgrade = readFileSync(new URL('../packages/database/src/sql/112_sample_walkthrough.sql', import.meta.url), 'utf8');
     const tx = await db.connect();
     try {
@@ -113,8 +114,15 @@ test('independent dossier without task', { skip: !process.env.PG_TEST_URL }, asy
       '90',
     );
     assert.equal((await db.query('select * from senche.dossier_record')).rowCount, 1);
+    await db.query(`INSERT INTO senche.biz_material_upload(id,actor_id,object_key,mime,bytes,sample_id,status,original_name)
+      VALUES('bom','system-bootstrap','sample/bom.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',100,'d1','ready','报价.xlsx');
+      UPDATE senche.dossier_record SET vals=vals||'{"other_bom_file":"sample/bom.xlsx"}' WHERE sid='d1'`);
+    const workbooks = (family: string) => call('list', { view: 'bom', family }, 'list-bom', '_');
+    assert.equal((await workbooks('other')).rows[0].filename, '报价.xlsx');
+    assert.equal((await workbooks('food')).total, 0);
     await db.query(`UPDATE senche.biz_sample SET owner_id='system-bootstrap' WHERE id='d1';
       INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES('qc','system-bootstrap','quality_control')`);
+    assert.equal((await workbooks('other')).total, 0);
     assert.deepEqual(await query('定品'), []);
     assert.equal((await call('list', { ownerId: 'system-bootstrap' })).total, 0);
     for (const op of ['list', 'detail']) {

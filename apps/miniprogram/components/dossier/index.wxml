@@ -45,13 +45,7 @@
       </t-cell>
     </view>
     <view class="panel archive-category-list">
-      <view class="archive-section-heading row between">产品会评审
-        <t-button
-          size="small"
-          variant="text"
-          theme="primary"
-          bind:tap="roster">上会名单</t-button>
-      </view>
+      <view class="archive-section-heading row between">产品会评审      </view>
       <view class="meeting-body">
         <view class="row between">
           <text class="muted">{{record.round?(record.done?'本轮已评审':'本轮待评审'):'未加入名单'}}</text>
