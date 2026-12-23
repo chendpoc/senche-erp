@@ -200,11 +200,20 @@ export default defineComponent({
       if (pendingBatches.value.length && can(permissionCode.inboundConfirm))
         actions.push({ value: 'confirm', label: '确认入库' });
       if (can(permissionCode.inboundReceive)) actions.push({ value: 'receive', label: '登记收样' });
-      if (unplacedCount.value && unplaced.value.length && can(permissionCode.sampleLocationUpdate))
+      if (
+        !record.value &&
+        unplacedCount.value &&
+        unplaced.value.length &&
+        can(permissionCode.sampleLocationUpdate)
+      )
         actions.push({ value: 'assign', label: '补货位' });
-      if (row.stockByShelf?.length && can(permissionCode.sampleLocationUpdate))
+      if (
+        (row.stockByShelf?.length || (record.value && unplaced.value.length)) &&
+        can(permissionCode.sampleLocationUpdate)
+      )
         actions.push({ value: 'move', label: '移库' });
       if (
+        !record.value &&
         can(permissionCode.inboundReceive) &&
         row.remainingQuantity &&
         row.remainingQuantity > 0 &&
@@ -450,6 +459,7 @@ export default defineComponent({
       units.value = [];
       move.unitIds = [];
       move.shelfId = '';
+      if (fromShelfId === '__unplaced') return;
       try {
         const data = await request<Option[]>(`samples/${sampleId.value}/units`, {
           params: { shelfId: fromShelfId },
@@ -513,16 +523,6 @@ export default defineComponent({
             : { method: 'PATCH', body: { version: sample.value.version, ...body } },
         );
         if (current !== revision) return;
-        message.success(
-          {
-            inspect: '已保存质检结果',
-            receive: '已登记收样',
-            confirm: '已确认入库',
-            assign: '已补货位',
-            move: '移库完成',
-            shortClose: '短收已结案',
-          }[action],
-        );
         inspection.value = undefined;
         if (action === 'receive') Object.assign(receive, newReceipt());
         if (action === 'move') resetMove();
@@ -537,8 +537,18 @@ export default defineComponent({
           });
         }
         await initialLoad();
-        if (current === revision && ['receive', 'inspect', 'confirm'].includes(action))
-          view.value = 'basic';
+        if (current !== revision || workspaceError.value) return;
+        message.success(
+          {
+            inspect: '已保存质检结果',
+            receive: '已登记收样',
+            confirm: '已确认入库',
+            assign: record.value ? '移库完成' : '已补货位',
+            move: '移库完成',
+            shortClose: '短收已结案',
+          }[action],
+        );
+        if (['receive', 'inspect', 'confirm'].includes(action)) view.value = 'basic';
       } catch (cause) {
         if (current === revision) await operationFailed(cause, '库存操作失败');
       } finally {
@@ -949,7 +959,7 @@ export default defineComponent({
         <a-spin v-if="!workspace && loading" class="detail-loading" />
         <template v-if="workspace && sample">
 
-          <dossier-detail v-if="record" :record="record" :categories="categories" :reload="reloadRecord">
+          <dossier-detail v-if="record" :refreshing="loading || !!busy || !!workspaceError" :record="record" :categories="categories" :reload="reloadRecord">
             <template #summary><a-space wrap><a-tag v-for="row in sample.stockByShelf" :key="row.shelfId">{{shelfName(row.shelfId)}} · {{row.quantity}} 件</a-tag></a-space></template>
           </dossier-detail>
           <a-card v-else :bordered="false" size="small" class="sample-detail-summary">
@@ -1047,7 +1057,7 @@ export default defineComponent({
                   <a-descriptions-item :label="sample.shortClose?'申报 / 实收 / 剩余差额':'申报 / 实收 / 待收'">{{ sample.expectedQuantity ?? '—' }} / {{ sample.actualReceivedQuantity ?? '—' }} / {{ sample.remainingQuantity ?? '—' }}</a-descriptions-item>
                   <a-descriptions-item label="待入库 / 隔离">{{ sample.pendingInboundQuantity ?? '—' }} / {{ sample.quarantinedQuantity ?? '—' }}</a-descriptions-item>
                   <a-descriptions-item label="累计入库 / 当前在库">{{ sample.stockedQuantity ?? '—' }} / {{ sample.currentStockQuantity ?? '—' }}</a-descriptions-item>
-                  <a-descriptions-item label="当前货位"><a-tag v-for="row in sample.stockByShelf" :key="row.shelfId">{{ shelfName(row.shelfId) }} · {{row.quantity}} 件</a-tag><a-tag v-if="unplacedCount" color="orange">货位待补 · {{unplacedCount}} 件</a-tag><span v-else-if="!sample.stockByShelf?.length">—</span></a-descriptions-item>
+                  <a-descriptions-item label="当前货位"><a-tag v-for="row in sample.stockByShelf" :key="row.shelfId">{{ shelfName(row.shelfId) }} · {{row.quantity}} 件</a-tag><a-tag v-if="unplacedCount" color="orange">未分配货位 · {{unplacedCount}} 件</a-tag><span v-else-if="!sample.stockByShelf?.length">—</span></a-descriptions-item>
                   <a-descriptions-item v-if="sample.shortClose" label="短收结案" :span="2">{{formatSampleTime(sample.shortClose.closedAt)}} · 历史差额 {{sample.shortClose.gap}} 件 · {{sample.shortClose.reason}}</a-descriptions-item>
                         </a-descriptions>
                       </section>
@@ -1082,7 +1092,7 @@ export default defineComponent({
 
                   <a-form layout="vertical" class="form-grid" @submit.prevent="submitReceive">
                     <a-form-item label="实收件数" required><a-input-number v-model:value="receive.quantity" :min="1" :max="10000" /></a-form-item>
-                    <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[{ value: 'pending', label: '已收样' }, { value: 'late', label: '补到待上架' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
+                    <a-form-item label="到货状态"><a-select v-model:value="receive.state" :options="[sample.shortClose ? { value:'late', label:'已收样' } : { value: 'pending', label: '已收样' }, { value: 'quarantined', label: '异常隔离' }]" /></a-form-item>
                     <a-form-item label="运单"><a-input v-model:value="receive.trackingNumber" :placeholder="sample.trackingNumber||'选填'" /></a-form-item>
 
                     <a-form-item label="备注"><a-input v-model:value="receive.note" :maxlength="500" /></a-form-item>
@@ -1098,7 +1108,7 @@ export default defineComponent({
                   <a-alert v-if="confirmBlocker" type="warning" :message="confirmBlocker" />
                   <a-form layout="vertical" class="form-grid" @submit.prevent="submitConfirm">
                     <a-form-item :help="confirmErrors.receiptBatchId" :validate-status="confirmErrors.receiptBatchId ? 'error' : undefined" label="收样批次" required><a-select v-model:value="confirm.receiptBatchId"  @change="confirm.manufacturedOn=confirm.expiresOn=''" :options="pendingBatches.map(row => ({ value: row.id, label: batchStatus(row)+' · '+row.quantity+' 件 · '+formatSampleTime(row.receivedAt)+' · '+row.id.slice(-8) }))" /></a-form-item>
-                    <a-form-item :help="confirmErrors.shelfId" :validate-status="confirmErrors.shelfId ? 'error' : undefined" label="目标货位"><a-select allow-clear v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="可稍后补录货位" /><a-alert v-if="!confirm.shelfId" type="warning" message="未分配货位，件数仍计入总库存" /></a-form-item>
+                    <a-form-item :help="confirmErrors.shelfId" :validate-status="confirmErrors.shelfId ? 'error' : undefined" label="目标货位" :extra="!confirm.shelfId?'未选货位仍计入库存，可在移库时分配':undefined"><a-select allow-clear v-model:value="confirm.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row => ({ value: row.id, label: row.name }))" placeholder="请选择货位" /></a-form-item>
                     <a-form-item :help="confirmErrors.manufacturedOn" :validate-status="confirmErrors.manufacturedOn ? 'error' : undefined" label="生产日期"><a-input v-model:value="confirm.manufacturedOn" type="date" /></a-form-item>
                     <a-form-item :help="confirmErrors.expiresOn" :validate-status="confirmErrors.expiresOn ? 'error' : undefined" label="到期日期"><a-input v-model:value="confirm.expiresOn" type="date" /></a-form-item>
                     <a-button type="primary" html-type="submit" :disabled="!!confirmBlocker || !!(!record && (workspace.missingFields?.length || sample.intake?.ready===false)) || !confirm.receiptBatchId || !!Object.keys(confirmErrors).length" :loading="busy === 'confirm'">{{!record && sample.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</a-button>
@@ -1110,19 +1120,21 @@ export default defineComponent({
                     <a-button :disabled="!closureReason.trim()" :loading="busy==='shortClose'" @click="inventory('shortClose',{shortClose:{reason:closureReason,actualReceivedQuantity:sample.actualReceivedQuantity}})">确认按实收结案</a-button>
                   </a-space>
                 </div>
-                <div v-if="stockAction === 'assign'" class="stock-form">
+                <a-form v-if="stockAction==='move'" class="stock-form" layout="vertical">
+                    <a-form-item label="来源货位"><a-select v-model:value="move.fromShelfId" @change="loadUnits" :options="(sample.stockByShelf||[]).map(row=>({value:row.shelfId,label:shelfName(row.shelfId)+' · '+row.quantity+' 件'})).concat(record && unplaced.length?[{value:'__unplaced',label:'未分配货位 · '+unplacedCount+' 件'}]:[])" /></a-form-item>
+                </a-form>
+                <div v-if="stockAction === 'assign' || (stockAction==='move' && move.fromShelfId==='__unplaced')" class="stock-form">
                   <a-form layout="vertical" class="form-grid" @submit.prevent="targetBatch && placement.shelfId && inventory('assign',{receiptBatchId:targetBatch.id,version:targetBatch.version,shelfId:placement.shelfId})">
-                    <a-form-item label="待补货位批次" required><a-select v-model:value="placement.batchId" :options="unplaced.map(row=>({value:row.id,label:formatSampleTime(row.receivedAt)+' · '+row.quantity+' 件 · '+row.id.slice(-8)}))"/></a-form-item>
+                    <a-form-item label="未分配货位的批次" required><a-select v-model:value="placement.batchId" :options="unplaced.map(row=>({value:row.id,label:formatSampleTime(row.receivedAt)+' · '+row.quantity+' 件 · '+row.id.slice(-8)}))"/></a-form-item>
                     <a-form-item label="货位" required><a-select v-model:value="placement.shelfId" :options="shelves.filter(row=>row.enabled!==false).map(row=>({value:row.id,label:row.name}))"/></a-form-item>
-                    <a-button type="primary" html-type="submit" :loading="busy==='assign'" :disabled="!!busy||!targetBatch||!placement.shelfId">确认补货位</a-button>
+                    <a-button type="primary" html-type="submit" :loading="busy==='assign'" :disabled="!!busy||!targetBatch||!placement.shelfId">{{stockAction==='move'?'确认移库':'确认补货位'}}</a-button>
                   </a-form>
                 </div>
-                <div v-if="stockAction === 'move'" class="stock-form">
-                  <h4>选择要移动的实物</h4>
+                <div v-if="stockAction === 'move' && move.fromShelfId && move.fromShelfId!=='__unplaced'" class="stock-form">
+
                   <a-form layout="vertical" class="form-grid" @submit.prevent="inventory('move',{move})">
-                    <a-form-item label="来源"><a-select v-model:value="move.fromShelfId" @change="loadUnits" :options="sample.stockByShelf.map(row=>({value:row.shelfId,label:shelfName(row.shelfId)+' · '+row.quantity+' 件'}))" /></a-form-item>
                     <a-form-item label="实物"><a-select v-model:value="move.unitIds" mode="multiple" :max-tag-count="2" show-search option-filter-prop="label" :options="units.map(row=>({value:row.id,label:row.name}))" /></a-form-item>
-                    <a-form-item label="目标"><a-select v-model:value="move.shelfId" :options="shelves.filter(row=>row.id!==move.fromShelfId&&row.enabled!==false).map(row=>({value:row.id,label:row.name}))" /></a-form-item>
+                    <a-form-item label="目标货位"><a-select v-model:value="move.shelfId" :options="shelves.filter(row=>row.id!==move.fromShelfId&&row.enabled!==false).map(row=>({value:row.id,label:row.name}))" /></a-form-item>
                     <a-button html-type="submit" :loading="busy==='move'" :disabled="!move.unitIds.length||!move.shelfId">移库 {{move.unitIds.length}} 件</a-button>
                   </a-form>
                 </div>

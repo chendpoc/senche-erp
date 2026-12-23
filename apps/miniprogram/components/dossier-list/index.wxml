@@ -1,24 +1,51 @@
 <view
   wx:if="{{presenting}}"
-  class="panel"><view class="section-title">{{presenting.name}}</view>{{presenting.productCode || presenting.code}}
-  <view wx:if="{{picture}}"><image
-      src="{{picture}}"
-      mode="aspectFit"/></view>
-  <view wx:if="{{parameters}}">{{parameters}}</view>
-  <view wx:if="{{slideError}}">{{slideError}}</view>
-  <view class="row list-actions"><t-button
+  class="panel">
+  <view class="row between">
+    <text class="section-title grow">{{presenting.name}}</text>
+    <t-button
+      size="small"
+      variant="text"
+      data-end="true"
+      bind:tap="slide">结束展示</t-button>
+  </view>
+  <view class="row between list-actions">
+    <t-button
       disabled="{{turning || position===1}}"
       size="small"
       data-index="{{slideIndex-1}}"
-      bind:tap="slide">上一件</t-button>{{position}} / {{result.total}}
+      bind:tap="slide">上一件</t-button>
+    <text>{{position}} / {{result.total}}</text>
     <t-button
       disabled="{{turning || position>=result.total}}"
+      theme="primary"
       size="small"
       data-index="{{slideIndex+1}}"
-      bind:tap="slide">下一件</t-button><text
-      class="link"
-      data-end="true"
-      bindtap="slide">结束展示</text></view></view>
+      bind:tap="slide">下一件</t-button>
+  </view>
+  <image
+    wx:if="{{picture}}"
+    class="slide-picture"
+    src="{{picture}}"
+    mode="aspectFit"/>
+  <view wx:if="{{slideError}}">{{slideError}}</view>
+  <t-cell-group>
+    <t-cell
+      title="产品编码"
+      note="{{presenting.productCode || presenting.code}}"/>
+    <t-cell
+      title="负责人"
+      note="{{presenting.owner || '—'}}"/>
+    <t-cell
+      title="实收 / 在库"
+      note="{{presenting.received}} / {{presenting.stock}} 件"/>
+    <t-cell
+      wx:for="{{basics}}"
+      wx:key="label"
+      title="{{item.label}}"
+      description="{{item.value}}"/>
+  </t-cell-group>
+</view>
 <view
   wx:else
   class="panel">
@@ -56,22 +83,30 @@
         data-index="{{index}}"
         bindchange="condition"><text class="muted">{{item[indices[index]]}} ▾</text></picker></block></view>
   <view
-    class="row list-actions"
-    wx:if="{{result.admin}}">
+    wx:if="{{result.admin}}"
+    class="row between list-actions">
     <t-button
+      wx:if="{{filters.roster}}"
       size="small"
       theme="primary"
-      disabled="{{!selected.length||busy}}"
+      disabled="{{busy || !result.rows.length}}"
+      data-index="0"
+      bind:tap="slide">开始展示</t-button>
+    <t-button
+      size="small"
+      variant="outline"
+      disabled="{{!selected.length || busy}}"
       data-op="{{filters.roster?'remove':'add'}}"
-      bind:tap="batch">{{filters.roster?'移出名单':'加入上会名单'}} {{selected.length}}</t-button>
-    <block wx:if="{{filters.roster}}"><text
-        class="link"
-        data-op="clear"
-        bindtap="batch">清空名单</text><text
-        class="link"
-        wx:if="{{result.rows.length}}"
-        data-index="0"
-        bindtap="slide">开始展示</text></block></view>
+      bind:tap="batch">{{filters.roster?'移出名单':'加入上会名单'}}{{selected.length?' ('+selected.length+')':''}}</t-button>
+    <t-button
+      wx:if="{{filters.roster}}"
+      size="small"
+      theme="danger"
+      variant="text"
+      disabled="{{busy || !result.rosterTotal}}"
+      data-op="clear"
+      bind:tap="batch">清空名单</t-button>
+  </view>
   <t-notice-bar
     wx:if="{{error}}"
     visible

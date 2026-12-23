@@ -40,12 +40,7 @@ export async function request<T>(
   });
 }
 
-export async function download(
-  path: string,
-  params: Record<string, unknown>,
-  fallback: string,
-  previewImage?: (blob: Blob, name: string) => void,
-) {
+export async function readFile(path: string, params: Record<string, unknown>, fallback: string) {
   const fetchFile = () =>
     fetch('/api/' + path + query(params), {
       credentials: 'same-origin',
@@ -83,6 +78,16 @@ export async function download(
   const encoded = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
   const name = encoded ? decodeURIComponent(encoded) : fallback;
   const blob = await response.blob();
+  return { blob, name };
+}
+
+export async function download(
+  path: string,
+  params: Record<string, unknown>,
+  fallback: string,
+  previewImage?: (blob: Blob, name: string) => void,
+) {
+  const { blob, name } = await readFile(path, params, fallback);
   if (previewImage && ['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) {
     previewImage(blob, name);
     return;

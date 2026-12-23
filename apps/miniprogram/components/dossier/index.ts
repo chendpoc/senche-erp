@@ -16,7 +16,8 @@ Component({
       this.categoryRequest = (this.categoryRequest || 0) + 1;
       const values = r.values;
       const risk = { yes: '无风险', no: '有风险' }[values.supplier_risk_free] || '风险待填';
-      const credentials = { yes: '资质齐全', no: '资质不齐全' }[values.credentials_complete] || '资质待填';
+      const credentials =
+        { yes: '资质齐全', no: '资质不齐全' }[values.credentials_complete] || '资质待填';
       const quote =
         values.buyer_quoted_price == null || values.buyer_quoted_price === ''
           ? '报价待填'
@@ -55,7 +56,11 @@ Component({
       this.triggerEvent('section', { value: e.currentTarget.dataset.key });
     },
     edit() {
-      this.setData({ editing: true, fileNames: {}, draft: { ...this.data.record.values } });
+      this.setData({
+        editing: true,
+        fileNames: {},
+        draft: { ...this.data.record.values },
+      });
     },
     cancel() {
       this.setData({
@@ -80,6 +85,23 @@ Component({
       const { op, value, policy } = e.currentTarget.dataset;
       const { record: r, busy, active, fields: list, draft, note } = this.data;
       if (busy) return;
+      if (value === '不通过' || value === '淘汰' || policy === 'clear') {
+        const action = policy === 'clear' ? '清空不适用的资料并切换品类' : value;
+        const response = await wx.showModal({
+          title: '确认' + action + '？',
+          content:
+            r.name + ' · ' + labels[op] + (policy === 'clear' ? '（保留历史记录和附件）' : ''),
+          confirmText: '确认',
+          confirmColor: '#d54941',
+        });
+        if (
+          !response.confirm ||
+          this.data.busy ||
+          r.id !== this.data.record.id ||
+          r.revision !== this.data.record.revision
+        )
+          return;
+      }
       const data = {};
       if (value !== undefined) data.value = value;
       if (op === 'note') data.value = note;
@@ -147,7 +169,12 @@ Component({
     upload(e) {
       if (this.data.busy) return;
       const { key, type } = e.currentTarget.dataset;
-      this.triggerEvent('pickfile', { key, type, draft: this.data.draft, names: this.data.fileNames || {} });
+      this.triggerEvent('pickfile', {
+        key,
+        type,
+        draft: this.data.draft,
+        names: this.data.fileNames || {},
+      });
     },
     resumeFile({ draft, names, error = '', busy = false }) {
       const { record, active } = this.data;
@@ -164,16 +191,15 @@ Component({
       const r = this.data.record,
         key = e.currentTarget.dataset.key;
       try {
-        await require('../../services/dossier').openAttachment(r, key, (error) => this.setData({ error }));
+        await require('../../services/dossier').openAttachment(r, key, (error) =>
+          this.setData({ error }),
+        );
       } catch (err) {
         this.setData({ error: err.message });
       }
     },
     qrRefresh() {
       this.triggerEvent('reload');
-    },
-    roster() {
-      wx.navigateTo({ url: '/pages/meeting/index?roster=1' });
     },
   },
 });

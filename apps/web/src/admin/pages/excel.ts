@@ -1,3 +1,5 @@
+import BomList from '../components/bom-list.ts';
+import { downloadWorkbook } from '../excel-download.ts';
 import { dossier, type List } from '../dossier.ts';
 import { computed, defineComponent, onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
@@ -33,7 +35,7 @@ const columns = [
   { title: '警告', key: 'warnings' },
 ];
 export default defineComponent({
-  components: { PageHeader, DataTable },
+  components: { BomList, PageHeader, DataTable },
   setup() {
     const canImport = computed(() => session.can(permissionCode.sampleImportXlsx));
     const canExport = computed(() => session.can(permissionCode.sampleExportXlsx));
@@ -75,14 +77,7 @@ export default defineComponent({
     async function exportFile(kind: 'ledger' | 'template') {
       busy.value = true;
       try {
-        const result = await request<{ url: string; fileName: string }>('excel/export', {
-          method: 'POST',
-          body: { kind, sampleIds: sampleIds.value.length ? sampleIds.value : undefined },
-        });
-        const link = document.createElement('a');
-        link.href = result.url;
-        link.download = result.fileName;
-        link.click();
+        await downloadWorkbook(kind, sampleIds.value.length ? sampleIds.value : undefined);
         void loadHistory();
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '导出失败');
@@ -205,6 +200,7 @@ export default defineComponent({
         </template>
       </data-table>
           </a-tab-pane>
+        <a-tab-pane key="bom" tab="BOM 工作表"><bom-list/></a-tab-pane>
         <a-tab-pane key="history" tab="操作记录">
           <data-table :rows="history" :columns="historyColumns" :pagination="{pageSize:10}">
             <template #actions><a-button @click="loadHistory">刷新</a-button></template>
