@@ -1,15 +1,6 @@
+import { dossierVersion } from '@senche/utils/dossier';
 import { request } from '../request/admin-api.ts';
 
-export const groups: Record<string, string> = {
-  basic: '样品基础信息',
-  qualification: '工厂信息',
-  pricing: '核价与 BOM',
-  quality: '品控',
-  factory: '验厂',
-  product: '设计',
-  logistics: '仓配',
-  order: '下单',
-};
 export type Field = {
   key: string;
   label: string;
@@ -76,9 +67,7 @@ export function dossier<T>(id: string, op: string, input: object = {}) {
 }
 export function write(row: Summary, op: string, input: object = {}) {
   return dossier(row.id, op, {
-    revision: row.revision,
-    version: row.version,
-    template: row.template,
+    ...dossierVersion(row),
     ...input,
   });
 }

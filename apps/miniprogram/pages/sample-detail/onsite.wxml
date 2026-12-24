@@ -1,0 +1,119 @@
+<block wx:if="{{ sample.onsiteProgress }}">
+  <view class="panel detail-facts">
+    <view class="facts-heading">{{ sample.onsiteProgress.label }}</view>
+    <view class="kv"
+      ><text>申报数量</text><text>{{ sample.quantity }} 件</text></view
+    >
+    <view class="kv">
+      <text>实收数量</text>
+      <text>{{
+        sample.onsiteProgress.receivedQuantity == null
+          ? "待确认"
+          : sample.onsiteProgress.receivedQuantity + " 件"
+      }}</text>
+    </view>
+    <view class="kv">
+      <text>累计入库</text>
+      <text>{{ sample.onsiteProgress.stockedQuantity }} 件</text>
+    </view>
+    <view class="kv">
+      <text>当前在库</text>
+      <text>{{ sample.onsiteProgress.currentStockQuantity }} 件</text>
+    </view>
+    <view
+      wx:if="{{ onsiteRuntime.phase === 'awaitingStock' }}"
+      class="kv"
+      ><text>可入库数量</text><text>{{ onsiteRuntime.remainingQuantity }} 件</text></view
+    >
+  </view>
+  <view
+    wx:if="{{ onsiteLoading || onsiteLoadError || onsiteRetry || onsiteError }}"
+    class="panel onsite-notice"
+  >
+    <view wx:if="{{ onsiteLoading }}">正在读取办理信息…</view>
+    <view wx:if="{{ onsiteLoadError }}">{{ onsiteLoadError }}</view>
+    <view wx:if="{{ onsiteError }}">{{ onsiteError }}</view>
+    <view wx:if="{{ onsiteRetry }}">有一笔办理待确认，请先核实原提交结果。</view>
+    <t-button
+      wx:if="{{ onsiteRetry }}"
+      size="small"
+      theme="primary"
+      loading="{{ onsiteBusy }}"
+      disabled="{{ busy || onsiteBusy }}"
+      bind:tap="retryOnsiteAction"
+      >核实或重试原办理</t-button
+    >
+    <t-button
+      wx:elif="{{ onsiteLoadError || onsiteError }}"
+      size="small"
+      variant="outline"
+      disabled="{{ busy || onsiteBusy }}"
+      bind:tap="refresh"
+      >刷新办理信息</t-button
+    >
+  </view>
+  <view
+    wx:if="{{ onsiteRuntime.phase === 'awaitingStock' && user.role === 'admin' && !onsiteRuntime.actions.length }}"
+    class="panel onsite-notice"
+  >
+    <view>暂无可入库的货位，请核对货位后刷新。</view>
+    <t-button
+      size="small"
+      variant="outline"
+      disabled="{{ busy || onsiteBusy }}"
+      bind:tap="refresh"
+      >刷新办理信息</t-button
+    >
+  </view>
+  <block wx:if="{{ !onsiteRetry && onsiteRuntime.actions.length }}">
+    <view
+      wx:if="{{ onsiteRuntime.actions.length > 1 }}"
+      class="onsite-action-options"
+    >
+      <t-button
+        wx:for="{{ onsiteRuntime.actions }}"
+        wx:key="id"
+        size="small"
+        variant="{{ onsiteActionId === item.id ? 'base' : 'outline' }}"
+        theme="primary"
+        disabled="{{ busy || onsiteBusy }}"
+        data-id="{{ item.id }}"
+        bind:tap="selectOnsiteAction"
+        >{{ item.title }}</t-button
+      >
+    </view>
+    <block
+      wx:for="{{ onsiteRuntime.actions }}"
+      wx:key="id"
+    >
+      <block wx:if="{{ onsiteActionId === item.id }}">
+        <picker
+          wx:if="{{ item.shelfOptions.length }}"
+          range="{{ item.shelfOptions }}"
+          range-key="label"
+          value="{{ onsiteShelfIndex }}"
+          disabled="{{ busy || onsiteBusy }}"
+          data-id="{{ item.id }}"
+          data-view-generation="{{ onsiteViewGeneration }}"
+          bind:change="selectOnsiteShelf"
+        >
+          <view class="panel onsite-shelf-picker">
+            <text>入库货位</text>
+            <text class="onsite-shelf-label">{{ item.shelfOptions[onsiteShelfIndex].label }}</text>
+            <t-icon
+              name="chevron-right"
+              size="16"
+            />
+          </view>
+        </picker>
+        <schema-form
+          schema="{{ item.form }}"
+          submit-label="{{ onsiteBusy ? '办理中…' : item.title }}"
+          disabled="{{ busy || onsiteBusy }}"
+          data-id="{{ item.id }}"
+          bind:submit="submitOnsiteAction"
+        />
+      </block>
+    </block>
+  </block>
+</block>

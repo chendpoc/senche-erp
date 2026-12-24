@@ -47,12 +47,7 @@ export type NativeContext = AuthContext & { appId?: string };
 type Failure = { ok: false; status: number; code: string; message: string; data?: undefined };
 type Session = { user: { id: string; name: string; dept_id: string | null }; permissions: string[]; menus: unknown[]; roleIds: string[]; token?: string; expires_in?: number };
 type NativeResult = { ok: true; data: Session } | Failure;
-type PrincipalRow = {
-  user: { id: string; name: string; dept_id: string | null };
-  access: { id: string; name: string; type: string; parent_id: string | null; client_scope: string; role_id: string }[];
-  identity: string;
-};
-const principalSchema = z.object({
+export const principalSchema = z.object({
   user: z.object({ id: z.string(), name: z.string(), dept_id: z.string().nullable() }),
   access: z.array(z.object({
     id: z.string(), name: z.string(), type: z.string(), parent_id: z.string().nullable(),
@@ -68,7 +63,7 @@ export function invitationDigest(code: string) {
   return digest(code);
 }
 export function memberJoinInput(ctx: NativeContext, code: unknown) {
-  if (!validContext(ctx) || typeof code !== 'string' || !/^[2-9A-HJ-NP-Z]{12}$/i.test(code)) return undefined;
+  if (!validNativeContext(ctx) || typeof code !== 'string' || !/^[2-9A-HJ-NP-Z]{12}$/i.test(code)) return undefined;
   const identity = nativeIdentityDigest(ctx.appId, ctx.openId);
   return { client: 'miniprogram', appid: ctx.appId, identity, source: identity,
     union: ctx.unionId ? digest(ctx.unionId) : null, digest: invitationDigest(code.toUpperCase()) };
@@ -80,16 +75,25 @@ function errorCode(error: unknown) {
   const value = error as { code?: string; message?: string };
   return value.message && Object.hasOwn(status, value.message) ? value.message : 'UNAVAILABLE';
 }
-function session(row: PrincipalRow): Session {
+export function nativeSession(row: z.infer<typeof principalSchema>): Session {
   return { user: row.user, ...accessFromRows(row.access) };
 }
-function validContext(ctx: NativeContext): ctx is NativeContext & { appId: string; openId: string } {
+export function validNativeContext(ctx: NativeContext): ctx is NativeContext & { appId: string; openId: string } {
   return ctx.client === 'miniprogram' && Boolean(ctx.appId && /^wx[A-Za-z0-9]{16,32}$/.test(ctx.appId)) &&
     Boolean(ctx.openId && /^[A-Za-z0-9_-]{20,128}$/.test(ctx.openId));
 }
 
-async function callPrincipal(tx: TransactionContext, operation: 'session' | 'redeem' | 'issue', ctx: NativeContext, workspace: string, code?: string): Promise<NativeResult> {
-  if (!validContext(ctx)) return denied('UNAUTHORIZED');
+export function nativeOperation(action: unknown) {
+  switch (action) {
+    case 'auth.mpSession':
+    case 'joinStatus': return 'session';
+    case 'auth.inviteRedeem': return 'redeem';
+    case 'issueWebLogin': return 'issue';
+  }
+}
+
+async function callPrincipal(tx: TransactionContext, operation: 'session' | 'redeem' | 'issue', ctx: NativeContext, workspace: string, code?: string): Promise<{ ok: true; row: z.infer<typeof principalSchema> } | Failure> {
+  if (!validNativeContext(ctx)) return denied('UNAUTHORIZED');
   const join = operation === 'redeem' && memberJoinInput(ctx, code);
   if (!join && ['redeem', 'issue'].includes(operation) && (typeof code !== 'string' || !codePattern.test(code))) return denied('INVALID_INPUT');
   const identity = nativeIdentityDigest(ctx.appId, ctx.openId);
@@ -108,9 +112,9 @@ async function callPrincipal(tx: TransactionContext, operation: 'session' | 'red
       await tx.query('RELEASE SAVEPOINT native_auth');
       return denied(body.denied);
     }
-    const data = session(principalSchema.parse(body));
+    const row = principalSchema.parse(body);
     await tx.query('RELEASE SAVEPOINT native_auth');
-    return { ok: true, data };
+    return { ok: true, row };
   } catch (error) {
     await tx.query('ROLLBACK TO SAVEPOINT native_auth');
     await tx.query('RELEASE SAVEPOINT native_auth');
@@ -120,24 +124,19 @@ async function callPrincipal(tx: TransactionContext, operation: 'session' | 'red
 }
 
 export async function nativeAuth(tx: TransactionContext, action: string, args: unknown[], ctx: NativeContext, workspace: string): Promise<NativeResult> {
-  if (action === 'auth.mpSession') return callPrincipal(tx, 'session', ctx, workspace);
-  if (action === 'auth.inviteRedeem') return callPrincipal(tx, 'redeem', ctx, workspace, args[0] as string | undefined);
-  if (action === 'issueWebLogin') {
-    const code = randomBytes(32).toString('hex');
-    const result = await callPrincipal(tx, 'issue', ctx, workspace, code);
-    return result.ok ? { ...result, data: { ...result.data, token: code, expires_in: 60 } } : result;
-  }
-  return denied('INVALID_INPUT');
+  const operation = nativeOperation(action);
+  if (!operation) return denied('INVALID_INPUT');
+  const code = operation === 'issue' ? randomBytes(32).toString('hex') : args[0] as string | undefined;
+  const result = await callPrincipal(tx, operation, ctx, workspace, code);
+  if (!result.ok) return result;
+  const data = nativeSession(result.row);
+  return { ok: true, data: operation === 'issue' ? { ...data, token: code, expires_in: 60 } : data };
 }
 
 export async function authenticateNative(tx: TransactionContext, ctx: NativeContext, workspace: string) {
-  const result = await nativeAuth(tx, 'auth.mpSession', [], ctx, workspace);
+  const result = await callPrincipal(tx, 'session', ctx, workspace);
   if (!result.ok) throw new AuthError(result.code, result.message, result.status);
-  const parsed = await tx.query<{ payload: PrincipalRow }>(
-    'SELECT senche.native_principal_v1($1,$2,$3,$4) AS payload',
-    [workspace, ctx.appId, nativeIdentityDigest(ctx.appId!, ctx.openId!), ctx.unionId ? digest(ctx.unionId) : null],
-  );
-  const row = principalSchema.parse(parsed.rows[0].payload);
+  const { row } = result;
   return {
     userId: row.user.id,
     identity: row.identity,

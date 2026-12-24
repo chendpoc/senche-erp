@@ -1,3 +1,4 @@
+const { labels, decisions, verdicts } = require('../../miniprogram_npm/@senche/constants/dossier');
 const { read, write, fields } = require('../../services/dossier');
 Component({
   properties: { initial: Object, meeting: Boolean },
@@ -8,9 +9,9 @@ Component({
     filters: { page: 1, decisions: {} },
     busy: false,
     conditions: [
-      ['资质审核', '待审核', '通过', '不通过'],
-      ['报价审核', '待审核', '通过', '不通过'],
-      ['品审', '从未评审', '定品', '留样', '淘汰'],
+      [labels.qa, '待审核', ...verdicts],
+      [labels.bid, '待审核', ...verdicts],
+      ['品审', '从未评审', ...decisions],
       ['资料', '待补充', '已完善'],
       ['实收', '已实收', '未实收'],
       ['库存', '有库存', '无库存'],
