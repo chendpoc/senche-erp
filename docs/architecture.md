@@ -15,6 +15,10 @@
 | 样品提报、编辑 saveSample | 小程序 `pages/sample-form/index.js`、`services/warehouse-api.js` | cloud-create-request.test.js、mini-cloud-call |
 | 档案版本冲突 VERSION_CONFLICT | 小程序 `services/dossier.ts`、`packages/utils/src/dossier.ts`、数据库 `sql/109_sample_dossier.sql`，查最新定义 | dossier-contract、postgres-dossier |
 | 名单、筛选、展示 | 双端 `components/dossier-list` | postgres-dossier、meeting |
+| Web 样品详情加载、切换、重试 | `pages/sample-detail.ts` 负责状态，`pages/sample-detail-template.ts` 负责布局、时间线和节点入口 | web-sample-templates、web-sample-information-tabs |
+| Web 产品资料、资质、附件展示 | `pages/sample-detail-product-template.ts` | web-sample-templates |
+| Web 收样质检、确认入库、移库、批次表 | `pages/sample-detail-stock-template.ts`、`pages/sample-detail-batches-template.ts`，操作看 `pages/sample-detail-inventory.ts` | web-sample-templates、sample-workspace-page |
+| Web 节点表单、草稿冲突、上传 | `components/sample-workflow-form.ts` 处理状态，`components/sample-workflow-form-template.ts` 负责展示 | web-sample-templates、sample-stages |
 | 详情页库存、附件、旧节点 | Web `pages/sample-detail-{inventory,attachments,workflow}.ts`，小程序 `pages/sample-detail/` 下同名模块，现场办理看 onsite，模拟审核看 published | sample-detail-modes、sample-workspace-page、onsite-action-client、workflow-approval-client |
 | 登记收样、样品入库、签收重试、分架库存 registerReceipts / confirmReceipts | Web `pages/inbound.ts`，小程序 `pages/sample-receive/` | mini-stock、shelf-stock、postgres-cross-client-loop |
 | 台账、BOM、档案导出 | Web `pages/excel.ts`、`components/bom-list.ts`、`components/sample-export.ts` | postgres-excel-workbook、sample-export-page、sample-xlsx |
