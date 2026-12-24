@@ -32,9 +32,11 @@ export function parseSource(file: string) {
   return source;
 }
 
+const selectorPattern = /^([^:]+)(?::([1-9]\d*))?$/;
+
 export function extract(source: ts.SourceFile, selector: string) {
   const file = source.fileName;
-  const [, name, at] = selector.match(/^([^:]+)(?::(\d+))?$/) ?? [];
+  const [, name, at] = selector.match(selectorPattern) ?? [];
   if (!name) throw new Error('请指定函数名或 函数名:起始行。');
   const line = (pos: number) => source.getLineAndCharacterOfPosition(pos).line + 1;
   const matches: { start: number; end: number; text: string }[] = [];
@@ -71,7 +73,7 @@ function changes(previous: string, current: string) {
 
 export function readFunction(args: string[]) {
   const [input, selector, option, id] = args;
-  if (!input || !selector || !(args.length === 2 || (args.length === 3 && option === '--track')
+  if (!input || !selector || !selectorPattern.test(selector) || !(args.length === 2 || (args.length === 3 && option === '--track')
       || (args.length === 4 && option === '--since' && /^[a-zA-Z0-9]{6}$/.test(id)))) {
     process.exitCode = 2;
     return console.error('read 文件 函数名[:起始行] [--track | --since 标识]');

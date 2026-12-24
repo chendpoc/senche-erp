@@ -80,6 +80,8 @@ test('read resolves live JS/TS definitions and never guesses between names', (t)
   ].join('\n');
   save(initial);
   assert.equal(read().status, 2);
+  assert.equal(read('sample.ts', 'load:abc').status, 2);
+  assert.equal(read('sample.ts', 'load:0').status, 2);
   assert.equal(read('sample.ts', 'load', '--since', '../bad').status, 2);
   const first = read('sample.ts', 'load', '--track');
   assert.equal(first.status, 0, first.stderr);
