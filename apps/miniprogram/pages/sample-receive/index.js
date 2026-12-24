@@ -49,7 +49,7 @@ function draftIssue(draft) {
 
 function categoryIssue(sample) {
   if (!sample?.categoryId) return '请先在样品资料中选择分类';
-  return blank(sample.typeCode) ? '请在分类管理中补齐「' + (sample.category?.at(-1) || '当前分类') + '」的编码前缀' : '';
+  return '';
 }
 
 function receiptIssue(entries) {

@@ -77,7 +77,7 @@ exports.receiptQr = receiptQr;
 function intakeRows(p, review) {
     const rows = [];
     const missing = p.missing || [];
-    const canEdit = p.edit && missing.some(name => name !== '品类编码前缀');
+    const canEdit = p.edit && missing.length > 0;
     rows.push({ title: '样品基础信息', done: !missing.length,
         status: missing.length ? '缺少' + missing.join('、') : p.missing ? '已齐全' : '已建档',
         action: canEdit ? 'edit' : undefined, button: '编辑样品' });

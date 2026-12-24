@@ -1,4 +1,4 @@
-const { toast, openSheetDocument } = require('../../services/page-utils');
+const { choosePhotoFile, toast, openSheetDocument } = require('../../services/page-utils');
 const { dossierVersion } = require('../../miniprogram_npm/@senche/utils/dossier');
 module.exports = (api) => ({
   // The native file picker hides this page and disposes the form. Keep the
@@ -15,12 +15,14 @@ module.exports = (api) => ({
       Object.assign(pending, { file, error, selected: true });
       this.resumeDossierFile();
     };
+    const fail = (e) => selected(null, /cancel/.test(e.errMsg) ? '' : '文件选择失败，请重试');
+    if (detail.type === 'image') return choosePhotoFile(selected, fail);
     wx.chooseMessageFile({
       count: 1,
-      type: detail.type === 'image' ? 'image' : 'file',
+      type: 'file',
       ...(detail.type === 'excel' ? { extension: ['xls', 'xlsx'] } : {}),
       success: ({ tempFiles }) => selected(tempFiles[0]),
-      fail: (e) => selected(null, /cancel/.test(e.errMsg) ? '' : '文件选择失败，请重试'),
+      fail,
     });
   },
   async resumeDossierFile() {

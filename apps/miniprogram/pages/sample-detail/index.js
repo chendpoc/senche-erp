@@ -47,6 +47,20 @@ Page(guardPage({
     await this.refresh();
     if (this.fileDraft && !this.detailHidden) wx.nextTick(() => this.resumeDossierFile());
   },
+  async exportWorkbook() {
+    const { sample, user, canDownloadWorkbook, exporting } = this.data;
+    if (exporting || !canDownloadWorkbook || !sample || sample.deleted) return;
+    const revision = this.refreshRevision;
+    const current = () => !this.unloaded && !this.detailHidden && revision === this.refreshRevision;
+    this.setData({ exporting: true });
+    try {
+      await require('../../services/sample-workbook').exportSample(sample.id, user.id, current);
+    } catch (error) {
+      if (current()) toast(error.message || '导出失败，请重试');
+    } finally {
+      if (!this.unloaded) this.setData({ exporting: false });
+    }
+  },
   async reloadDossier() {
     try {
       await this.refresh();
@@ -95,7 +109,7 @@ Page(guardPage({
     }
     result.intakeRows = sample.intake ? intakeRows(sample.intake, sample.reviewStatus) : [];
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
-    result.canDownloadWorkbook = api.hasPerm?.('excel:template:download', result) || api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
+    result.canDownloadWorkbook = api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
     result.receipts = (result.receipts || sample.receipts || []).map(row => ({
       ...row, forms: batchHistory(row, sample.intake || sample), batchNumber: row.id.slice(-8), scanned: row.id === this.receiptId,
     }));

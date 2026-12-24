@@ -1,7 +1,7 @@
 const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
 const { informationRecordTitle, primaryInformationTab } = require('../../miniprogram_npm/@senche/utils/sample-information.js');
 const api = require("../../services/warehouse-api");
-const { accessLost, evidenceFile, openSheetDocument } = require("../../services/page-utils");
+const { choosePhotoFile, accessLost, evidenceFile, openSheetDocument } = require("../../services/page-utils");
 const {
   reconcileWorkflowDraft, reconcileWorkflowPreview, hasWorkflowTriggerEdits,
   canRetryWorkflowRead, workflowVersionConflict,
@@ -445,9 +445,9 @@ Component({
           name: string;
           size: number;
         }>((resolve, reject) =>
-          wx.chooseMessageFile({
+          field.type === "image" ? choosePhotoFile(resolve, reject) : wx.chooseMessageFile({
             count: 1,
-            type: field.field_key.endsWith('_bom_file') ? 'file' : field.type === "image" ? "image" : "all",
+            type: field.field_key.endsWith('_bom_file') ? 'file' : "all",
             ...(field.field_key.endsWith('_bom_file') ? {extension:['xls','xlsx']} : {}),
             success: (r) => resolve(r.tempFiles[0]),
             fail: reject,

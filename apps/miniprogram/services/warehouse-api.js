@@ -360,7 +360,6 @@ async function getCategory(id) {
 }
 async function maintainCategory(command) {
   const body = { name: command.name, parentId: command.parentId || undefined };
-  if (command.codePrefix !== undefined) body.codePrefix = command.codePrefix;
   if (command.isFood !== undefined) body.isFood = command.isFood;
   if (command.operation === 'add') return server.call('master/categories', { method: 'POST', body });
   const current = await getCategory(command.id);

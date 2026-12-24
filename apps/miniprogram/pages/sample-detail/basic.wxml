@@ -24,10 +24,6 @@
       <text class="value">{{ categoryLabel }}</text>
     </view>
     <view class="kv">
-      <text class="key">分类编码</text>
-      <text class="value">{{ sample.typeCode || "—" }}</text>
-    </view>
-    <view class="kv">
       <text class="key">厂家</text>
       <text class="value">{{ sample.supplier }}</text>
     </view>

@@ -83,7 +83,7 @@
 | <a id="ac-inv-01"></a>AC-INV-01 | [INV-001](modules/03-shelves-categories.md#inv-001) | 只见部分库存的管理员停用有货架位，并模拟入库与停用并发 | 占用时停用和删除被拒，不出现停用货位新增库存 | 数据库、浏览器 | 待验 |
 | <a id="ac-inv-02"></a>AC-INV-02 | [INV-002](modules/03-shelves-categories.md#inv-002) | 同样品分放两架，扫码并从两端按架查询，再移走其中一架全部实物 | 各架仅显示对应数量，移空后不命中，扫码与链接定位一致 | 浏览器、真机 | 部分证据 |
 | <a id="ac-inv-03"></a>AC-INV-03 | [INV-003](modules/03-shelves-categories.md#inv-003) | 创建三级类别，尝试将祖先移到孙级下，再停用末级 | 树无环，旧档可读，新提报不可选停用项 | 数据库、浏览器 | 待验 |
-| <a id="ac-inv-04"></a>AC-INV-04 | [INV-004](modules/03-shelves-categories.md#inv-004) | 同类两样品并发确认，修改前缀，再追加旧样品和确认新样品 | 原码稳定、新码唯一且用新前缀，日期错误不产生单件 | 数据库、双端 | 待验 |
+| <a id="ac-inv-04"></a>AC-INV-04 | [INV-004](modules/03-shelves-categories.md#inv-004) | 有无历史前缀的分类各确认一件，旧样品追加批次 | 原码稳定、新码唯一且为 SP-数字，日期错误不产生单件 | 数据库、双端 | 待验 |
 | <a id="ac-inv-05"></a>AC-INV-05 | [INV-005](modules/03-shelves-categories.md#inv-005) | 一个类别放两档共五件，另一类别放一档，切换受限账号 | 本类全权结果为两档五件，其他品类不混入，受限结果按授权缩减 | 接口、浏览器 | 待验 |
 
 ### 组织与权限
