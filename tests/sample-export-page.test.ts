@@ -286,3 +286,36 @@ test('revoked template access clears earlier template information and download l
   assert.equal(ui.data.templateLink, '');
   assert.match(ui.data.templateError, /暂无权限/);
 });
+
+test('样品详情直接打开单样品 XLSX，账号切换或页面离开后不再写入', async t => {
+  const { result, files, calls, opened } = page(t);
+  const config = require('../apps/miniprogram/config/cloudbase');
+  const workspace = config.workspaceId;
+  config.workspaceId = 'export-test';
+  t.after(() => { config.workspaceId = workspace; });
+  let actor = 'operator';
+  t.mock.method(api, 'currentUser', () => ({ id: actor }));
+  t.mock.method(api, 'hasPerm', key => key === 'sample:export:xlsx');
+  global.wx.chooseMessageFile = () => assert.fail('导出不应选择聊天文件');
+  result.total = 1;
+  const { exportSample } = require('../apps/miniprogram/services/sample-workbook');
+  const download = async () => exportSample('s1', 'operator', () => true);
+  api.exportSamplesXlsx.mock.mockImplementation(async query => {
+    assert.deepEqual([query.scope, query.sampleId], ['single', 's1']);
+    return { bytes: 3, count: 1, revision: 4, base64: 'eGxz', fileName: '样品台账_20261123104218.xlsx' };
+  });
+  await download();
+  assert.equal(calls[0].sampleId, 's1');
+  assert.match(opened(), /\.xlsx$/);
+  assert.equal(files.size, 1);
+  files.clear();
+  api.exportSamplesXlsx.mock.mockImplementation(async () => { actor = 'other'; });
+  await download();
+  assert.equal(files.size, 0);
+  actor = 'operator';
+  let visible = true;
+  api.previewSampleExport.mock.mockImplementation(async () => { visible = false; return result; });
+  await exportSample('s1', 'operator', () => visible);
+  assert.equal(api.exportSamplesXlsx.mock.callCount(), 2);
+  assert.equal(files.size, 0);
+});

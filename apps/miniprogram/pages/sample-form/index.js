@@ -785,7 +785,7 @@ Page(guardPage({
         this.setData({ 'form.documents': existing.concat(tempFiles.map(file => ({ name: file.name, path: file.path, ...(kind ? { kind } : {}) }))) });
         this.markDirty();
       },
-      fail: err => { if (!this.unloaded && !/cancel/.test(err.errMsg)) pageToast(this, '请选择微信会话中的文件'); },
+      fail: err => { if (!this.unloaded && !/cancel/.test(err.errMsg)) pageToast(this, '文件选择失败，请重试'); },
       complete: () => { if (!this.unloaded) this.setData({ selectingSheet: false }); },
     });
   },

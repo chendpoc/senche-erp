@@ -288,13 +288,11 @@
           arrow
           bind:click="openCard"
         />
-        <navigator
+        <t-cell
           wx:if="{{ canDownloadWorkbook && !sample.deleted }}"
-          url="/pages/sample-export/index?id={{ sample.id }}"
-          ><t-cell
-            title="导出本条样品"
-            arrow
-        /></navigator>
+          title="{{ exporting ? '正在导出…' : '导出本条样品' }}"
+          bind:click="exportWorkbook"
+        />
         <t-cell
           wx:if="{{ sample.canEdit && !sample.deleted }}"
           title="归档样品"

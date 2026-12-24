@@ -36,6 +36,9 @@ test('独立档案跳过旧流程，保留核验附件，切换账号后丢弃�
   });
   globals.wx = {
     showToast() {},
+    chooseMedia({ success }: { success(result: object): void }) {
+      success({ tempFiles: [{ tempFilePath: 'wxfile://album.png', size: 123 }] });
+    },
     previewImage({ urls }: { urls: string[] }) { preview = urls; },
     chooseMessageFile({ success }: { success: typeof select }) { select = success; },
   };
@@ -75,6 +78,9 @@ test('独立档案跳过旧流程，保留核验附件，切换账号后丢弃�
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(uploads, 1);
   assert.equal(page.fileDraft, null);
+  page.pickDossierFile({ detail: { type: 'image', draft: {}, names: {}, key: 'photo' } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(uploads, 2);
   page.onHide();
   assert.deepEqual(page.data.decisionHistory, []);
 });

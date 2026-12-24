@@ -257,21 +257,6 @@
             /></button>
         </view>
         <view class="field-hint">同一父分类下名称不可重复</view>
-        <view class="field-title">
-          <text>*</text>
-          编码前缀
-        </view>
-        <view class="name-control">
-          <input
-            class="name-input"
-            placeholder="1–16 位大写字母或数字，如 SNACK"
-            value="{{editCode}}"
-            maxlength="16"
-            bindinput="inputCode"
-            disabled="{{busy}}"
-          />
-        </view>
-        <view class="field-hint">用于生成该分类样品的产品编号</view>
         <block wx:if="{{editTop}}">
           <view class="field-title">食品属性</view>
           <picker

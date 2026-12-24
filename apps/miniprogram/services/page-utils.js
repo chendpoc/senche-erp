@@ -173,7 +173,19 @@ async function openSheetDocument(file, active) {
     filePath, fileType: file.name.split('.').pop().toLowerCase(), success: resolve, fail: reject,
   }));
 }
-Object.assign(module.exports, { PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, evidenceFile });
+function choosePhotoFile(success, fail) {
+  wx.chooseMedia({
+    count: 1, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['compressed'],
+    success: ({ tempFiles }) => {
+      const file = tempFiles[0];
+      if (!file?.tempFilePath) return fail({ errMsg: '未选择图片' });
+      const path = file.tempFilePath;
+      success({ path, size: file.size, name: /\.png$/i.test(path) ? '图片.png' : '图片.jpg' });
+    },
+    fail,
+  });
+}
+Object.assign(module.exports, { choosePhotoFile, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, evidenceFile });
 
 // Older snapshots expose only the two-level picker. Matching the seed IDs also preserves a
 // selection when the client sees the first snapshot from an upgraded warehouse.

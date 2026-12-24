@@ -310,7 +310,6 @@ test('native admission, cross-client warehouse operations, and immediate revocat
       { sampleId, definitionId: 'standard-sample-v1' }));
     const shelfId = 'cross-client-shelf';
     await pool.query("INSERT INTO senche.biz_shelf(id,code,name,warehouse_id) VALUES($1,'CROSS-1','跨端验收货位',$2)", [shelfId, workspace]);
-    await pool.query("UPDATE senche.biz_category SET code_prefix='CROSS' WHERE id=(SELECT category_id FROM senche.biz_sample WHERE id=$1)", [sampleId]);
     const receipt = await sharedMiniStage(
       { action: 'inbound.receipts', args: [{ sampleId, quantity: 2 }, 'mini-receive'] },
       mini, workspace, config.apiKey, config.phoneSecret, request,
@@ -367,6 +366,10 @@ test('native admission, cross-client warehouse operations, and immediate revocat
     const confirmed = await webConfirm('web-confirm');
     assert.ok(confirmed.ok, JSON.stringify(confirmed));
     assert.equal((confirmed.body as { state: string }).state, 'confirmed');
+    const codes = await pool.query('SELECT product_code FROM senche.biz_sample WHERE id=$1 UNION ALL SELECT product_code FROM senche.biz_sample_unit WHERE sample_id=$1', [sampleId]);
+    assert.equal(codes.rows.length, 3);
+    assert.equal(new Set(codes.rows.map(row => row.product_code)).size, 3);
+    for (const row of codes.rows) assert.match(row.product_code, /^SP-\d+$/);
     assert.deepEqual(await webConfirm('web-confirm'), confirmed);
     assert.equal((await webConfirm('web-confirm-stale')).code, 'CONFLICT_VERSION_MISMATCH');
     const found = await sharedMiniStage(

@@ -188,7 +188,7 @@ export default defineComponent({
                 :options="samples.map(row => ({ value: row.id, label: row.name + ' / ' + row.code }))" placeholder="按名称或编号搜索样品" />
             </a-form-item>
             <div v-if="missing.length" role="alert" class="field-hint">
-              入库前请补齐：{{ missing.join('、') }}。在样品台账编辑资料或在品类树维护编码前缀，保存后刷新本页。
+              入库前请补齐：{{ missing.join('、') }}。在样品台账编辑资料，保存后刷新本页。
             </div>
             <a-form-item label="待入库批次" required>
               <a-select v-model:value="confirm.receiptBatchId" :loading="reading" :disabled="!confirm.sampleId || reading || confirming"

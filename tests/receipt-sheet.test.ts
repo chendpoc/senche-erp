@@ -428,13 +428,12 @@ test('独立样品从详情直接填写，一次确认只登记并入库一次�
   assert.equal(inspections.length, 0);
 });
 
-test('缺少分类编码前缀时在登记前提示，不留下待入库批次', async t => {
+test('分类无编码前缀时可直接登记和入库', async t => {
   const {page, received, restore} = await receiptPage('admin', [{...flower,typeCode:''}], {id:flower.id});
   t.after(restore);
   page.fillExpected(tapRow(0));
   await page.dialogAction(confirm);
-  assert.match(page.data.receiptBlocker, /花卉.*编码前缀/);
-  assert.deepEqual(received, []);
+  assert.deepEqual(received.map(item => item.stage), ['registered', 'confirmed']);
 });
 
 test('批量入库第二件超时，重试只确认原批次', async t => {
@@ -473,7 +472,7 @@ test('仅收样权限不能自动确认入库', async t => {
   assert.deepEqual(received.map(item => item.stage), ['registered']);
 });
 
-test('独立样品已登记未入库，补齐分类前缀后仅确认原批次', async t => {
+test('独立样品已登记未入库，无分类前缀也能仅确认原批次', async t => {
   const sample = {...flower, typeCode:'', remainingQuantity:0, pendingInboundQuantity:1};
   const {page, received, restore} = await receiptPage('admin', [sample], {id:flower.id});
   t.after(restore);
@@ -481,12 +480,6 @@ test('独立样品已登记未入库，补齐分类前缀后仅确认原批次',
   api.getSample = async () => ({ sample, receipts:[{id:'existing',state:'pending',quantity:1,version:2}] });
   assert.equal(page.data.entries.length, 0);
   await page.resumeBatch({currentTarget:{dataset:{id:flower.id}}});
-  await page.refreshInboundReadiness(true);
-  assert.match(page.data.receiptBatches[0].inboundIssue, /编码前缀/);
-  await page.confirmInbound(tapRow(0));
-  assert.deepEqual(received,[]);
-  sample.typeCode = 'FL';
-  await page.onShow();
   await page.refreshInboundReadiness(true);
   await page.confirmInbound(tapRow(0));
   assert.equal(page.data.phase,'done');

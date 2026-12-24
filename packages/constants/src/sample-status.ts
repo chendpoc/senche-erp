@@ -114,7 +114,7 @@ export interface IntakeRow {
 export function intakeRows(p: IntakeProgress, review?: string): IntakeRow[] {
   const rows: IntakeRow[] = [];
   const missing = p.missing || [];
-  const canEdit = p.edit && missing.some(name => name !== '品类编码前缀');
+  const canEdit = p.edit && missing.length > 0;
   rows.push({ title: '样品基础信息', done: !missing.length,
     status: missing.length ? '缺少' + missing.join('、') : p.missing ? '已齐全' : '已建档',
     action: canEdit ? 'edit' : undefined, button: '编辑样品' });
