@@ -127,7 +127,10 @@
         </view>
       </view>
     </view>
-    <view class="stock-end">{{!rows.length ? '当前货架暂无可见在库样品' : (!filtered.length ? '未找到匹配的样品' : '已显示货架 ' + shelf.name + ' 全部匹配样品')}}</view>
+    <view
+      wx:if="{{!filtered.length}}"
+      class="stock-end"
+    >{{rows.length ? '未找到匹配的样品' : '当前货架暂无在库样品'}}</view>
   </block>
   <block wx:elif="{{admin && !viewing}}">
     <view

@@ -33,7 +33,7 @@ function mapSample(row) {
   const shelf = snapshot?.shelves?.find(item => item.id === row.shelfId);
   return {
     id: row.id, code: row.productCode || row.code, productCode: row.productCode, qrCode: row.qrCode,
-    dossierTags: row.dossierTags,
+    dossierTags: row.dossierTags, independent: row.independent === true,
     name: row.name, status: row.status, deliveryMode: row.deliveryMode, categoryId: row.categoryId,
     category: category?.path || (category ? [category.name] : []), typeId: row.categoryId, typeCode: category?.codePrefix || category?.code || '',
     submitterId: row.submitterId || '', ownerId: row.ownerId || '', submitterName: row.submitterName || row.submitterId || '', ownerName: row.ownerName || row.ownerId || '',
@@ -346,8 +346,9 @@ async function confirmReceipts(rows, commandId) {
   const result = [];
   for (const row of rows) {
     await server.call('inbound/confirm', { method: 'POST', key: commandId + ':' + row.id + ':confirm',
-      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId || undefined,
-        manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn } });
+      body: { receiptBatchId: row.receiptBatchId, version: row.version,
+        ...(row.shelfId ? { shelfId: row.shelfId } : {}),
+        ...(row.manufacturedOn || row.expiresOn ? { manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn } : {}) } });
     result.push({ id: row.id,
       remainingQuantity: Math.max(0, Number(row.expectedQuantity ?? row.quantity) - Number(row.quantity)),
       stockQuantity: row.quantity });

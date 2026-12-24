@@ -48,11 +48,7 @@
       name="info-circle"
       size="18"
     />
-    <view
-      >承运商已签收，等待管理员核收入库<view class="small"
-        >请核对实收数量并确认入库货位。</view
-      ></view
-    >
+    <view>快递已签收，待收样</view>
   </view>
   <view
     wx:if="{{ tracking && tracking.events.length }}"

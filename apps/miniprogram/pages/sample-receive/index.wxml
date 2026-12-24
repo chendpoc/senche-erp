@@ -82,7 +82,6 @@
     <t-cell
       wx:if="{{draft.files.length < 12}}"
       title="{{uploading ? '正在上传' : '添加附件'}}"
-      description="PDF、Excel、Word、JPG、PNG"
       arrow
       data-group="{{group}}"
       data-index="{{rowIndex}}"
@@ -112,34 +111,76 @@
       <t-button bind:tap="goBack">返回</t-button>
     </view>
   </view>
-  <view
-    wx:elif="{{phase === 'registered'}}"
-    class="success-state"
-  >
-    <view class="success-symbol">
+  <view wx:elif="{{phase === 'stocking' || phase === 'done'}}">
+    <view class="result-heading">
       <t-icon
-        name="check-circle"
-        size="64"
+        wx:if="{{phase === 'done'}}"
+        name="check-circle-filled"
+        size="28"
+        color="#008858"
       />
+      <text>{{phase === 'done' ? (receivedCount ? '入库成功' : '批次已关闭') : saving ? '正在入库…' : '入库未完成'}}</text>
     </view>
-    <view class="page-title">收样登记已完成</view>
-    <view class="muted">{{receivedCount}} 个收样批次，请逐批办理</view>
+    <t-cell-group>
+      <t-cell
+        wx:for="{{receiptBatches}}"
+        wx:key="id"
+        title="{{item.name}}"
+        note="{{item.quantity}} 件"
+        description="{{item.confirmed ? (item.shelfName || '未分配货位') : item.finished ? item.batchLabel : item.receiptBatchId ? '已登记，待确认入库结果' : '待核实'}}"
+      />
+    </t-cell-group>
+    <view
+      wx:if="{{partial}}"
+      class="muted"
+    >仍有样品待收</view>
+    <view
+      wx:if="{{error || conflictMessage}}"
+      class="receipt-error danger"
+    >{{error || conflictMessage}}</view>
+    <view
+      class="return-button"
+      wx:if="{{phase === 'done'}}"
+    >
+      <t-button
+        theme="primary"
+        block
+        bind:tap="toWorkbench"
+      >完成</t-button>
+      <navigator
+        wx:if="{{receiptBatches.length === 1}}"
+        class="link result-link"
+        url="/pages/sample-detail/index?id={{receiptBatches[0].id}}"
+      >查看样品详情</navigator>
+    </view>
+    <t-button
+      wx:elif="{{!saving && canConfirm && canReceive}}"
+      theme="primary"
+      block
+      bind:tap="retryStock"
+    >继续入库</t-button>
+  </view>
+  <view wx:elif="{{phase === 'registered'}}">
+    <view class="result-heading">{{canConfirm ? '待入库' : '已登记，待入库'}}</view>
     <view
       wx:for="{{receiptBatches}}"
       wx:key="receiptBatchId"
       class="panel"
     >
-      <view>{{item.name}} · {{item.quantity}} 件</view>
-      <view>{{item.batchLabel}}</view>
+      <t-cell
+        title="{{item.name}}"
+        note="{{item.quantity}} 件"
+        description="{{independent ? '' : item.batchLabel}}"
+      />
       <block wx:if="{{!item.finished}}">
         <t-button
-          wx:if="{{canReceive}}"
+          wx:if="{{canReceive && !independent}}"
           size="small"
           variant="text"
           data-index="{{index}}"
           bind:tap="toggleInspection"
         >{{item.showInspection ? '收起质检' : item.outcome === 'failed' ? '质检不合格' : item.outcome === 'passed' ? '质检合格' : '记录质检（选填）'}}</t-button>
-        <block wx:if="{{canReceive && item.showInspection}}">
+        <block wx:if="{{!independent && canReceive && item.showInspection}}">
           <template
             is="batch-fields"
             data="{{draft: item.draft, group: 'receiptBatches', rowIndex: index, uploading: uploading, saving: saving}}"
@@ -181,28 +222,33 @@
         </block>
         <block wx:if="{{canConfirm}}">
           <picker
-            range="{{shelves}}"
-            range-key="name"
+            range="{{shelfNames}}"
+            value="{{item.shelfIndex}}"
             data-index="{{index}}"
             bindchange="assignShelf"
             disabled="{{saving}}"
           >
-            <view class="picker-value">{{item.shelfName || '货位待补，仍计入总库存'}}</view>
+            <t-cell
+              title="货位"
+              note="{{item.shelfName || '未分配（选填）'}}"
+              arrow
+            />
           </picker>
           <t-button
+            block
             wx:if="{{independent || item.reviewStatus === 'approved' || (item.reviewStatus === 'pending' && canApprove)}}"
             theme="primary"
             disabled="{{saving || uploading || !item.inboundReady}}"
             data-index="{{index}}"
             bind:tap="confirmInbound"
-          >{{!independent && item.reviewStatus === 'pending' ? '通过并入库' : '确认本批入库'}}</t-button>
+          >{{!independent && item.reviewStatus === 'pending' ? '通过并入库' : '确认入库'}}</t-button>
           <view wx:else>首次入库请联系管理员审核</view>
           <view
-            wx:if="{{!item.inboundReady && (item.reviewStatus==='approved' || canApprove)}}"
+            wx:if="{{!item.inboundReady && (independent || item.reviewStatus==='approved' || canApprove)}}"
             class="hint"
           >{{item.inboundIssue || '正在核对入库资料'}}
             <t-button
-              wx:if="{{item.inboundIssue}}"
+              wx:if="{{item.inboundIssue && !independent}}"
               size="small"
               variant="text"
               bind:tap="retryInboundReadiness"
@@ -210,40 +256,21 @@
           </view>
         </block>
         <navigator
-          class="link"
+          class="link result-link"
           url="/pages/sample-detail/index?id={{item.id}}"
         >查看样品详情</navigator>
       </block>
     </view>
-    <t-button bind:tap="goBack">返回</t-button>
     <view
       wx:if="{{error}}"
-      class="hint danger"
+      class="receipt-error danger"
     >{{error}}</view>
-  </view>
-  <view
-    wx:elif="{{phase === 'done'}}"
-    class="success-state"
-  >
-    <view class="success-symbol">
-      <t-icon
-        name="check-circle-filled"
-        size="64"
-      />
-    </view>
-    <view class="page-title">{{partial ? '本次收货已记录，仍有待收项' : '本次收货已记录'}}</view>
-    <view class="muted">{{receivedCount}} 条记录已更新</view>
-    <view
-      wx:if="{{conflictMessage}}"
-      class="hint danger"
-    >{{conflictMessage}}</view>
-    <view class="return-button">
-      <t-button
-        theme="primary"
-        block
-        bind:tap="toWorkbench"
-      >返回样品库</t-button>
-    </view>
+    <t-button
+      wx:if="{{!canConfirm}}"
+      theme="primary"
+      block
+      bind:tap="toWorkbench"
+    >完成</t-button>
   </view>
   <block wx:else>
     <view
@@ -279,7 +306,7 @@
       wx:if="{{waiting.length && phase === 'edit'}}"
       class="panel"
     >
-      <view class="section-title">已收样待入库</view>
+      <view class="section-title">待入库</view>
       <view
         wx:for="{{waiting}}"
         wx:key="id"
@@ -295,7 +322,14 @@
         bind:tap="chooseBatch"
       >{{item.label}} · 继续办理</view>
     </view>
-    <view class="panel parcel-search">
+    <view
+      wx:if="{{error && !entries.length}}"
+      class="receipt-error danger"
+    >{{error}}</view>
+    <view
+      class="panel parcel-search"
+      wx:if="{{entries.length > 1}}"
+    >
       <t-icon
         name="search"
         size="20"
@@ -307,17 +341,7 @@
       />
     </view>
     <view
-      wx:if="{{!shelves.length}}"
-      class="hint danger"
-    >
-      <text>货位待补，仍计入总库存</text>
-      <navigator
-        class="link"
-        url="/pages/shelves/index"
-      >新增货架</navigator>
-    </view>
-    <view
-      wx:if="{{!entries.length}}"
+      wx:if="{{!entries.length && !waiting.length}}"
       class="panel empty"
     >
       <t-icon
@@ -329,8 +353,11 @@
         <t-button bind:tap="goBack">返回</t-button>
       </view>
     </view>
-    <block wx:else>
-      <view class="panel row selection-heading">
+    <block wx:elif="{{entries.length}}">
+      <view
+        wx:if="{{entries.length > 1}}"
+        class="panel row selection-heading"
+      >
         <t-checkbox
           icon="rectangle"
           checked="{{allSelected}}"
@@ -370,7 +397,7 @@
           <text
             wx:else
             class="badge due-count"
-          >登记本次寄样</text>
+          >追加收样</text>
         </view>
       </view>
       <view
@@ -402,7 +429,7 @@
       >
         <view class="receipt-handle" />
         <view class="receipt-heading">
-          <view class="receipt-title">{{selectedCount > 1 ? '批量登记收样（共 ' + selectedCount + ' 条）' : '样品收样登记'}}</view>
+          <view class="receipt-title">{{independent && canConfirm ? '签收入库' : '登记收样'}}</view>
           <view
             id="receipt-close"
             class="receipt-close"
@@ -494,26 +521,29 @@
                     theme="primary"
                     variant="text"
                     data-index="{{index}}"
-                    wx:if="{{item.expectedQuantity}}"
+                    wx:if="{{item.expectedQuantity > 1}}"
                     bind:tap="fillExpected"
                   >{{selectedCount > 1 ? '全收' : '全部到货'}}</t-button>
                 </view>
                 <view class="receipt-shelf">
-                  <text class="receipt-label">预选货架（可后补）</text>
-                  <view
+                  <text class="receipt-label">货位（选填）</text>
+                  <picker
                     id="receipt-shelf-{{index}}"
-                    class="picker-value receipt-shelf-value"
-                    aria-role="button"
-                    aria-label="{{item.name}}入库货架"
+                    range="{{shelfNames}}"
+                    value="{{item.shelfIndex}}"
+                    disabled="{{!shelves.length}}"
                     data-index="{{index}}"
-                    bind:tap="openShelf"
+                    bindchange="pickShelf"
                   >
-                    <text class="{{item.shelfName ? '' : 'muted'}}">{{item.shelfName || '请选择货架'}}</text>
-                    <t-icon
-                      name="chevron-right"
-                      size="18"
-                    />
-                  </view>
+                    <view class="picker-value receipt-shelf-value">
+                      <text class="{{item.shelfName ? '' : 'muted'}}">{{item.shelfName || '未分配'}}</text>
+                      <t-icon
+                        wx:if="{{shelves.length}}"
+                        name="chevron-right"
+                        size="18"
+                      />
+                    </view>
+                  </picker>
                 </view>
               </view>
               <view
@@ -533,7 +563,7 @@
                   t-class-textarea="{{selectedCount > 1 ? 'receipt-textarea-input receipt-textarea-input-batch' : 'receipt-textarea-input'}}"
                   bordered
                   maxlength="200"
-                  placeholder="短收时请填写差异原因"
+                  placeholder="{{item.quantity > 0 && item.quantity < item.expectedQuantity ? '请填写差异原因' : '选填'}}"
                   value="{{item.note}}"
                   adjust-position="{{false}}"
                   aria-label="{{item.name}}签收备注"
@@ -550,7 +580,7 @@
               />
             </view>
           </block>
-          <view class="receipt-operator">入库执行人：<text>{{receiver}}</text></view>
+
         </scroll-view>
         <view class="receipt-footer">
           <view
@@ -558,7 +588,7 @@
             class="receipt-error danger"
           >{{error}}</view>
           <view
-            wx:if="{{receiptBlocker}}"
+            wx:if="{{!error && showIssue && receiptBlocker}}"
             class="hint"
           >{{receiptBlocker}}</view>
           <view class="receipt-buttons">
@@ -577,79 +607,8 @@
               disabled="{{saving || uploading || !selectedCount || !!receiptBlocker}}"
               data-index="{{1}}"
               bind:tap="dialogAction"
-            >{{selectedCount > 1 ? '确认 ' + selectedCount + ' 条样品收样' : '登记收样'}}</t-button>
+            >{{independent && canConfirm ? (selectedCount > 1 ? '确认入库（' + selectedCount + ' 条）' : '确认入库') : '登记收样'}}</t-button>
           </view>
-        </view>
-      </view>
-    </t-popup>
-
-    <t-popup
-      visible="{{shelfVisible}}"
-      placement="bottom"
-      z-index="{{11601}}"
-      overlay-props="{{ { zIndex: 11600 } }}"
-      bind:visible-change="shelfVisibleChange"
-      close-btn
-    >
-      <view class="shelf-panel">
-        <view class="shelf-handle"></view>
-        <view class="shelf-head">
-          <view class="popup-title">选择货架</view>
-          <navigator
-            class="link shelf-manage"
-            url="/pages/shelves/index"
-          >管理货架 ›</navigator>
-        </view>
-        <scroll-view
-          class="shelf-options"
-          scroll-y
-        >
-          <t-radio-group
-            id="receipt-shelf-options"
-            value="{{shelfChoice}}"
-            bind:change="stageShelf"
-          >
-            <t-radio
-              wx:for="{{shelves}}"
-              wx:key="id"
-              value="{{item.id}}"
-              icon="circle"
-              placement="left"
-              borderless
-              t-class="shelf-option {{shelfChoice === item.id ? 'shelf-selected' : ''}}"
-            >
-              <view
-                slot="label"
-                class="shelf-label"
-              >
-                <text>{{item.name}} 货架</text>
-                <text
-                  wx:if="{{shelfChoice === item.id}}"
-                  class="selection-badge"
-                >当前选择</text>
-                <text
-                  wx:elif="{{!item.count && !item.stockQuantity}}"
-                  class="empty-badge"
-                >空架</text>
-              </view>
-              <text slot="content">关联 {{item.count}} 条档案 · 在库 {{item.stockQuantity}} 件</text>
-            </t-radio>
-          </t-radio-group>
-        </scroll-view>
-        <view class="shelf-hint">点击“确定”仅将货架位置回填至草单，入库尚未提交</view>
-        <view class="shelf-buttons">
-          <t-button
-            block
-            variant="outline"
-            bind:tap="cancelShelf"
-          >取消</t-button>
-          <t-button
-            id="receipt-confirm-shelf"
-            block
-            theme="primary"
-            disabled="{{!shelfChoice}}"
-            bind:tap="confirmShelf"
-          >确定</t-button>
         </view>
       </view>
     </t-popup>

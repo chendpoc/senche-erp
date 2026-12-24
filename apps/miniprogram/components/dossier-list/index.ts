@@ -46,6 +46,7 @@ Component({
     },
     search(e) {
       this.setData({ keyword: e.detail.value });
+      if (!e.detail.value && this.data.filters.q) return this.find();
     },
     find() {
       this.setData({ 'filters.page': 1, 'filters.q': this.data.keyword });
