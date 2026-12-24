@@ -165,7 +165,7 @@ Page(guardPage({
     const token = this.snapshotToken = (this.snapshotToken || 0) + 1;
     this.setData({ loading: true, allowed: false });
     let state;
-    try { state = await api.getSnapshot(); }
+    try { state = this.sampleId && api.getReceiptContext ? await api.getReceiptContext(this.sampleId) : await api.getSnapshot(); }
     catch (error) {
       if (this.unloaded || token !== this.snapshotToken) return;
       this.setData({ loading: false, allowed: false, error: error.message || '无法读取待入库样品' });
@@ -326,11 +326,13 @@ Page(guardPage({
       if (!this.data.allowed || !this.data.canConfirm || !this.data.canReceive) return this.setData({ saving: false, error: '请重新核对入库结果' });
       try {
         if (!row.receiptBatchId) {
-          const [receipt] = await api.registerReceipts([row], pending.commandId);
+          const [receipt] = await api.registerReceipts([row], pending.commandId, true);
           if (!current()) return;
           if (!receipt?.receiptBatchId) throw new Error('登记结果尚未确认，请重试');
           row = batches[i] = { ...row, ...receipt };
           this.setData({ receiptBatches: batches });
+          if (receipt.confirmed) continue;
+          if (receipt.confirmError) throw new Error(receipt.confirmError);
         }
         if (!this.data.allowed || !this.data.canConfirm) return this.setData({ saving: false, error: '已登记，请继续入库' });
         const [confirmed] = await api.confirmReceipts([row], pending.commandId);

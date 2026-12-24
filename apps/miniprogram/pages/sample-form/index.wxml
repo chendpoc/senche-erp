@@ -15,8 +15,13 @@
 >
   <view
     wx:if="{{loading || checkingAccess}}"
-    class="loading"
-  >正在准备表单…</view>
+    class="panel">
+    <t-skeleton
+      theme="paragraph"
+      animation="gradient"
+      delay="{{150}}"
+    />
+  </view>
   <view
     wx:elif="{{unavailable}}"
     class="empty"

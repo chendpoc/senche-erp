@@ -462,3 +462,23 @@ test('library page signs only the projected cover and preserves its labels', asy
   );
   assert.deepEqual(result, { ok: true, data: { ...page, rows: [{ ...row, photoUrls: { [first]: 'signed' } }] } });
 });
+
+test('one receipt call preserves the two transaction keys and reports partial completion', async () => {
+  const submitScope = { id: workspace, memberId: 'operator', accountId: 'operator' };
+  const receipt = { sampleId: 'tea', quantity: 2, state: 'pending', submitScope };
+  const event = { action: 'inbound.receipts', args: [{ ...receipt, confirmAfter: { shelfId: 's' } }, 'receive:tea'] };
+  for (const fail of [false, true]) {
+    const calls: { operation: string; input: unknown; request_key: string }[] = [];
+    const reply = await sharedMiniStage(event, ctx, workspace, 'service-key', secret, async (_, options) => {
+      calls.push(JSON.parse(String(options?.body)));
+      if (calls.length === 1) return Response.json({ id: 'batch', version: 4 });
+      return fail ? Response.json({ code: 'P0001', message: 'FORBIDDEN' }, { status: 400 }) : Response.json({ id: 'batch' });
+    });
+    assert.equal(reply.ok, true);
+    assert.equal((reply.data as { stocked: boolean }).stocked, !fail);
+    assert.deepEqual(calls.map(c => [c.operation, c.request_key, c.input]), [
+      ['inbound.receipts', 'receive:tea', receipt],
+      ['inbound.confirm', 'receive:tea:confirm', { receiptBatchId: 'batch', version: 4, shelfId: 's', submitScope }],
+    ]);
+  }
+});

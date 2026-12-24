@@ -139,7 +139,7 @@ function updateDraftCategory(page, state) {
   return '';
 }
 
-// 逐动作确认：每次发送与落地前重取快照。范围变化后整页作废并要求重进，不把新范围写回旧页面
+// 本机按当前会话核对归属，正式写入时由数据库再次核对工作区和成员。
 async function confirmScope(page, options = {}) {
   const confirmed = page.data.workspace;
   if (!confirmed) return SCOPE_CHANGED;
@@ -147,7 +147,7 @@ async function confirmScope(page, options = {}) {
   if (page.data.stale) return SCOPE_CHANGED;
   let state;
   try {
-    state = await api.getSnapshot();
+    state = api.submitContext ? api.submitContext() : await api.getSnapshot();
   } catch (error) {
     if (page.unloaded) return UNLOADED_STOP;
     rememberFailure(page, options.writing ? 'before-write' : 'verify-scope', error);
@@ -501,7 +501,7 @@ Page(guardPage({
     let draft;
     let existing;
     try {
-      state = await api.getSnapshot();
+      state = await (api.getFormContext || api.getSnapshot)();
       if (!current()) return;
       if (options.id) existing = await api.getSample(options.id);
       else draft = await api.getDraft({ ...state, draftTypeId: options.typeId });
@@ -674,7 +674,7 @@ Page(guardPage({
     const current = () => !this.unloaded && !this.formHidden && revision === this.formRevision;
     this.setData({ checkingAccess: true });
     try {
-      const state = await api.getSnapshot();
+      const state = await (api.getFormContext || api.getSnapshot)();
       if (!current()) return;
       if (state.user.id !== this.data.user.id || !sameScope(state.workspace, this.data.workspace)) { this.denyFormAccess(); return; }
       const existing = this.data.id ? await api.getSample(this.data.id) : null;

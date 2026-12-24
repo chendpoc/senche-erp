@@ -4,6 +4,7 @@
   "navigationBarBackgroundColor": "#ffffff",
   "navigationBarTextStyle": "black",
   "usingComponents": {
+    "t-skeleton": "tdesign-miniprogram/skeleton/skeleton",
     "sample-preparation": "/components/sample-preparation/index",
     "stage-overview": "/components/stage-overview/index",
     "audit-log": "/components/audit-log/index",

@@ -9,6 +9,7 @@ function read(sampleId, op = 'detail', options = {}, attachmentKey) {
 function write(r, op, values = {}, key) {
   const dossier = {
     op,
+    returnRecord: true,
     ...dossierVersion(r),
     ...values,
   };

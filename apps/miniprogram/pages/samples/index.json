@@ -5,6 +5,7 @@
   "navigationBarTextStyle": "black",
   "enablePullDownRefresh": true,
   "usingComponents": {
+    "t-skeleton": "tdesign-miniprogram/skeleton/skeleton",
     "audit-log": "/components/audit-log/index",
     "sample-card": "/components/sample-card/index",
     "t-cell": "tdesign-miniprogram/cell/cell",

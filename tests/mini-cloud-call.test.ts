@@ -660,3 +660,52 @@ test('workflow reads reject old sessions after a different request loses access'
   await assert.rejects(pending, { code: 'SESSION_REVOKED' });
   assert.deepEqual(routes, ['/pages/auth-gate/index']);
 });
+
+test('lookup cache is scoped, canonical, expires and never caches mutable reads or errors', async t => {
+  const calls: string[] = [];
+  let actor = 'first';
+  let denied = false;
+  let permissions = ['sample:list:view'];
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const server = loadServer('cloud', { cloud: {
+    callFunction: async ({ data }: { data: { action: string } }) => {
+      if (data.action === 'auth.mpSession')
+        return { result: { ok: true, data: { ...sessionData(), user: { id: actor }, permissions } } };
+      calls.push(data.action);
+      return { result: denied ? { ok: false, code: 'FORBIDDEN', status: 403 } : { ok: true, data: { rows: [] } } };
+    },
+  } });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  const lookup = (q = 'tea') => server.callAction('master.categories.lookup', [{ q, page: 1 }]);
+  await Promise.all([lookup(), server.callAction('master.categories.lookup', [{ page: 1, q: 'tea' }])]);
+  await lookup();
+  assert.equal(calls.length, 1);
+  await lookup('other');
+  now += 31000;
+  await lookup();
+  assert.equal(calls.length, 3);
+  await server.callAction('samples.update', [{}, 'edit-1']);
+  await lookup();
+  assert.equal(calls.length, 5);
+  actor = 'second';
+  await server.startSession();
+  await lookup();
+  permissions = [];
+  await server.startSession();
+  await lookup();
+  assert.equal(calls.length, 7);
+  denied = true;
+  await assert.rejects(lookup('fail'), { code: 'FORBIDDEN' });
+  denied = false;
+  await lookup('fail');
+  assert.equal(calls.length, 9);
+  const detail = () => server.callAction('samples.detail', [{ id: 'sample' }]);
+  await Promise.all([detail(), detail()]);
+  await detail();
+  assert.equal(calls.length, 11);
+});

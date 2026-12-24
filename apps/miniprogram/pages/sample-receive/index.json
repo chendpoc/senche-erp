@@ -4,6 +4,7 @@
   "navigationBarBackgroundColor": "#ffffff",
   "navigationBarTextStyle": "black",
   "usingComponents": {
+    "t-skeleton": "tdesign-miniprogram/skeleton/skeleton",
     "t-checkbox": "tdesign-miniprogram/checkbox/checkbox",
     "t-textarea": "tdesign-miniprogram/textarea/textarea",
     "t-popup": "tdesign-miniprogram/popup/popup",
