@@ -1,6 +1,6 @@
 # 样品开发索引
 
-[独立资料规则](../specs/sample-independent.md)适用于启用档案的工作区。Web 需求编号与验收见[模块索引](web-admin/README.md)。表中路径相对 Web 的 `apps/web/src/admin/`、小程序的 `apps/miniprogram/`、测试的 `tests/`（省略 .test.ts）。
+[独立资料规则](../specs/sample-independent.md)适用于启用档案的工作区。Web 需求编号与验收见[模块索引](web-admin/README.md)。表中路径相对 Web 的 `apps/web/src/admin/`、小程序的 `apps/miniprogram/`、测试的 `tests/`（未标后缀时省略 .test.ts）。
 
 | 修改目标 | 首读 | 验证 |
 |---|---|---|
@@ -12,7 +12,7 @@
 | 条件字段、审核摘要、保存版本 dossierVersion | `packages/utils/src/dossier.ts` | dossier-contract |
 | 八组资料编辑、审核、重新上会 | Web `components/dossier-detail.ts`，小程序 `components/dossier/` | postgres-dossier |
 | 样品库分页 getLibraryPage 与在用样品筛选 | 小程序 `pages/samples/index.ts`、`services/warehouse-api.js`，数据库 `sql/115_dossier_page.sql` | library-page、postgres-dossier、shared-mini-stage |
-| 样品提报、编辑 saveSample | 小程序 `pages/sample-form/index.js`、`services/warehouse-api.js` | cloud-create-request、mini-cloud-call |
+| 样品提报、编辑 saveSample | 小程序 `pages/sample-form/index.js`、`services/warehouse-api.js` | cloud-create-request.test.js、mini-cloud-call |
 | 档案版本冲突 VERSION_CONFLICT | 小程序 `services/dossier.ts`、`packages/utils/src/dossier.ts`、数据库 `sql/109_sample_dossier.sql`，查最新定义 | dossier-contract、postgres-dossier |
 | 名单、筛选、展示 | 双端 `components/dossier-list` | postgres-dossier、meeting |
 | 详情页库存、附件、旧节点 | Web `pages/sample-detail-{inventory,attachments,workflow}.ts`，小程序 `pages/sample-detail/` 下同名模块，现场办理看 onsite，模拟审核看 published | sample-detail-modes、sample-workspace-page、onsite-action-client、workflow-approval-client |
@@ -24,7 +24,7 @@
 | 修改目标 | 首读 | 验证 |
 |---|---|---|
 | 小程序路由、云请求 | 小程序 `app.json`、`services/warehouse-api.js`、`request/cloud.ts` | mini-cloud-call |
-| 云函数分派 | `cloudfunctions/sencheWarehouse/` 下 index.js、handler.js、actions/，`packages/database/src/warehouse/api.ts` | cloud-warehouse |
+| 云函数分派 | `cloudfunctions/sencheWarehouse/` 下 index.js、handler.js、actions/，`packages/database/src/warehouse/api.ts` | cloud-warehouse.test.js |
 | Web 构建、请求 | `apps/web/build.ts`、`apps/web/src/request/` | pnpm build:web |
 | 服务端入库 | `apps/server/src/main.ts`、`apps/server/src/inbound.module.ts` | pnpm test:server |
 

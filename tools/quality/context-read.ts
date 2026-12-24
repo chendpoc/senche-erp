@@ -73,7 +73,8 @@ export function readFunction(args: string[]) {
   const [input, selector, option, id] = args;
   if (!input || !selector || !(args.length === 2 || (args.length === 3 && option === '--track')
       || (args.length === 4 && option === '--since' && /^[a-zA-Z0-9]{6}$/.test(id)))) {
-    throw new Error('read 文件 函数名[:起始行] [--track | --since 标识]');
+    process.exitCode = 2;
+    return console.error('read 文件 函数名[:起始行] [--track | --since 标识]');
   }
   const file = sourcePath(input);
   const { start, end, text } = extract(parseSource(file), selector);

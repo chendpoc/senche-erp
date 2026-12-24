@@ -31,6 +31,12 @@ function pageTests(item: Evidence, helpers: boolean) {
   return excerpts(item, ranges);
 }
 
+const receiptDebugFiles = {
+  request: 'apps/miniprogram/services/server-api.ts',
+  idempotency: 'packages/database/src/shared-sql/119_upload_attempts.sql',
+  receipts: 'packages/database/src/sql/052_receipt_commands.sql',
+};
+
 function debugEvidence(get: (name: string) => Evidence) {
   const paths = new Set(workspaceFiles());
   function select(file: string, patterns: [string, number][]) {
@@ -49,7 +55,7 @@ function debugEvidence(get: (name: string) => Evidence) {
   const sql = get('身份校验');
   const tests = get('共享服务测试');
   return [
-    select('apps/miniprogram/services/server-api.ts', [
+    select(receiptDebugFiles.request, [
       ['function resetPending()', 8], ['function openGate(', 14], ["'inbound/receipts' && method === 'POST'", 1],
       ["'inbound/confirm' && method === 'POST'", 1], ['error.status === 401 && options.auth', 2],
     ]),
@@ -57,10 +63,10 @@ function debugEvidence(get: (name: string) => Evidence) {
     select(service.file, [['function supportsSharedMiniStage(', 4], ["=> sharedRpc('senche_native_material_v1'", 7],
       ["event.action === 'inbound.receipts'", 18]]),
     excerpts(sql, [[sql.lines[0] - 3, sql.lines[0] + 6]]),
-    select('packages/database/src/shared-sql/119_upload_attempts.sql', [
+    select(receiptDebugFiles.idempotency, [
       ['SELECT encode(sha256(', 1], ['SELECT * INTO prior FROM sys_idempotency_key', 9], ['INSERT INTO sys_idempotency_key', 2],
     ]),
-    select('packages/database/src/sql/052_receipt_commands.sql', [['INSERT INTO biz_receipt_batch', 2]]),
+    select(receiptDebugFiles.receipts, [['INSERT INTO biz_receipt_batch', 2]]),
     excerpts(tests, tests.lines.map(n => [n, n + 17])),
   ];
 }
@@ -94,7 +100,7 @@ function receipt(query: string, kind: string) {
   }
   return {
     lines: kind === '--fix' ? index : index.slice(0, index.findIndex(row => row.startsWith('SQL 文本'))),
-    files: [...evidence.values()].map(item => item.file), body: output,
+    files: [...evidence.values()].map(item => item.file).concat(Object.values(receiptDebugFiles)), body: output,
   };
 }
 

@@ -7,6 +7,13 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cwd = fileURLToPath(new URL('../../', import.meta.url));
+function commitFixture(repo: string) {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo });
+  git('add', '.');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgSign=false',
+    '-c', 'core.hooksPath=.no-hooks', 'commit', '-qm', 'fixture');
+}
+
 function context(...args: string[]) {
   return spawnSync(process.execPath, ['scripts/context.ts', ...args], { cwd, encoding: 'utf8' });
 }
@@ -72,6 +79,8 @@ test('read resolves live JS/TS definitions and never guesses between names', (t)
     'export const twice = (n: number) => n * 2;',
   ].join('\n');
   save(initial);
+  assert.equal(read().status, 2);
+  assert.equal(read('sample.ts', 'load', '--since', '../bad').status, 2);
   const first = read('sample.ts', 'load', '--track');
   assert.equal(first.status, 0, first.stderr);
   assert.match(first.stdout, /sample.ts:2-10 --since/);
@@ -143,6 +152,16 @@ test('trace refreshes line numbers and drops summaries for broken references', t
   save('packages/database/src/shared-sql/002_stock.sql', "SELECT pg_get_functiondef('stock_v1'::regproc)");
   const original = 'function retry() {}';
   save('page.js', original);
+  save('.nvmrc', '24.18.0');
+  const related = ['apps/miniprogram/services/server-api.ts', 'packages/database/src/shared-sql/119_upload_attempts.sql',
+    'packages/database/src/sql/052_receipt_commands.sql'];
+  for (const file of related) save(file, '');
+  commitFixture(repo);
+  for (const file of related) save(file, '// changed ' + file);
+  const review = spawnSync(process.execPath, [join(cwd, 'scripts/context.ts'), 'task', '签收重试', '--review'],
+    { cwd: repo, encoding: 'utf8' });
+  assert.equal(review.status, 0, review.stderr);
+  for (const file of related) assert.ok(review.stdout.includes('+// changed ' + file), file);
   const first = run();
   assert.equal(first.status, 0, first.stdout + first.stderr);
   assert.match(first.stdout, /page.js:1 原批次/);
@@ -285,9 +304,7 @@ test('stock snapshots, review, failed reproduction and stale anchors stay scoped
     'packages/database/src/sql/052_receipt_commands.sql']) save(name, readFileSync(join(cwd, name), 'utf8'));
   save('tests/helpers/mini-module-resolver.ts', '');
   save('outside.ts', '');
-  git('add', '.');
-  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgSign=false',
-    '-c', 'core.hooksPath=.no-hooks', 'commit', '-qm', 'fixture');
+  commitFixture(repo);
   const tmp = join(repo, '.git');
   const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp };
   delete env.NODE_TEST_CONTEXT;
