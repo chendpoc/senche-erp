@@ -115,8 +115,16 @@ Page(guardPage({
     let state;
     let profileComplete = this.data.profileComplete;
     try {
+      const libraryPage = api.isCloud && api.getLibraryPage && !this.needsFullLibrary();
       if (!reuse && typeof api.getProfile === 'function') {
-        const profile = await api.getProfile();
+        const parallel = libraryPage && typeof api.startSession === 'function';
+        if (parallel) await api.startSession();
+        if (this.unloaded || revision !== this.refreshRevision) return;
+        const [profile, firstPage] = await Promise.all([
+          api.getProfile(parallel),
+          parallel ? api.getLibraryPage(page, this.libraryFilters(), false) : null,
+        ]);
+        state = firstPage;
         if (this.unloaded || revision !== this.refreshRevision) return;
         profileComplete = profile?.complete === true;
         if (!profileComplete) {
@@ -124,8 +132,8 @@ Page(guardPage({
           return;
         }
       }
-      const libraryPage = api.isCloud && api.getLibraryPage && !this.needsFullLibrary();
-      state = libraryPage ? await api.getLibraryPage(page, this.libraryFilters(), reuse) : null;
+      if (libraryPage && (reuse || !api.getProfile || !api.startSession))
+        state = await api.getLibraryPage(page, this.libraryFilters(), reuse);
       if (this.unloaded || revision !== this.refreshRevision) return;
       if (!state) state = await api.getSnapshot({ thumbnails: true });
       if (this.unloaded || revision !== this.refreshRevision) return;

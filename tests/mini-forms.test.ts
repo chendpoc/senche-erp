@@ -56,7 +56,7 @@ const input = (field, value) => ({ currentTarget: { dataset: { field } }, detail
 
 test('progressive intake targets the first missing control, keeps private fields gated and preserves optional values', async t => {
   const page = loadPage(t, sample);
-  t.mock.method(api, 'getSnapshot', async () => state);
+  t.mock.method(api, 'getFormContext', async () => state);
   t.mock.method(api, 'getDraft', async () => null);
   await page.onLoad({});
   assert.equal(page.data.error, '');
@@ -106,7 +106,7 @@ test('progressive intake targets the first missing control, keeps private fields
 
 test('restored intake opens supplied sections and existing samples keep edit and quantity restrictions', async t => {
   const page = loadPage(t, sample);
-  t.mock.method(api, 'getSnapshot', async () => state);
+  t.mock.method(api, 'getFormContext', async () => state);
   t.mock.method(api, 'getDraft', async () => ({
     name: '草稿',
     supplier: '厂家',
@@ -149,7 +149,7 @@ test('restored intake opens supplied sections and existing samples keep edit and
 
 test('legacy intake still requires a manufacturer, explicit type and courier waybill', async t => {
   const page = loadPage(t, sample);
-  t.mock.method(api, 'getSnapshot', async () => ({ ...state, progressiveIntake: false }));
+  t.mock.method(api, 'getFormContext', async () => ({ ...state, progressiveIntake: false }));
   t.mock.method(api, 'getDraft', async () => null);
   await page.onLoad({});
   assert.equal(page.data.error, '');

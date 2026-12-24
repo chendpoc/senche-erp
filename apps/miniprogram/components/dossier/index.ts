@@ -112,12 +112,11 @@ Component({
           fingerprint,
           key: 'record-' + Date.now() + '-' + Math.random().toString(36).slice(2),
         };
-      this.setData({ busy: true, error: '' });
+      this.setData({ busy: true, busyOp: op, busyValue: value ?? '', error: '' });
       try {
-        await write(r, op, data, this.intent.key);
+        const result = await write(r, op, data, this.intent.key);
         this.intent = null;
-        // Only the refreshed record has the revision needed for the next write.
-        this.triggerEvent('reload');
+        this.triggerEvent('reload', { record: result?.record, previous: r.revision });
       } catch (error) {
         this.setData({
           busy: false,

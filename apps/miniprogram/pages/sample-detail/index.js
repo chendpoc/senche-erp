@@ -21,6 +21,19 @@ function batchHistory(row, intake) {
 }
 
 const { businessInfo, detailPages, informationTabs, workflowMethods } = require('./workflow');
+function dossierInfo(dossier) {
+  const { names, labels } = require('../../services/dossier');
+  const infoGroups = Object.keys(names).filter(key=>dossier.rights[key]).map(key=>{
+    const count = dossier.fields.filter(f=>f.group===key && dossier.missing.includes(f.key)).length;
+    return { key, title:names[key], description:'', status:count ? '待补充 '+count+' 项' : '已完善', theme:count?'warning':'success' };
+  });
+  const decisionHistory = dossier.history.map(e=>({
+    previous:(e.previous || []).map(a=>({...a,label:a.label+(e.op==='intakeCheck'?'':'修改前'),file:dossier.files[a.fileKey]?.name})),
+    title:[labels[e.op], names[e.group] || e.value].filter(Boolean).join(' · '),
+    description:e.actor+' · '+e.at.slice(0,16).replace('T',' '),
+  }));
+  return { infoGroups, decisionHistory };
+}
 Page(guardPage({
   ...workflowMethods(api),
   ...require('./onsite')(api),
@@ -61,8 +74,15 @@ Page(guardPage({
       if (!this.unloaded) this.setData({ exporting: false });
     }
   },
-  async reloadDossier() {
+  async reloadDossier(event) {
+    if (this.detailHidden || this.unloaded) return;
+    const { record, previous } = event?.detail || {};
     try {
+      if (record?.enabled && record.id === this.id && this.data.dossier?.revision === previous &&
+          record.revision > previous && (!this.section || record.rights[this.section])) {
+        this.setData({ dossier: record, ...dossierInfo(record), 'sample.name': record.name, error: '' });
+        return;
+      }
       await this.refresh();
     } catch {
       if (this.unloaded || this.detailHidden) return;
@@ -75,7 +95,13 @@ Page(guardPage({
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
     let result;
-    try { result = await api.getSample(this.id, { view: 'detailPage' }); }
+    let dossier;
+    try {
+      [result, dossier] = await Promise.all([
+        api.getSample(this.id, { view: 'detailPage' }),
+        api.callAction ? require('../../services/dossier').read(this.id) : null,
+      ]);
+    }
     catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
       this.clearDetail();
@@ -140,7 +166,6 @@ Page(guardPage({
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    const dossier = api.callAction ? await require('../../services/dossier').read(sample.id) : null;
     if(this.unloaded||this.detailHidden||revision!==this.refreshRevision)return;
     const nodeFlow = !dossier?.enabled && Boolean(api.workflowReady?.());
     const info = dossier?.enabled
@@ -149,19 +174,10 @@ Page(guardPage({
     let tab = this.data.tab === 'shipping' && !sample.logisticsVisible ? 'home' : this.data.tab;
     let decisionHistory = [];
     if (dossier?.enabled) {
-      const { names, labels } = require('../../services/dossier');
-      info.infoGroups = Object.keys(names).filter(key=>dossier.rights[key]).map(key=>{
-        const count = dossier.fields.filter(f=>f.group===key && dossier.missing.includes(f.key)).length;
-        return { key, title:names[key], description:'', status:count ? '待补充 '+count+' 项' : '已完善', theme:count?'warning':'success' };
-      });
-      decisionHistory = dossier.history.map(e=>({
-        previous:(e.previous || []).map(a=>({...a,label:a.label+(e.op==='intakeCheck'?'':'修改前'),file:dossier.files[a.fileKey]?.name})),
-        title:[labels[e.op], names[e.group] || e.value].filter(Boolean).join(' · '),
-        description:e.actor+' · '+e.at.slice(0,16).replace('T',' '),
-      }));
+      ({ infoGroups: info.infoGroups, decisionHistory } = dossierInfo(dossier));
       if (dossier.rights[this.section]) {
         tab = 'dossier';
-        wx.setNavigationBarTitle?.({title:names[this.section]});
+        wx.setNavigationBarTitle?.({title:require('../../services/dossier').names[this.section]});
       } else if (!['receipt','shipping','history','more'].includes(tab)) tab = 'home';
     }
     this.setData({ ...result, ...info, decisionHistory, section:this.section, activeGroup: dossier?.enabled ? null : info.infoGroups.find(group=>group.key===tab) || null,

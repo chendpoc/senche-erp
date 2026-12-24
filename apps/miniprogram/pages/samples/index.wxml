@@ -34,8 +34,15 @@
 <view class="sample-page {{user.id && tab === 'library' ? 'buyer-library' : ''}} {{!user.id && accessDenied && !loading ? 'membership-entry' : ''}}">
   <view
     wx:if="{{loading}}"
-    class="loading"
-  >加载中…</view>
+    class="panel">
+    <t-skeleton
+      wx:for="{{3}}"
+      wx:key="*this"
+      theme="text"
+      animation="gradient"
+      delay="{{150}}"
+    />
+  </view>
   <view
     wx:elif="{{!user.id && accessDenied}}"
     class="membership-entry-content"

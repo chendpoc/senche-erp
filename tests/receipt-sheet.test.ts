@@ -486,3 +486,25 @@ test('独立样品已登记未入库，无分类前缀也能仅确认原批次',
   assert.deepEqual(received.map(item => item.stage),['confirmed']);
   assert.equal(received[0].rows[0].receiptBatchId,'existing');
 });
+
+test('合并签收返回部分成功时，只重试已登记的批次', async t => {
+  const { page, received, restore } = await receiptPage('admin', [flower], { id: flower.id });
+  t.after(restore);
+  const api = require('../apps/miniprogram/services/warehouse-api');
+  const register = api.registerReceipts;
+  api.registerReceipts = async (rows, key, stock) => {
+    assert.equal(stock, true);
+    const [batch] = await register(rows, key);
+    return [{ ...batch, confirmError: '确认入库超时' }];
+  };
+  page.fillExpected(tapRow(0));
+  await page.dialogAction(confirm);
+  assert.equal(page.data.phase, 'stocking');
+  assert.match(page.data.error, /确认入库超时/);
+  assert.equal(received.length, 1);
+  await page.retryStock();
+  assert.equal(page.data.phase, 'done');
+  assert.deepEqual(received.map(item => item.stage), ['registered', 'confirmed']);
+  assert.equal(received[1].rows[0].receiptBatchId, 'receipt-0');
+  assert.equal(received[0].commandId, received[1].commandId);
+});

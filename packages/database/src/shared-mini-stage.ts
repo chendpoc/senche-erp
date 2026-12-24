@@ -222,6 +222,26 @@ export async function sharedMiniStage(
       base64: file.toString('base64'), count: total, revision } };
   }
 
+  // Keep separate transactions and idempotency keys. A retry can resume after registration.
+  if (event.action === 'inbound.receipts' && input && typeof input === 'object' && 'confirmAfter' in input) {
+    const { confirmAfter, ...receipt } = input;
+    const fields = z.strictObject({
+      shelfId: z.string().optional(), manufacturedOn: z.string().optional(), expiresOn: z.string().optional(),
+    }).safeParse(confirmAfter);
+    if (!fields.success || !key || key.length > 120 || !('submitScope' in receipt) || !receipt.submitScope)
+      return failure('INVALID_ARGUMENT');
+    const registered = await send(event.action, receipt, key);
+    if (!registered.ok) return registered;
+    const batch = z.object({ id: z.string(), version: z.number() }).safeParse(registered.body);
+    if (!batch.success) return failure('UNAVAILABLE');
+    const confirmed = await send('inbound.confirm', {
+      receiptBatchId: batch.data.id, version: batch.data.version, ...fields.data, submitScope: receipt.submitScope,
+    }, key + ':confirm');
+    if (!confirmed.ok && (confirmed.status === 401 || confirmed.code === 'SESSION_REVOKED')) return confirmed;
+    return { ok: true as const, data: { ...batch.data, stocked: confirmed.ok,
+      confirmError: confirmed.ok ? '' : confirmed.message || '已登记，请重试入库' } };
+  }
+
   let reply: Awaited<ReturnType<typeof send>>;
   try {
     reply = await send(event.action === 'excel.ledgerWorkbook' ? 'excel.ledger' : event.action, input, key);

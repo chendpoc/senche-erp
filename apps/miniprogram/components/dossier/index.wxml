@@ -37,6 +37,7 @@
             size="small"
             theme="{{index?'danger':'primary'}}"
             variant="outline"
+            loading="{{busy && busyOp===rev.key && busyValue===item}}"
             data-op="{{rev.key}}"
             data-value="{{item}}"
             disabled="{{busy || item===rev.status}}"
@@ -53,6 +54,7 @@
             size="small"
             variant="outline"
             disabled="{{busy}}"
+            loading="{{busy && (busyOp==='add'||busyOp==='remove'||busyOp==='rejoin')}}"
             data-op="{{rejoin?'rejoin':record.round?'remove':'add'}}"
             bind:tap="run">{{rejoin?'重新上会':record.round?'移出名单':'加入上会名单'}}</t-button>
         </view>
@@ -69,6 +71,7 @@
             size="small"
             variant="text"
             theme="primary"
+            loading="{{busy && busyOp==='note'}}"
             data-op="note"
             wx:if="{{note!==(record.decisions.note||'')}}"
             disabled="{{busy}}"
@@ -79,6 +82,7 @@
             size="small"
             variant="{{index===0?'base':'outline'}}"
             theme="{{index===0?'primary':index===2?'danger':'default'}}"
+            loading="{{busy && busyOp==='decision' && busyValue===item}}"
             data-op="decision"
             data-value="{{item}}"
             disabled="{{busy}}"
@@ -174,6 +178,7 @@
       bind:tap="cancel">取消</t-button><t-button
       theme="primary"
       size="small"
+      loading="{{busy && busyOp==='save'}}"
       data-op="save"
       disabled="{{busy}}"
       bind:tap="run">保存修改</t-button></view>
