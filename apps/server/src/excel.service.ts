@@ -1,5 +1,5 @@
 import { errorCode, permissionCode } from '@senche/constants';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, StreamableFile } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -18,7 +18,7 @@ import type { NativeStorage } from './native-storage.js';
 import type { AuthRequest } from './auth.guard.js';
 import type { Runtime } from './runtime.js';
 import type { SampleWorkflowService } from './sample-workflow.service.js';
-import { buildArchive, type ArchiveRow } from './sample-archive.js';
+import { archiveName, buildArchive, type ArchiveRow } from './sample-archive.js';
 import { StageTwoService } from './stage-two.service.js';
 
 const require = createRequire(import.meta.url);
@@ -152,13 +152,16 @@ export class ExcelService {
     const bytes = await buildArchive(rows, format, this.storage, this.rt.origin);
     const fileId = await this.store('ledger', bytes, randomUUID(), format);
     await this.stage.run(req, 'excel.books.export', { purpose: 'ledger', fileId, total });
-    return {
-      ok: true,
-      data: {
-        url: await this.url(fileId),
-        fileName: format === 'zip' ? '样品档案.zip' : '样品台账.xlsx',
-      },
-    };
+    return new StreamableFile(bytes, {
+      type:
+        format === 'zip'
+          ? 'application/zip'
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition:
+        "attachment; filename*=UTF-8''" +
+        encodeURIComponent(archiveName(rows, format)).replaceAll("'", '%27'),
+      length: bytes.length,
+    });
   }
   async cloudExport(req: AuthRequest, kind: 'template' | 'ledger', input: Record<string, unknown>) {
     const template = kind === 'template';

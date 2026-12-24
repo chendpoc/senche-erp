@@ -1,4 +1,4 @@
-import { request } from '../request/admin-api.ts';
+import { request, readFile, saveDownload } from '../request/admin-api.ts';
 export async function downloadWorkbook(
   body:
     | { kind: 'template'; sampleIds: string[] }
@@ -11,6 +11,10 @@ export async function downloadWorkbook(
       },
 ) {
   if (body.sampleIds && !body.sampleIds.length) return;
+  if (body.kind === 'archive') {
+    const { blob, name } = await readFile('excel/export', {}, '样品档案.' + body.format, body);
+    return saveDownload(blob, name);
+  }
   const result = await request<{ url: string; fileName: string }>('excel/export', {
     method: 'POST',
     body,
