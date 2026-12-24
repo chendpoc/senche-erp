@@ -42,6 +42,7 @@ const scenarios: Scenario[] = [
     test: ['tests/sample-xlsx.test.ts', 'export requires an explicit live administrative grant for the confirmed account and warehouse'],
     debug: [
       ['packages/database/src/bff.ts', 'register(permissionCode.sampleExportXlsx', 'register(permissionCode.sampleExportXlsx'],
+      ['packages/database/src/bff.ts', 'const permission = await actionPermission(tx, action, args)', 'const scope = await resolveDataScope(tx, actor, permission)'],
       ['packages/database/src/gateway.ts', 'const users = object(presented.state).users', "user.sampleExport = access.permissions.includes('sample:export:xlsx')"],
       ['packages/database/src/db/sample-scope.ts', "m.id <> 'sample:export:xlsx'", "m.id <> 'sample:export:xlsx'"],
     ],
@@ -54,6 +55,11 @@ const scenarios: Scenario[] = [
     debug: [
       ['apps/miniprogram/pages/sample-export/index.ts', 'previewRows'],
       ['apps/miniprogram/pages/sample-export/index.ts', 'download'],
+      ['apps/miniprogram/services/warehouse-api.js', 'exportSamplesXlsx'],
+      ['apps/miniprogram/services/warehouse-api.js', 'previewSampleExport: query', 'previewSampleExport: query'],
+      ['packages/database/src/shared-mini-stage.ts', 'const ledgerDownload =', 'const miniLedgerMaxBytes ='],
+      ['packages/database/src/shared-sql/122_mini_ledger_filters.sql', 'cap constant integer', 'cap constant integer'],
+      ['packages/database/src/shared-sql/122_mini_ledger_filters.sql', 'revision:=encode(', "RETURN jsonb_build_object('total',match_total"],
       ['apps/miniprogram/services/server-api.ts', "if (method === 'GET' && (pathname === 'excel/ledger-preview'", "result('excel.ledgerWorkbook', { query"],
       ['packages/database/src/shared-sql/131_mini_submit_scope.sql', "IF operation IN ('excel.ledger','excel.ledgerOptions','excel.miniLedger')", 'RETURN senche.stage_mini_ledger_v1'],
     ],

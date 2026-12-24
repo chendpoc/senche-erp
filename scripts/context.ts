@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createReadStream, closeSync, mkdtempSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,19 +81,21 @@ function diff() {
 }
 
 async function run(command: string[], failureFile?: string) {
-  const log = join(mkdtempSync(join(tmpdir(), 'senche-')), 'output.log');
-  console.log('日志 ' + log);
-  const fd = openSync(log, 'wx', 0o600);
-  const result = spawnSync(command[0], command.slice(1), { stdio: ['inherit', fd, fd] });
-  closeSync(fd);
-  if (result.error) throw result.error;
+  let log: { path: string; fd: number } | undefined;
+  try {
+    const path = join(mkdtempSync(join(tmpdir(), 'senche-')), 'output.log');
+    log = { path, fd: openSync(path, 'wx', 0o600) };
+  } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || !['EACCES', 'EPERM', 'EROFS', 'ENOENT', 'ENOTDIR'].includes(String(error.code))) throw error;
+    console.error('临时目录不可用，仅输出摘要，不保存日志。');
+  }
   let matched = false;
   const stats: string[] = [];
   const tail: string[] = [];
   const errors: string[] = [];
-  for await (const raw of createInterface({ input: createReadStream(log), crlfDelay: Infinity })) {
+  function collect(raw: string) {
     const line = stripVTControlCharacters(raw).trim().slice(0, 240);
-    if (!line) continue;
+    if (!line) return;
     if (/^(?:ℹ|#) (tests|pass|fail|skipped|cancelled|todo|duration_ms)\s/.test(line)) {
       stats.push(line);
       if (stats.length > 7) stats.shift();
@@ -103,6 +106,24 @@ async function run(command: string[], failureFile?: string) {
     }
     tail.push(line);
     if (tail.length > 8) tail.shift();
+  }
+  // Choose the sink before launching the command. A failure must never rerun it.
+  let result;
+  if (log) {
+    const { fd, path } = log;
+    console.log('日志 ' + path);
+    try {
+      result = spawnSync(command[0], command.slice(1), { stdio: ['inherit', fd, fd] });
+    } finally {
+      closeSync(fd);
+    }
+    if (result.error) throw result.error;
+    for await (const raw of createInterface({ input: createReadStream(path), crlfDelay: Infinity })) collect(raw);
+  } else {
+    const child = spawn(command[0], command.slice(1), { stdio: ['inherit', 'pipe', 'pipe'] });
+    for (const input of [child.stdout, child.stderr]) createInterface({ input, crlfDelay: Infinity }).on('line', collect);
+    const [status, signal] = await once(child, 'close');
+    result = { status, signal };
   }
   const summary = result.status === 0 ? (stats.length ? stats : tail.slice(-2)) : [...errors, ...stats, ...tail];
   for (const line of new Set(summary)) console.log(line);

@@ -24,7 +24,7 @@
 | `symbol saveSample apps/miniprogram` | 每个文件的命中行号和一条摘要。按字面整词检索，别名和动态调用需继续追踪 |
 | `error VERSION_CONFLICT packages/database/src/sql/109_sample_dossier.sql --all` | 指定范围所有命中行，历史迁移需对照最新函数定义 |
 | `diff apps/web` | 相对 HEAD 的本地行数变化及未跟踪文件，建议检查始终按整个工作区计算。分支检查另用 node scripts/test-affected.ts all --plan |
-| `run pnpm test:business` | 原命令执行一次，输出末尾的测试统计或失败线索，保留退出状态。多套件以完整日志为准。日志在系统临时目录，可能含敏感内容，按需清理 |
+| `run pnpm test:business` | 原命令执行一次，输出末尾的测试统计或失败线索，保留退出状态。多套件以完整日志为准。日志在系统临时目录，可能含敏感内容，按需清理。临时目录不可用时在启动命令前切换为流式摘要，明确提示无日志，不自动重试 |
 
 symbol 和 error 默认查 apps、packages、cloudfunctions、tests，含未忽略的新文件。摘要最多 12 行，每文件最多 8 个行号。diff 超过 30 项也会折叠。追加 --all 可展开。未命中时检查范围、别名和生成路径。
 

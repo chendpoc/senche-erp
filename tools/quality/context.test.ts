@@ -336,3 +336,17 @@ test('stock snapshots, review, failed reproduction and stale anchors stay scoped
   save(file, original.replace('shelf results', 'renamed'));
   assert.match(run('--dev').stderr, /命中 0 处/);
 });
+
+test('unavailable log directory still runs a command exactly once and preserves failures', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'senche-once-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bad = join(dir, 'not-a-directory');
+  writeFileSync(bad, '');
+  const result = spawnSync(process.execPath, ['scripts/context.ts', 'run', process.execPath, '-e',
+    "require('node:fs').appendFileSync(process.argv[1], 'x'); console.error('Error: marker'); process.exitCode=7", bad],
+  { cwd, encoding: 'utf8', env: { ...process.env, TMPDIR: bad, TEMP: bad, TMP: bad } });
+  assert.equal(result.status, 7);
+  assert.equal(readFileSync(bad, 'utf8'), 'x');
+  assert.match(result.stdout, /Error: marker[\s\S]+退出码 7/);
+  assert.match(result.stderr, /不保存日志/);
+});
