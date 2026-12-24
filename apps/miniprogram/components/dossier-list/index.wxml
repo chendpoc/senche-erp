@@ -71,9 +71,7 @@
       value="{{keyword}}"
       bind:change="search"
       bind:submit="find"
-      placeholder="样品名称 / 编码"/><t-button
-      size="small"
-      bind:tap="find">查询</t-button></view>
+      placeholder="样品名称 / 编码"/></view>
   <view class="row list-actions"><block
       wx:for="{{conditions}}"
       wx:key="index"><picker
@@ -83,7 +81,7 @@
         data-index="{{index}}"
         bindchange="condition"><text class="muted">{{item[indices[index]]}} ▾</text></picker></block></view>
   <view
-    wx:if="{{result.admin}}"
+    wx:if="{{result.admin && (selected.length || (filters.roster && result.rosterTotal))}}"
     class="row between list-actions">
     <t-button
       wx:if="{{filters.roster}}"
@@ -94,8 +92,9 @@
       bind:tap="slide">开始展示</t-button>
     <t-button
       size="small"
+      wx:if="{{selected.length}}"
       variant="outline"
-      disabled="{{!selected.length || busy}}"
+      disabled="{{busy}}"
       data-op="{{filters.roster?'remove':'add'}}"
       bind:tap="batch">{{filters.roster?'移出名单':'加入上会名单'}}{{selected.length?' ('+selected.length+')':''}}</t-button>
     <t-button
@@ -131,7 +130,7 @@
     <text
       class="link"
       data-id="{{item.id}}"
-      bindtap="open">{{item.round?(item.done?'已评审':'待评审'):'详情'}} ›</text></view>
+      bindtap="open">{{item.round?(item.done?'已评审':'待评审'):''}} ›</text></view>
   <view
     wx:if="{{result.total>30}}"
     class="row list-actions"><t-button

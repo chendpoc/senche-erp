@@ -70,7 +70,8 @@
             variant="text"
             theme="primary"
             data-op="note"
-            disabled="{{busy || note===(record.decisions.note||'')}}"
+            wx:if="{{note!==(record.decisions.note||'')}}"
+            disabled="{{busy}}"
             bind:tap="run">保存备注</t-button>
           <t-button
             wx:for="{{choices}}"

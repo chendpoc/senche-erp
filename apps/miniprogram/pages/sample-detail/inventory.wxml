@@ -57,12 +57,12 @@
       </view>
     </view>
     <view
-      wx:if="{{ !sample.onsiteProgress }}"
+      wx:if="{{ !sample.onsiteProgress && (sample.remainingQuantity || sample.pendingInboundQuantity || sample.quarantinedQuantity) }}"
       class="pending-counts"
     >
-      <text>待收 {{ sample.remainingQuantity }}</text>
-      <text>待入库 {{ sample.pendingInboundQuantity || 0 }}</text>
-      <text>隔离 {{ sample.quarantinedQuantity || 0 }}</text>
+      <text wx:if="{{ sample.remainingQuantity }}">待收 {{ sample.remainingQuantity }}</text>
+      <text wx:if="{{ sample.pendingInboundQuantity }}">待入库 {{ sample.pendingInboundQuantity }}</text>
+      <text wx:if="{{ sample.quarantinedQuantity }}">隔离 {{ sample.quarantinedQuantity }}</text>
     </view>
     <view
       wx:if="{{ sample.settled && sample.historicalGap > 0 }}"

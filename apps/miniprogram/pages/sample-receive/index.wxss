@@ -38,8 +38,8 @@ page { background: #f3f3f3; }
 .parcel-code { overflow-wrap: anywhere; }
 .due-count { flex-shrink: 0; }
 
-.success-state { padding-top: 44px; text-align: center; }
-.success-symbol { color: #008858; margin-bottom: 12px; }
+.result-heading { display: flex; align-items: center; gap: 8px; margin: 12px 0 16px; font-size: 36rpx; font-weight: 600; }
+.result-link { display: block; text-align: center; padding: 12px 0; }
 .return-button { margin: 12px 0; }
 .pending-panel { border-color: #f0b6ae; }
 .pending-actions { margin-top: 12px; flex-wrap: wrap; }
@@ -178,16 +178,6 @@ page { background: #f3f3f3; }
 .receipt-textarea-input { min-height: 64rpx; height: 64rpx; }
 .receipt-textarea-input-batch { min-height: 44rpx; height: 44rpx; line-height: 44rpx; font-size: 24rpx; }
 
-.receipt-operator {
-  margin: 0 16px 8px;
-  padding: 8px 8px;
-  border-radius: 8rpx;
-  background: #f7f7f7;
-  color: #595f69;
-  font-size: 24rpx;
-}
-.receipt-operator text { color: #1f2329; font-weight: 600; }
-
 .receipt-footer {
   padding: 8px 16px;
   border-top: 1rpx solid #e5e5e5;
@@ -198,12 +188,6 @@ page { background: #f3f3f3; }
 .receipt-sheet-batch .receipt-buttons { grid-template-columns: 1fr 2fr; }
 .receipt-error { margin-bottom: 8px; font-size: 24rpx; overflow-wrap: anywhere; }
 
-.shelf-panel { padding: 12px 16px; }
-.shelf-options { max-height: 50vh; margin-top: 8px; }
-
-.shelf-manage { padding: 8px 0; }
-.shelf-buttons { display: flex; justify-content: flex-end; gap: 8px; }
-
 .receipt-sheet-batch .receipt-item-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
 .receipt-sheet-batch .receipt-code { grid-column: 1; grid-row: 2; }
 .receipt-submitter { grid-column: 2; grid-row: 1; font-size: 22rpx; color: #65676b; text-align: right; overflow-wrap: anywhere; }
@@ -211,18 +195,3 @@ page { background: #f3f3f3; }
 .receipt-exception { display: inline-block; padding: 8px 0 4px; color: #ad5815; font-size: 25rpx; }
 
 .receipt-ordinal { display: inline-block; margin-right: 4px; padding: 0 4px; border-radius: 6rpx; background: #e8f0ff; color: #0052d9; font-size: 23rpx; }
-
-.shelf-panel { padding: 0 16px calc(12px + env(safe-area-inset-bottom)); border-radius: 26rpx 26rpx 0 0; }
-.shelf-handle { width: 64rpx; height: 8rpx; margin: 8px auto 4px; background: #ddd; border-radius: 4rpx; }
-.shelf-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 28px 8px 0; border-bottom: 1rpx solid #eee; }
-.shelf-head .popup-title { margin: 0; font-size: 32rpx; font-weight: 600; }
-.shelf-head .shelf-manage { padding: 0; font-size: 26rpx; color: #0052d9; }
-.shelf-options { max-height: 45vh; }
-.shelf-option { margin: 8px 4px; border: 2rpx solid #eee; border-radius: 14rpx; --td-radio-bg-color: #f7f7f7; }
-.shelf-selected { border-color: #0052d9; --td-radio-bg-color: #f0f4ff; }
-.shelf-label { display: flex; align-items: center; gap: 4px; font-size: 28rpx; font-weight: 600; }
-.selection-badge,.empty-badge { border-radius: 4rpx; padding: 4px 4px; font-size: 20rpx; }
-.selection-badge { color: white; background: #0052d9; }
-.empty-badge { color: #666; background: #eee; }
-.shelf-hint { color: #777; font-size: 22rpx; text-align: center; padding: 8px 0; }
-.shelf-buttons { display: grid; grid-template-columns: 1fr 1fr; border-top: 1rpx solid #eee; padding-top: 8px; }

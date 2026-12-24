@@ -202,9 +202,9 @@ async function receive(entries, round) {
     const index = rows.findIndex((row) => row.id === entry.id);
     await input(`#receipt-count-${index}`, entry.quantity);
     if (entry.note) change(`#receipt-comment-${index}`, { value: entry.note });
-    await tap(`#receipt-shelf-${index}`);
-    change('#receipt-shelf-options', { value: receiptShelfId });
-    await tap('#receipt-confirm-shelf');
+    const shelfIndex = data('shelves').findIndex(row => row.id === receiptShelfId);
+    if (shelfIndex < 0) throw new Error('未找到验收货架');
+    change(`#receipt-shelf-${index}`, { value: shelfIndex + 1 });
   }
   const selected = data('entries').filter((row) => row.checked);
   if (selected.length !== entries.length || !entries.every((entry) => selected.some((row) =>

@@ -37,7 +37,7 @@ async function receiptPage(role = 'admin', samples, options = {}) {
     uploadFlowFile: async (file, id) => "cloud://" + id + "/" + file.name,
     async getSnapshot() {
       return {
-        user: { role, name: '测试员', canReceive: role === 'admin', canApprove: role === 'admin', canConfirm: role === 'admin' || role === 'delegated' },
+        user: { role, name: '测试员', canReceive: role === 'admin' || role === 'receiver', canApprove: role === 'admin', canConfirm: role === 'admin' || role === 'delegated' },
         samples: samples || [
           { id: 'sample-alpha', name: '测试瓶', code: 'TEST-01', reviewStatus: 'pending', status: 'transit', remainingQuantity: 3 },
           { id: 'sample-beta', name: '测试盒', code: 'TEST-02', reviewStatus: 'pending', status: 'transit', remainingQuantity: 4 },
@@ -81,8 +81,7 @@ async function receiptPage(role = 'admin', samples, options = {}) {
 }
 
 function pickShelf(page, index, value) {
-  page.openShelf(tapRow(index));
-  page.pickShelf({ detail: { value } });
+  page.pickShelf(fieldEvent(index, 'shelf', page.data.shelves.findIndex(s => s.id === value) + 1));
 }
 
 test('receipt popup binds visibility, editors, dismissal and confirmation', () => {
@@ -108,7 +107,7 @@ test('receipt popup binds visibility, editors, dismissal and confirmation', () =
   assert.match(sheet, /<view\b[^>]*\bid="receipt-close"[^>]*\bbind:tap="dialogClose"/);
   assert.match(sheet, /<t-stepper[\s\S]*bind:change="stepQuantity"/);
   assert.match(sheet, /<input[\s\S]*bindinput="input"/);
-  assert.match(sheet, /bind:tap="openShelf"/);
+  assert.match(sheet, /bindchange="pickShelf"/);
   assert.match(sheet, /<t-textarea[\s\S]*bind:change="input"/);
   const footer = sheet.match(/<\/scroll-view>\s*<view class="receipt-footer">([\s\S]*)/)?.[1];
   assert.ok(footer, 'receipt actions belong after the scrolling content');
@@ -411,4 +410,86 @@ test('confirming one batch preserves another batch readiness refreshed while con
   assert.equal(page.data.receiptBatches[0].finished, true);
   assert.equal(page.data.receiptBatches[1].inboundReady, true);
   assert.equal(page.data.receiptBatches[1].inboundIssue, '');
+});
+
+const flower = { id: 'flower', name: '荷花', categoryId: 'plants', category: ['花卉'], typeCode: 'FL',
+  status: 'transit', independent: true, remainingQuantity: 1 };
+
+test('独立样品从详情直接填写，一次确认只登记并入库一次，无需质检和货位', async t => {
+  const {page, received, inspections, restore} = await receiptPage('admin', [flower], {id: flower.id});
+  t.after(restore);
+  assert.equal(page.data.dialogVisible, true);
+  page.fillExpected(tapRow(0));
+  await Promise.all([page.dialogAction(confirm), page.dialogAction(confirm)]);
+  assert.deepEqual(received.map(item => item.stage), ['registered', 'confirmed']);
+  assert.equal(received[1].commandId, received[0].commandId);
+  assert.equal(received[1].rows[0].receiptBatchId, 'receipt-0');
+  assert.equal(page.data.phase, 'done');
+  assert.equal(inspections.length, 0);
+});
+
+test('缺少分类编码前缀时在登记前提示，不留下待入库批次', async t => {
+  const {page, received, restore} = await receiptPage('admin', [{...flower,typeCode:''}], {id:flower.id});
+  t.after(restore);
+  page.fillExpected(tapRow(0));
+  await page.dialogAction(confirm);
+  assert.match(page.data.receiptBlocker, /花卉.*编码前缀/);
+  assert.deepEqual(received, []);
+});
+
+test('批量入库第二件超时，重试只确认原批次', async t => {
+  const {page, received, restore} = await receiptPage('admin', [flower,{...flower,id:'other'}]);
+  t.after(restore);
+  const api = require('../apps/miniprogram/services/warehouse-api');
+  const confirmRows = api.confirmReceipts;
+  let times = 0;
+  api.confirmReceipts = async (rows, key) => {
+    const reply = await confirmRows(rows,key);
+    if (++times === 2) throw new Error('网络中断');
+    return reply;
+  };
+  page.toggleAll();
+  page.openReceiptSheet();
+  page.fillExpected(tapRow(0));
+  page.fillExpected(tapRow(1));
+  pickShelf(page, 1, 'b');
+  await page.dialogAction(confirm);
+  assert.equal(page.data.phase, 'stocking');
+  assert.match(page.data.error, /网络中断/);
+  await page.retryStock();
+  assert.deepEqual(received.map(item => item.stage), ['registered','confirmed','registered','confirmed','confirmed']);
+  assert.deepEqual(received[3],received[4]);
+  assert.equal(received[4].rows[0].shelfId,'b');
+  assert.equal(page.data.phase, 'done');
+  assert.equal(page.data.receivedCount,2);
+});
+
+test('仅收样权限不能自动确认入库', async t => {
+  const {page, received, restore} = await receiptPage('receiver', [flower], {id:flower.id});
+  t.after(restore);
+  page.fillExpected(tapRow(0));
+  await page.dialogAction(confirm);
+  assert.equal(page.data.phase, 'registered');
+  assert.deepEqual(received.map(item => item.stage), ['registered']);
+});
+
+test('独立样品已登记未入库，补齐分类前缀后仅确认原批次', async t => {
+  const sample = {...flower, typeCode:'', remainingQuantity:0, pendingInboundQuantity:1};
+  const {page, received, restore} = await receiptPage('admin', [sample], {id:flower.id});
+  t.after(restore);
+  const api = require('../apps/miniprogram/services/warehouse-api');
+  api.getSample = async () => ({ sample, receipts:[{id:'existing',state:'pending',quantity:1,version:2}] });
+  assert.equal(page.data.entries.length, 0);
+  await page.resumeBatch({currentTarget:{dataset:{id:flower.id}}});
+  await page.refreshInboundReadiness(true);
+  assert.match(page.data.receiptBatches[0].inboundIssue, /编码前缀/);
+  await page.confirmInbound(tapRow(0));
+  assert.deepEqual(received,[]);
+  sample.typeCode = 'FL';
+  await page.onShow();
+  await page.refreshInboundReadiness(true);
+  await page.confirmInbound(tapRow(0));
+  assert.equal(page.data.phase,'done');
+  assert.deepEqual(received.map(item => item.stage),['confirmed']);
+  assert.equal(received[0].rows[0].receiptBatchId,'existing');
 });
