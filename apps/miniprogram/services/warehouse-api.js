@@ -184,7 +184,8 @@ async function getLibraryLogs() {
   }
   return logs;
 }
-async function getLibraryPage(page, filters, reuseCategories) {
+async function getLibraryPage(page, filters, reuseCategories, verifying) {
+  const revision = server.lookupRevision?.();
   const actor = server.currentUser()?.id;
   const [view, lookup] = await Promise.all([
     server.callAction('workflow.currentNode', [
@@ -192,7 +193,10 @@ async function getLibraryPage(page, filters, reuseCategories) {
     ]),
     reuseCategories && actor && currentLookups()?.workspace?.memberId === actor
       ? { rows: snapshot.categories } : server.call('master/categories/lookup'),
+    verifying,
   ]);
+  if (revision !== server.lookupRevision?.() || actor !== server.currentUser()?.id)
+    throw new Error('会话已变化，请重新加载');
   if (!view.enabled) return null;
   if (view.page !== page || !Array.isArray(view.rows))
     throw new Error('样品库版本不一致，请联系管理员');
@@ -304,18 +308,31 @@ async function getSnapshot() {
   rememberLookups({ ...base, shelves: shelfRows, workspace: state.workspace });
   return state;
 }
+async function getSampleHome(sampleId) {
+  const [row, dossier] = await Promise.all([
+    server.call('samples/' + encodeURIComponent(sampleId)),
+    server.callAction('workflow.currentNode', [{ sampleId, dossier: { op: 'detail' } }]),
+  ]);
+  const summary = dossier?.enabled && (row.actualReceivedQuantity ?? row.receivedQuantity) != null;
+  const urls = {};
+  const receipts = summary ? [] : await receiptRows(sampleId, urls);
+  return [await sampleDetail(sampleId, row, receipts, urls, summary), dossier];
+}
 async function getSample(sampleId) {
   const documentUrls = {};
   const [row, receipts] = await Promise.all([
     server.call('samples/' + encodeURIComponent(sampleId)), receiptRows(sampleId, documentUrls),
   ]);
+  return sampleDetail(sampleId, row, receipts, documentUrls, false);
+}
+async function sampleDetail(sampleId, row, receipts, documentUrls, summary) {
   const snapshot = currentLookups();
   const needsShelf = row.shelfId || row.stockByShelf?.length || receipts.some(item =>
     item.shelfId || (item.state === 'confirmed' && server.hasPerm(permissionCode.sampleLocationUpdate)));
   const [categories, locations, audit] = await Promise.all([
     !snapshot && row.categoryId ? server.call('master/categories/lookup') : null,
     !snapshot?.shelves && needsShelf ? server.call('master/shelves/lookup') : null,
-    server.hasPerm(permissionCode.auditLogView)
+    !summary && server.hasPerm(permissionCode.auditLogView)
       ? server.call('audit?objectId=' + encodeURIComponent(sampleId) + '&pageSize=100') : null,
   ]);
   const shelves = locations?.rows ?? snapshot?.shelves ?? [];
@@ -328,7 +345,7 @@ async function getSample(sampleId) {
   const user = currentUser();
   const logs = (audit?.rows || []).map(item => ({ id: item.id, sampleId, action: item.action, text: auditLabel(item.action),
     time: item.createdAt, actor: item.actorName || item.actorId || '' }));
-  return { ...sample, sample, documentUrls: { ...row.photoUrls, ...documentUrls }, user, logs, shelves, units: [], receipts };
+  return { ...(summary ? {} : sample), sample, documentUrls: { ...row.photoUrls, ...documentUrls }, user, logs, shelves, units: [], receipts };
 }
 function createBody(fields) {
   return {
@@ -562,7 +579,7 @@ const api = {
   getProfile, saveProfile, meetingSamples, quickQueryOptions, querySamples,
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
-  ...server, getReceiptContext, submitContext, getFormContext, inboundPreview, getLibraryPage, getLibraryLogs, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,
+  ...server, getReceiptContext, submitContext, getFormContext, inboundPreview, getLibraryPage, getLibraryLogs, getSnapshot, getSample, getSampleHome, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,
   getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
   savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
   inspectReceipt: (receiptBatchId, version, outcome, reason, form = {}) =>

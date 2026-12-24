@@ -21,13 +21,13 @@ function batchHistory(row, intake) {
 }
 
 const { businessInfo, detailPages, informationTabs, workflowMethods } = require('./workflow');
-function dossierInfo(dossier) {
+function dossierInfo(dossier, tab) {
   const { names, labels } = require('../../services/dossier');
   const infoGroups = Object.keys(names).filter(key=>dossier.rights[key]).map(key=>{
     const count = dossier.fields.filter(f=>f.group===key && dossier.missing.includes(f.key)).length;
     return { key, title:names[key], description:'', status:count ? '待补充 '+count+' 项' : '已完善', theme:count?'warning':'success' };
   });
-  const decisionHistory = dossier.history.map(e=>({
+  const decisionHistory = tab !== 'history' ? [] : dossier.history.map(e=>({
     previous:(e.previous || []).map(a=>({...a,label:a.label+(e.op==='intakeCheck'?'':'修改前'),file:dossier.files[a.fileKey]?.name})),
     title:[labels[e.op], names[e.group] || e.value].filter(Boolean).join(' · '),
     description:e.actor+' · '+e.at.slice(0,16).replace('T',' '),
@@ -49,12 +49,12 @@ Page(guardPage({
     this.detailSubpage = options.sub === '1';
     this.section = options.section || '';
     const tab = detailPages.includes(options.group) ? options.group : this.unitId || this.receiptId ? 'receipt' : 'home';
-    this.setData({ tab });
+    if (tab !== this.data.tab) this.setData({ tab });
     if (tab !== 'home') this.setDetailTitle(tab);
     this.showCreatedQr = options.saved === 'created';
     if (options.saved) toast('样品资料已保存');
   },
-  onHide() { this.detailHidden = true; this.clearDetail(); this.setData({ loading: true }); },
+  onHide() { this.detailHidden = true; this.clearDetail(true); },
   async onShow() {
     this.detailHidden = false;
     await this.refresh();
@@ -80,7 +80,7 @@ Page(guardPage({
     try {
       if (record?.enabled && record.id === this.id && this.data.dossier?.revision === previous &&
           record.revision > previous && (!this.section || record.rights[this.section])) {
-        this.setData({ dossier: record, ...dossierInfo(record), 'sample.name': record.name, error: '' });
+        this.setData({ dossier: record, ...dossierInfo(record, this.data.tab), 'sample.name': record.name, error: '' });
         return;
       }
       await this.refresh();
@@ -93,11 +93,13 @@ Page(guardPage({
   async refresh() {
     if (this.detailHidden) return;
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
-    this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
+    if (this.data.datasetRows?.length || this.data.datasetRowsMessage || this.data.datasetRowsPending)
+      this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
     let result;
     let dossier;
     try {
-      [result, dossier] = await Promise.all([
+      const home = this.data.tab === 'home' && !this.section && !this.receiptId && !this.unitId;
+      [result, dossier] = home && api.getSampleHome ? await api.getSampleHome(this.id) : await Promise.all([
         api.getSample(this.id, { view: 'detailPage' }),
         api.callAction ? require('../../services/dossier').read(this.id) : null,
       ]);
@@ -174,7 +176,7 @@ Page(guardPage({
     let tab = this.data.tab === 'shipping' && !sample.logisticsVisible ? 'home' : this.data.tab;
     let decisionHistory = [];
     if (dossier?.enabled) {
-      ({ infoGroups: info.infoGroups, decisionHistory } = dossierInfo(dossier));
+      ({ infoGroups: info.infoGroups, decisionHistory } = dossierInfo(dossier, tab));
       if (dossier.rights[this.section]) {
         tab = 'dossier';
         wx.setNavigationBarTitle?.({title:require('../../services/dossier').names[this.section]});
@@ -203,14 +205,14 @@ Page(guardPage({
     this.clearDetail();
     this.setData({ error: error.message });
   },
-  clearDetail() {
+  clearDetail(loading = false) {
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     this.invalidateTracking();
     this.clearCode();
     this.detailScope = '';
     this.pendingDetail = null;
-    this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
-    this.setData({ loading: false, presentationMode: false, error: '', sample: null, dossier:null, decisionHistory:[], photoSections: [], intakeRows: [], workflowRecords:[], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
+    this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false,
+      loading, presentationMode: false, error: '', sample: null, dossier:null, decisionHistory:[], photoSections: [], intakeRows: [], workflowRecords:[], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
       logs: [], timeline: [], infoView:null, infoGroups:[], primaryAction:null, activeGroup:null, informationLoading:false, informationError:'', flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
       onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
@@ -224,7 +226,8 @@ Page(guardPage({
   invalidateTracking() {
     this.trackingKey = '';
     this.trackingGeneration = (this.trackingGeneration || 0) + 1;
-    this.setData({ tracking: null, trackingError: '', trackingRetryAfter: 0, trackingPending: false });
+    if (this.data.tracking || this.data.trackingError || this.data.trackingPending || this.data.trackingRetryAfter)
+      this.setData({ tracking: null, trackingError: '', trackingRetryAfter: 0, trackingPending: false });
   },
   // 主动查询：只在用户点击时出站，回包带查询时间与来源；失败不保留上一次结果。
   // 每次查询领一个代次，回包（成功或失败）先核对代次与当前票，换票或失权后的旧回包直接丢弃。
@@ -440,7 +443,8 @@ Page(guardPage({
   clearCode() {
     this.showCreatedQr = false;
     this.qrRevision = (this.qrRevision || 0) + 1;
-    this.setData({ codeVisible: false, batchNumber: '', qrPayload: '', qrPending: false, qrError: '' });
+    if (this.data.codeVisible || this.data.batchNumber || this.data.qrPayload || this.data.qrPending || this.data.qrError)
+      this.setData({ codeVisible: false, batchNumber: '', qrPayload: '', qrPending: false, qrError: '' });
   },
   retryCode() { return this.loadSampleQr(); },
   async loadSampleQr() {
