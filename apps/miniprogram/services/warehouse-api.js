@@ -165,7 +165,51 @@ function categoryTree(categories) {
   append('', []);
   return nodes;
 }
+async function getLibraryLogs() {
+  let logs = [];
+  if (server.hasPerm(permissionCode.auditLogView)) {
+    const audit = await server.call('audit?pageSize=50');
+    logs = audit.rows.map(row => ({ id: row.id, sampleId: row.objectId || '', action: row.action,
+      text: auditLabel(row.action), time: row.createdAt, actor: row.actorName || row.actorId || '' }));
+  }
+  return logs;
+}
+async function getLibraryPage(page, filters, reuseCategories) {
+  const actor = server.currentUser()?.id;
+  const view = await server.callAction('workflow.currentNode', [
+    { sampleId: '_', dossier: { op: 'list', view: 'libraryPage', page, ...filters } },
+  ]);
+  if (!view.enabled) return null;
+  if (view.page !== page || !Array.isArray(view.rows))
+    throw new Error('样品库版本不一致，请联系管理员');
+  const categories = reuseCategories && actor && snapshot?.workspace?.memberId === actor
+    ? snapshot.categories : (await server.call('master/categories/lookup')).rows;
+  const user = currentUser();
+  if (actor && actor !== user.id) throw new Error('会话已变化，请重新加载');
+  if (!server.hasPerm(permissionCode.sampleRecordCreate)) clearPrivateSlots(user.id);
+  if (!user.sensitiveView) sanitizePrivateSlots(user.id);
+  const categoryNodes = categoryTree(categories);
+  const workspace = { id: config.workspaceId, memberId: user.id, accountId: user.id };
+  snapshot = { categories, categoryNodes, workspace };
+  return {
+    user, workspace, permissions: server.permissions(), categories, categoryNodes,
+    libraryPage: page, libraryPages: Math.ceil(view.total / view.pageSize),
+    dossier: { enabled: true, admin: view.admin },
+    samples: view.rows.map(row => ({
+      id: row.id, name: row.name, code: row.code, inventoryStatus: row.inventoryStatus,
+      inventoryLabel: inventoryStatusLabels[row.inventoryStatus],
+      thumbnailUrl: row.photoUrls?.[row.cover] || (row.cover?.startsWith('cloud://') ? '' : row.cover || ''),
+      ownerName: row.ownerName || '', submitterName: row.submitterName || '', dossierStock: row.stock ?? null,
+      stageLabel: row.missing ? '待补充 ' + row.missing + ' 项' : '',
+      meetingLabel: [row.decision, row.pendingMeeting && '待评审'].filter(Boolean).join(' · '),
+    })),
+    statuses: [{ value: '', label: '全部入库状态' }, ...inventoryStatusOptions],
+    progressiveIntake: true, receiptTotalsReady: true, createProtocol: 2, createPaused: false,
+    counts: {}, shelves: [], types: [], archivedSamples: [], logs: [], tasks: [], parcels: [], unclaimedExceptions: [],
+  };
+}
 async function getSnapshot() {
+  const actor = server.currentUser()?.id;
   const [samplePage, categories, suppliers, shelves] = await Promise.all([
     samplePages('samples'),
     server.call('master/categories/lookup'),
@@ -173,6 +217,7 @@ async function getSnapshot() {
     server.call('master/shelves/lookup'),
   ]);
   const user = currentUser();
+  if (actor && actor !== user.id) throw new Error('会话已变化，请重新加载');
   if (!server.hasPerm(permissionCode.sampleRecordCreate)) clearPrivateSlots(user.id);
   if (!user.sensitiveView) sanitizePrivateSlots(user.id);
   const categoryNodes = categoryTree(categories.rows);
@@ -198,12 +243,7 @@ async function getSnapshot() {
       shelf.stockQuantity += item.quantity;
     }
   }
-  let logs = [];
-  if (server.hasPerm(permissionCode.auditLogView)) {
-    const audit = await server.call('audit?pageSize=50');
-    logs = audit.rows.map(row => ({ id: row.id, sampleId: row.objectId || '', action: row.action,
-      text: auditLabel(row.action), time: row.createdAt, actor: row.actorName || row.actorId || '' }));
-  }
+  const logs = await getLibraryLogs();
   const state = {
     progressiveIntake: true,
     receiptTotalsReady: samplePage.rows.every(row => row.receivedQuantity != null),
@@ -235,6 +275,11 @@ async function getSample(sampleId) {
   const [row, receipts] = await Promise.all([
     server.call('samples/' + encodeURIComponent(sampleId)), receiptRows(sampleId, documentUrls),
   ]);
+  if (snapshot && !snapshot.shelves && (row.shelfId || receipts.some(item => item.shelfId))) {
+    const shelves = (await server.call('master/shelves/lookup')).rows;
+    snapshot.shelves = shelves;
+    for (const item of receipts) item.shelfName = shelves.find(shelf => shelf.id === item.shelfId)?.name || '';
+  }
   const sample = withReceiptSummary(mapSample(row), receipts);
   const user = currentUser();
   let logs = [];
@@ -461,7 +506,7 @@ const api = {
   getProfile, saveProfile, meetingSamples, quickQueryOptions, querySamples,
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
-  ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,
+  ...server, inboundPreview, getLibraryPage, getLibraryLogs, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,
   getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
   savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
   inspectReceipt: (receiptBatchId, version, outcome, reason, form = {}) =>
@@ -494,9 +539,7 @@ const api = {
   },
   getSampleSheet: unsupported,
   queryTracking: unsupported,
-  getWorkflowRuntime: async () => ({ available: false }),
   getWorkflowDatasetRows: async () => [],
-  getWorkflowProgress: async () => null,
   getOnsiteRuntime: async () => null,
   getOnsiteActionResult: async () => null,
   uploadFlowFile: async (file, sampleId) => {

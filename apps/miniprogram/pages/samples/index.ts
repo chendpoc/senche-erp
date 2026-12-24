@@ -28,7 +28,7 @@ function categoryDraft(options: CategoryOption[], selected: number) {
 
 Page(guardPage({
   data: {
-    dossier:null,
+    dossier:null, libraryPage: 0, libraryPages: 0, loadingAll: false,
     access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false },
     accessDenied: false, error: '', profileComplete: true,
     presentationMode: false,
@@ -45,7 +45,9 @@ Page(guardPage({
     this.returnDetail = detailQuery(options.id, options.unitId);
   },
   onHide() {
+    clearTimeout(this.searchTimer);
     this.libraryHidden = true;
+    this.libraryLabels = null;
     this.previousStyle = { id: this.data.expandedType, member: this.data.user.id };
     this.closeQuickSample();
     this.refreshRevision = (this.refreshRevision || 0) + 1;
@@ -53,8 +55,8 @@ Page(guardPage({
     this.setData({ loading: true, scanVisible: false, categoryVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
       pendingReceive: [], logs: [], logsVisible: false });
   },
-  async onShow() { this.libraryHidden = false; await this.refresh(); },
-  onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; this.cameraLookup = null; },
+  async onShow() { this.libraryHidden = false; await this.loadLibrary(this.data.libraryPage || 1); },
+  onUnload() { clearTimeout(this.searchTimer); this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; this.cameraLookup = null; },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   clearWarehouse(failure) {
     this.previousStyle = null;
@@ -68,7 +70,7 @@ Page(guardPage({
     this.pendingCamera = null;
     this.cameraLookup = null;
     this.libraryLabels = null;
-    this.setData({ dossier:null, user: {}, access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false }, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
+    this.setData({ dossier:null, libraryPage: 0, libraryPages: 0, loadingAll: false, user: {}, access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false }, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
       counts: {}, shelves: [], types: [], parcels: [], pendingReceive: [], workspace: null,
       scanVisible: false, categoryVisible: false, logsVisible: false, tab: 'library',
       keyword: '', stage: '', stageIndex: 0, stageOptions: [{ value: '', label: '全部阶段' }], relationIndex: 0, archiveScopeIndex: 0, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
@@ -82,16 +84,38 @@ Page(guardPage({
   openProfile() {
     wx.navigateTo({ url: '/pages/profile/index' });
   },
-  async refresh() {
+  needsFullLibrary() {
+    const d = this.data;
+    return d.tab !== 'library' || Boolean(d.archiveScopeIndex || d.shelfId);
+  },
+  libraryFilters() {
+    const { keyword, status, stage, relationIndex, categoryOptions, categoryIndex } = this.data;
+    const path = categoryOptions[categoryIndex]?.path || [];
+    const today = new Date();
+    return {
+      q: keyword.trim(), status, stage, relation: relationIndex,
+      today: [today.getFullYear(), today.getMonth() + 1, today.getDate()].join('-'),
+      ...(path.length ? { categories: categoryOptions.filter(option =>
+        path.every((name, i) => option.path[i] === name)).map(option => option.id) } : {}),
+    };
+  },
+  async turnLibrary(e) {
+    const page = Number(e.currentTarget.dataset.page);
+    if (this.data.loading || this.data.loadingAll || page < 1 || page > this.data.libraryPages) return;
+    this.setData({ loading: true });
+    await this.loadLibrary(page, true);
+    if (!this.libraryHidden && !this.unloaded) wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+  },
+  refresh() { return this.loadLibrary(1); },
+  async loadLibrary(page: number, reuse = false) {
+    clearTimeout(this.searchTimer);
     if (this.libraryHidden) return;
     if (this.data.quickId) this.closeQuickSample();
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
     let profileComplete = this.data.profileComplete;
     try {
-      if (api.isCloud && api.startSession) await api.startSession();
-      if (this.unloaded || revision !== this.refreshRevision) return;
-      if (typeof api.getProfile === 'function') {
+      if (!reuse && typeof api.getProfile === 'function') {
         const profile = await api.getProfile();
         if (this.unloaded || revision !== this.refreshRevision) return;
         profileComplete = profile?.complete === true;
@@ -100,12 +124,16 @@ Page(guardPage({
           return;
         }
       }
-      state = await api.getSnapshot({ thumbnails: true });
-      state.dossier = api.callAction && !state.presentationMode
-        ? await require('../../services/dossier').read('_', 'list', { view: 'library' })
-        : null;
+      const libraryPage = api.isCloud && api.getLibraryPage && !this.needsFullLibrary();
+      state = libraryPage ? await api.getLibraryPage(page, this.libraryFilters(), reuse) : null;
       if (this.unloaded || revision !== this.refreshRevision) return;
-      if (state.dossier?.enabled) {
+      if (!state) state = await api.getSnapshot({ thumbnails: true });
+      if (this.unloaded || revision !== this.refreshRevision) return;
+      if (state.libraryPage > 1 && !state.samples.length) return this.refresh();
+      if (!state.libraryPage && api.callAction && !state.presentationMode && !libraryPage)
+        state.dossier = await require('../../services/dossier').read('_', 'list', { view: 'library' });
+      if (this.unloaded || revision !== this.refreshRevision) return;
+      if (!state.libraryPage && state.dossier?.enabled) {
         const { labels, admin } = state.dossier;
         state.samples = state.samples.map(sample => {
           const info = labels[sample.id];
@@ -134,7 +162,7 @@ Page(guardPage({
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false) || allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true), archive: allowed(permissionCode.sampleRecordDelete, admin) };
     if (state.dossier?.enabled) access.tasks = false;
-    const candidates = state.user.canWorkbench && state.user.canReceive ? state.samples.filter(sampleReceiptCandidate) : [];
+    const candidates = !state.libraryPage && state.user.canWorkbench && state.user.canReceive ? state.samples.filter(sampleReceiptCandidate) : [];
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
     if (!state.receiptTotalsReady && typeof api.getSample === 'function') {
       try {
@@ -146,10 +174,10 @@ Page(guardPage({
         return;
       }
     }
-    const pendingInbound = state.user.canWorkbench && (state.user.canReceive || state.user.canConfirm)
+    const pendingInbound = !state.libraryPage && state.user.canWorkbench && (state.user.canReceive || state.user.canConfirm)
       ? state.samples.filter(sample => sample.pendingInboundQuantity > 0) : [];
     pendingReceive = [...new Map([...pendingReceive, ...pendingInbound].map(sample => [sample.id, sample])).values()];
-    this.setData({ ...state, profileComplete, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    this.setData({ dossier: null, libraryPage: 0, libraryPages: 0, ...state, loadingAll: false, profileComplete, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
       tab: this.data.tab === 'workbench' && !state.user.canWorkbench ? 'library' : this.data.tab });
     if (this.data.shelfId) {
@@ -161,7 +189,7 @@ Page(guardPage({
       this.setData({ expandedType: this.previousStyle.member === state.user.id ? this.previousStyle.id : '' });
       this.previousStyle = null;
     }
-    this.applyFilters();
+    this.renderLibrary();
     if (this.returnDetail) {
       const query = this.returnDetail;
       this.returnDetail = '';
@@ -176,6 +204,11 @@ Page(guardPage({
     await this.finishCamera();
   },
   applyFilters() {
+    if (!this.data.libraryPage) return this.renderLibrary();
+    this.setData({ loadingAll: true, filtered: [], individualBatches: [] });
+    return this.loadLibrary(1, true);
+  },
+  renderLibrary() {
     const { samples, keyword, status, stage, categoryOptions, categoryIndex, relationIndex, user, shelfId } = this.data;
     const query = keyword.trim().toLowerCase();
     const category = (categoryOptions[categoryIndex] || categoryOptions[0]).path;
@@ -204,7 +237,7 @@ Page(guardPage({
         '资质' + (qa || '待审核'), '报价' + (bid || '待审核'), decision,
         info.listed ? (info.done ? '已评审' : '待评审') : ''].includes(selected);
     };
-    const eligible = source.filter(s => matchesState(s) && (!status || (s.inventoryStatus || s.status) === status) &&
+    const eligible = this.data.libraryPage ? source : source.filter(s => matchesState(s) && (!status || (s.inventoryStatus || s.status) === status) &&
       (relationIndex !== 1 || s.submitterId === user.id) && (relationIndex !== 2 || s.ownerId === user.id) &&
       category.every((c, i) => s.category[i] === c) &&
       (!shelfId || shelfStock(s, shelfId).length > 0));
@@ -227,7 +260,7 @@ Page(guardPage({
       styleRows.push({ id: type.id, name: type.name, code: type.code, spec: type.spec, selectable: type.selectable === true, count: rows.length });
       if (type.id === this.data.expandedType) expandedBatches = rows;
     }
-    const individualBatches = eligible.filter(s => !groupedIds.has(s.id) && matchesBatch(s));
+    const individualBatches = eligible.filter(s => !groupedIds.has(s.id) && (this.data.libraryPage || matchesBatch(s)));
     for (const sample of individualBatches) matchingIds.add(sample.id);
     const filtered = eligible.filter(s => matchingIds.has(s.id));
     const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
@@ -240,10 +273,21 @@ Page(guardPage({
   changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
   setTab(tab: 'library' | 'workbench' | 'profile') {
     if (tab === 'workbench' && !this.data.user.canWorkbench) return;
+    if (tab !== 'library' && this.data.libraryPage) {
+      this.setData({ tab, loading: true });
+      return this.refresh();
+    }
     this.setData({ tab });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
-  search(e) { this.setData({ keyword: e.detail.value }); this.applyFilters(); },
+  search(e) {
+    this.setData({ keyword: e.detail.value });
+    if (!this.data.libraryPage) return this.applyFilters();
+    clearTimeout(this.searchTimer);
+    this.refreshRevision++;
+    this.setData({ loadingAll: true, filtered: [], individualBatches: [] });
+    this.searchTimer = setTimeout(() => this.applyFilters(), 250);
+  },
   pickStage(e: PickerEvent) {
     const stage = this.data.stageOptions[Number(e.detail.value)]?.value || '';
     const archiveScopeIndex = !this.data.dossier?.enabled && this.data.access.archive && ['淘汰', 'meeting:eliminated'].includes(stage) ? 1 : this.data.archiveScopeIndex;
@@ -402,7 +446,15 @@ Page(guardPage({
     if (!selected) return;
     await api.switchUser(selected.id); this.resetFilters(); await this.refresh(); toast('演示身份已切换');
   },
-  showLogs() { this.setData({ logsVisible: true }); },
+  async showLogs() {
+    const revision = this.refreshRevision;
+    try {
+      const logs = this.data.libraryPage ? await api.getLibraryLogs() : this.data.logs;
+      if (!this.unloaded && revision === this.refreshRevision) this.setData({ logs, logsVisible: true });
+    } catch (error) {
+      if (!this.unloaded && revision === this.refreshRevision) toast(error.message || '日志加载失败');
+    }
+  },
   closeLogs() { this.setData({ logsVisible: false }); },
   async manageUsers() {
     if (api.isCloud) {

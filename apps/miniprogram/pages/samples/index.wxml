@@ -240,7 +240,29 @@
           bind:open="openLibrarySample"
         />
         <view
-          wx:if="{{!filtered.length}}"
+          wx:if="{{loadingAll}}"
+          class="loading"
+        >查询中…</view>
+        <view
+          wx:elif="{{libraryPages > 1}}"
+          class="row between buyer-applied"
+        >
+          <button
+            class="buyer-button link"
+            disabled="{{libraryPage <= 1}}"
+            data-page="{{libraryPage - 1}}"
+            bindtap="turnLibrary"
+          >上一页</button>
+          <text>{{libraryPage}} / {{libraryPages}}</text>
+          <button
+            class="buyer-button link"
+            disabled="{{libraryPage >= libraryPages}}"
+            data-page="{{libraryPage + 1}}"
+            bindtap="turnLibrary"
+          >下一页</button>
+        </view>
+        <view
+          wx:elif="{{!filtered.length}}"
           class="buyer-empty"
         >
           <image

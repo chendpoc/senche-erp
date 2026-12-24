@@ -194,3 +194,86 @@ test(
     });
   },
 );
+
+test('paged lists preserve snapshot order, roster totals, permissions and library labels', { skip: !process.env.PG_TEST_URL }, async () => {
+  await withIsolatedPg(async db => {
+    await migrate(db);
+    await db.query(`
+      UPDATE senche.sys_user SET status='active' WHERE id='system-bootstrap';
+      INSERT INTO senche.sys_user(id,name,dept_id,status) VALUES ('buyer','买手','root','active');
+      INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('buyer-role','buyer','internal_buyer');
+      INSERT INTO senche.biz_sample(id,code,name,status,owner_id,extra_data,updated_at)
+        SELECT 's'||n,'C'||n,'样品'||n,'draft',CASE WHEN n=1 THEN 'buyer' ELSE 'system-bootstrap' END,
+          CASE WHEN n=2 THEN '{"submitterId":"buyer","product_images":["cover","private"],"remarks":"secret"}' ELSE '{}' END::jsonb,now()
+        FROM generate_series(1,35) n;
+      INSERT INTO senche.dossier_record(sid,round_id,completed)
+        VALUES ('s1',gen_random_uuid(),true),('s9',gen_random_uuid(),false);
+      UPDATE senche.dossier_state SET enabled=true;
+      SELECT set_config('senche.client_scope','miniprogram',false)`);
+    const list = async (options: object, user = 'system-bootstrap') => (await db.query(
+      "SELECT senche.dossier_run($1,$2,'_',$3,NULL) data",
+      [user, [user === 'buyer' ? 'internal_buyer' : 'super_admin'], { op: 'list', ...options }],
+    )).rows[0].data;
+    const full = await list({ view: 'library' });
+    for (const page of [1, 2, 3, 4]) {
+      const part = await list({ view: 'libraryPage', page });
+      const expected = (await db.query(
+        "SELECT senche.stage_sample_list_v1('system-bootstrap','samples.list',$1) data", [{ page, pageSize: 12 }],
+      )).rows[0].data;
+      assert.equal(part.total, 35);
+      assert.deepEqual(part.rows, expected.rows.map(row => {
+        const label = full.labels[row.id];
+        return {
+          id: row.id, name: row.name, code: row.productCode || row.code, inventoryStatus: row.inventoryStatus,
+          missing: label.missing, stock: label.stock, pendingMeeting: label.listed && !label.done,
+          ...(row.id === 's2' ? { submitterName: '买手', cover: 'cover' } : {}),
+        };
+      }));
+    }
+    const search = (options: object) => list({ view: 'libraryPage', ...options });
+    assert.equal((await search({ q: '样品35', status: 'not_stocked', stage: '未实收' })).rows[0].id, 's35');
+    assert.equal((await search({ q: '样品35', status: 'stored' })).total, 0);
+    assert.equal((await search({ categories: ['unknown'] })).total, 0);
+    assert.equal((await search({ q: '买手' })).total, 1);
+    assert.equal((await search({ stage: '已评审' })).rows[0].id, 's1');
+    assert.equal((await search({ stage: '待评审' })).rows[0].id, 's9');
+    assert.equal((await search({ stage: '资料待补充' })).total,
+      Object.keys(full.labels).filter(id => full.labels[id].missing > 0).length);
+    assert.equal((await list({ view: 'libraryPage', relation: 1 }, 'buyer')).rows[0].id, 's2');
+    const own = await list({ view: 'libraryPage' }, 'buyer');
+    assert.deepEqual(own.rows.map(row => row.id), ['s1', 's2']);
+    assert.equal(own.total, 2);
+    assert.equal(own.rows[0].ownerName, '买手');
+    assert.equal(own.rows[1].cover, 'cover');
+    for (const row of own.rows) for (const key of ['stock', 'decision', 'pendingMeeting', 'submitterName'])
+      assert.ok(!(key in row));
+    await db.query("INSERT INTO senche.sys_user_role(id,user_id,role_id) VALUES ('blind','system-bootstrap','pricing_food')");
+    const blind = await list({ view: 'libraryPage' });
+    assert.equal((await search({ q: '买手' })).total, 0);
+    assert.equal((await search({ stage: '待评审' })).total, 0);
+    assert.ok(blind.rows.some(row => row.id === 's2'));
+    for (const row of blind.rows) for (const key of ['cover', 'ownerName', 'submitterName', 'decision', 'pendingMeeting'])
+      assert.ok(!(key in row));
+    await db.query("DELETE FROM senche.sys_user_role WHERE id='blind'");
+    await db.query("SELECT set_config('senche.client_scope','web',false)");
+    await assert.rejects(list({ view: 'libraryPage' }), /FORBIDDEN/);
+    for (const page of [1, 2]) {
+      const standard = await list({ page, decisions: { qa: '', bid: '', decision: '' } });
+      assert.equal(standard.listed, 2);
+      assert.equal(standard.finished, 1);
+      assert.deepEqual(standard, await list({ page, q: '样品' }));
+    }
+    assert.equal((await list({ roster: 'true' })).total, 1);
+    // Fail even if a future implementation builds details and then strips them before returning.
+    await db.query(`
+      SET search_path=senche,pg_catalog,pg_temp;
+      SELECT set_config('senche.client_scope','miniprogram',false);
+      CREATE OR REPLACE FUNCTION stage_sample_projection(s biz_sample,uid text) RETURNS jsonb LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'library loaded sample details'; END $$;
+      CREATE OR REPLACE FUNCTION dossier_view(uid text,roles text[],s biz_sample,d dossier_record,cfg dossier_template,details boolean)
+        RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'library loaded dossier'; END $$;
+    `);
+    assert.equal((await search({})).rows.length, 12);
+    assert.equal((await search({ q: '样品35', stage: '未实收' })).total, 1);
+  });
+});

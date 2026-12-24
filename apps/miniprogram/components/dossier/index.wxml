@@ -53,8 +53,8 @@
             size="small"
             variant="outline"
             disabled="{{busy}}"
-            data-op="{{record.decisions.decision==='留样' && (!record.round || record.done)?'rejoin':record.round?'remove':'add'}}"
-            bind:tap="run">{{record.decisions.decision==='留样' && (!record.round || record.done)?'重新上会':record.round?'移出名单':'加入上会名单'}}</t-button>
+            data-op="{{rejoin?'rejoin':record.round?'remove':'add'}}"
+            bind:tap="run">{{rejoin?'重新上会':record.round?'移出名单':'加入上会名单'}}</t-button>
         </view>
         <t-textarea
           class="note"

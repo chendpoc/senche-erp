@@ -417,3 +417,48 @@ test('mini signs only the attachment authorized by the storage RPC', async () =>
   });
   assert.equal((await download(async () => Response.json({ message: 'FORBIDDEN' }, { status: 403 }))).ok, false);
 });
+
+test('dossier dispatch separates writes from reads and signs only projected attachments', async () => {
+  const file = 'cloud://' + env + '.bucket/inspection.jpg';
+  const requests: Record<string, unknown>[] = [];
+  const signed: string[] = [];
+  const run = (action: string, op: string, attachmentKey?: string, key?: string) =>
+    sharedMiniStage({
+      action,
+      args: [{ sampleId: 'sample', dossier: { op }, attachmentKey }, ...(key === undefined ? [] : [key])],
+    }, ctx, workspace, 'test-key', secret, async (url, init) => {
+      assert.ok(String(url).endsWith('/senche_dossier_v1'));
+      requests.push(JSON.parse(String(init?.body)));
+      return Response.json({ files: { [file]: { name: '核验.jpg' } } });
+    }, undefined, async ids => {
+      signed.push(...ids);
+      return new Map([[file, 'https://example.invalid/inspection']]);
+    });
+  const read = 'workflow.currentNode', write = 'workflow.executeAction';
+  assert.equal((await run(read, 'save')).ok, false);
+  assert.equal((await run(write, 'detail', undefined, 'k')).ok, false);
+  assert.equal((await run(write, 'save', undefined, '')).ok, false);
+  assert.equal(requests.length, 0);
+  assert.equal((await run(read, 'detail', file + '.hidden')).ok, false);
+  assert.deepEqual(signed, []);
+  assert.deepEqual(await run(read, 'detail', file), { ok: true, data: { url: 'https://example.invalid/inspection' } });
+  assert.deepEqual(signed, [file]);
+  assert.equal((await run(write, 'save', undefined, 'k')).ok, true);
+  assert.deepEqual(requests.map(row => row.request_key), [null, null, 'k']);
+  assert.equal(requests[0].access_hash, hash(appId + ':' + openId));
+});
+
+test('library page signs only the projected cover and preserves its labels', async () => {
+  const first = 'cloud://' + env + '.bucket/cover';
+  const row = { id: 's1', cover: first, missing: 2 };
+  const page = { rows: [row], page: 1, pageSize: 12, total: 1 };
+  const result = await sharedMiniStage(
+    { action: 'workflow.currentNode', args: [{ sampleId: '_', dossier: { op: 'list', view: 'libraryPage', page: 1 } }] },
+    ctx, workspace, 'test-key', secret, async () => Response.json(page), undefined,
+    async ids => {
+      assert.deepEqual(ids, [first]);
+      return new Map([[first, 'signed']]);
+    },
+  );
+  assert.deepEqual(result, { ok: true, data: { ...page, rows: [{ ...row, photoUrls: { [first]: 'signed' } }] } });
+});

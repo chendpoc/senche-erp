@@ -5,8 +5,6 @@ import { withIsolatedPg } from './helpers/postgres.ts';
 import { migrate } from '../packages/database/src/migrate.ts';
 import { graphObject, parseForm } from '../packages/database/src/flow-fields.ts';
 import { validateFlowTopology } from '../packages/database/src/flow-definition.ts';
-import { insertStep, setStepKind } from '../apps/web/src/admin/flow-structure.ts';
-import type { WorkflowDraft } from '../apps/web/src/admin/config-model.ts';
 
 test(
   'selection publication validates fixed routes, category forms and staffing and preserves old instances',
@@ -60,17 +58,29 @@ test(
         run('archive', { id, expectedVersion: published.version }, true),
         /INVALID_ARGUMENT/,
       );
-      const draft: WorkflowDraft = structuredClone(seed);
+      // Exercise publication independently of the retired browser designer.
+      const draft = graphObject.parse(seed);
       const index = draft.transitions.findIndex((e) => e.from === 'N3_SAMPLE_AUDIT' && !e.rework);
-      const key = insertStep(draft, index, false);
-      insertStep(draft, index, true);
-      for (const n of draft.nodes.filter((n) => n.node_key.startsWith('node_') && n.kind === 'task')) {
-        n.form_version_id = form.id;
-        n.field_permissions = { name: 'readonly' };
+      const { from, to } = draft.transitions[index];
+      const key = 'node_review';
+      const role = { kind: 'role', id: 'warehouse_manager' } as const;
+      for (const [node_key, kind] of [['node_fork', 'parallel_fork'], ['node_join', 'parallel_join'], ['node_a', 'task'], ['node_b', 'task'], [key, 'approval']] as const) {
+        const automatic = kind.startsWith('parallel');
+        draft.nodes.push({
+          node_key, stage_code: node_key, title: node_key, kind,
+          assignee_policy: kind === 'parallel_join' ? { kind: 'owner' } : role,
+          allowed_actions: automatic ? [] : kind === 'approval' ? ['approve', 'reject'] : ['submit'],
+          field_permissions: automatic ? {} : { name: 'readonly' },
+          ...(!automatic && { form_version_id: form.id }),
+        });
       }
+      draft.transitions[index] = { from, to: 'node_fork' };
+      for (const branch of ['node_a', 'node_b']) {
+        draft.transitions.push({ from: 'node_fork', to: branch }, { from: branch, to: 'node_join' });
+      }
+      draft.transitions.push({ from: 'node_join', to: key }, { from: key, to }, { from: key, to: 'node_fork', rework: true });
       const task = draft.nodes.find((n) => n.node_key === key)!;
       await pool.query("INSERT INTO senche.biz_category(id,name) VALUES('test-cat','测试品类')");
-      setStepKind(draft, task, 'approval');
       task.information_tab = 'qualification';
       task.category_forms = { 'test-cat': form.id };
       draft.transitions[index].label = '进入新增办理';
@@ -92,7 +102,7 @@ test(
         )
       ).rows[0].snapshot;
       assert.deepEqual(old, originalSeed);
-      async function reject(change: (d: WorkflowDraft) => void) {
+      async function reject(change: (d: typeof draft) => void) {
         const d = structuredClone(draft);
         change(d);
         await assert.rejects(
@@ -103,7 +113,7 @@ test(
           /INVALID_ARGUMENT/,
         );
       }
-      await reject(d => { d.nodes.find(n => n.node_key === key)!.information_tab = 'unknown'; });
+      await reject(d => { Object.assign(d.nodes.find(n => n.node_key === key)!, { information_tab: 'unknown' }); });
       await reject(d => { d.nodes.find(n => n.node_key === key)!.allowed_actions = ['submit']; });
       await reject(d => { d.transitions.find(e => e.from === key && e.rework)!.to = 'N2_WAREHOUSE_IN'; });
       await reject((d) => d.transitions.push({ from: 'N2_WAREHOUSE_IN', to: 'END', label: '伪造路径' }));

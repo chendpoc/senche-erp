@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./dossier": "./src/dossier.ts",
     ".": "./src/index.ts",
     "./actions": "./src/actions.ts",
     "./error-codes": "./src/error-codes.ts",

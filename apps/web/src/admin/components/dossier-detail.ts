@@ -1,8 +1,10 @@
+import { groups, labels, decisions, verdicts } from '@senche/constants/dossier';
+import { dossierFields, reviewSummary, dossierChanges, showRejoin } from '@senche/utils/dossier';
 import { computed, onBeforeUnmount, defineComponent, ref, watch, type PropType } from 'vue';
 import { Modal, Image, message, Upload, DatePicker, InputNumber } from 'ant-design-vue';
 import { officeMime } from '@senche/constants';
 import { download, uploadAttachment } from '../../request/admin-api.ts';
-import { groups, write, dossier, type Detail, type Field } from '../dossier.ts';
+import { write, dossier, type Detail, type Field } from '../dossier.ts';
 
 export default defineComponent({
   components: {
@@ -46,11 +48,7 @@ export default defineComponent({
       { immediate: true },
     );
     const fields = computed(() =>
-      r.value.fields.filter(
-        (f) =>
-          f.group === tab.value &&
-          (!f.when || (editing.value ? draft.value : r.value.values)[f.when] === f.equals),
-      ),
+      dossierFields(r.value.fields, tab.value, editing.value ? draft.value : r.value.values),
     );
     function missing(g: string) {
       return r.value.fields
@@ -65,14 +63,7 @@ export default defineComponent({
     function confirmAction(op: string, value?: string, policy?: string) {
       const item = r.value;
       const action = policy === 'clear' ? '清空不适用的资料并切换品类' : value;
-      const subject =
-        op === 'qa'
-          ? '资质审核'
-          : op === 'bid'
-            ? '报价审核'
-            : op === 'decision'
-              ? '产品会'
-              : '品类';
+      const subject = op === 'qa' || op === 'bid' || op === 'decision' ? labels[op] : '品类';
       Modal.confirm({
         title: '确认' + action + '？',
         content: item.name + ' · ' + subject + (policy === 'clear' ? '（保留历史记录和附件）' : ''),
@@ -97,16 +88,14 @@ export default defineComponent({
           if (current === r.value && cat.value === value) affected.value = affectedFields;
           return;
         }
-        const changes = Object.fromEntries(
-          fields.value
-            .filter((f) => draft.value[f.key] !== r.value.values[f.key])
-            .map((f) => [f.key, draft.value[f.key] ?? null]),
-        );
         await write(
           r.value,
           op,
           op === 'save'
-            ? { group: tab.value, changes }
+            ? {
+                group: tab.value,
+                changes: dossierChanges(fields.value, draft.value, r.value.values),
+              }
             : op === 'decision'
               ? { value, note: note.value }
               : { value, policy },
@@ -194,18 +183,11 @@ export default defineComponent({
       open,
       groups,
       confirmAction,
-      labels: {
-        intakeCheck: '收样核验',
-        qa: '资质审核',
-        bid: '报价审核',
-        decision: '产品会',
-        note: '保存意见',
-        rejoin: '重新上会',
-        add: '加入名单',
-        remove: '移出名单',
-        save: '更新资料',
-        category: '切换品类',
-      },
+      labels,
+      decisions,
+      verdicts,
+      reviewSummary,
+      showRejoin,
     };
   },
   template: `
@@ -217,7 +199,7 @@ export default defineComponent({
  <a-tag v-if="r.admin || r.decisions.decision" color="orange">{{r.decisions.decision||'未评审'}}</a-tag>
  <a-tag v-if="r.round" color="blue">{{r.done?'本轮已评审':'本轮待评审'}}</a-tag>
  <template v-if="r.admin">
- <a-button v-if="r.decisions.decision==='留样'&&(!r.round||r.done)" type="primary" :disabled="busy||editing" @click="run('rejoin')">重新上会</a-button>
+ <a-button v-if="showRejoin(r)" type="primary" :disabled="busy||editing" @click="run('rejoin')">重新上会</a-button>
  <a-button v-if="r.round||r.decisions.decision!=='留样'" :disabled="busy||editing" @click="run(r.round?'remove':'add')">{{r.round?'移出名单':'加入上会名单'}}</a-button>
  </template></a-space><slot name="summary"/>
  </a-card>
@@ -226,13 +208,13 @@ export default defineComponent({
  <a-list :data-source="['qa','bid']"><template #renderItem="{item}">
  <a-list-item><a-list-item-meta :title="labels[item]+' · '+(r.decisions[item]||'待审核')">
  <template #description><a-button type="link" size="small" :disabled="editing" @click="tab=item==='qa'?'qualification':'pricing'">
- {{item==='qa'?((r.values.supplier_risk_free==='yes'?'无风险':r.values.supplier_risk_free==='no'?'有风险':'风险待填')+' · '+(r.values.credentials_complete==='yes'?'资质齐全':r.values.credentials_complete==='no'?'资质不齐全':'资质待填')):((r.values.buyer_quoted_price==null||r.values.buyer_quoted_price===''?'报价待填':r.values.buyer_quoted_price+' 元')+' · BOM '+(r.values.buyer_bom_file||r.values.other_bom_file?'已上传':'待上传'))}}</a-button></template>
- </a-list-item-meta><a-space><a-button v-for="v in ['通过','不通过']" :danger="v==='不通过'" :disabled="busy||editing||r.decisions[item]===v" @click="v==='不通过'?confirmAction(item,v):run(item,v)" >{{v}}</a-button></a-space></a-list-item>
+ {{reviewSummary(item,r.values)}}</a-button></template>
+ </a-list-item-meta><a-space><a-button v-for="v in verdicts" :danger="v==='不通过'" :disabled="busy||editing||r.decisions[item]===v" @click="v==='不通过'?confirmAction(item,v):run(item,v)" >{{v}}</a-button></a-space></a-list-item>
  </template></a-list></a-card></a-col>
  <a-col :xs="24" :xl="12"><a-card title="产品会评审" size="small">
  <a-textarea v-model:value="note" :rows="3" :maxlength="1000" placeholder="填写评审意见（选填）"/>
  <a-space wrap style="margin-top:16px"><a-button type="link" :disabled="busy||editing||note===(r.decisions.note||'')" @click="run('note',note)">保存备注</a-button>
- <a-button v-for="v in ['定品','留样','淘汰']" :type="v==='定品'?'primary':'default'" :danger="v==='淘汰'" :disabled="busy||editing" @click="v==='淘汰'?confirmAction('decision',v):run('decision',v)" >{{v}}</a-button>
+ <a-button v-for="v in decisions" :type="v==='定品'?'primary':'default'" :danger="v==='淘汰'" :disabled="busy||editing" @click="v==='淘汰'?confirmAction('decision',v):run('decision',v)" >{{v}}</a-button>
  </a-space></a-card></a-col></a-row>
  <a-card size="small" title="样品资料" v-if="tabs.length">
  <template #extra><a-space><a-button v-if="!editing&&r.rights[tab]===2&&!r.archived" @click="edit">编辑资料</a-button>

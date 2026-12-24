@@ -1,44 +1,34 @@
+import { useDetailWorkflow } from './sample-detail-workflow.ts';
+import { useDetailInventory } from './sample-detail-inventory.ts';
+import { useDetailAttachments } from './sample-detail-attachments.ts';
 import SampleExport from '../components/sample-export.ts';
 import DossierDetail from '../components/dossier-detail.ts';
 import { dossier, type Detail } from '../dossier.ts';
-import { computed, defineComponent, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, defineComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { transitionSample } from './sample-transition.ts';
 import { message } from 'ant-design-vue';
 import {
   receiptQr,
-  officeMime,
-  intakeRows,
   type IntakeRow,
-  type BatchFormTemplate,
   permissionCode,
   preparationLabels,
   sampleReviewLabels,
   sampleListStage,
 } from '@senche/constants';
-import { ApiError, download, request, uploadAttachment } from '../../request/admin-api.ts';
+import { ApiError, request } from '../../request/admin-api.ts';
 import { session } from '../session.ts';
-import { canRetryWorkflowRead, workflowVersionConflict } from '@senche/utils/workflow-stage';
-import { batchStatus, inboundBlocker } from '../pending-receipts.ts';
+import { batchStatus } from '../pending-receipts.ts';
 import { samplePages } from '../sample-pages.ts';
-import type {
-  Option,
-  Page,
-  Sample,
-  Receipt,
-  SampleWorkspace,
-  WorkflowAction,
-  WorkflowView,
-} from '../model.ts';
+import type { Option, Page, Sample, SampleWorkspace } from '../model.ts';
 import { statusColor, statusLabel } from '../model.ts';
-import { displaySampleStatus, formatSampleTime, workflowActionLabels } from '../sample-format.ts';
+import { displaySampleStatus, formatSampleTime } from '../sample-format.ts';
 import PageHeader from '../components/page-header.ts';
 import SampleTimeline from '../components/sample-timeline.ts';
 import BatchFields from '../components/batch-fields.ts';
 import SampleStageOverview from '../components/sample-stage-overview.ts';
 import SampleWorkflowForm from '../components/sample-workflow-form.ts';
 import SampleEditor from './sample-editor.ts';
-import { informationTabs, primaryInformationTab } from '../sample-information-tabs.ts';
 
 export default defineComponent({
   components: {
@@ -57,15 +47,10 @@ export default defineComponent({
     const samples = ref<Sample[]>([]),
       selected = ref<string>(),
       workspace = ref<SampleWorkspace>(),
-      workflow = ref<WorkflowView>(),
       loading = ref(false),
-      workflowLoading = ref(false),
-      recoverDraft = ref(false),
-      retryDraft = ref(false),
       choosing = ref(false),
       denied = ref(false),
       workspaceError = ref(''),
-      workflowError = ref(''),
       editing = ref(false),
       editorKey = ref(0),
       busy = ref('');
@@ -73,160 +58,30 @@ export default defineComponent({
       shelves = ref<Option[]>([]),
       suppliers = ref<Option[]>([]),
       users = ref<Option[]>([]);
-    const newFields = () => ({
-      formValues: {} as Record<string, unknown>,
-      evidenceFiles: [] as string[],
-    });
-    const inspectionFields = reactive(newFields());
-    const fileNames = reactive<Record<string, string>>({});
-    const newReceipt = () => ({
-      quantity: 1,
-      state: 'pending',
-      note: '',
-      trackingNumber: '',
-      ...newFields(),
-    });
-    const receive = reactive(newReceipt());
-    const closureReason = ref(''),
-      units = ref<Option[]>([]);
-    const move = reactive({ fromShelfId: '', shelfId: '', unitIds: [] as string[] });
     const timelinePage = ref(1);
-    const confirm = reactive({
-      receiptBatchId: undefined as string | undefined,
-      shelfId: undefined as string | undefined,
-      manufacturedOn: '',
-      expiresOn: '',
-    });
     const sampleId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''));
     const sample = computed(() => workspace.value?.sample);
-    const unplaced = computed(
-      () =>
-        workspace.value?.batches.filter(
-          (batch) => batch.state === 'confirmed' && !batch.shelfId && !batch.assignedShelfId,
-        ) ?? [],
-    );
-    const unplacedCount = computed(() =>
-      Math.max(
-        0,
-        (sample.value?.currentStockQuantity ?? 0) -
-          (sample.value?.stockByShelf ?? []).reduce((sum, row) => sum + row.quantity, 0),
-      ),
-    );
-    const placement = reactive<{ batchId?: string; shelfId?: string }>({});
-    const targetBatch = computed(() => unplaced.value.find((row) => row.id === placement.batchId));
-    const pendingBatches = computed(
-      () =>
-        workspace.value?.batches.filter((batch) => ['pending', 'late'].includes(batch.state)) ?? [],
-    );
     const can = session.can;
     const record = ref<Detail>();
     const view = ref('basic');
-    const workflowEdit = ref(false);
-    const recordView = computed(() => {
-      const w = workflow.value;
-      const key = 'info_' + view.value;
-      const fields = w?.records?.[key];
-      if (!w || !fields || workspace.value?.blind) return;
-      return {
-        ...w,
-        nodeKey: key,
-        fields,
-        allowedActions: ['update'] as WorkflowAction[],
-        history: [],
-        boundForms: [],
-        activeNodes: [],
-        title: '编辑资料',
-      };
-    });
-    function goToRecord() {
-      view.value = workflow.value?.nodeKey === 'N3_SAMPLE_AUDIT' ? 'qualification' : 'pricing';
-      void nextTick(() =>
-        document.getElementById('editable-record')?.scrollIntoView({ block: 'center' }),
-      );
-    }
-    const selectedBound = ref('');
-    const dataTabs = computed(() =>
-      informationTabs(workflow.value).map((tab) => ({
-        ...tab,
-        nodes: tab.nodes.map((node) => ({
-          ...node,
-          overview: workflow.value?.overview
-            ? {
-                ...workflow.value.overview,
-                infos: workflow.value.overview.infos.filter((n) => n.id === node.key),
-              }
-            : undefined,
-        })),
-      })),
-    );
-    const boundTab = (form: { taskId?: string; formVersionId?: string }) =>
-      'form:' + form.taskId + ':' + form.formVersionId;
-    const inlineWorkflow = computed(() => {
-      if (!workflow.value) return;
-      if (!selectedBound.value) return workflow.value;
-      const b = workflow.value.boundForms?.find((form) => boundTab(form) === selectedBound.value);
-      return (
-        b &&
-        ({
-          ...b,
-          shared: true,
-          instanceId: workflow.value.instanceId,
-          sampleId: sampleId.value,
-          expectedVersion: workflow.value.expectedVersion,
-        } as WorkflowView)
-      );
-    });
-    function openBound(form: { taskId?: string; formVersionId?: string }) {
-      selectedBound.value = boundTab(form);
-      workflowEdit.value = true;
-    }
-    function boundForTab(key: string) {
-      return (
-        workflow.value?.boundForms?.filter(
-          (form) => primaryInformationTab(form.nodeKey, workflow.value?.overview) === key,
-        ) ?? []
-      );
-    }
-    function closeWorkflow() {
-      workflowEdit.value = false;
-      selectedBound.value = '';
-    }
-    watch(dataTabs, (tabs) => {
-      if (!tabs.some((tab) => tab.key === view.value)) view.value = 'basic';
-    });
-    const stockAction = ref('');
-    const stockActions = computed(() => {
-      const row = sample.value;
-      if (!row || row.archivedAt || workspace.value?.blind) return [];
-      const actions = [];
-      if (pendingBatches.value.length && can(permissionCode.inboundConfirm))
-        actions.push({ value: 'confirm', label: '确认入库' });
-      if (can(permissionCode.inboundReceive)) actions.push({ value: 'receive', label: '登记收样' });
-      if (
-        !record.value &&
-        unplacedCount.value &&
-        unplaced.value.length &&
-        can(permissionCode.sampleLocationUpdate)
-      )
-        actions.push({ value: 'assign', label: '补货位' });
-      if (
-        (row.stockByShelf?.length || (record.value && unplaced.value.length)) &&
-        can(permissionCode.sampleLocationUpdate)
-      )
-        actions.push({ value: 'move', label: '移库' });
-      if (
-        !record.value &&
-        can(permissionCode.inboundReceive) &&
-        row.remainingQuantity &&
-        row.remainingQuantity > 0 &&
-        !row.shortClose
-      )
-        actions.push({ value: 'close', label: '短收结案' });
-      return actions;
-    });
-    watch(stockActions, (options) => {
-      if (!options.some((o) => o.value === stockAction.value)) stockAction.value = '';
-    });
+
+    const revision = ref(0);
+    const context = {
+      sample,
+      sampleId,
+      workspace,
+      revision,
+      view,
+      busy,
+      initialLoad,
+      operationFailed,
+    };
+    const { resetWorkflow, ...flow } = useDetailWorkflow(context, users, denied, loadWorkspace);
+    const { resetInventory, syncInventory, resetMove, startInspection, ...stock } =
+      useDetailInventory(context, record, workspaceError);
+    const attachments = useDetailAttachments(context);
+    const { stockAction, stockActions, confirm } = stock;
+    const { workflow, workflowEdit, openBound, handleStage, loadWorkflow } = flow;
     watch(
       () => route.hash,
       (hash) => {
@@ -239,15 +94,6 @@ export default defineComponent({
         }
       },
     );
-    const workflowUsers = computed(() => {
-      if (users.value.length || workspace.value?.blind) return users.value;
-      const current = sample.value;
-      return current?.ownerId
-        ? [{ id: current.ownerId, name: current.ownerName || current.ownerId }]
-        : [];
-    });
-
-    let revision = 0;
     async function loadChoices() {
       choosing.value = true;
       try {
@@ -263,24 +109,19 @@ export default defineComponent({
     function open(id: string) {
       if (id) router.push({ name: 'SampleDetail', params: { id } });
     }
-    async function loadReferences() {
+    async function loadOptions(target: typeof categories, path: string) {
+      const current = revision.value;
       try {
-        [categories.value, shelves.value, suppliers.value] = await Promise.all([
-          request<{ rows: Option[] }>('master/categories/lookup').then((data) => data.rows),
-          request<{ rows: Option[] }>('master/shelves/lookup').then((data) => data.rows),
-          request<{ rows: Option[] }>('master/suppliers/lookup').then((data) => data.rows),
-        ]);
-        if (can(permissionCode.sysUserManage))
-          users.value = (
-            await request<Page<Option>>('rbac/users', { params: { pageSize: 200 } })
-          ).rows;
+        const data = await request<{ rows: Option[] }>(path);
+        if (current === revision.value) target.value = data.rows;
       } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '表单引用数据加载失败');
+        if (current === revision.value)
+          message.error(cause instanceof Error ? cause.message : '表单引用数据加载失败');
       }
     }
     async function loadWorkspace(keepOnFailure = false, includeRecord = false) {
       if (!sampleId.value) return;
-      const current = revision;
+      const current = revision.value;
       loading.value = true;
       denied.value = false;
       workspaceError.value = '';
@@ -289,20 +130,23 @@ export default defineComponent({
           request<SampleWorkspace>(`samples/${sampleId.value}/workspace`),
           includeRecord ? dossier<Detail>(sampleId.value, 'detail') : undefined,
         ]);
-        if (current !== revision) return;
-        if (includeRecord) record.value = detail?.enabled ? detail : undefined;
+        if (current !== revision.value) return;
+        if (includeRecord) {
+          if (!detail?.enabled && (!workspace.value || record.value)) {
+            void loadOptions(suppliers, 'master/suppliers/lookup');
+            if (can(permissionCode.sysUserManage))
+              void loadOptions(users, 'rbac/users?pageSize=200');
+          }
+          if (detail?.enabled && !record.value) resetWorkflow();
+          record.value = detail?.enabled ? detail : undefined;
+        }
         workspace.value = data;
-        placement.batchId = unplaced.value[0]?.id;
-        placement.shelfId = undefined;
-        resetMove();
+        syncInventory();
         timelinePage.value = 1;
-        if (data.sample.shortClose && receive.state === 'pending') receive.state = 'late';
-        if (!pendingBatches.value.some((batch) => batch.id === confirm.receiptBatchId))
-          confirm.receiptBatchId = pendingBatches.value[0]?.id;
       } catch (cause) {
-        if (current === revision) {
+        if (current === revision.value) {
           denied.value = cause instanceof ApiError && [401, 403, 404].includes(cause.status);
-          if (denied.value) workflow.value = undefined;
+          if (denied.value) resetWorkflow();
           else if (keepOnFailure) throw cause;
           if (!denied.value)
             workspaceError.value =
@@ -311,93 +155,22 @@ export default defineComponent({
         }
         throw cause;
       } finally {
-        if (current === revision) loading.value = false;
+        if (current === revision.value) loading.value = false;
       }
-    }
-    let readId = 0;
-    async function loadWorkflow(nodeKey?: string, recover = false) {
-      if (!sampleId.value) return;
-      const current = revision;
-      const read = ++readId;
-      workflowLoading.value = true;
-      workflowError.value = '';
-      try {
-        const data = await request<WorkflowView | null>(`samples/${sampleId.value}/workflow`, {
-          params: { nodeKey, overview: 1 },
-        });
-        if (current === revision && read === readId) {
-          retryDraft.value = false;
-          recoverDraft.value = recover;
-          workflow.value = data ?? undefined;
-          if (
-            recover &&
-            !data?.allowedActions.length &&
-            !data?.boundForms?.some((b) => b.allowedActions.length)
-          )
-            message.warning('任务已变更，请查看当前进度');
-        }
-      } catch (cause) {
-        if (current === revision && read === readId) {
-          if (recover && cause instanceof ApiError && canRetryWorkflowRead(cause)) {
-            retryDraft.value = true;
-            return;
-          }
-          retryDraft.value = false;
-          workflow.value = undefined;
-          workflowError.value = cause instanceof Error ? cause.message : '当前节点表单加载失败';
-        }
-      } finally {
-        if (current === revision && read === readId) {
-          workflowLoading.value = false;
-        }
-      }
-    }
-    async function handleStage(key: string) {
-      if (
-        busy.value ||
-        workflowLoading.value ||
-        !dataTabs.value.some((tab) => tab.nodes.some((node) => node.key === key && node.selectable))
-      )
-        return;
-      const current = revision;
-      await loadWorkflow(key);
-      if (current === revision && workflow.value?.nodeKey === key) {
-        selectedBound.value = '';
-        workflowEdit.value = true;
-      }
-    }
-    async function refreshDraft() {
-      if (!workflow.value || workflowLoading.value) return;
-      const current = revision;
-      await loadWorkflow(workflow.value.nodeKey, true);
-      if (current !== revision || retryDraft.value) return;
-      try {
-        await loadWorkspace(true);
-      } catch {
-        if (current === revision && !denied.value)
-          message.warning('样品信息加载失败，请刷新后重试');
-      }
-    }
-    async function clearRevokedWorkflow() {
-      closeWorkflow();
-      workflow.value = undefined;
-      retryDraft.value = false;
-      await initialLoad();
-      message.warning('办理权限已变化，请查看当前任务');
     }
     async function reloadRecord() {
-      const token = revision;
+      const token = revision.value;
       try {
         const next = await dossier<Detail>(sampleId.value, 'detail');
-        if (token === revision && next.enabled) record.value = next;
+        if (token === revision.value && next.enabled) record.value = next;
       } catch {
         message.warning('已提交，请刷新查看最新资料');
       }
     }
     async function refresh() {
-      const token = revision;
+      const token = revision.value;
       await loadWorkspace(false, true);
-      if (token === revision && !record.value) await loadWorkflow();
+      if (token === revision.value && !record.value) await loadWorkflow();
     }
     async function initialLoad() {
       try {
@@ -409,269 +182,20 @@ export default defineComponent({
     async function operationFailed(cause: unknown, fallback: string) {
       if (cause instanceof ApiError && cause.status === 409) {
         message.warning('数据已被他人更新，请刷新后再操作');
+        const current = revision.value;
         await initialLoad();
+        if (current !== revision.value) return;
         confirm.receiptBatchId = undefined;
         resetMove();
       } else {
         message.error(cause instanceof Error ? cause.message : fallback);
       }
     }
-    async function runWorkflow(input: {
-      actionType: WorkflowAction;
-      payload: Record<string, unknown>;
-      comment?: string;
-    }) {
-      if (busy.value || workflowLoading.value || !workflow.value) return;
-      const current = revision;
-      busy.value = 'workflow';
-      try {
-        await request(`samples/${sampleId.value}/workflow`, {
-          method: 'POST',
-          body: {
-            sampleId: sampleId.value,
-            nodeKey: workflow.value.nodeKey,
-            expectedVersion: workflow.value.expectedVersion,
-            ...input,
-          },
-        });
-        if (current !== revision) return;
-        message.success(
-          input.actionType === 'approve'
-            ? '审批结果已保存'
-            : workflowActionLabels[input.actionType] + '成功',
-        );
-        closeWorkflow();
-        await initialLoad();
-      } catch (cause) {
-        if (current !== revision) return;
-        if (workflowVersionConflict(cause)) await refreshDraft();
-        else if (cause instanceof ApiError && [401, 403, 404].includes(cause.status))
-          await clearRevokedWorkflow();
-        else await operationFailed(cause, '流程操作失败');
-      } finally {
-        if (current === revision) busy.value = '';
-      }
-    }
-    function resetMove() {
-      Object.assign(move, { fromShelfId: '', shelfId: '', unitIds: [] });
-      units.value = [];
-    }
-    async function loadUnits(fromShelfId: string) {
-      const current = revision;
-      units.value = [];
-      move.unitIds = [];
-      move.shelfId = '';
-      if (fromShelfId === '__unplaced') return;
-      try {
-        const data = await request<Option[]>(`samples/${sampleId.value}/units`, {
-          params: { shelfId: fromShelfId },
-        });
-        if (current === revision && move.fromShelfId === fromShelfId) units.value = data;
-      } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '实物清单读取失败');
-      }
-    }
-    async function evidence(file: File, target: ReturnType<typeof newFields>) {
-      if (busy.value || target.evidenceFiles.length >= 12) return false;
-      const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-      if (
-        !['pdf', 'xls', 'xlsx', 'doc', 'docx', 'jpg', 'jpeg', 'png'].includes(ext) ||
-        !file.size ||
-        file.size > 10485760
-      ) {
-        message.warning('请选择 10 MB 以内的 PDF、Excel、Word、JPG 或 PNG 文件');
-        return false;
-      }
-      const files = target.evidenceFiles;
-      busy.value = 'upload';
-      const current = revision;
-      try {
-        const key = await uploadAttachment(
-          file,
-          sampleId.value,
-          officeMime[ext as keyof typeof officeMime] ?? file.type,
-        );
-        if (current === revision && files === target.evidenceFiles && !files.includes(key)) {
-          files.push(key);
-          fileNames[key] = file.name;
-        }
-      } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '凭证上传失败');
-      } finally {
-        if (current === revision) busy.value = '';
-      }
-      return false;
-    }
-    async function inventory(
-      action: 'inspect' | 'receive' | 'confirm' | 'assign' | 'move' | 'shortClose',
-      body: object,
-    ) {
-      if (busy.value || !sample.value) return;
-      const current = revision;
-      const path = {
-        inspect: 'inbound/inspect',
-        receive: 'inbound/receipts',
-        confirm: 'inbound/confirm',
-        assign: 'inbound/assign-shelf',
-        move: '',
-        shortClose: '',
-      }[action];
-      busy.value = action;
-      try {
-        const result = await request<Receipt>(
-          path || `samples/${sampleId.value}`,
-          path
-            ? { method: 'POST', body }
-            : { method: 'PATCH', body: { version: sample.value.version, ...body } },
-        );
-        if (current !== revision) return;
-        inspection.value = undefined;
-        if (action === 'receive') Object.assign(receive, newReceipt());
-        if (action === 'move') resetMove();
-        if (action === 'shortClose') closureReason.value = '';
-        if (path) {
-          confirmSubmitted.value = false;
-          Object.assign(confirm, {
-            receiptBatchId: action === 'confirm' || action === 'assign' ? undefined : result.id,
-            shelfId: undefined,
-            manufacturedOn: '',
-            expiresOn: '',
-          });
-        }
-        await initialLoad();
-        if (current !== revision || workspaceError.value) return;
-        message.success(
-          {
-            inspect: '已保存质检结果',
-            receive: '已登记收样',
-            confirm: '已确认入库',
-            assign: record.value ? '移库完成' : '已补货位',
-            move: '移库完成',
-            shortClose: '短收已结案',
-          }[action],
-        );
-        if (['receive', 'inspect', 'confirm'].includes(action)) view.value = 'basic';
-      } catch (cause) {
-        if (current === revision) await operationFailed(cause, '库存操作失败');
-      } finally {
-        if (current === revision) busy.value = '';
-      }
-    }
-    function batchFormIssue(
-      template: BatchFormTemplate | null | undefined,
-      values: Record<string, unknown>,
-    ) {
-      for (const field of template?.fields ?? []) {
-        const value = values[field.field_key];
-        const rules = field.validation;
-        if (value == null || !String(value).trim()) {
-          if (rules?.required) return '请填写' + field.label;
-          continue;
-        }
-        if (['number', 'decimal'].includes(field.type)) {
-          const number = Number(value);
-          if (
-            !Number.isFinite(number) ||
-            (field.type === 'number' && !Number.isInteger(number)) ||
-            (rules?.min != null && number < rules.min) ||
-            (rules?.max != null && number > rules.max)
-          )
-            return field.label + '数值不符合要求';
-        }
-      }
-      return '';
-    }
-    const receiveBlocker = computed(() => {
-      const quantity = receive.quantity;
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000)
-        return '请输入 1 至 10000 的整数件数';
-      return batchFormIssue(receiptForm.value, receive.formValues);
-    });
-    function submitReceive() {
-      if (receiveBlocker.value || busy.value) return;
-      return inventory('receive', {
-        ...receive,
-        formVersionId: receiptForm.value?.id,
-        formValues: receiptForm.value ? receive.formValues : undefined,
-        sampleId: sampleId.value,
-        trackingNumber: receive.trackingNumber.trim() || undefined,
-        note: receive.note || undefined,
-      });
-    }
-    const confirmSubmitted = ref(false);
-    const selectedBatch = computed(() =>
-      pendingBatches.value.find((item) => item.id === confirm.receiptBatchId),
-    );
-    const confirmBlocker = computed(() =>
-      inboundBlocker(
-        sample.value?.reviewStatus,
-        selectedBatch.value,
-        can(permissionCode.workflowNodeApprove),
-        !!record.value?.enabled,
-      ),
-    );
-    const confirmErrors = computed(() => {
-      const errors: Record<string, string> = {};
-      if (confirmSubmitted.value && !selectedBatch.value)
-        errors.receiptBatchId = '请选择待入库批次';
-      const { manufacturedOn, expiresOn } = confirm;
-      if (expiresOn && !manufacturedOn) errors.manufacturedOn = '请补充生产日期';
-      if (manufacturedOn && !expiresOn) errors.expiresOn = '请补充到期日期';
-      if (expiresOn && expiresOn < manufacturedOn) errors.expiresOn = '到期日期不能早于生产日期';
-      return errors;
-    });
-    function submitConfirm() {
-      confirmSubmitted.value = true;
-      const batch = selectedBatch.value;
-      if (
-        !batch ||
-        confirmBlocker.value ||
-        (!record.value &&
-          (workspace.value?.missingFields?.length || sample.value?.intake?.ready === false)) ||
-        Object.keys(confirmErrors.value).length
-      )
-        return;
-      return inventory('confirm', {
-        receiptBatchId: batch.id,
-        version: batch.version,
-        shelfId: confirm.shelfId,
-        manufacturedOn: confirm.manufacturedOn || undefined,
-        expiresOn: confirm.expiresOn || undefined,
-      });
-    }
-    const checklist = computed(() =>
-      sample.value?.intake && !workspace.value?.blind
-        ? intakeRows(sample.value.intake, sample.value.reviewStatus)
-        : [],
-    );
-    const receiptForm = computed(
-      () => sample.value?.intake?.receiptForm ?? sample.value?.receiptForm,
-    );
-    const inspectionForm = computed(
-      () => sample.value?.intake?.inspectionForm ?? sample.value?.inspectionForm,
-    );
-    const inspection = ref<Receipt>();
-    const outcome = ref('');
-    const reason = ref('');
-    const inspectionBlocker = computed(() =>
-      !outcome.value
-        ? '请选择质检结果'
-        : outcome.value !== 'passed' && !reason.value.trim()
-          ? '请填写质检说明'
-          : outcome.value === 'closed'
-            ? ''
-            : batchFormIssue(inspectionForm.value, inspectionFields.formValues),
-    );
     async function intakeAction(row: IntakeRow) {
       const current = sample.value;
       if (!current || busy.value) return;
       if (row.action === 'edit') return edit();
-      if (row.action === 'inspect') {
-        inspection.value = pendingBatches.value.find((b) => b.id === row.batchId);
-        Object.assign(inspectionFields, newFields());
-        outcome.value = reason.value = '';
-        return;
-      }
+      if (row.action === 'inspect') return startInspection(row.batchId);
       if (row.action === 'form') {
         if (row.form?.formVersionId) {
           if (
@@ -699,20 +223,6 @@ export default defineComponent({
       if (!workflowEdit.value)
         document.getElementById('inventory')?.scrollIntoView({ block: 'start' });
     }
-    function inspect() {
-      const batch = inspection.value;
-      if (!batch || inspectionBlocker.value || busy.value) return;
-      const template = outcome.value === 'closed' ? undefined : inspectionForm.value;
-      return inventory('inspect', {
-        receiptBatchId: batch.id,
-        version: batch.version,
-        ...inspectionFields,
-        formVersionId: template?.id,
-        formValues: template ? inspectionFields.formValues : undefined,
-        outcome: outcome.value,
-        reason: outcome.value === 'passed' ? undefined : reason.value.trim(),
-      });
-    }
     function transition(action: 'archive' | 'restart') {
       if (sample.value && !busy.value) transitionSample(sample.value, action, initialLoad);
     }
@@ -727,57 +237,32 @@ export default defineComponent({
       editing.value = false;
       await refresh();
     }
-    const attachmentPreview = ref<{ url: string; name: string }>();
-    function closeAttachmentPreview() {
-      if (attachmentPreview.value) URL.revokeObjectURL(attachmentPreview.value.url);
-      attachmentPreview.value = undefined;
-    }
     onBeforeUnmount(() => {
-      revision++;
-      closeAttachmentPreview();
+      revision.value++;
+      attachments.closeAttachmentPreview();
     });
-    async function downloadAttachment(fileId: string) {
-      const current = revision;
-      try {
-        await download('attachments/download', { key: fileId }, '附件', (blob, name) => {
-          if (current !== revision) return;
-          closeAttachmentPreview();
-          attachmentPreview.value = { url: URL.createObjectURL(blob), name };
-        });
-      } catch (cause) {
-        message.error(cause instanceof Error ? cause.message : '附件打开失败');
-      }
-    }
     watch(
       sampleId,
       (id) => {
-        revision++;
+        revision.value++;
         record.value = undefined;
-        closeAttachmentPreview();
-        inspection.value = undefined;
+        attachments.closeAttachmentPreview();
         view.value = 'basic';
-        closeWorkflow();
-        stockAction.value = '';
+        resetWorkflow();
+        resetInventory();
+        categories.value = [];
+        shelves.value = [];
+        suppliers.value = [];
+        users.value = [];
         selected.value = undefined;
         workspaceError.value = '';
         denied.value = false;
         workspace.value = undefined;
-        workflow.value = undefined;
-        retryDraft.value = false;
-        recoverDraft.value = false;
         editing.value = false;
         busy.value = '';
-        Object.assign(receive, newReceipt());
-        confirmSubmitted.value = false;
-        Object.assign(confirm, {
-          receiptBatchId: undefined,
-          shelfId: undefined,
-          manufacturedOn: '',
-          expiresOn: '',
-        });
-        resetMove();
-        closureReason.value = '';
         if (id) {
+          void loadOptions(categories, 'master/categories/lookup');
+          void loadOptions(shelves, 'master/shelves/lookup');
           initialLoad().then(async () => {
             if (sampleId.value !== id) return;
             if (
@@ -794,7 +279,6 @@ export default defineComponent({
             if (['#receive', '#inventory'].includes(route.hash))
               document.getElementById('inventory')?.scrollIntoView({ block: 'center' });
           });
-          loadReferences();
         } else loadChoices();
       },
       { immediate: true },
@@ -813,99 +297,30 @@ export default defineComponent({
       selected,
       workspace,
       sample,
-      checklist,
+      ...flow,
+      ...stock,
+      ...attachments,
       intakeAction,
-      dataTabs,
-      boundTab,
-      boundForTab,
-      openBound,
-      workflowEdit,
-      inlineWorkflow,
-      recordView,
-      goToRecord,
-      closeWorkflow,
-      receiptForm,
-      inspectionForm,
-      inspection,
-      reason,
-      outcome,
-      inspect,
-      attachmentLabels: computed(() => {
-        let position = 0,
-          documentIndex = 0;
-        return workspace.value?.attachments.map((file) => {
-          if (file.kind === 'document') {
-            const doc = sample.value?.material?.documents?.[documentIndex++];
-            return doc ? [doc.kind, doc.name].filter(Boolean).join(' · ') : '文件附件';
-          }
-          if (file.kind === 'product')
-            return sample.value?.material?.photoKinds?.[position++] || '未分类图片';
-          return file.kind === 'qualification'
-            ? '资质'
-            : file.kind === 'receipt'
-              ? '收样凭证'
-              : '资料';
-        });
-      }),
-
-      workflow,
       loading,
-      workflowLoading,
-      recoverDraft,
-      retryDraft,
-      clearRevokedWorkflow,
-      refreshDraft,
-      loadWorkflow,
-
       choosing,
       denied,
       workspaceError,
-      workflowError,
       editing,
       editorKey,
       busy,
       categories,
       shelves,
       suppliers,
-      workflowUsers,
-      receive,
-      confirm,
-      confirmErrors,
-      receiveBlocker,
-      inspectionBlocker,
-      confirmBlocker,
-      unplaced,
-      unplacedCount,
-      placement,
-      targetBatch,
-      pendingBatches,
       can,
       open,
       refresh,
       initialLoad,
-      runWorkflow,
-      handleStage,
-      submitReceive,
-      inventory,
-      closureReason,
-      units,
-      move,
-      loadUnits,
       shelfName,
-      evidence,
-      inspectionFields,
-      fileNames,
       timelinePage,
       view,
-      stockAction,
-      stockActions,
-      submitConfirm,
       transition,
       edit,
       saved,
-      downloadAttachment,
-      attachmentPreview,
-      closeAttachmentPreview,
       preparationLabels,
       sampleReviewLabels,
       sampleListStage,
@@ -915,17 +330,6 @@ export default defineComponent({
       displaySampleStatus,
       formatSampleTime,
       receiptQr,
-      officeMime,
-      batchColumns: [
-        { title: '批次', key: 'id', width: 210 },
-        { title: '数量', key: 'quantity', width: 70 },
-        { title: '状态', key: 'state', width: 110 },
-        { title: '入库货位', key: 'shelf', width: 120 },
-        { title: '收样人', dataIndex: 'receivedByName', width: 100 },
-        { title: '快递单号', dataIndex: 'trackingNumber', width: 140 },
-        { title: '凭证', key: 'evidence', width: 110 },
-        { title: '收样时间', key: 'receivedAt', width: 170 },
-      ],
     };
   },
   template: `

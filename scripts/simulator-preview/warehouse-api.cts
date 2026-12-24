@@ -113,7 +113,6 @@ module.exports = {
     // The simulator approval has no bound datasets.
     return [];
   },
-  getWorkflowProgress: getWorkflowRuntime,
   getWorkflowRuntime,
   completeWorkflow,
   async reset() {

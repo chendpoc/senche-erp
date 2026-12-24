@@ -1,3 +1,4 @@
+import { nativeOperation } from '../packages/database/src/shared-native-auth.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -54,6 +55,7 @@ function entry(functionName: string | undefined, wxContext: { APPID: string; ENV
     '@senche/database/database': {},
     '@senche/database/gateway': { createGateway: () => ({ run: (operation: () => unknown) => operation() }) },
     '@senche/database/shared-native-auth': {
+      nativeOperation,
       sharedNativeAuth: (action: string) => {
         actions.push(action);
         return { ok: true };
@@ -62,7 +64,12 @@ function entry(functionName: string | undefined, wxContext: { APPID: string; ENV
     '@senche/database/shared-create': {},
     '@senche/database/shared-warehouse-read': {},
     '@senche/database/shared-mini-stage': {},
-    '@senche/database/shared-native-photo': {},
+    '@senche/database/shared-native-photo': {
+      sharedNativePhoto: ({ action }: { action: string }) => {
+        actions.push(action);
+        return { ok: true };
+      },
+    },
     '@senche/database/bff': {},
     './cloudfunctions/sencheWarehouse/workflow/service': { createWorkflowService: () => ({}) },
     './cloudfunctions/sencheWarehouse/workflow/onsite-definition': {},
@@ -122,4 +129,12 @@ test('failed invocations correlate a safe log with the response and ignore clien
   assert.equal(failure.code, 'IDENTITY');
   assert.equal(failure.sourceSha, release.sourceSha);
   assert.doesNotMatch(JSON.stringify(logs), /private-input|spoofed|secret|微信身份/);
+});
+
+test('native entry routes sessions and both new and existing photos before warehouse reads', async () => {
+  const { main, actions } = entry(undefined, wxContext, release);
+  await main({ action: 'joinStatus' });
+  for (const action of ['reserveSamplePhoto', 'finalizeSamplePhoto'])
+    for (const id of ['', 'sample-existing']) await main({ action, args: ['request', id] });
+  assert.deepEqual(actions, ['joinStatus', 'reserveSamplePhoto', 'reserveSamplePhoto', 'finalizeSamplePhoto', 'finalizeSamplePhoto']);
 });

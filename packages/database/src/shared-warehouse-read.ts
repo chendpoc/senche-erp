@@ -9,15 +9,11 @@ import { decodeCoreRows } from './snapshot-codec.ts';
 import { decodeFlowContexts, projectLegacyContexts } from './flow-runtime.ts';
 import { sharedRpc, failure, targetEnvironment } from './shared-rpc.ts';
 import { accessFromRows } from './rbac-access.ts';
-import type { NativeContext } from './native-auth.ts';
-import { nativeIdentityDigest } from './native-auth.ts';
+import { nativeIdentityDigest, validNativeContext, type NativeContext } from './native-auth.ts';
 
 const isCreatePreflight = (action: string | undefined, args: unknown) =>
   action === 'reviewCreate' || action === 'getCreateRequestResult' ||
-  (Array.isArray(args) && (
-    ((action === 'reserveSamplePhoto' || action === 'finalizeSamplePhoto') && args[1] === '') ||
-    (action === 'uploadSampleSheet' && args[3] === '')
-  ));
+  (action === 'uploadSampleSheet' && Array.isArray(args) && args[3] === '');
 
 export function supportsSharedRead(env: string, action: string, args?: unknown) {
   return env === targetEnvironment && (action === 'getSnapshot' || action === 'getSample' || action === 'uploadImage' || isCreatePreflight(action, args));
@@ -125,14 +121,7 @@ export async function sharedWarehouseRead<T>(
   render: (doc: ReturnType<typeof materialize>) => Promise<T>,
   request: typeof fetch = fetch,
 ) {
-  if (
-    ctx.client !== 'miniprogram' ||
-    !ctx.openId ||
-    !/^[A-Za-z0-9_-]{20,128}$/.test(ctx.openId) ||
-    !ctx.appId ||
-    !/^wx[A-Za-z0-9]{16,32}$/.test(ctx.appId)
-  )
-    return failure('UNAUTHORIZED');
+  if (!validNativeContext(ctx)) return failure('UNAUTHORIZED');
   if (!apiKey) return failure('AUTH_SETUP');
   const args = event.args ?? [];
   if (!supportsSharedRead(targetEnvironment, event.action ?? '', args) || !Array.isArray(args))

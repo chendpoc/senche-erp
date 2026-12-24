@@ -1,3 +1,5 @@
+import { labels, decisions, verdicts } from '@senche/constants/dossier';
+import { dossierFields } from '@senche/utils/dossier';
 import SampleExport from './sample-export.ts';
 import {
   defineComponent,
@@ -80,13 +82,8 @@ export default defineComponent({
       try {
         const detail = await dossier<Detail>(item.id, 'detail');
         if (token !== ticket) return;
-        basics.value = detail.fields
-          .filter(
-            (f) =>
-              f.group === 'basic' &&
-              !['picture', 'name'].includes(f.key) &&
-              (!f.when || detail.values[f.when] === f.equals),
-          )
+        basics.value = dossierFields(detail.fields, 'basic', detail.values)
+          .filter((f) => !['picture', 'name'].includes(f.key))
           .map((f) => ({
             label: f.label,
             value:
@@ -210,7 +207,9 @@ export default defineComponent({
       togglePool,
       selection,
       slide,
-      choices: { qa: '资质审核', bid: '报价审核', decision: '产品会' },
+      decisions,
+      verdicts,
+      choices: { qa: labels.qa, bid: labels.bid, decision: labels.decision },
       extra: { missing: '资料待补充', stock: '有库存', received: '已实收' },
     };
   },
@@ -235,7 +234,7 @@ export default defineComponent({
  <a-select v-if="!blind" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" v-model:value="filter.ownerId" :options="owners" style="width:150px" @change="load(true)"/>
  <template v-if="result.admin"><a-select v-for="(title,k) in choices" v-model:value="filter.decisions[k]" style="width:122px" @change="load(true)">
  <a-select-option value="">{{title}}</a-select-option><a-select-option value="pending">{{k==='decision'?'从未评审':'待审核'}}</a-select-option>
- <a-select-option v-for="v in k==='decision'?['定品','留样','淘汰']:['通过','不通过']" :value="v">{{v}}</a-select-option></a-select></template>
+ <a-select-option v-for="v in k==='decision'?decisions:verdicts" :value="v">{{v}}</a-select-option></a-select></template>
  <a-select v-for="(title,k) in extra" v-model:value="filter[k]" style="width:145px" @change="load(true)"><a-select-option value="">{{title}}</a-select-option><a-select-option v-for="v in ['true','false']" :value="v">{{title}} · {{v==='true'?'是':'否'}}</a-select-option></a-select>
  <a-select v-model:value="filter.expiry" style="width:130px" @change="load(true)"><a-select-option v-for="(t,v) in {'':'保质期',soon:'30 天内到期',expired:'已过期',ok:'正常'}" :value="v">{{t}}</a-select-option></a-select>
  <a-button type="primary" @click="load(true)">查询</a-button></a-space>

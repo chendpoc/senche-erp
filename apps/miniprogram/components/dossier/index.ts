@@ -1,3 +1,5 @@
+const { decisions, verdicts } = require('../../miniprogram_npm/@senche/constants/dossier');
+const { reviewSummary, dossierChanges, showRejoin } = require('../../miniprogram_npm/@senche/utils/dossier');
 const api = require('../../services/warehouse-api');
 const { names, labels, fields, read, write } = require('../../services/dossier');
 Component({
@@ -7,26 +9,18 @@ Component({
     draft: {},
     editing: false,
     busy: false,
-    choices: ['定品', '留样', '淘汰'],
-    verdict: ['通过', '不通过'],
+    choices: decisions,
+    verdict: verdicts,
   },
   observers: {
     'record, section'(r, section) {
       if (!r?.enabled) return;
       this.categoryRequest = (this.categoryRequest || 0) + 1;
       const values = r.values;
-      const risk = { yes: '无风险', no: '有风险' }[values.supplier_risk_free] || '风险待填';
-      const credentials =
-        { yes: '资质齐全', no: '资质不齐全' }[values.credentials_complete] || '资质待填';
-      const quote =
-        values.buyer_quoted_price == null || values.buyer_quoted_price === ''
-          ? '报价待填'
-          : values.buyer_quoted_price + ' 元';
-      const bom = values.buyer_bom_file || values.other_bom_file ? 'BOM 已上传' : 'BOM 待上传';
       const reviews = ['qa', 'bid'].map((key) => ({
         key,
         title: labels[key],
-        summary: key === 'qa' ? risk + ' · ' + credentials : quote + ' · ' + bom,
+        summary: reviewSummary(key, values),
         status: r.decisions[key] || '待审核',
       }));
       const active = r.rights[section] ? section : '';
@@ -39,6 +33,7 @@ Component({
       this.setData({
         group: { title: names[active] || '' },
         reviews,
+        rejoin: showRejoin(r),
         busy: false,
         active,
         note,
@@ -109,9 +104,7 @@ Component({
       if (op === 'category') Object.assign(data, { value: this.data.category.id, policy });
       if (op === 'save') {
         data.group = active;
-        data.changes = {};
-        for (const f of list)
-          if (draft[f.key] !== r.values[f.key]) data.changes[f.key] = draft[f.key] ?? null;
+        data.changes = dossierChanges(list, draft, r.values);
       }
       const fingerprint = JSON.stringify([r.id, r.revision, op, data]);
       if (this.intent?.fingerprint !== fingerprint)
