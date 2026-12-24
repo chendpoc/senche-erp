@@ -41,6 +41,11 @@ Page(guardPage({
     tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
   onLoad(options: { id?: string; unitId?: string; resumeScan?: string } = {}) {
+    const app = typeof getApp === 'function' && getApp();
+    if (app?.librarySession) {
+      this.launchSession = app.librarySession;
+      app.librarySession = null;
+    }
     this.returnScan = takeRedirectedScan(options.resumeScan);
     this.returnDetail = detailQuery(options.id, options.unitId);
   },
@@ -118,11 +123,13 @@ Page(guardPage({
       const libraryPage = api.isCloud && api.getLibraryPage && !this.needsFullLibrary();
       if (!reuse && typeof api.getProfile === 'function') {
         const parallel = libraryPage && typeof api.startSession === 'function';
-        if (parallel) await api.startSession();
+        const verifying = parallel ? (this.launchSession || api.startSession()) : null;
+        this.launchSession = null;
+        if (!api.sessionReady?.()) await verifying;
         if (this.unloaded || revision !== this.refreshRevision) return;
         const [profile, firstPage] = await Promise.all([
           api.getProfile(parallel),
-          parallel ? api.getLibraryPage(page, this.libraryFilters(), false) : null,
+          parallel ? api.getLibraryPage(page, this.libraryFilters(), false, verifying) : null,
         ]);
         state = firstPage;
         if (this.unloaded || revision !== this.refreshRevision) return;
@@ -185,19 +192,19 @@ Page(guardPage({
     const pendingInbound = !state.libraryPage && state.user.canWorkbench && (state.user.canReceive || state.user.canConfirm)
       ? state.samples.filter(sample => sample.pendingInboundQuantity > 0) : [];
     pendingReceive = [...new Map([...pendingReceive, ...pendingInbound].map(sample => [sample.id, sample])).values()];
-    this.setData({ dossier: null, libraryPage: 0, libraryPages: 0, ...state, loadingAll: false, profileComplete, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    const patch = { dossier: null, libraryPage: 0, libraryPages: 0, ...state, loadingAll: false, profileComplete, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
-      tab: this.data.tab === 'workbench' && !state.user.canWorkbench ? 'library' : this.data.tab });
+      tab: this.data.tab === 'workbench' && !state.user.canWorkbench ? 'library' : this.data.tab };
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);
-      this.setData({ shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
+      Object.assign(patch, { shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
       if (!shelf) toast('货架已删除');
     }
     if (this.previousStyle) {
-      this.setData({ expandedType: this.previousStyle.member === state.user.id ? this.previousStyle.id : '' });
+      patch.expandedType = this.previousStyle.member === state.user.id ? this.previousStyle.id : '';
       this.previousStyle = null;
     }
-    this.renderLibrary();
+    this.renderLibrary(patch);
     if (this.returnDetail) {
       const query = this.returnDetail;
       this.returnDetail = '';
@@ -216,17 +223,18 @@ Page(guardPage({
     this.setData({ loadingAll: true, filtered: [], individualBatches: [] });
     return this.loadLibrary(1, true);
   },
-  renderLibrary() {
-    const { samples, keyword, status, stage, categoryOptions, categoryIndex, relationIndex, user, shelfId } = this.data;
+  renderLibrary(patch = {}) {
+    const data = { ...this.data, ...patch };
+    const { samples, keyword, status, stage, categoryOptions, categoryIndex, relationIndex, user, shelfId } = data;
     const query = keyword.trim().toLowerCase();
     const category = (categoryOptions[categoryIndex] || categoryOptions[0]).path;
-    const archiveScopeIndex = this.data.access.archive ? this.data.archiveScopeIndex : 0;
-    const archived = this.data.archivedSamples || [];
+    const archiveScopeIndex = data.access.archive ? data.archiveScopeIndex : 0;
+    const archived = data.archivedSamples || [];
     const source = archiveScopeIndex === 1 ? archived : archiveScopeIndex === 2 ? samples.concat(archived) : samples;
-    const independent = this.data.dossier?.enabled;
+    const independent = data.dossier?.enabled;
     const stageOptions = independent
       ? ['', '资料待补充', '资料已完善', '已实收', '未实收', '30天内到期', '已过期',
-        ...(this.data.dossier.admin ? ['资质待审核', '资质通过', '资质不通过', '报价待审核', '报价通过', '报价不通过', '待评审', '已评审', '定品', '留样', '淘汰'] : [])
+        ...(data.dossier.admin ? ['资质待审核', '资质通过', '资质不通过', '报价待审核', '报价通过', '报价不通过', '待评审', '已评审', '定品', '留样', '淘汰'] : [])
       ].map(value => ({value, label:value || '全部状态'}))
       : [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(source, stage)];
     const stageIndex = Math.max(0, stageOptions.findIndex(option => option.value === stage));
@@ -245,19 +253,19 @@ Page(guardPage({
         '资质' + (qa || '待审核'), '报价' + (bid || '待审核'), decision,
         info.listed ? (info.done ? '已评审' : '待评审') : ''].includes(selected);
     };
-    const eligible = this.data.libraryPage ? source : source.filter(s => matchesState(s) && (!status || (s.inventoryStatus || s.status) === status) &&
+    const eligible = data.libraryPage ? source : source.filter(s => matchesState(s) && (!status || (s.inventoryStatus || s.status) === status) &&
       (relationIndex !== 1 || s.submitterId === user.id) && (relationIndex !== 2 || s.ownerId === user.id) &&
       category.every((c, i) => s.category[i] === c) &&
       (!shelfId || shelfStock(s, shelfId).length > 0));
     const batches = new Map(eligible.map(sample => [sample.id, sample] as const));
-    const types = new Map(this.data.types.map(type => [type.id, type] as const));
+    const types = new Map(data.types.map(type => [type.id, type] as const));
     const matches = fields => !query || fields.join(' ').toLowerCase().includes(query);
     const matchesBatch = s => matches([s.name, s.code, s.brand, s.supplier, s.ownerName, s.trackingNo]);
     const groupedIds = new Set();
     const matchingIds = new Set();
     const styleRows = [];
     let expandedBatches = [];
-    for (const group of this.data.batchGroups) {
+    for (const group of data.batchGroups) {
       const type = types.get(group.typeId);
       if (!type) continue;
       const rows = group.batchIds.map(id => batches.get(id)).filter(Boolean);
@@ -266,17 +274,17 @@ Page(guardPage({
       if (!hits.length) continue;
       for (const hit of hits) matchingIds.add(hit.id);
       styleRows.push({ id: type.id, name: type.name, code: type.code, spec: type.spec, selectable: type.selectable === true, count: rows.length });
-      if (type.id === this.data.expandedType) expandedBatches = rows;
+      if (type.id === data.expandedType) expandedBatches = rows;
     }
-    const individualBatches = eligible.filter(s => !groupedIds.has(s.id) && (this.data.libraryPage || matchesBatch(s)));
+    const individualBatches = eligible.filter(s => !groupedIds.has(s.id) && (data.libraryPage || matchesBatch(s)));
     for (const sample of individualBatches) matchingIds.add(sample.id);
     const filtered = eligible.filter(s => matchingIds.has(s.id));
-    const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
-    const filters = [stage && (independent ? selected : '阶段「' + stageOptions[stageIndex].label + '」'), category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
-      relationIndex && this.data.relations[relationIndex], archiveScopeIndex && this.data.archiveScopes[archiveScopeIndex], shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
+    const statusIndex = Math.max(0, data.statuses.findIndex((option) => option.value === status));
+    const filters = [stage && (independent ? selected : '阶段「' + stageOptions[stageIndex].label + '」'), category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + data.statuses[statusIndex].label + '」',
+      relationIndex && data.relations[relationIndex], archiveScopeIndex && data.archiveScopes[archiveScopeIndex], shelfId && '货架「' + data.shelfLabel + '」'].filter(Boolean);
     const emptySummary = [filters.join('、'), query ? '未找到匹配「' + keyword.trim() + '」的样品记录（共 0 条）' : '共 0 条样品记录'].filter(Boolean).join('，');
     const categoryLabel = category.length ? '分类：' + category[category.length - 1] : '全部分类';
-    this.setData({ filtered, styleRows, individualBatches, expandedType: expandedBatches.length ? this.data.expandedType : '', expandedBatches, statusIndex, stageIndex, stageOptions, archiveScopeIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
+    this.setData({ ...patch, filtered, styleRows, individualBatches, expandedType: expandedBatches.length ? data.expandedType : '', expandedBatches, statusIndex, stageIndex, stageOptions, archiveScopeIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
   },
   changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
   setTab(tab: 'library' | 'workbench' | 'profile') {
@@ -341,7 +349,8 @@ Page(guardPage({
     const request = this.quickRequest = {};
     this.setData({ quickId: id, quickSample: null, quickError: '' });
     try {
-      const [result, record] = await Promise.all([
+      const [result, record] = this.data.dossier?.enabled && api.getSampleHome
+        ? await api.getSampleHome(id) : await Promise.all([
         api.getSample(id),
         this.data.dossier?.enabled ? require('../../services/dossier').read(id) : null,
       ]);

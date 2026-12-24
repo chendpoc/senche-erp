@@ -63,9 +63,7 @@ test('独立档案跳过旧流程，保留核验附件，切换账号后丢弃�
   assert.equal(page.data.tab, 'dossier');
   assert.equal(page.data.activeGroup, null);
   assert.equal(page.data.primaryAction, null);
-  assert.equal(page.data.decisionHistory[0].previous[0].file, '核验.jpg');
-  await page.openHistoricalFile({ currentTarget: { dataset: { key: 'old' } } });
-  assert.deepEqual(preview, ['https://example.invalid/history']);
+  assert.deepEqual(page.data.decisionHistory, []);
   const pick = () => page.pickDossierFile({ detail: { type: 'file', draft: {}, names: {}, key: 'x' } });
   const result = { tempFiles: [{ name: '新文件' }] };
   pick();
@@ -81,6 +79,12 @@ test('独立档案跳过旧流程，保留核验附件，切换账号后丢弃�
   page.pickDossierFile({ detail: { type: 'image', draft: {}, names: {}, key: 'photo' } });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(uploads, 2);
+  page.onLoad({ id: 'a', group: 'history', sub: '1' });
+  await page.refresh();
+  assert.equal(page.data.tab, 'history');
+  assert.equal(page.data.decisionHistory[0].previous[0].file, '核验.jpg');
+  await page.openHistoricalFile({ currentTarget: { dataset: { key: 'old' } } });
+  assert.deepEqual(preview, ['https://example.invalid/history']);
   page.onHide();
   assert.deepEqual(page.data.decisionHistory, []);
 });
