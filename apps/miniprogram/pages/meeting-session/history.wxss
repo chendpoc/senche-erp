@@ -1,0 +1,43 @@
+.history-list {
+  margin-top: 8px;
+  background: var(--erp-surface);
+}
+
+.history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--erp-border-default);
+}
+
+.history-row__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-row__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.history-row__meta,
+.history-row__note {
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.history-note {
+  padding: 8px 16px 24px;
+  color: var(--erp-text-placeholder);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}

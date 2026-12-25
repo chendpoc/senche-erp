@@ -1,0 +1,97 @@
+<view class="erp-section erp-section--spaced">
+  <view class="erp-section__header">
+    <view class="erp-section__title">关联样品{{detail.sampleCount === null ? '' : '（' + detail.sampleCount + '）'}}</view>
+    <button
+      wx:if="{{detail.canViewSamples && !samplesExpanded}}"
+      class="supplier-text-action"
+      disabled="{{busy}}"
+      bind:tap="showAllSamples"
+    >查看全部</button>
+    <button
+      wx:elif="{{samplesExpanded}}"
+      class="supplier-text-action"
+      bind:tap="closeSamples"
+    >收起</button>
+  </view>
+  <view
+    wx:if="{{!detail.canViewSamples}}"
+    class="supplier-section-empty"
+  >关联样品及数量按当前权限不可见</view>
+  <block wx:elif="{{!samplesExpanded}}">
+    <view
+      wx:for="{{detail.samples}}"
+      wx:key="id"
+      class="supplier-sample"
+      data-id="{{item.id}}"
+      bind:tap="openSample"
+      role="button"
+    >
+      <view class="supplier-sample__main">
+        <view class="supplier-sample__name">{{item.name}}</view>
+        <view class="supplier-sample__code">{{item.code}} · {{item.status || '—'}}</view>
+      </view>
+      <t-icon
+        name="chevron-right"
+        size="14px"
+        color="#00000066"
+      />
+    </view>
+    <view
+      wx:if="{{!detail.samples.length}}"
+      class="supplier-section-empty"
+    >暂无关联样品</view>
+  </block>
+  <block wx:else>
+    <view
+      wx:if="{{samplesLoading}}"
+      class="supplier-section-empty"
+    >正在读取关联样品…</view>
+    <view
+      wx:elif="{{samplesError}}"
+      class="supplier-samples-error"
+    >
+      <view>{{samplesError}}</view>
+      <button
+        class="supplier-text-action"
+        bind:tap="retrySamples"
+      >重试</button>
+    </view>
+    <block wx:else>
+      <view
+        wx:for="{{sampleRows}}"
+        wx:key="id"
+        class="supplier-sample"
+        data-id="{{item.id}}"
+        bind:tap="openSample"
+        role="button"
+      >
+        <view class="supplier-sample__main">
+          <view class="supplier-sample__name">{{item.name}}</view>
+          <view class="supplier-sample__code">{{item.code}} · {{item.status || '—'}}</view>
+        </view>
+        <t-icon
+          name="chevron-right"
+          size="14px"
+          color="#00000066"
+        />
+      </view>
+      <view
+        wx:if="{{!sampleRows.length}}"
+        class="supplier-section-empty"
+      >本页暂无关联样品</view>
+      <view class="supplier-sample-pager">
+        <button
+          class="supplier-text-action"
+          disabled="{{samplePage <= 1}}"
+          bind:tap="previousSamples"
+        >上一页</button>
+        <text>第 {{samplePage}} 页</text>
+        <button
+          class="supplier-text-action"
+          disabled="{{!sampleHasMore}}"
+          bind:tap="nextSamples"
+        >下一页</button>
+      </view>
+    </block>
+  </block>
+</view>

@@ -1,0 +1,122 @@
+<view class="session-summary">
+  <view class="session-summary__head">
+    <text class="session-summary__name">{{session.name}}</text>
+    <text class="erp-tag erp-tag--warning">筹备中</text>
+    <view
+      class="session-link"
+      bind:tap="openEditor"
+      role="button"
+    >编辑</view>
+  </view>
+  <view class="session-summary__meta">
+    <text>{{scheduledLabel}}</text>
+    <text>负责人 {{session.ownerName || '—'}}</text>
+    <text>样品 {{session.totalCount}} 款</text>
+  </view>
+  <text
+    wx:if="{{session.note}}"
+    class="session-summary__note"
+  >{{session.note}}</text>
+</view>
+<view class="session-roster">
+  <view class="erp-section__header">
+    <text class="erp-section__title">本场名单（{{session.totalCount}}）</text>
+    <view
+      class="session-link {{!session.totalCount || busy ? 'roster-row__action--disabled' : ''}}"
+      bind:tap="clearRoster"
+      role="button"
+    >清空</view>
+  </view>
+  <view
+    wx:if="{{!roster.length}}"
+    class="erp-state"
+  >
+    <text class="erp-state__title">本场名单为空</text>
+    <text class="erp-state__description">添加样品后才能开始会议</text>
+  </view>
+  <view
+    wx:for="{{roster}}"
+    wx:key="sampleId"
+    class="roster-row"
+  >
+    <image
+      wx:if="{{item.thumb}}"
+      class="roster-row__image"
+      src="{{item.thumb}}"
+      mode="aspectFill"
+      lazy-load
+    />
+    <view
+      wx:else
+      class="roster-row__image roster-row__placeholder"
+    >无实拍</view>
+    <view class="roster-row__main">
+      <text class="roster-row__name">{{item.name}}</text>
+      <view class="roster-row__meta">{{item.code}} · {{item.categoryName || '—'}} · {{item.qualificationStatus || '资质状态待接入'}}</view>
+    </view>
+    <view class="roster-row__actions">
+      <view
+        class="roster-row__action {{!item.canMoveUp || busy ? 'roster-row__action--disabled' : ''}}"
+        data-sample-id="{{item.sampleId}}"
+        data-delta="-1"
+        bind:tap="moveRoster"
+        role="button"
+        aria-label="上移{{item.name}}"
+      >
+        <t-icon
+          name="chevron-up"
+          size="16px"
+        />
+      </view>
+      <view
+        class="roster-row__action {{!item.canMoveDown || busy ? 'roster-row__action--disabled' : ''}}"
+        data-sample-id="{{item.sampleId}}"
+        data-delta="1"
+        bind:tap="moveRoster"
+        role="button"
+        aria-label="下移{{item.name}}"
+      >
+        <t-icon
+          name="chevron-down"
+          size="16px"
+        />
+      </view>
+      <view
+        class="roster-row__action"
+        data-sample-id="{{item.sampleId}}"
+        bind:tap="removeRosterItem"
+        role="button"
+        aria-label="移出{{item.name}}"
+      >
+        <t-icon
+          name="delete"
+          size="16px"
+        />
+      </view>
+    </view>
+  </view>
+  <view class="roster-add">
+    <button
+      class="erp-secondary-button roster-add__button"
+      disabled="{{busy}}"
+      bind:tap="openAdd"
+    >＋ 添加样品</button>
+  </view>
+</view>
+<view class="session-rule">开始后名单冻结，不可增删；各场次名单与决定独立保存。</view>
+<view
+  wx:if="{{mutationError && !cancelVisible && !startVisible && !addVisible}}"
+  class="session-mutation-error"
+>{{mutationError}}</view>
+<view class="erp-footer erp-safe-area session-footer">
+  <button
+    class="erp-secondary-button session-footer__cancel"
+    disabled="{{busy}}"
+    bind:tap="openCancel"
+  >取消会议</button>
+  <button
+    class="erp-primary-button {{!canStart || busy ? 'erp-primary-button--disabled' : ''}}"
+    disabled="{{!canStart || busy}}"
+    bind:tap="openStart"
+  >核对完成，开始会议</button>
+</view>

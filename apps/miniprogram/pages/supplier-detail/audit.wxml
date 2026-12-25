@@ -1,0 +1,78 @@
+<view
+  wx:if="{{auditVisible && detail}}"
+  class="erp-overlay"
+  bind:tap="closeAudit"
+>
+  <view
+    class="erp-sheet supplier-audit-sheet"
+    catch:tap="noop"
+  >
+    <view class="erp-sheet__header">
+      <view class="erp-sheet__title">资质审核</view>
+      <button
+        class="erp-sheet__close"
+        aria-label="关闭审核"
+        disabled="{{busy}}"
+        bind:tap="closeAudit"
+      >
+        <t-icon
+          name="close"
+          size="18px"
+        />
+      </button>
+    </view>
+    <view class="erp-sheet__body">
+      <view class="supplier-filter-group__title">审核结论</view>
+      <view class="supplier-audit-options">
+        <button
+          class="supplier-audit-option {{auditConclusion === 'approved' ? 'supplier-audit-option--active' : ''}}"
+          disabled="{{busy}}"
+          data-value="approved"
+          bind:tap="selectAuditConclusion"
+        >通过</button>
+        <button
+          class="supplier-audit-option {{auditConclusion === 'risky' ? 'supplier-audit-option--active' : ''}}"
+          disabled="{{busy}}"
+          data-value="risky"
+          bind:tap="selectAuditConclusion"
+        >标记风险</button>
+        <button
+          class="supplier-audit-option {{auditConclusion === 'incomplete' ? 'supplier-audit-option--active' : ''}}"
+          disabled="{{busy}}"
+          data-value="incomplete"
+          bind:tap="selectAuditConclusion"
+        >资质不全</button>
+      </view>
+      <view class="supplier-audit-note-label">
+        <text class="erp-field__required">*</text>
+        说明（标记风险或资质不全时必填）
+      </view>
+      <textarea
+        class="supplier-audit-note"
+        value="{{auditNote}}"
+        placeholder="请输入审核说明"
+        placeholder-class="erp-field__placeholder"
+        maxlength="500"
+        disabled="{{busy}}"
+        bind:input="inputAuditNote"
+      />
+      <view
+        wx:if="{{auditError}}"
+        class="supplier-action-error supplier-action-error--dialog"
+      >{{auditError}}</view>
+    </view>
+    <view class="erp-sheet__footer erp-safe-area">
+      <button
+        class="erp-secondary-button"
+        disabled="{{busy}}"
+        bind:tap="closeAudit"
+      >取消</button>
+      <button
+        class="erp-primary-button"
+        loading="{{busy}}"
+        disabled="{{busy}}"
+        bind:tap="saveAudit"
+      >保存审核结果</button>
+    </view>
+  </view>
+</view>

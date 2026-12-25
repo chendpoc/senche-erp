@@ -1,0 +1,142 @@
+<view class="library-list-wrap">
+  <view
+    wx:if="{{loadingAll}}"
+    class="library-query-state"
+  >正在查询样品…</view>
+  <block
+    wx:for="{{styleRows}}"
+    wx:key="id"
+  >
+    <view class="erp-list library-group">
+      <view
+        class="erp-cell"
+        data-id="{{item.id}}"
+        hover-class="erp-cell--pressed"
+        role="button"
+        aria-label="展开{{item.name}}的批次"
+        bind:tap="toggleStyle"
+      >
+        <view class="erp-cell__main">
+          <view class="erp-cell__title library-cell-name">{{item.name}}</view>
+          <view class="erp-cell__description">{{item.code}} · {{item.spec || '规格未登记'}}</view>
+        </view>
+        <text class="erp-cell__value">{{item.count}} 个批次</text>
+        <t-icon
+          class="erp-cell__arrow"
+          name="{{expandedType === item.id ? 'chevron-up' : 'chevron-down'}}"
+          size="16px"
+        />
+      </view>
+      <view
+        wx:if="{{expandedType === item.id}}"
+        class="library-expanded-batches"
+      >
+        <button
+          wx:if="{{item.selectable && archiveScopeIndex !== 1 && access.create}}"
+          class="erp-secondary-button library-append-button"
+          data-id="{{item.id}}"
+          bind:tap="appendBatch"
+        >在此款下新增批次</button>
+        <view
+          wx:for="{{expandedBatches}}"
+          wx:for-item="batch"
+          wx:key="id"
+          class="erp-cell library-cell"
+          data-id="{{batch.id}}"
+          hover-class="erp-cell--pressed"
+          role="button"
+          aria-label="查看{{batch.name}}"
+          bind:tap="openLibrarySample"
+        >
+          <view class="erp-cell__main">
+            <view class="library-cell-heading">
+              <text class="erp-cell__title library-cell-name">{{batch.name}}</text>
+              <text class="erp-tag erp-tag--{{batch.cellTone}}">{{batch.cellStatusLabel}}</text>
+            </view>
+            <view class="erp-cell__description">编码 {{batch.code || batch.id}}</view>
+            <view
+              wx:if="{{batch.cellMeta}}"
+              class="erp-cell__description library-cell-meta"
+            >{{batch.cellMeta}}</view>
+          </view>
+          <t-icon
+            class="erp-cell__arrow"
+            name="chevron-right"
+            size="16px"
+          />
+        </view>
+      </view>
+    </view>
+  </block>
+  <view
+    wx:if="{{individualBatches.length}}"
+    class="erp-list"
+  >
+    <view
+      wx:for="{{individualBatches}}"
+      wx:key="id"
+      class="erp-cell library-cell"
+      data-id="{{item.id}}"
+      hover-class="erp-cell--pressed"
+      role="button"
+      aria-label="查看{{item.name}}"
+      bind:tap="openLibrarySample"
+    >
+      <view class="erp-cell__main">
+        <view class="library-cell-heading">
+          <text class="erp-cell__title library-cell-name">{{item.name}}</text>
+          <text class="erp-tag erp-tag--{{item.cellTone}}">{{item.cellStatusLabel}}</text>
+        </view>
+        <view class="erp-cell__description">编码 {{item.code || item.id}}</view>
+        <view
+          wx:if="{{item.cellMeta}}"
+          class="erp-cell__description library-cell-meta"
+        >{{item.cellMeta}}</view>
+      </view>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </view>
+  </view>
+  <view
+    wx:if="{{!loadingAll && !filtered.length}}"
+    class="erp-state library-empty"
+  >
+    <t-icon
+      class="erp-state__icon"
+      name="view-module"
+      size="48px"
+    />
+    <view class="erp-state__title">{{hasFilters ? '没有找到匹配的样品' : '暂无样品'}}</view>
+    <view class="erp-state__description">{{hasFilters ? '试试调整搜索词或筛选条件' : '提报后会显示在这里'}}</view>
+    <view
+      wx:if="{{hasFilters && emptySummary}}"
+      class="library-empty-summary"
+    >{{emptySummary}}</view>
+    <button
+      wx:if="{{hasFilters}}"
+      class="erp-secondary-button erp-state__action"
+      bind:tap="resetFilters"
+    >清除筛选</button>
+  </view>
+</view>
+<view
+  wx:if="{{libraryPages > 1}}"
+  class="library-pager"
+>
+  <button
+    class="samples-text-button {{libraryPage <= 1 ? 'samples-text-button--disabled' : 'library-page-active'}}"
+    disabled="{{libraryPage <= 1 || loadingAll}}"
+    data-page="{{libraryPage - 1}}"
+    bind:tap="turnLibrary"
+  >上一页</button>
+  <text>第 {{libraryPage}} 页 / 共 {{libraryPages}} 页</text>
+  <button
+    class="samples-text-button {{libraryPage >= libraryPages ? 'samples-text-button--disabled' : 'library-page-active'}}"
+    disabled="{{libraryPage >= libraryPages || loadingAll}}"
+    data-page="{{libraryPage + 1}}"
+    bind:tap="turnLibrary"
+  >下一页</button>
+</view>

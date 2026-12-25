@@ -1,45 +1,88 @@
 <view class="gallery">
   <view
-    wx:if="{{loading || error}}"
-    class="message"
+    class="gallery-top"
+    style="{{navStyle}}"
   >
-    <text>{{error || '正在读取图片…'}}</text>
     <button
-      wx:if="{{error}}"
-      bindtap="goBack"
+      class="gallery-back"
+      bind:tap="goBack"
+      aria-label="返回样品档案"
+    >
+      <t-icon
+        name="chevron-left"
+        size="20"
+      />
+    </button>
+    <view class="gallery-title">{{name}}</view>
+    <view
+      wx:if="{{photos.length}}"
+      class="gallery-count"
+    >{{current + 1}} / {{photos.length}}</view>
+  </view>
+  <view
+    wx:if="{{loading}}"
+    class="gallery-message"
+  >
+    <view class="gallery-message-title">正在读取图片</view>
+  </view>
+  <view
+    wx:elif="{{error}}"
+    class="gallery-message"
+  >
+    <t-icon
+      name="error-circle"
+      size="48"
+    />
+    <view class="gallery-message-title">图片读取失败</view>
+    <view class="gallery-message-subtitle">{{error}}</view>
+    <button
+      class="gallery-action gallery-action--primary"
+      bind:tap="retry"
+    >重试</button>
+    <button
+      class="gallery-action"
+      bind:tap="goBack"
     >返回档案</button>
   </view>
   <view
     wx:elif="{{!photos.length}}"
-    class="message"
+    class="gallery-message"
   >
-    <text>暂无图片</text>
-    <button bindtap="goBack">返回档案</button>
+    <t-icon
+      name="image"
+      size="48"
+    />
+    <view class="gallery-message-title">暂无样品图片</view>
+    <view class="gallery-message-subtitle">图片将在样品资料完善后显示</view>
+    <button
+      class="gallery-action"
+      bind:tap="goBack"
+    >返回档案</button>
   </view>
   <block wx:else>
     <view class="gallery-stage">
       <swiper
-        class="stage"
+        class="gallery-swiper"
         current="{{current}}"
-        bindchange="changePhoto"
+        bind:change="changePhoto"
       >
         <swiper-item
           wx:for="{{photos}}"
           wx:key="index"
         >
           <image
-            class="picture"
+            class="gallery-picture"
             src="{{item.src}}"
             mode="aspectFit"
-            bindtap="zoom"
-            aria-label="查看大图"
+            bind:tap="zoom"
+            aria-label="{{name}}第 {{index + 1}} 张，打开微信图片预览"
           />
         </swiper-item>
       </swiper>
       <block wx:if="{{photos.length > 1}}">
         <button
-          class="step previous"
-          bindtap="changePhoto"
+          class="gallery-step gallery-step--previous"
+          bind:tap="changePhoto"
           disabled="{{current === 0}}"
           data-index="{{current - 1}}"
           aria-label="上一张"
@@ -50,8 +93,8 @@
           />
         </button>
         <button
-          class="step next"
-          bindtap="changePhoto"
+          class="gallery-step gallery-step--next"
+          bind:tap="changePhoto"
           disabled="{{current + 1 === photos.length}}"
           data-index="{{current + 1}}"
           aria-label="下一张"
@@ -63,10 +106,10 @@
         </button>
       </block>
     </view>
-    <view class="thumbnail-bar">
+    <view class="gallery-thumbnail-bar">
       <scroll-view
         scroll-x
-        class="thumbnails"
+        class="gallery-thumbnails"
         enable-flex
         scroll-into-view="{{'thumb-' + current}}"
       >
@@ -74,10 +117,10 @@
           wx:for="{{photos}}"
           wx:key="index"
           id="thumb-{{index}}"
-          class="thumbnail {{index === current ? 'selected' : ''}}"
+          class="gallery-thumbnail {{index === current ? 'gallery-thumbnail--selected' : ''}}"
           data-index="{{index}}"
-          bindtap="changePhoto"
-          aria-label="{{name}}第 {{index + 1}} 张"
+          bind:tap="changePhoto"
+          aria-label="查看第 {{index + 1}} 张"
         >
           <image
             src="{{item.src}}"

@@ -1,100 +1,293 @@
-<view class="membership">
+<view class="erp-page membership">
+  <t-navbar title="成员管理">
+    <button
+      slot="left"
+      class="member-nav-back"
+      aria-label="返回"
+      bind:tap="goBack"
+    >
+      <t-icon
+        name="chevron-left"
+        size="21"
+      />
+    </button>
+  </t-navbar>
   <view
-    wx:if="{{error}}"
-    class="error"
+    wx:if="{{loading}}"
+    class="erp-state"
+  >
+    <view class="erp-state__title">正在读取成员信息…</view>
+  </view>
+  <view
+    wx:elif="{{error && !people}}"
+    class="erp-state"
     role="alert"
-  >{{error}}</view>
-  <view wx:if="{{loading}}">正在读取成员信息…</view>
+  >
+    <view class="erp-state__title">成员信息暂不可用</view>
+    <view class="erp-state__description">{{error}}</view>
+    <button
+      class="erp-secondary-button erp-state__action"
+      disabled="{{busy}}"
+      bind:tap="onShow"
+    >重试</button>
+  </view>
   <block wx:elif="{{adminMode && people}}">
     <view
-      wx:if="{{people.webAdminUrl}}"
-      class="section"
+      wx:if="{{handoverResult}}"
+      class="handover-result"
     >
-      <view class="title">网页后台</view>
-      <view class="muted">{{people.webAdminUrl}}</view>
-      <t-button
-        variant="outline"
-        bind:tap="issueWebLogin"
-        disabled="{{busy}}"
-      >复制网页登录码</t-button>
+      <view class="handover-hero">
+        <t-icon
+          name="{{handoverResult.handoverError || handoverResult.disableError ? 'error-circle' : 'check-circle'}}"
+          size="48"
+          class="{{handoverResult.handoverError || handoverResult.disableError ? 'handover-icon handover-icon--warning' : 'handover-icon'}}"
+        />
+        <view class="handover-title">{{handoverResult.title}}</view>
+        <view
+          wx:if="{{!handoverResult.handoverError}}"
+          class="handover-subtitle"
+        >{{handoverResult.ids.length}} 个负责样品已确认移交</view>
+        <view
+          wx:else
+          class="handover-subtitle"
+        >{{handoverResult.handoverError}}</view>
+      </view>
+      <view class="erp-list">
+        <view class="erp-cell handover-row">
+          <view class="erp-cell__main">
+            <view class="erp-cell__title">负责的样品{{handoverResult.handoverError ? '' : '（' + handoverResult.ids.length + ' 个）'}}</view>
+            <view
+              wx:if="{{handoverResult.disableError}}"
+              class="erp-cell__description handover-error"
+            >{{handoverResult.disableError}}</view>
+            <view
+              wx:if="{{handoverResult.refreshError}}"
+              class="erp-cell__description handover-error"
+            >{{handoverResult.refreshError}}</view>
+          </view>
+          <text class="erp-tag {{handoverResult.handoverError ? 'erp-tag--warning' : 'erp-tag--success'}}">{{handoverResult.handoverError ? '需核对' : '已移交'}}</text>
+        </view>
+        <view class="erp-cell handover-row">
+          <view class="erp-cell__main">
+            <view class="erp-cell__title">其他职责与移库事项</view>
+            <view class="erp-cell__description">其他事项请前往 Web 核对</view>
+          </view>
+          <text class="erp-tag erp-tag--warning">待核对</text>
+        </view>
+      </view>
+      <view class="handover-note">交接对象：{{handoverResult.toName}}　原负责人：{{handoverResult.fromName}}</view>
+      <view class="handover-footer erp-safe-area">
+        <button
+          class="erp-primary-button"
+          disabled="{{busy}}"
+          bind:tap="closeHandoverResult"
+        >完成</button>
+      </view>
     </view>
-    <view class="section">
-      <view class="title">仓库成员</view>
-      <picker
-        range="{{roleOptions}}"
-        value="{{roleIndex}}"
-        bindchange="setRole"
-        disabled="{{busy}}"
-      >
-        <view class="role">启用或恢复岗位：{{roleOptions[roleIndex]}} ▾</view>
-      </picker>
-      <view wx:if="{{people.applications.length}}">待核对的历史申请</view>
+    <block wx:else>
+      <view class="member-search-row">
+        <view class="erp-search">
+          <t-icon
+            class="erp-search__icon"
+            name="search"
+            size="18"
+          />
+          <input
+            class="erp-search__input"
+            placeholder="按姓名搜索"
+            value="{{search}}"
+            bind:input="searchMembers"
+          />
+        </view>
+      </view>
+      <view class="member-webhint">邀请、角色与权限配置请在 Web 端完成</view>
       <view
-        wx:for="{{people.applications}}"
-        wx:key="id"
-        class="row"
+        wx:if="{{error}}"
+        class="member-warning"
+        role="alert"
+      >{{error}}</view>
+      <view
+        wx:if="{{filteredUsers.length}}"
+        class="erp-list"
       >
-        <view>{{item.name}}<view class="muted">{{item.id}} · {{item.createdAt}}</view></view>
-        <view>
-          <t-button
-            size="small"
-            theme="primary"
-            bind:tap="approve"
-            data-id="{{item.id}}"
-            data-name="{{item.name}}"
-            disabled="{{busy}}"
-          >核对启用</t-button>
-          <t-button
-            size="small"
-            variant="outline"
-            bind:tap="reject"
-            data-id="{{item.id}}"
-            disabled="{{busy}}"
-          >关闭</t-button>
+        <view
+          wx:for="{{filteredUsers}}"
+          wx:key="id"
+          class="member-row"
+        >
+          <view class="member-avatar {{item.active ? '' : 'member-avatar--disabled'}}">{{item.initial}}</view>
+          <view class="member-info">
+            <view class="member-name-row">
+              <text class="member-name">{{item.name || '—'}}</text>
+              <text class="erp-tag {{item.active ? 'erp-tag--success' : ''}}">{{item.active ? '启用' : '停用'}}</text>
+            </view>
+            <view class="member-meta">{{item.roleLabel}}　{{item.dept_id || '—'}}　{{item.bindingLabel}}</view>
+            <view class="member-id">{{item.id}}</view>
+          </view>
+          <view
+            wx:if="{{canManage && item.id !== people.currentId}}"
+            class="member-actions"
+          >
+            <button
+              size="mini"
+              disabled="{{busy}}"
+              data-id="{{item.id}}"
+              bind:tap="openHandover"
+            >交接</button>
+            <button
+              wx:if="{{item.active}}"
+              class="member-stop"
+              size="mini"
+              disabled="{{busy}}"
+              data-id="{{item.id}}"
+              bind:tap="askStop"
+            >停用</button>
+            <button
+              wx:else
+              size="mini"
+              disabled="{{busy}}"
+              data-id="{{item.id}}"
+              bind:tap="restoreUser"
+            >恢复</button>
+          </view>
         </view>
       </view>
       <view
-        wx:for="{{people.users}}"
-        wx:key="id"
-        class="row"
+        wx:else
+        class="erp-state"
       >
-        <view>{{item.name}} · {{item.role === 'admin' ? '样品间管理员' : (item.role === 'internalBuyer' ? '内部买手' : '外部买手')}}<view class="muted">{{item.id}} · {{item.active ? '已启用' : '已停用'}}</view></view>
-        <t-button
-          wx:if="{{item.id !== people.currentId}}"
-          size="small"
-          variant="outline"
-          bind:tap="toggleActive"
-          data-id="{{item.id}}"
-          disabled="{{busy}}"
-        >{{item.active ? '停用' : '恢复'}}</t-button>
+        <view class="erp-state__title">{{people.users.length ? '未找到匹配的成员' : '暂无成员'}}</view>
+        <view class="erp-state__description">{{people.users.length ? '请调整姓名关键词。' : '成员邀请请在 Web 端完成。'}}</view>
       </view>
-    </view>
-    <view class="section">
-      <view class="title">待指派事项</view>
-      <view wx:if="{{!people.duties.length}}">暂无待指派事项</view>
       <view
-        wx:for="{{people.duties}}"
-        wx:key="id"
-        class="row"
+        wx:if="{{people.webAdminUrl}}"
+        class="member-webadmin"
       >
-        <view>{{item.kind === 'sample' ? '寄样' : '异常'}} · {{item.title}}</view>
-        <picker
-          range="{{item.receivers}}"
-          range-key="label"
-          data-id="{{item.id}}"
-          data-kind="{{item.kind}}"
-          bindchange="assign"
+        <view class="member-webadmin__title">网页后台</view>
+        <view class="member-webadmin__url">{{people.webAdminUrl}}</view>
+        <button
+          class="erp-secondary-button"
           disabled="{{busy}}"
-        >
-          <view class="role">选择接手人 ▾</view>
-        </picker>
+          bind:tap="issueWebLogin"
+        >复制一次性网页登录码</button>
+      </view>
+    </block>
+  </block>
+  <view
+    wx:if="{{confirmUser}}"
+    class="erp-overlay"
+    bind:tap="cancelStop"
+  >
+    <view
+      class="erp-dialog member-dialog"
+      catch:tap="noop"
+      role="dialog"
+      aria-label="停用成员确认"
+    >
+      <view class="erp-dialog__title">停用成员「{{confirmUser.name}}」？</view>
+      <view class="erp-dialog__description">停用后该成员将无法登录和使用小程序，历史操作记录保留。建议先完成工作交接。</view>
+      <view
+        wx:if="{{stopError}}"
+        class="member-dialog-error"
+        role="alert"
+      >{{stopError}}</view>
+      <view class="erp-dialog__actions">
+        <button
+          class="erp-secondary-button"
+          disabled="{{busy}}"
+          bind:tap="cancelStop"
+        >取消</button>
+        <button
+          class="erp-primary-button erp-primary-button--danger"
+          loading="{{busy}}"
+          disabled="{{busy}}"
+          bind:tap="confirmStop"
+        >停用</button>
       </view>
     </view>
-  </block>
-  <t-button
-    wx:if="{{error}}"
-    variant="outline"
-    bind:tap="onShow"
-    disabled="{{busy}}"
-  >重试</t-button>
+  </view>
+  <view
+    wx:if="{{handoverTarget}}"
+    class="erp-overlay"
+    bind:tap="closeHandover"
+  >
+    <view
+      class="erp-sheet"
+      catch:tap="noop"
+      role="dialog"
+      aria-label="工作交接"
+    >
+      <view class="erp-sheet__header">
+        <view class="erp-sheet__title">工作交接</view>
+        <button
+          class="erp-sheet__close"
+          aria-label="关闭工作交接"
+          disabled="{{busy}}"
+          bind:tap="closeHandover"
+        >
+          <t-icon
+            name="close"
+            size="18"
+          />
+        </button>
+      </view>
+      <view class="erp-sheet__body">
+        <view class="handover-source">将「{{handoverTarget.name}}」负责的样品移交给启用成员。</view>
+        <view class="handover-label">接手人</view>
+        <picker
+          wx:if="{{handoverReceivers.length}}"
+          range="{{handoverReceivers}}"
+          range-key="name"
+          value="{{handoverIndex}}"
+          disabled="{{busy}}"
+          bind:change="chooseHandoverTo"
+        >
+          <view class="handover-picker">
+            {{handoverReceivers[handoverIndex].name}}
+            <t-icon
+              name="chevron-down"
+              size="16"
+            />
+          </view>
+        </picker>
+        <view
+          wx:else
+          class="handover-no-receiver"
+        >暂无其他启用成员，请先在 Web 端邀请并配置成员。</view>
+        <view
+          wx:if="{{handoverTarget.active}}"
+          class="handover-disable"
+        >
+          <view>
+            <view>交接后停用原成员</view>
+            <view class="handover-disable__hint">样品移交与停用分步执行，失败结果会分别保留。</view>
+          </view>
+          <switch
+            checked="{{disableAfter}}"
+            color="#0052D9"
+            disabled="{{busy}}"
+            bind:change="changeDisableAfter"
+          />
+        </view>
+        <view
+          wx:if="{{handoverError}}"
+          class="member-dialog-error"
+          role="alert"
+        >{{handoverError}}</view>
+      </view>
+      <view class="erp-sheet__footer erp-safe-area">
+        <button
+          class="erp-secondary-button"
+          disabled="{{busy}}"
+          bind:tap="closeHandover"
+        >取消</button>
+        <button
+          class="erp-primary-button"
+          loading="{{busy}}"
+          disabled="{{busy || !handoverTo}}"
+          bind:tap="submitHandover"
+        >确认交接</button>
+      </view>
+    </view>
+  </view>
 </view>

@@ -1,0 +1,212 @@
+<import src="./batch-fields.wxml" />
+<t-popup
+  visible="{{dialogVisible}}"
+  placement="bottom"
+  custom-style="{{keyboardHeight ? 'bottom:' + keyboardHeight + 'px;padding-bottom:0;' : ''}}"
+  bind:visible-change="receiptVisibilityChange"
+>
+  <view
+    wx:if="{{dialogVisible}}"
+    class="receipt-sheet {{selectedCount > 1 ? 'receipt-sheet-batch' : ''}} {{keyboardHeight ? 'receipt-sheet-keyboard' : ''}}"
+    style="--receipt-keyboard-height: {{keyboardHeight}}px;"
+  >
+    <view class="receipt-handle" />
+    <view class="receipt-heading">
+      <view class="receipt-title">{{independent && canConfirm ? '签收入库' : '登记收样'}}</view>
+      <view
+        id="receipt-close"
+        class="receipt-close"
+        aria-role="button"
+        aria-label="关闭入库核验"
+        bind:tap="dialogClose"
+      >
+        <t-icon
+          name="close"
+          size="20"
+        />
+      </view>
+    </view>
+    <scroll-view
+      class="receipt-body"
+      scroll-y
+      scroll-into-view="{{focusedField}}"
+    >
+      <view class="receipt-context">
+        <view class="form-inline">
+          <text class="form-label">收样时间</text>
+          <text class="form-control-value">{{receiptTime}}</text>
+        </view>
+        <view class="field-hint">收样时间以提交时为准。</view>
+        <view class="form-inline">
+          <text class="form-label">收样人</text>
+          <text class="form-control-value">{{receiverName}}（当前账号）</text>
+        </view>
+      </view>
+      <block
+        wx:for="{{entries}}"
+        wx:key="id"
+      >
+        <view
+          wx:if="{{item.visible && item.checked}}"
+          class="receipt-item"
+        >
+          <view class="receipt-item-header">
+            <view class="entry-name">
+              <text
+                wx:if="{{selectedCount > 1}}"
+                class="receipt-ordinal"
+              >{{receiptOrder[item.id]}}</text>
+              <text>{{item.name}}</text>
+            </view>
+            <text class="receipt-code">{{item.code}}</text>
+            <text
+              wx:if="{{selectedCount > 1 && item.submitterName}}"
+              class="receipt-submitter"
+            >原提交人 · {{item.submitterName}}</text>
+          </view>
+          <view
+            wx:if="{{item.parcelText}}"
+            class="receipt-waybill"
+          >运单信息：{{item.parcelText}}</view>
+          <view class="receipt-grid">
+            <view class="receipt-quantity">
+              <view
+                wx:if="{{item.expectedQuantity}}"
+                class="row between receipt-due"
+              >
+                <text wx:if="{{selectedCount > 1}}">待收 {{item.expectedQuantity}} 件 / 实收<text class="required">*</text></text>
+                <block wx:else>
+                  <text>待收数量</text>
+                  <text class="receipt-count">{{item.expectedQuantity}} 件</text>
+                </block>
+              </view>
+              <view
+                id="receipt-quantity-{{index}}"
+                class="row between receipt-actual"
+              >
+                <text wx:if="{{selectedCount === 1}}">实收数量<text class="required">*</text></text>
+                <view class="receipt-stepper">
+                  <t-stepper
+                    theme="outline"
+                    size="{{selectedCount > 1 ? 'medium' : 'large'}}"
+                    disable-input
+                    t-class-input="receipt-stepper-readout"
+                    value="{{item.quantity || 0}}"
+                    min="{{item.quantity ? 1 : 0}}"
+                    max="{{item.expectedQuantity || 10000}}"
+                    data-index="{{index}}"
+                    data-field="quantity"
+                    bind:change="stepQuantity"
+                  />
+                  <input
+                    id="receipt-count-{{index}}"
+                    class="receipt-number"
+                    type="digit"
+                    placeholder="—"
+                    value="{{item.quantity}}"
+                    aria-label="{{item.name}}实收数量"
+                    adjust-position="{{false}}"
+                    data-index="{{index}}"
+                    data-field="quantity"
+                    data-focus-id="receipt-quantity-{{index}}"
+                    bindinput="input"
+                    bind:keyboardheightchange="receiptKeyboardChange"
+                  />
+                </view>
+              </view>
+              <t-button
+                size="extra-small"
+                theme="primary"
+                variant="text"
+                data-index="{{index}}"
+                wx:if="{{item.expectedQuantity > 1}}"
+                bind:tap="fillExpected"
+              >{{selectedCount > 1 ? '全收' : '全部到货'}}</t-button>
+            </view>
+            <view class="receipt-shelf">
+              <text class="receipt-label">货位（选填）</text>
+              <picker
+                id="receipt-shelf-{{index}}"
+                range="{{shelfNames}}"
+                value="{{item.shelfIndex}}"
+                disabled="{{!shelves.length}}"
+                data-index="{{index}}"
+                bindchange="pickShelf"
+              >
+                <view class="picker-value receipt-shelf-value">
+                  <text class="{{item.shelfName ? '' : 'muted'}}">{{item.shelfName || '未分配'}}</text>
+                  <t-icon
+                    wx:if="{{shelves.length}}"
+                    name="chevron-right"
+                    size="18"
+                  />
+                </view>
+              </picker>
+            </view>
+          </view>
+          <view
+            id="receipt-note-{{index}}"
+            class="receipt-note"
+          >
+            <view class="receipt-label">
+              <text>签收备注</text>
+              <text
+                wx:if="{{item.quantity > 0 && item.quantity < item.expectedQuantity}}"
+                class="required"
+              >*</text>
+            </view>
+            <t-textarea
+              id="receipt-comment-{{index}}"
+              t-class="receipt-textarea"
+              t-class-textarea="{{selectedCount > 1 ? 'receipt-textarea-input receipt-textarea-input-batch' : 'receipt-textarea-input'}}"
+              bordered
+              maxlength="200"
+              placeholder="{{item.quantity > 0 && item.quantity < item.expectedQuantity ? '请填写差异原因' : '选填'}}"
+              value="{{item.note}}"
+              adjust-position="{{false}}"
+              aria-label="{{item.name}}签收备注"
+              data-index="{{index}}"
+              data-field="note"
+              data-focus-id="receipt-note-{{index}}"
+              bind:change="input"
+              bind:keyboardheightchange="receiptKeyboardChange"
+            />
+          </view>
+          <template
+            is="batch-fields"
+            data="{{draft: item.draft, group: 'entries', rowIndex: index, uploading: uploading, saving: saving}}"
+          />
+        </view>
+      </block>
+    </scroll-view>
+    <view class="receipt-footer">
+      <view
+        wx:if="{{error}}"
+        class="receipt-error danger"
+      >{{error}}</view>
+      <view
+        wx:if="{{!error && showIssue && receiptBlocker}}"
+        class="hint"
+      >{{receiptBlocker}}</view>
+      <view class="submit-hint">{{independent && canConfirm ? '确认后将登记实收并入库。' : '登记后可继续收下一批，确认入库后才计入库存。'}}</view>
+      <view class="receipt-buttons">
+        <t-button
+          id="receipt-cancel"
+          variant="outline"
+          theme="primary"
+          block
+          data-index="{{0}}"
+          bind:tap="dialogAction"
+        >取消</t-button>
+        <t-button
+          id="receipt-confirm"
+          theme="primary"
+          block
+          disabled="{{saving || uploading || !selectedCount || !!receiptBlocker}}"
+          data-index="{{1}}"
+          bind:tap="dialogAction"
+        >{{independent && canConfirm ? '确认入库' : '提交登记'}}</t-button>
+      </view>
+    </view>
+  </view>
+</t-popup>

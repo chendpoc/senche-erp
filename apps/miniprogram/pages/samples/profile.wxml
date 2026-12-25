@@ -1,0 +1,172 @@
+<view
+  wx:if="{{tab === 'profile'}}"
+  class="erp-content profile-content"
+>
+  <view class="erp-section profile-identity">
+    <view class="profile-avatar">
+      <text wx:if="{{user.name}}">{{user.name[0]}}</text>
+      <t-icon
+        wx:else
+        name="user"
+        size="26px"
+      />
+    </view>
+    <view class="profile-identity-main">
+      <view class="profile-name-row">
+        <text class="profile-name">{{user.name || '—'}}</text>
+        <text class="erp-tag erp-tag--primary">{{profileRole}}</text>
+      </view>
+      <view class="profile-department">{{user.department || '部门未登记'}}</view>
+    </view>
+  </view>
+  <view class="erp-list erp-section--spaced">
+    <view
+      class="erp-cell profile-cell"
+      hover-class="erp-cell--pressed"
+      role="button"
+      bind:tap="showMine"
+    >
+      <text class="erp-cell__main profile-cell-label">我负责的样品</text>
+      <text class="erp-cell__value">{{profileCounts.mine === null ? '—' : profileCounts.mine}}</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </view>
+    <view
+      class="erp-cell profile-cell"
+      hover-class="erp-cell--pressed"
+      role="button"
+      bind:tap="showSubmitted"
+    >
+      <text class="erp-cell__main profile-cell-label">我提报的样品</text>
+      <text class="erp-cell__value">{{profileCounts.submitted === null ? '—' : profileCounts.submitted}}</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </view>
+  </view>
+  <view
+    wx:if="{{access.meeting}}"
+    class="erp-list erp-section--spaced"
+  >
+    <navigator
+      class="erp-cell profile-cell"
+      url="/pages/meetings/index"
+      hover-class="erp-cell--pressed"
+    >
+      <text class="erp-cell__main profile-cell-label">产品会</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </navigator>
+  </view>
+  <view class="erp-list erp-section--spaced">
+    <view
+      class="erp-cell profile-cell"
+      hover-class="erp-cell--pressed"
+      role="button"
+      aria-label="个人信息"
+      bind:tap="openProfile"
+    >
+      <text class="erp-cell__main profile-cell-label">个人信息</text>
+      <text
+        wx:if="{{!profileComplete}}"
+        class="erp-cell__value"
+      >待完善</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </view>
+    <view
+      wx:if="{{access.members}}"
+      class="erp-cell profile-cell"
+      hover-class="erp-cell--pressed"
+      role="button"
+      bind:tap="manageUsers"
+    >
+      <text class="erp-cell__main profile-cell-label">成员管理与工作交接</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </view>
+    <view
+      class="erp-cell profile-cell"
+      hover-class="erp-cell--pressed"
+      role="button"
+      bind:tap="showLogs"
+    >
+      <text class="erp-cell__main profile-cell-label">{{user.role === 'admin' ? '全部操作记录' : '我的样品操作记录'}}</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </view>
+    <navigator
+      wx:if="{{access.categories}}"
+      class="erp-cell profile-cell"
+      url="/pages/categories/index"
+    >
+      <text class="erp-cell__main profile-cell-label">分类管理</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </navigator>
+    <navigator
+      wx:if="{{access.shelves}}"
+      class="erp-cell profile-cell"
+      url="/pages/shelves/index"
+    >
+      <text class="erp-cell__main profile-cell-label">货架管理</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </navigator>
+  </view>
+  <view
+    wx:if="{{!isCloud}}"
+    class="erp-list erp-section--spaced"
+  >
+    <view
+      class="erp-cell profile-cell"
+      hover-class="erp-cell--pressed"
+      role="button"
+      bind:tap="switchRole"
+    >
+      <text class="erp-cell__main profile-cell-label">切换演示身份</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </view>
+    <view
+      wx:if="{{user.role === 'admin'}}"
+      class="erp-cell profile-cell profile-cell--danger"
+      hover-class="erp-cell--pressed"
+      role="button"
+      bind:tap="resetData"
+    >
+      <text class="erp-cell__main profile-cell-label">重置演示数据</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16px"
+      />
+    </view>
+  </view>
+</view>

@@ -4,6 +4,8 @@ Component({
   properties: { initial: Object, meeting: Boolean },
   data: {
     result: { rows: [] },
+    displayRows: [],
+    activeDecision: '',
     selected: [],
     keyword: '',
     filters: { page: 1, decisions: {} },
@@ -23,7 +25,7 @@ Component({
     initial(value) {
       if (!value?.enabled) return;
       if (this.data.result.enabled) return this.reload();
-      this.setData({ result: value });
+      this.present(value);
     },
   },
   lifetimes: {
@@ -32,12 +34,28 @@ Component({
     },
   },
   methods: {
+    present(result) {
+      const displayRows = (result.rows || []).map(row => {
+        const decision = row.decisions?.decision || '';
+        return {
+          ...row,
+          cover: row.cover || '',
+          categoryLabel: row.categoryName || row.category || '',
+          decisionLabel: decision || '待定',
+          decisionClass: decision === '留样' ? 'erp-tag--warning' : decision === '定品' ? 'erp-tag--success' : decision === '淘汰' ? 'erp-tag--error' : '',
+        };
+      });
+      this.setData({ result, displayRows });
+    },
     async reload() {
       const seq = (this.seq = (this.seq || 0) + 1);
       this.setData({ busy: true, error: '' });
       try {
         const result = await read('_', 'list', this.data.filters);
-        if (this.seq === seq) this.setData({ result, selected: [], marks: {} });
+        if (this.seq === seq) {
+          this.present(result);
+          this.setData({ selected: [], marks: {} });
+        }
       } catch (e) {
         if (this.seq === seq) this.setData({ error: e.message });
       } finally {
@@ -51,6 +69,19 @@ Component({
     find() {
       this.setData({ 'filters.page': 1, 'filters.q': this.data.keyword });
       return this.reload();
+    },
+    filterDecision(e) {
+      const value = e.currentTarget.dataset.value;
+      this.setData({
+        activeDecision: value,
+        'filters.page': 1,
+        'filters.roster': value === 'pending' ? 'false' : 'all',
+        'filters.decisions.decision': value === 'pending' || value === 'all' ? '' : value,
+      });
+      return this.reload();
+    },
+    goLibrary() {
+      wx.reLaunch({ url: '/pages/samples/index?tab=library' });
     },
     condition(e) {
       const n = Number(e.currentTarget.dataset.index),
@@ -89,8 +120,9 @@ Component({
       this.reload();
     },
     open(e) {
+      const id = encodeURIComponent(e.currentTarget.dataset.id);
       wx.navigateTo({
-        url: '/pages/sample-detail/index?id=' + encodeURIComponent(e.currentTarget.dataset.id),
+        url: this.data.meeting ? '/pages/meeting/index?id=' + id : '/pages/sample-detail/index?id=' + id,
       });
     },
     mark(e) {

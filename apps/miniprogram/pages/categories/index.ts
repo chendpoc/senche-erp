@@ -4,7 +4,7 @@ const { backToList, catalogOptions, guardPage, toast } = require('../../services
 
 type CategoryNode = {
   id: string; parentId: string; name: string; label: string; path: string[];
-  hasChildren?: boolean; hasSamples?: boolean;
+  hasChildren?: boolean; hasSamples?: boolean; enabled?: boolean; selectable?: boolean;
 };
 type RowEvent = { currentTarget: { dataset: { id: string } } };
 
@@ -14,7 +14,7 @@ Page(guardPage({
   onLoad(options) {
     this.initialId = options.id || '';
     this.setData({ picking: options.mode === 'pick' });
-    wx.setNavigationBarTitle({ title: this.data.picking ? '选择样品分类' : '分类管理' });
+    wx.setNavigationBarTitle({ title: this.data.picking ? '选择分类' : '分类管理' });
   },
   goBack: backToList,
   onShow() { return this.refresh(); },
@@ -54,7 +54,9 @@ Page(guardPage({
       if (expanded.includes(node.id)) visible.add(node.id);
       return true;
     }).map(node => ({ ...node, expanded: expanded.includes(node.id) }));
-    this.setData({ current, activeId, trail, tree, children: nodes.filter(node => node.parentId === activeId) });
+    const children = nodes.filter(node => node.parentId === activeId &&
+      (!this.data.picking || (node.enabled !== false && node.selectable !== false)));
+    this.setData({ current, activeId, trail, tree, children });
   },
   toggleNode(event: RowEvent) {
     const id = event.currentTarget.dataset.id;
@@ -65,8 +67,9 @@ Page(guardPage({
   navigate(event: RowEvent) { if (!this.data.busy) this.enter(event.currentTarget.dataset.id); },
   backToRoot() { if (!this.data.busy) this.enter(''); },
   pick() {
-    if (!this.data.picking || !this.data.current || !this.data.allowed) return;
-    this.getOpenerEventChannel().emit('categoryPicked', this.data.current);
+    const current = this.data.current;
+    if (!this.data.picking || !current || !this.data.allowed || current.enabled === false || current.selectable === false) return;
+    this.getOpenerEventChannel().emit('categoryPicked', current);
     wx.navigateBack();
   },
   startAdd() { this.openEdit('add', null); },

@@ -15,7 +15,11 @@
     "pages/sample-receive/index",
     "pages/membership/index",
     "pages/categories/index",
-    "pages/shelves/index"
+    "pages/shelves/index",
+    "pages/suppliers/index",
+    "pages/supplier-detail/index",
+    "pages/meetings/index",
+    "pages/meeting-session/index"
   ],
   "themeLocation": "theme.json",
   "usingComponents": {

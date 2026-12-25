@@ -1,0 +1,73 @@
+<t-navbar title="{{navigationTitle}}">
+  <view
+    slot="left"
+    class="supplier-navbar-left"
+  >
+    <button
+      class="supplier-nav-back"
+      aria-label="返回"
+      disabled="{{busy}}"
+      bind:tap="goBack"
+    >
+      <t-icon
+        name="chevron-left"
+        size="21px"
+      />
+    </button>
+  </view>
+</t-navbar>
+<view class="erp-page supplier-detail-page">
+  <view
+    wx:if="{{loading}}"
+    class="erp-state"
+  >
+    <t-icon
+      class="erp-state__icon"
+      name="loading"
+      size="44px"
+    />
+    <view class="erp-state__title">正在读取供应商档案</view>
+  </view>
+  <view
+    wx:elif="{{!allowed}}"
+    class="erp-state"
+  >
+    <t-icon
+      class="erp-state__icon"
+      name="lock-on"
+      size="44px"
+    />
+    <view class="erp-state__title">无法查看供应商</view>
+    <view class="erp-state__description">{{error}}</view>
+    <button
+      class="erp-secondary-button erp-state__action"
+      bind:tap="goBack"
+    >返回</button>
+  </view>
+  <view
+    wx:elif="{{error}}"
+    class="erp-state"
+  >
+    <t-icon
+      class="erp-state__icon"
+      name="error-circle"
+      size="44px"
+    />
+    <view class="erp-state__title">供应商档案读取失败</view>
+    <view class="erp-state__description">{{error}}</view>
+    <button
+      class="erp-primary-button erp-state__action"
+      bind:tap="retry"
+    >重试</button>
+  </view>
+  <block wx:elif="{{isEditor}}">
+    <include src="./editor.wxml" />
+  </block>
+  <block wx:elif="{{detail}}">
+    <include src="./profile.wxml" />
+    <include src="./samples.wxml" />
+    <include src="./enabled.wxml" />
+  </block>
+</view>
+<include src="./audit.wxml" />
+<include src="./enabled-dialog.wxml" />

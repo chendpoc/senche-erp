@@ -38,3 +38,11 @@ input { background:white; border-radius:8rpx; font-size:28rpx; margin-bottom:8px
 .acknowledge { width: 100%; color: white; background: #0052d9; border-radius: 8rpx; padding: 8px; }
 .error { color: #ba1a1a; font-size: 24rpx; }
 .empty { padding: 16px 0; text-align: center; }
+.state-message { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 180px; padding: 24px 16px; color: #666; text-align: center; }
+.state-title { color: #222; font-size: 30rpx; font-weight: 500; }
+.state-description { max-width: 560rpx; font-size: 24rpx; line-height: 1.6; overflow-wrap: anywhere; }
+.retry { padding: 6px 16px; border: 1rpx solid #0052d9; border-radius: 8rpx; }
+.load-more { width: 100%; padding: 10px 0; border-top: 1rpx solid #e5e5e5; color: #666; }
+.step { overflow-wrap: anywhere; }
+.event-heading > text:first-child { min-width: 0; overflow-wrap: anywhere; }
+.event-heading > .meta { flex: none; max-width: 46%; overflow-wrap: anywhere; }

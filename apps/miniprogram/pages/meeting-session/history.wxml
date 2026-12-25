@@ -1,0 +1,42 @@
+<view class="session-summary">
+  <view class="session-summary__head">
+    <text class="session-summary__name">{{meeting.name}}</text>
+    <text class="erp-tag">已结束</text>
+  </view>
+  <view class="session-summary__meta">
+    <text>{{scheduledLabel}}</text>
+    <text>负责人 {{meeting.ownerName || '—'}}</text>
+    <text>{{meeting.totalCount}} 款，已评审 {{meeting.reviewedCount}} 款</text>
+  </view>
+  <text
+    wx:if="{{meeting.note}}"
+    class="session-summary__note"
+  >{{meeting.note}}</text>
+</view>
+<view class="history-list">
+  <view class="erp-section__header">
+    <text class="erp-section__title">评审结果</text>
+  </view>
+  <view
+    wx:if="{{!reviews.length}}"
+    class="erp-state"
+  >
+    <text class="erp-state__title">暂无评审记录</text>
+  </view>
+  <view
+    wx:for="{{reviews}}"
+    wx:key="sampleId"
+    class="history-row"
+  >
+    <view class="history-row__head">
+      <text class="history-row__name">{{item.name}}</text>
+      <text class="erp-tag {{item.decisionClass}}">{{item.decisionLabel}}</text>
+    </view>
+    <text class="history-row__meta">{{item.code}} {{item.reviewedLabel}}</text>
+    <text
+      wx:if="{{item.note}}"
+      class="history-row__note"
+    >意见：{{item.note}}</text>
+  </view>
+</view>
+<view class="history-note">本场记录只读；各场次决定独立保存，互不影响。样品的当前有效结论取值规则待业务确认。</view>

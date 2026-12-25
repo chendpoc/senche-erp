@@ -88,3 +88,129 @@ test('独立档案跳过旧流程，保留核验附件，切换账号后丢弃�
   page.onHide();
   assert.deepEqual(page.data.decisionHistory, []);
 });
+
+test('独立档案使用真实资料完成度、批次字段和审计状态，并按确认版本归档', async (t: import('node:test').TestContext) => {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const apiPath = require.resolve('../apps/miniprogram/services/warehouse-api');
+  const original = { wx: globals.wx, Page: globals.Page, getCurrentPages: globals.getCurrentPages };
+  const dossier = {
+    id: 'sample-1', enabled: true, admin: false,
+    rights: { basic: 2, pricing: 2 },
+    fields: [{ key: 'name', group: 'basic' }, { key: 'quote', group: 'pricing' }],
+    missing: ['quote'], values: { supplier: '真实供应商' }, decisions: {}, files: {}, history: [],
+    revision: 3, version: 4, template: 2,
+  };
+  const detail = {
+    sample: {
+      id: 'sample-1', name: '真实样品', code: 'REAL-1', status: 'pending', version: 9,
+      category: [], deliveryMode: 'courier', supplier: '真实供应商', canEdit: true, canReceive: true, canConfirm: true,
+      receivedQuantity: 12, stockedQuantity: 10, pendingInboundQuantity: 2, stockQuantity: 8, stockByShelf: [],
+    },
+    user: { id: 'member-1', sampleExport: true }, auditAvailability: 'ready', receipts: [{
+      id: 'receipt-full-id', code: 'REAL-BATCH', state: 'registered', quantity: 12, confirmedQuantity: 0,
+      received_at: '2026-01-01 10:00', received_by: '库管', version: 1,
+    }], shelves: [],
+    logs: [{ id: 'log-1', action: 'sample.receipt.register', text: '登记收样', actor: '库管', time: '2026-01-01 10:00' }],
+  };
+  const routes: string[] = [];
+  let archived = 0;
+  const api = {
+    getSample: async () => structuredClone(detail),
+    hasPerm: () => true,
+    workflowReady: () => false,
+    callAction: async () => dossier,
+    deleteSample: async (id: string) => { assert.equal(id, 'sample-1'); archived++; },
+  };
+  require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports: api } as unknown as NodeModule;
+  t.after(() => {
+    Object.assign(globals, original);
+    delete require.cache[apiPath];
+  });
+  globals.getCurrentPages = () => [{}];
+  globals.wx = {
+    showToast() {}, setNavigationBarTitle() {},
+    navigateTo({ url }: { url: string }) { routes.push(url); },
+    reLaunch({ url }: { url: string }) { routes.push(url); },
+  };
+  type DetailPage = {
+    data: {
+      dossierProgress?: { label: string };
+      dossierTodo: { group: string };
+      receipts: { batchNumber: string; confirmedQuantity: number }[];
+      quantityDisplay: { stocked: number; stock: number };
+      logStatus: string;
+      logError: string;
+      hasMoreLogs: boolean;
+      logs: { id: string }[];
+      visibleLogs: { id: string }[];
+      error?: string;
+    };
+    onLoad(options: object): void;
+    refresh(): Promise<void>;
+    filterLogs(event: object): void;
+    openDossierTodo(): void;
+    confirmReceipt(event: object): void;
+    openProductCard(): void;
+    openExport(): void;
+    remove(): void;
+    confirmAction(): Promise<void>;
+  };
+  let page!: DetailPage;
+  globals.Page = (definition: DetailPage) => {
+    page = Object.assign(definition, {
+      data: structuredClone(definition.data),
+      setData(next: object) { Object.assign(page.data, next); },
+    });
+  };
+  delete require.cache[require.resolve('../apps/miniprogram/pages/sample-detail/index')];
+  delete require.cache[require.resolve('../apps/miniprogram/services/dossier')];
+  require('../apps/miniprogram/pages/sample-detail/index');
+  page.onLoad({ id: 'sample-1' });
+  await page.refresh();
+  assert.equal(page.data.dossierProgress?.label, '已完善 1/2（仅计可见资料）', page.data.error);
+  assert.equal(page.data.dossierTodo.group, 'pricing');
+  assert.equal(page.data.receipts[0].batchNumber, 'REAL-BATCH');
+  assert.equal(page.data.receipts[0].confirmedQuantity, 0);
+  assert.equal(page.data.quantityDisplay.stocked, 10);
+  assert.equal(page.data.quantityDisplay.stock, 8);
+  assert.equal(page.data.logStatus, 'ready');
+  page.filterLogs({ currentTarget: { dataset: { filter: 'document' } } });
+  assert.deepEqual(page.data.visibleLogs, []);
+  page.filterLogs({ currentTarget: { dataset: { filter: 'receive' } } });
+  assert.deepEqual(page.data.visibleLogs.map((row: { id: string }) => row.id), ['log-1']);
+  page.openDossierTodo();
+  page.confirmReceipt({ currentTarget: { dataset: { id: 'receipt-full-id' } } });
+  page.openProductCard();
+  page.openExport();
+  assert.deepEqual(routes, [
+    '/pages/sample-detail/index?id=sample-1&section=pricing&sub=1',
+    '/pages/sample-receive/index?id=sample-1&receiptId=receipt-full-id',
+    '/pages/product-card/index?code=REAL-1&id=sample-1',
+    '/pages/sample-export/index?scope=single&sampleId=sample-1',
+  ]);
+  page.remove();
+  await page.confirmAction();
+  assert.equal(archived, 1);
+  assert.equal(routes.at(-1), '/pages/samples/index');
+
+  page.onLoad({ id: 'sample-1', group: 'history', sub: '1' });
+  detail.logs = Array.from({ length: 100 }, (_, index) => ({
+    id: 'log-' + index, action: 'sample.receipt.register', text: '登记收样', actor: '库管', time: '2026-01-01 10:00',
+  }));
+  await page.refresh();
+  assert.equal(page.data.logStatus, 'ready');
+  assert.equal(page.data.hasMoreLogs, true);
+  api.hasPerm = (code: string) => code !== 'audit:log:view';
+  await page.refresh();
+  assert.equal(page.data.logStatus, 'denied');
+  assert.deepEqual(page.data.logs, []);
+  detail.auditAvailability = 'unsupported';
+  api.hasPerm = () => true;
+  await page.refresh();
+  assert.equal(page.data.logStatus, 'unsupported');
+  api.getSample = async () => { throw new Error('审计读取失败'); };
+  await page.refresh();
+  assert.equal(page.data.logStatus, 'error');
+  assert.equal(page.data.logError, '审计读取失败');
+  assert.deepEqual(page.data.logs, []);
+});

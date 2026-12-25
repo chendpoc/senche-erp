@@ -1,0 +1,150 @@
+.review-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--erp-surface);
+}
+
+.review-progress__position {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.review-progress__meta {
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+}
+
+.review-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 240px;
+  background: var(--erp-page-bg);
+  color: var(--erp-text-placeholder);
+}
+
+.review-image__asset {
+  width: 100%;
+  height: 100%;
+}
+
+.review-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px;
+  background: var(--erp-surface);
+}
+
+.review-info__head,
+.review-info__meta,
+.review-info__tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-info__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.review-info__code,
+.review-info__meta,
+.review-info__selling {
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.review-decisions {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--erp-surface);
+}
+
+.review-decision {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px solid var(--erp-border-default);
+  border-radius: 8px;
+  background: var(--erp-surface);
+  color: var(--erp-text-primary);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.review-decision--selected.review-decision--active {
+  border-color: var(--erp-brand-primary);
+  background: var(--erp-brand-primary);
+  color: #ffffff;
+}
+
+.review-decision--keep_sample {
+  border-color: var(--erp-status-warning);
+  color: var(--erp-status-warning);
+}
+
+.review-decision--eliminated {
+  border-color: var(--erp-status-error);
+  color: var(--erp-status-error);
+}
+
+.review-decision--keep_sample.review-decision--active,
+.review-decision--eliminated.review-decision--active {
+  background: var(--erp-page-bg);
+  font-weight: 600;
+}
+
+.review-note {
+  padding: 0 16px 10px;
+  background: var(--erp-surface);
+}
+
+.review-note__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--erp-page-bg);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.review-draft {
+  padding: 0 16px 8px;
+  color: var(--erp-status-warning);
+  font-size: 12px;
+}
+
+.review-save {
+  padding: 0 16px 12px;
+  background: var(--erp-surface);
+}
+
+.review-footer {
+  margin-top: auto;
+}
+
+@media (max-width: 340px) {
+  .review-image {
+    height: 200px;
+  }
+}

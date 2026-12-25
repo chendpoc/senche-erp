@@ -5,11 +5,9 @@
   "navigationBarTextStyle": "black",
   "enablePullDownRefresh": true,
   "usingComponents": {
-    "t-skeleton": "tdesign-miniprogram/skeleton/skeleton",
+    "erp-tabbar": "/components/erp-tabbar/index",
     "audit-log": "/components/audit-log/index",
     "sample-card": "/components/sample-card/index",
-    "t-cell": "tdesign-miniprogram/cell/cell",
-    "t-search": "tdesign-miniprogram/search/search",
     "t-popup": "tdesign-miniprogram/popup/popup"
   }
 }

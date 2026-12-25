@@ -120,12 +120,48 @@ function errorView(error) {
   }
 }
 
+function scanResultView(result, sampleQr) {
+  if (!result || (sampleQr && result.kind !== 'sample')) return null;
+  const resolved = result.resolved || {};
+  const receipt = resolved.kind === 'receipt' || result.kind === 'receipt';
+  const kind = receipt ? 'receipt' : result.kind;
+  const sample = resolved.sample || result.sample || {};
+  const sampleId = result.sampleId || sample.id || '';
+  const receiptBatchId = resolved.receiptBatchId || result.receiptBatchId || '';
+  const unitId = result.unitId || resolved.unitId || '';
+  const shelfId = result.shelfId || resolved.shelfId || '';
+  if (receipt && (!sampleId || !receiptBatchId)) return null;
+  if (kind === 'sample' && !sampleId) return null;
+  if (kind === 'unit' && (!sampleId || !unitId)) return null;
+  if (kind === 'shelf' && !shelfId) return null;
+  if (!['sample', 'unit', 'receipt', 'shelf'].includes(kind)) return null;
+  const quantity = resolved.quantity ?? result.quantity ?? resolved.receivedQuantity ?? result.receivedQuantity;
+  return {
+    kind,
+    kindLabel: { sample: '样品', unit: '单件', receipt: '收样批次', shelf: '货架' }[kind],
+    name: resolved.name || result.name || sample.name || '—',
+    code: resolved.code || result.code || sample.code || '—',
+    sampleCode: sample.code || result.sampleCode || '—',
+    statusLabel: resolved.statusLabel || result.statusLabel || sample.statusLabel || sample.inventoryLabel || resolved.status || result.status || sample.status || '—',
+    quantityLabel: receipt ? '实收' : '数量',
+    quantity: typeof quantity === 'number' && Number.isFinite(quantity) ? `${quantity} 件` : '—',
+    sampleId,
+    receiptBatchId,
+    unitId,
+    shelfId,
+    canViewBatch: receipt,
+    canViewSample: Boolean(sampleId),
+    canViewShelf: kind === 'shelf',
+  };
+}
+
 Page({
   data: {
     state: 'loading', message: '', cards: [], filters: emptyFilters(),
     statusOptions: STATUS_OPTIONS, stageOptions: [{ value: '', label: '全部阶段' }], stageIndex: 0, shelfOptions: [], ownerOptions: [],
     statusIndex: 0, shelfIndex: 0, ownerIndex: 0, typeLabel: '', isFiltered: false,
-    scanPending: false, manualOpen: false, manualCode: '', remote: false, queried: false, queryPending: false, hasMore: false, queryError: '',
+    scanPending: false, manualOpen: false, manualCode: '', manualError: '', remote: false, queried: false, queryPending: false, hasMore: false, queryError: '',
+    view: 'scan', scanQueried: false, result: null, resolveError: '',
   },
 
   onLoad() {
@@ -144,7 +180,8 @@ Page({
     this._queryRevision += 1;
     this._scope = null;
     this.setData({ state: 'loading', cards: [], shelfOptions: [], ownerOptions: [], filters: emptyFilters(),
-      typeLabel: '', scanPending: false, manualOpen: false, manualCode: '' });
+      typeLabel: '', scanPending: false, manualOpen: false, manualCode: '', manualError: '',
+      view: 'scan', scanQueried: false, result: null, resolveError: '' });
   },
 
   interruptedCamera() {
@@ -155,7 +192,7 @@ Page({
     this.onHide();
     this._filters = emptyFilters();
     this._scanScope = this._identity = this._camera = this._submitted = null;
-    this.setData(errorView(error));
+    this.setData({ ...errorView(error), cards: [], result: null, resolveError: '', scanQueried: false, view: 'scan' });
   },
 
   onUnload() {
@@ -371,17 +408,23 @@ Page({
   },
 
   openManual() {
-    if (this._scope) this.setData({ manualOpen: true, manualCode: '' });
+    if (this._scope && !this.data.scanPending) this.setData({ manualOpen: true, manualCode: '', manualError: '' });
   },
 
-  closeManual() { this.setData({ manualOpen: false, manualCode: '' }); },
-  onManualChange(event) { this.setData({ manualCode: event.detail.value }); },
+  closeManual() { this.setData({ manualOpen: false, manualCode: '', manualError: '' }); },
+  onManualChange(event) { this.setData({ manualCode: event.detail.value, manualError: '' }); },
   submitManual() { return this.resolveAndOpen(this.data.manualCode); },
 
   scanCode() {
+    return this.startCamera(false);
+  },
+  scanForResult() {
+    return this.startCamera(true);
+  },
+  startCamera(displayResult) {
     if (!this._scope || this._camera || this.data.scanPending) return;
-    const camera = this._camera = { attempt: cameraAttempt(this._scope.user.id) };
-    this.setData({ scanPending: true });
+    const camera = this._camera = { attempt: cameraAttempt(this._scope.user.id), displayResult };
+    this.setData({ scanPending: true, resolveError: '' });
     wx.scanCode({
       onlyFromCamera: true,
       scanType: ['barCode', 'qrCode'],
@@ -415,7 +458,116 @@ Page({
       }
       return;
     }
-    return this.resolveAndOpen(camera.reply.result, camera.attempt);
+    return camera.displayResult
+      ? this.queryCode(camera.reply.result, camera.attempt)
+      : this.resolveAndOpen(camera.reply.result, camera.attempt);
+  },
+
+  async queryCode(raw, attempt = null) {
+    if (!this._scope || this.data.scanPending) return;
+    const code = String(raw || '').trim();
+    this._queryText = code;
+    if (!code) {
+      const message = '请输入完整编码';
+      this.setData(this.data.manualOpen
+        ? { manualError: message }
+        : { view: 'error', result: null, scanQueried: true, resolveError: message });
+      return;
+    }
+    const isSampleQr = SAMPLE_QR_NAMESPACE.test(code);
+    if (isSampleQr && !SAMPLE_QR_FORMAT.test(code)) {
+      const message = '样品二维码格式不正确，请核对后重试';
+      this.setData(this.data.manualOpen
+        ? { manualError: message }
+        : { view: 'error', result: null, scanQueried: true, resolveError: message });
+      return;
+    }
+    const scope = this._scope;
+    const revision = ++this._scanRevision;
+    const withIntent = run => withScanIntent(this, code, attempt, scope.user.id, () => revision === this._scanRevision, run);
+    this.setData({ scanPending: true, resolveError: '', manualError: '', scanQueried: false, result: null });
+    try {
+      const result = await withIntent(() => warehouse.usesRbac?.() ? warehouse.scanWarehouseCode(code, this._presentation) : warehouse.resolveCode(code));
+      if (revision !== this._scanRevision || scope !== this._scope) return;
+      if (result?.kind === 'blocked' || result?.kind === 'deletedShelf') {
+        this.setData({ view: 'error', resolveError: result.message || '该编码当前不可查看', manualOpen: false, scanQueried: true });
+        return;
+      }
+      if (result?.presentation) {
+        wx.navigateTo({ url: '/pages/product-card/index?code=' + encodeURIComponent(code) });
+        return;
+      }
+      const view = scanResultView(result, isSampleQr);
+      this._resolvedResult = view ? result : null;
+      this.setData({
+        view: view ? 'result' : 'none',
+        result: view,
+        scanQueried: true,
+        manualOpen: false,
+        manualCode: code,
+      });
+      if (view && attempt) {
+        try {
+          await withIntent(() => recordResolvedScan(warehouse, attempt, result));
+        } catch (error) {
+          if (revision === this._scanRevision) this.setData({ view: 'error', result: null, resolveError: '扫码记录未确认，请重新扫码' });
+          return;
+        }
+        if (revision !== this._scanRevision) return;
+      }
+    } catch (error) {
+      if (revision !== this._scanRevision || scope !== this._scope) return;
+      if (isAdmissionDenied(error?.code)) {
+        this._resolvedResult = null;
+        this.setData({ result: null, manualCode: '', manualOpen: false, scanQueried: false, view: 'scan' });
+        await this.loadSnapshot();
+        return;
+      }
+      this._resolvedResult = null;
+      this.setData({ view: 'error', result: null, scanQueried: true, resolveError: error?.message || '查询失败，请检查网络后重试' });
+    } finally {
+      if (revision === this._scanRevision) this.setData({ scanPending: false });
+    }
+  },
+  queryManual() {
+    return this.queryCode(this.data.manualCode);
+  },
+  retryResolve() {
+    return this.queryCode(this._queryText ?? this.data.manualCode);
+  },
+  clearManual() {
+    if (!this.data.scanPending) this.setData({ manualCode: '', manualError: '' });
+  },
+  pasteManual() {
+    if (this.data.scanPending) return;
+    wx.getClipboardData({
+      success: ({ data }) => {
+        const manualCode = String(data || '').trim();
+        this.setData({ manualCode, manualError: manualCode ? '' : '剪贴板中没有可查询的编码' });
+      },
+      fail: () => this.setData({ manualError: '无法读取剪贴板，请手动输入' }),
+    });
+  },
+  openResolvedSample() {
+    const result = this.data.result;
+    if (result?.sampleId) this.openDetail(result.sampleId, result.kind === 'unit' ? result.unitId : '');
+  },
+  openResolvedBatch() {
+    const result = this.data.result;
+    if (result?.canViewBatch) this.openDetail(result.sampleId, '', result.receiptBatchId);
+  },
+  openResolvedShelf() {
+    const result = this.data.result;
+    if (result?.canViewShelf) wx.navigateTo({ url: '/pages/shelves/index?id=' + encodeURIComponent(result.shelfId) });
+  },
+  openLibrarySearch() {
+    const keyword = String(this._queryText || this.data.manualCode || '').trim();
+    wx.reLaunch({ url: '/pages/samples/index?tab=library' + (keyword ? '&keyword=' + encodeURIComponent(keyword) : '') });
+  },
+  resetScan() {
+    this._scanRevision += 1;
+    this._resolvedResult = null;
+    this.setData({ view: 'scan', result: null, scanQueried: false, resolveError: '', manualOpen: false, manualCode: '', manualError: '' });
   },
 
   async resolveAndOpen(raw, attempt = null) {
@@ -450,6 +602,7 @@ Page({
     } catch (error) {
       if (revision !== this._scanRevision) return;
       if (isAdmissionDenied(error?.code)) {
+        this.setData({ result: null, manualCode: '', manualOpen: false, scanQueried: false, view: 'scan' });
         await this.loadSnapshot();
         return;
       }

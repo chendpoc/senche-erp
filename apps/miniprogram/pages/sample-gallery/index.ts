@@ -3,27 +3,64 @@ const api = require('../../services/warehouse-api');
 const { PHOTO_KINDS, photoSections, backToList } = require('../../services/page-utils');
 
 Page({
-  data: { name: '', photos: [], current: 0, loading: true, error: '' },
+  data: {
+    name: '样品图片',
+    groupName: '',
+    photos: [],
+    current: 0,
+    loading: true,
+    error: '',
+    navStyle: '',
+  },
   onLoad(options: { id: string; group: string; index: string }) {
     this.sampleId = options.id;
     this.groupName = [...PHOTO_KINDS, '未分类图片'].find(name => name === options.group || encodeURIComponent(name) === options.group) || '';
     this.requestedIndex = Number(options.index);
+    const windowInfo = wx.getWindowInfo?.() || {};
+    const capsule = wx.getMenuButtonBoundingClientRect?.();
+    const statusBarHeight = Number.isFinite(windowInfo.statusBarHeight) ? windowInfo.statusBarHeight : 0;
+    const navigationHeight = capsule && Number.isFinite(capsule.top) && Number.isFinite(capsule.height)
+      ? Math.max(32, (capsule.top - statusBarHeight) * 2 + capsule.height)
+      : 44;
+    const rightGap = capsule && Number.isFinite(windowInfo.windowWidth) && Number.isFinite(capsule.left)
+      ? Math.max(8, windowInfo.windowWidth - capsule.left + 8)
+      : 16;
+    this.setData({
+      navStyle: `padding-top:${statusBarHeight}px;height:${statusBarHeight + navigationHeight}px;padding-right:${rightGap}px;`,
+    });
   },
   async onShow() {
     const currentRead = beginPageRead(this);
+    this.setData({ photos: [], current: 0, loading: true, error: '' });
     try {
       const result = await api.getSample(this.sampleId);
       if (!currentRead()) return;
       const sample = result?.sample;
-      const group = sample && photoSections(sample.images || [], sample.imageKinds, sample.imageUrls)
+      if (!sample) throw new Error('未找到可查看的样品');
+      const group = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls)
         .find(item => item.name === this.groupName);
       const photos = (group?.rows || []).filter(row => row.src);
       const current = Math.max(0, photos.findIndex(row => row.index === this.requestedIndex));
-      this.setData({ name: this.groupName, photos, current, loading: false, error: photos.length ? '' : '本组暂无可查看图片' });
+      this.setData({
+        name: sample.name || '样品图片',
+        groupName: this.groupName,
+        photos,
+        current,
+        loading: false,
+        error: '',
+      });
       this.showCount();
-    } catch {
-      if (currentRead()) this.setData({ loading: false, error: '暂时无法查看图片，请返回档案重试' });
+    } catch (error) {
+      if (currentRead()) this.setData({
+        photos: [],
+        current: 0,
+        loading: false,
+        error: error?.message || '暂时无法查看图片，请重试',
+      });
     }
+  },
+  retry() {
+    return this.onShow();
   },
   onHide() { this.clearPhotos(); },
   onUnload() { this.clearPhotos(); },

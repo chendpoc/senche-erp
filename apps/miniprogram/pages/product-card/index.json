@@ -1,1 +1,7 @@
-{"navigationStyle": "default", "navigationBarTitleText": "产品会汇报卡", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black"}
+{
+  "navigationStyle": "default",
+  "navigationBarTitleText": "产品卡",
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black",
+  "usingComponents": {}
+}

@@ -1,0 +1,56 @@
+<view
+  wx:if="{{notice}}"
+  class="status-notice warning page-notice"
+>{{notice}}</view>
+<view
+  wx:if="{{pendingCount || pendingError}}"
+  class="pending-view"
+>
+  <view class="erp-section__header">
+    <view class="erp-section__title">全部待入库批次</view>
+    <view class="erp-section__meta">共 {{pendingCount}} 批</view>
+  </view>
+  <view
+    wx:if="{{pendingError}}"
+    class="status-notice warning page-notice"
+  >{{pendingError}}</view>
+  <view class="erp-list pending-list">
+    <view
+      wx:for="{{waiting}}"
+      wx:key="receiptBatchId"
+      wx:if="{{item.receiptBatchId}}"
+      class="erp-cell pending-row"
+      data-index="{{index}}"
+      bind:tap="openPendingBatch"
+    >
+      <view class="erp-cell__main">
+        <view class="summary-heading">
+          <view class="pending-code">{{item.receiptBatchId}}</view>
+          <view class="erp-tag erp-tag--{{item.inspectionTone}}">{{item.inspectionLabel}}</view>
+        </view>
+        <view class="pending-name">{{item.name}}</view>
+        <view class="pending-code-text">{{item.code}} · 版本 {{item.version}} · {{item.state}}</view>
+        <view class="pending-meta">实收 {{item.quantity}} 件 · {{item.receivedLabel}}</view>
+        <view
+          wx:if="{{item.inboundIssue}}"
+          class="pending-missing"
+        >{{item.inboundIssue}}</view>
+      </view>
+      <view class="pending-action">{{item.actionLabel}}</view>
+    </view>
+  </view>
+  <view
+    wx:for="{{choices}}"
+    wx:key="receiptBatchId"
+    class="erp-cell pending-row"
+    data-index="{{index}}"
+    bind:tap="chooseBatch"
+  >
+    <view class="erp-cell__main">
+      <view class="pending-code">{{item.receiptBatchId}}</view>
+      <view class="pending-name">{{item.name}}</view>
+      <view class="pending-meta">实收 {{item.quantity}} 件 · 版本 {{item.version}}</view>
+    </view>
+    <view class="pending-action">继续办理</view>
+  </view>
+</view>

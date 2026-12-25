@@ -1,0 +1,154 @@
+.library-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px 8px;
+}
+
+.library-search-row .erp-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.library-search-clear {
+  flex: none;
+  width: 32px;
+  height: 40px;
+  color: var(--erp-text-placeholder);
+}
+
+.library-scan-button {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  background: var(--erp-surface);
+  color: var(--erp-text-primary);
+}
+
+.library-summary {
+  flex-shrink: 0;
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.library-filter-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+
+.library-filter-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding-left: 8px;
+  border-radius: 4px;
+  background: var(--erp-brand-bg);
+  color: var(--erp-brand-primary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.library-filter-tag > text {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+.library-filter-tag-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.library-clear-all {
+  color: var(--erp-brand-primary);
+  font-size: 12px;
+}
+
+.library-shelf-link {
+  display: block;
+  margin: 0 16px 10px;
+  color: var(--erp-brand-primary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.library-list-wrap {
+  width: 100%;
+}
+
+.library-query-state {
+  padding: 16px;
+  color: var(--erp-text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.erp-cell--pressed {
+  background: var(--erp-page-bg);
+}
+
+.library-cell-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.library-cell-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.library-cell-heading .erp-tag {
+  flex: none;
+  max-width: 40%;
+  white-space: normal;
+  text-align: center;
+}
+
+.library-cell-meta {
+  overflow-wrap: anywhere;
+}
+
+.library-expanded-batches {
+  background: var(--erp-page-bg);
+}
+
+.library-expanded-batches .library-cell {
+  padding-left: 24px;
+}
+
+.library-append-button {
+  width: calc(100% - 32px);
+  margin: 8px 16px;
+}
+
+.library-empty-summary {
+  max-width: 295px;
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.library-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 16px 12px;
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+}
+
+.library-page-active {
+  color: var(--erp-brand-primary);
+  font-weight: 500;
+}

@@ -1,0 +1,29 @@
+.library-filter-sheet {
+  height: 72%;
+  max-height: 72%;
+}
+
+.library-filter-body {
+  box-sizing: border-box;
+  height: 0;
+}
+
+.library-filter-group + .library-filter-group {
+  margin-top: 16px;
+}
+
+.library-filter-title {
+  margin-bottom: 10px;
+  color: var(--erp-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.library-filter-group .erp-filter {
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

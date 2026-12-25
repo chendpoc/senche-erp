@@ -1,0 +1,110 @@
+<view class="erp-section supplier-summary">
+  <view class="supplier-summary__name">{{detail.name}}</view>
+  <view class="supplier-summary__code">统一社会信用代码 {{detail.creditCode || '—'}}</view>
+  <view class="supplier-summary__tags">
+    <text class="erp-tag {{detail.riskClass}}">{{detail.riskLabel}}</text>
+    <text class="erp-tag {{detail.reviewClass}}">{{detail.reviewLabel}}</text>
+    <text class="erp-tag {{detail.enabledClass}}">{{detail.enabledLabel}}</text>
+  </view>
+</view>
+<view class="erp-section erp-section--spaced">
+  <view class="erp-section__header">
+    <view class="erp-section__title">基础档案</view>
+    <button
+      class="supplier-text-action"
+      disabled="{{busy}}"
+      bind:tap="editSupplier"
+    >编辑</button>
+  </view>
+  <view class="supplier-profile-row">
+    <text class="supplier-profile-row__label">工厂地址</text>
+    <text class="supplier-profile-row__value">{{detail.factoryAddress || '—'}}</text>
+  </view>
+  <view class="supplier-profile-row">
+    <text class="supplier-profile-row__label">联系人</text>
+    <text class="supplier-profile-row__value">{{detail.contactName || '—'}}</text>
+  </view>
+  <view class="supplier-profile-row">
+    <text class="supplier-profile-row__label">联系电话</text>
+    <text class="supplier-profile-row__value">{{detail.contactPhone || '—'}}</text>
+  </view>
+  <view class="supplier-profile-row">
+    <text class="supplier-profile-row__label">年产能</text>
+    <text class="supplier-profile-row__value">{{detail.capacity || '—'}}</text>
+  </view>
+  <view class="supplier-profile-row">
+    <text class="supplier-profile-row__label">合作背书</text>
+    <text class="supplier-profile-row__value">{{detail.endorsement || '—'}}</text>
+  </view>
+</view>
+<view class="erp-section erp-section--spaced">
+  <view class="erp-section__header">
+    <view class="erp-section__title">资质附件</view>
+    <button
+      class="supplier-text-action"
+      disabled="{{busy}}"
+      bind:tap="chooseQualification"
+    >上传附件</button>
+  </view>
+  <view
+    wx:if="{{detail.qualifications.length}}"
+    class="supplier-qualifications"
+  >
+    <view
+      wx:for="{{detail.qualifications}}"
+      wx:key="*this"
+      class="supplier-qualification"
+    >
+      <t-icon
+        class="supplier-qualification__icon"
+        name="file"
+        size="20px"
+      />
+      <view class="supplier-qualification__info">
+        <view class="supplier-qualification__name">资质文件 {{index + 1}}</view>
+        <view class="supplier-qualification__id">{{item}}</view>
+      </view>
+      <button
+        class="supplier-text-action"
+        disabled="{{busy}}"
+        data-file-id="{{item}}"
+        bind:tap="previewQualification"
+      >预览</button>
+    </view>
+  </view>
+  <view
+    wx:else
+    class="supplier-section-empty"
+  >暂无资质附件</view>
+  <view class="supplier-section-hint">附件名称、上传状态与预览能力待接入。</view>
+  <view
+    wx:if="{{qualificationError}}"
+    class="supplier-action-error supplier-action-error--section"
+  >{{qualificationError}}</view>
+</view>
+<view class="erp-section erp-section--spaced supplier-reviews">
+  <view class="erp-section__title">审核记录</view>
+  <view
+    wx:for="{{detail.reviews}}"
+    wx:key="id"
+    class="supplier-review"
+  >
+    <view class="supplier-review__head">
+      <text class="supplier-review__conclusion">{{item.conclusionLabel}}</text>
+      <text>{{item.createdAt}}</text>
+    </view>
+    <view class="supplier-review__note">{{item.note || '—'}}</view>
+    <view class="supplier-review__actor">审核人 {{item.reviewerName || item.reviewerId}}</view>
+  </view>
+  <view
+    wx:if="{{!detail.reviews.length}}"
+    class="supplier-section-empty supplier-reviews__empty"
+  >暂无审核记录</view>
+</view>
+<view class="erp-footer erp-safe-area supplier-detail-footer">
+  <button
+    class="erp-primary-button"
+    disabled="{{busy}}"
+    bind:tap="openAudit"
+  >审核资质</button>
+</view>

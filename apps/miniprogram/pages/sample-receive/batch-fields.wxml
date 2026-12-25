@@ -1,0 +1,147 @@
+<template name="batch-fields">
+  <view class="form-section">
+    <view
+      wx:if="{{draft.title}}"
+      class="form-section-title"
+    >{{draft.title}}</view>
+    <block
+      wx:for="{{draft.fields}}"
+      wx:key="key"
+    >
+      <picker
+        wx:if="{{item.type === 'date' || item.type === 'select'}}"
+        mode="{{item.type === 'date' ? 'date' : 'selector'}}"
+        range="{{item.options}}"
+        range-key="label"
+        value="{{item.type === 'date' ? item.value : item.selectedIndex || 0}}"
+        data-group="{{group}}"
+        data-index="{{rowIndex}}"
+        data-field="{{index}}"
+        bind:change="batchField"
+      >
+        <view class="form-inline form-link">
+          <view class="form-label">
+            <text
+              wx:if="{{item.required}}"
+              class="required"
+            >* </text>
+            <text>{{item.label}}</text>
+          </view>
+          <view class="form-value">
+            <text class="{{item.display || item.value ? '' : 'placeholder'}}">{{item.display || item.value || '请选择'}}</text>
+            <t-icon
+              name="chevron-right"
+              size="16"
+            />
+          </view>
+        </view>
+      </picker>
+      <view
+        wx:elif="{{item.type === 'multi_select'}}"
+        class="form-field"
+      >
+        <view class="form-label">
+          <text
+            wx:if="{{item.required}}"
+            class="required"
+          >* </text>
+          <text>{{item.label}}</text>
+        </view>
+        <t-checkbox-group
+          options="{{item.options}}"
+          value="{{item.value}}"
+          data-group="{{group}}"
+          data-index="{{rowIndex}}"
+          data-field="{{index}}"
+          bind:change="batchField"
+        />
+      </view>
+      <view
+        wx:elif="{{item.type === 'long_text'}}"
+        class="form-field"
+      >
+        <view class="form-label">
+          <text
+            wx:if="{{item.required}}"
+            class="required"
+          >* </text>
+          <text>{{item.label}}</text>
+        </view>
+        <t-textarea
+          placeholder="{{item.placeholder}}"
+          value="{{item.value}}"
+          data-group="{{group}}"
+          data-index="{{rowIndex}}"
+          data-field="{{index}}"
+          bind:change="batchField"
+        />
+      </view>
+      <view
+        wx:else
+        class="form-inline"
+      >
+        <view class="form-label">
+          <text
+            wx:if="{{item.required}}"
+            class="required"
+          >* </text>
+          <text>{{item.label}}</text>
+        </view>
+        <t-input
+          placeholder="{{item.placeholder}}"
+          type="{{item.type === 'number' || item.type === 'decimal' ? 'digit' : 'text'}}"
+          value="{{item.value}}"
+          data-group="{{group}}"
+          data-index="{{rowIndex}}"
+          data-field="{{index}}"
+          bind:change="batchField"
+        />
+      </view>
+    </block>
+    <view class="evidence-list">
+      <view
+        wx:for="{{draft.files}}"
+        wx:key="fileId"
+        class="evidence-row"
+      >
+        <view
+          class="evidence-main"
+          data-group="{{group}}"
+          data-index="{{rowIndex}}"
+          data-file="{{index}}"
+          bind:tap="previewEvidence"
+        >
+          <image
+            wx:if="{{item.previewPath}}"
+            class="evidence-thumb"
+            src="{{item.previewPath}}"
+            mode="aspectFill"
+          />
+          <text class="evidence-name">{{item.name}}</text>
+        </view>
+        <button
+          class="text-button"
+          disabled="{{uploading || saving}}"
+          data-group="{{group}}"
+          data-index="{{rowIndex}}"
+          data-file="{{index}}"
+          catch:tap="removeFile"
+        >移除</button>
+      </view>
+      <button
+        wx:if="{{draft.files.length < 12}}"
+        class="evidence-add"
+        disabled="{{uploading || saving}}"
+        data-group="{{group}}"
+        data-index="{{rowIndex}}"
+        bind:tap="addFile"
+      >
+        <t-icon
+          name="camera"
+          size="22"
+        />
+        <text>{{uploading ? '正在上传' : '添加收样凭证'}}</text>
+      </button>
+    </view>
+  </view>
+</template>

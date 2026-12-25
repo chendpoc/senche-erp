@@ -1,145 +1,211 @@
 <view
   wx:if="{{presenting}}"
-  class="panel">
-  <view class="row between">
-    <text class="section-title grow">{{presenting.name}}</text>
-    <t-button
-      size="small"
-      variant="text"
+  class="erp-page dossier-presenting"
+>
+  <view class="dossier-presenting__head">
+    <text class="dossier-presenting__name">{{presenting.name}}</text>
+    <button
+      size="mini"
       data-end="true"
-      bind:tap="slide">结束展示</t-button>
+      bind:tap="slide"
+    >结束展示</button>
   </view>
-  <view class="row between list-actions">
-    <t-button
-      disabled="{{turning || position===1}}"
-      size="small"
-      data-index="{{slideIndex-1}}"
-      bind:tap="slide">上一件</t-button>
+  <view class="dossier-presenting__steps">
+    <button
+      size="mini"
+      disabled="{{turning || position === 1}}"
+      data-index="{{slideIndex - 1}}"
+      bind:tap="slide"
+    >上一件</button>
     <text>{{position}} / {{result.total}}</text>
-    <t-button
-      disabled="{{turning || position>=result.total}}"
-      theme="primary"
-      size="small"
-      data-index="{{slideIndex+1}}"
-      bind:tap="slide">下一件</t-button>
+    <button
+      size="mini"
+      disabled="{{turning || position >= result.total}}"
+      data-index="{{slideIndex + 1}}"
+      bind:tap="slide"
+    >下一件</button>
   </view>
   <image
     wx:if="{{picture}}"
     class="slide-picture"
     src="{{picture}}"
-    mode="aspectFit"/>
-  <view wx:if="{{slideError}}">{{slideError}}</view>
+    mode="aspectFit"
+  />
+  <view
+    wx:else
+    class="slide-empty"
+  >{{turning ? '正在读取样品…' : '暂无样品实拍'}}</view>
+  <view
+    wx:if="{{slideError}}"
+    class="dossier-error"
+  >{{slideError}}</view>
   <t-cell-group>
     <t-cell
       title="产品编码"
-      note="{{presenting.productCode || presenting.code}}"/>
+      note="{{presenting.productCode || presenting.code}}"
+    />
     <t-cell
       title="负责人"
-      note="{{presenting.owner || '—'}}"/>
+      note="{{presenting.owner || '—'}}"
+    />
     <t-cell
       title="实收 / 在库"
-      note="{{presenting.received}} / {{presenting.stock}} 件"/>
+      note="{{presenting.received}} / {{presenting.stock}} 件"
+    />
     <t-cell
       wx:for="{{basics}}"
       wx:key="label"
       title="{{item.label}}"
-      description="{{item.value}}"/>
+      description="{{item.value}}"
+    />
   </t-cell-group>
 </view>
 <view
   wx:else
-  class="panel">
-  <t-tabs
-    wx:if="{{result.admin}}"
-    value="{{filters.roster || 'library'}}"
-    bind:change="progress">
-    <t-tab-panel
-      value="library"
-      label="样品库"/>
-    <t-tab-panel
-      value="all"
-      label="名单 {{result.listed}}"/>
-    <t-tab-panel
-      value="false"
-      label="待评审 {{result.listed-result.finished}}"/>
-    <t-tab-panel
-      value="true"
-      label="已评审 {{result.finished}}"/>
-  </t-tabs>
-  <view class="row list-actions"><t-search
-      class="grow"
-      value="{{keyword}}"
-      bind:change="search"
-      bind:submit="find"
-      placeholder="样品名称 / 编码"/></view>
-  <view class="row list-actions"><block
-      wx:for="{{conditions}}"
-      wx:key="index"><picker
-        wx:if="{{index>=3||result.admin}}"
-        range="{{item}}"
-        value="{{indices[index]}}"
-        data-index="{{index}}"
-        bindchange="condition"><text class="muted">{{item[indices[index]]}} ▾</text></picker></block></view>
+  class="erp-page dossier-meeting"
+>
+  <view class="dossier-search">
+    <view class="erp-search">
+      <t-icon
+        name="search"
+        size="18px"
+        color="#00000066"
+      />
+      <input
+        class="erp-search__input"
+        value="{{keyword}}"
+        placeholder="搜索样品名称或编码"
+        confirm-type="search"
+        bind:input="search"
+        bind:confirm="find"
+      />
+    </view>
+  </view>
+  <view class="dossier-decisions">
+    <view
+      class="erp-filter {{!activeDecision || activeDecision === 'all' ? 'erp-filter--active' : ''}}"
+      data-value="all"
+      bind:tap="filterDecision"
+      role="button"
+    >全部</view>
+    <view
+      class="erp-filter {{activeDecision === 'pending' ? 'erp-filter--active' : ''}}"
+      data-value="pending"
+      bind:tap="filterDecision"
+      role="button"
+    >待定</view>
+    <view
+      class="erp-filter {{activeDecision === '定品' ? 'erp-filter--active' : ''}}"
+      data-value="定品"
+      bind:tap="filterDecision"
+      role="button"
+    >定品</view>
+    <view
+      class="erp-filter {{activeDecision === '留样' ? 'erp-filter--active' : ''}}"
+      data-value="留样"
+      bind:tap="filterDecision"
+      role="button"
+    >留样</view>
+    <view
+      class="erp-filter {{activeDecision === '淘汰' ? 'erp-filter--active' : ''}}"
+      data-value="淘汰"
+      bind:tap="filterDecision"
+      role="button"
+    >淘汰</view>
+  </view>
+  <view class="dossier-summary">共 {{result.total || 0}} 件样品</view>
   <view
-    wx:if="{{result.admin && (selected.length || (filters.roster && result.rosterTotal))}}"
-    class="row between list-actions">
-    <t-button
-      wx:if="{{filters.roster}}"
-      size="small"
-      theme="primary"
+    wx:if="{{error}}"
+    class="dossier-error"
+  >
+    <text>{{error}}</text>
+    <button
+      size="mini"
+      bind:tap="reload"
+    >重试</button>
+  </view>
+  <view
+    wx:if="{{busy}}"
+    class="dossier-empty"
+  >正在读取全局上会名单…</view>
+  <view
+    wx:elif="{{!displayRows.length}}"
+    class="dossier-empty"
+  >
+    <t-icon
+      name="view-list"
+      size="48px"
+      color="#00000026"
+    />
+    <text class="dossier-empty__title">{{result.listed ? '暂无匹配样品' : '暂无可展示的上会样品'}}</text>
+    <text class="dossier-empty__description">{{result.listed ? '请调整关键词或决定筛选' : '从样品库选择样品加入全局上会名单'}}</text>
+    <button
+      wx:if="{{!result.listed}}"
+      class="erp-primary-button dossier-empty__action"
+      bind:tap="goLibrary"
+    >去样品库添加</button>
+  </view>
+  <view
+    wx:else
+    class="dossier-rows"
+  >
+    <view
+      wx:for="{{displayRows}}"
+      wx:key="id"
+      class="dossier-row"
+      data-id="{{item.id}}"
+      bind:tap="open"
+      role="button"
+    >
+      <image
+        wx:if="{{item.cover}}"
+        class="dossier-row__image"
+        src="{{item.cover}}"
+        mode="aspectFill"
+        lazy-load
+      />
+      <view
+        wx:else
+        class="dossier-row__image dossier-row__placeholder"
+      >无实拍</view>
+      <view class="dossier-row__main">
+        <text class="dossier-row__name">{{item.name}}</text>
+        <view class="dossier-row__meta">{{item.productCode || item.code}} · {{item.categoryLabel || '—'}}</view>
+      </view>
+      <text class="erp-tag {{item.decisionClass}}">{{item.decisionLabel}}</text>
+    </view>
+  </view>
+  <view
+    wx:if="{{result.total > 30}}"
+    class="dossier-pagination"
+  >
+    <button
+      size="mini"
+      disabled="{{filters.page === 1 || busy}}"
+      data-delta="-1"
+      bind:tap="page"
+    >上一页</button>
+    <text>第 {{filters.page}} 页</text>
+    <button
+      size="mini"
+      disabled="{{filters.page * 30 >= result.total || busy}}"
+      data-delta="1"
+      bind:tap="page"
+    >下一页</button>
+  </view>
+  <view class="erp-footer erp-safe-area dossier-footer">
+    <button
+      wx:if="{{result.admin}}"
+      class="dossier-clear"
+      disabled="{{busy || !result.rosterTotal || !result.listed}}"
+      data-op="clear"
+      bind:tap="batch"
+    >清空名单（{{result.rosterTotal || 0}} 件）</button>
+    <button
+      class="erp-primary-button"
       disabled="{{busy || !result.rows.length}}"
       data-index="0"
-      bind:tap="slide">开始展示</t-button>
-    <t-button
-      size="small"
-      wx:if="{{selected.length}}"
-      variant="outline"
-      disabled="{{busy}}"
-      data-op="{{filters.roster?'remove':'add'}}"
-      bind:tap="batch">{{filters.roster?'移出名单':'加入上会名单'}}{{selected.length?' ('+selected.length+')':''}}</t-button>
-    <t-button
-      wx:if="{{filters.roster}}"
-      size="small"
-      theme="danger"
-      variant="text"
-      disabled="{{busy || !result.rosterTotal}}"
-      data-op="clear"
-      bind:tap="batch">清空名单</t-button>
+      bind:tap="slide"
+    >进入演示</button>
   </view>
-  <t-notice-bar
-    wx:if="{{error}}"
-    visible
-    theme="error"
-    content="{{error}}"/>
-  <view
-    wx:if="{{!result.rows.length}}"
-    class="muted">{{busy?'加载中':'暂无匹配样品'}}</view>
-  <view
-    class="row field"
-    wx:for="{{result.rows}}"
-    wx:key="id"><t-checkbox
-      borderless
-      wx:if="{{result.admin}}"
-      checked="{{marks[index]}}"
-      data-index="{{index}}"
-      bind:change="mark"/>
-    <view
-      class="grow"
-      data-id="{{item.id}}"
-      bindtap="open"><view>{{item.name}} <text class="muted">{{item.decisions.decision}}</text></view><view class="muted">{{item.productCode || item.code}} · 在库 {{item.stock}} · {{item.missing.length?'待补充 '+item.missing.length+' 项':'已完善'}}</view></view>
-    <text
-      class="link"
-      data-id="{{item.id}}"
-      bindtap="open">{{item.round?(item.done?'已评审':'待评审'):''}} ›</text></view>
-  <view
-    wx:if="{{result.total>30}}"
-    class="row list-actions"><t-button
-      size="small"
-      disabled="{{filters.page===1}}"
-      data-delta="-1"
-      bind:tap="page">上一页</t-button>{{filters.page}}<t-button
-      size="small"
-      disabled="{{filters.page*30>=result.total}}"
-      data-delta="1"
-      bind:tap="page">下一页</t-button></view>
 </view>

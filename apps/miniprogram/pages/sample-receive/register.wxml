@@ -1,0 +1,44 @@
+<view
+  wx:if="{{entries.length === 1}}"
+  class="erp-section receive-summary"
+>
+  <view class="summary-name">{{entries[0].name}}</view>
+  <view class="summary-code-text">{{entries[0].code}}</view>
+  <view class="summary-meta">{{entries[0].expectedQuantity ? '待收 ' + entries[0].expectedQuantity + ' 件' : '追加收样'}}</view>
+  <view
+    wx:if="{{entries[0].parcelText}}"
+    class="summary-meta"
+  >{{entries[0].parcelText}}</view>
+</view>
+<view
+  wx:if="{{error && !entries.length}}"
+  class="status-notice error page-notice"
+>{{error}}</view>
+<view
+  class="panel parcel-search"
+  wx:if="{{entries.length > 1}}"
+>
+  <t-icon
+    name="search"
+    size="20"
+  />
+  <input
+    placeholder="搜索快递公司或运单号"
+    value="{{parcelQuery}}"
+    bind:input="parcelSearch"
+  />
+</view>
+<view
+  wx:if="{{!entries.length && !pendingCount && !pendingError}}"
+  class="erp-state"
+>
+  <t-icon
+    name="check-circle"
+    size="42"
+  />
+  <view class="erp-state__title">没有待收或待入库样品</view>
+  <button
+    class="erp-secondary-button state-button"
+    bind:tap="goBack"
+  >返回</button>
+</view>

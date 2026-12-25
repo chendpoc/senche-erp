@@ -1,0 +1,310 @@
+<view class="erp-page meetings-page">
+  <t-navbar title="产品会" />
+  <view class="erp-content meetings-content">
+    <block wx:if="{{allowed}}">
+      <view
+        wx:if="{{listStatus === 'ready'}}"
+        class="meetings-search"
+      >
+        <view class="erp-search">
+          <t-icon
+            name="search"
+            size="18px"
+            color="#00000066"
+          />
+          <input
+            class="erp-search__input meetings-search__field"
+            value="{{keyword}}"
+            placeholder="搜索会议名称"
+            placeholder-class="erp-field__placeholder"
+            confirm-type="search"
+            bind:input="inputKeyword"
+            bind:confirm="searchMeetings"
+          />
+        </view>
+      </view>
+      <view
+        wx:if="{{listStatus === 'ready'}}"
+        class="erp-filter-group meetings-filter"
+      >
+        <view
+          wx:for="{{filters}}"
+          wx:key="value"
+          class="erp-filter {{status === item.value ? 'erp-filter--active' : ''}}"
+          data-value="{{item.value}}"
+          bind:tap="selectStatus"
+          role="button"
+          aria-label="筛选{{item.label}}"
+        >{{item.label}}</view>
+      </view>
+      <view
+        wx:if="{{listStatus === 'loading'}}"
+        class="erp-state"
+      >
+        <text class="erp-state__title">正在读取产品会…</text>
+      </view>
+      <view
+        wx:elif="{{listStatus === 'error'}}"
+        class="erp-state"
+      >
+        <t-icon
+          name="error-circle"
+          size="48px"
+          color="#00000066"
+        />
+        <text class="erp-state__title">产品会读取失败</text>
+        <text class="erp-state__description">{{error}}</text>
+        <button
+          class="erp-primary-button erp-state__action"
+          bind:tap="refresh"
+        >重试</button>
+      </view>
+      <view
+        wx:elif="{{listStatus === 'unsupported'}}"
+        class="meetings-rows"
+      >
+        <navigator
+          class="meeting-row"
+          url="/pages/meeting/index?roster=1"
+        >
+          <view class="meeting-row__head">
+            <text class="meeting-row__name">上会名单</text>
+          </view>
+          <view class="meeting-row__foot">
+            <text class="meeting-row__progress">查看样品与评审结果</text>
+            <text class="meeting-row__action">查看名单</text>
+          </view>
+        </navigator>
+      </view>
+      <view
+        wx:elif="{{!rows.length}}"
+        class="erp-state"
+      >
+        <t-icon
+          name="usergroup"
+          size="64px"
+          color="#0000001A"
+        />
+        <text class="erp-state__title">{{hasFilters ? '没有符合条件的产品会' : '暂无产品会'}}</text>
+        <text class="erp-state__description">{{hasFilters ? '请调整搜索或状态筛选' : '新建一场产品会，准备名单后开始评审'}}</text>
+        <button
+          wx:if="{{hasFilters}}"
+          class="erp-secondary-button erp-state__action"
+          bind:tap="clearFilters"
+        >清除筛选</button>
+        <button
+          wx:else
+          class="erp-primary-button erp-state__action"
+          bind:tap="openEditor"
+        >新建产品会</button>
+      </view>
+      <block wx:else>
+        <view class="meetings-rows">
+          <view
+            wx:for="{{rows}}"
+            wx:key="id"
+            class="meeting-row"
+            data-id="{{item.id}}"
+            data-status="{{item.status}}"
+            bind:tap="openMeeting"
+            role="button"
+            aria-label="{{item.name}}，{{item.actionLabel}}"
+          >
+            <view class="meeting-row__head">
+              <text class="meeting-row__name">{{item.name}}</text>
+              <text class="erp-tag {{item.statusClass}}">{{item.statusLabel}}</text>
+            </view>
+            <view class="meeting-row__meta">
+              <text>{{item.scheduledLabel}}</text>
+              <text>负责人 {{item.ownerName || '—'}}</text>
+            </view>
+            <view class="meeting-row__foot">
+              <text class="meeting-row__progress">{{item.progressLabel}}</text>
+              <text class="meeting-row__action {{item.status === 'finished' ? 'meeting-row__action--history' : ''}}">{{item.actionLabel}}</text>
+            </view>
+          </view>
+        </view>
+        <view
+          wx:if="{{page > 1 || hasMore}}"
+          class="meetings-pagination"
+        >
+          <button
+            class="erp-secondary-button {{page === 1 || busy ? 'erp-secondary-button--disabled' : ''}}"
+            disabled="{{page === 1 || busy}}"
+            data-delta="-1"
+            bind:tap="changePage"
+          >上一页</button>
+          <text>第 {{page}} 页</text>
+          <button
+            class="erp-secondary-button {{!hasMore || busy ? 'erp-secondary-button--disabled' : ''}}"
+            disabled="{{!hasMore || busy}}"
+            data-delta="1"
+            bind:tap="changePage"
+          >下一页</button>
+        </view>
+      </block>
+    </block>
+    <view
+      wx:elif="{{loading}}"
+      class="erp-state"
+    >
+      <text class="erp-state__title">正在核对访问权限…</text>
+    </view>
+    <view
+      wx:else
+      class="erp-state"
+    >
+      <t-icon
+        name="lock-on"
+        size="48px"
+        color="#00000066"
+      />
+      <text class="erp-state__title">无法查看产品会</text>
+      <text class="erp-state__description">{{error || '当前账号没有产品会查看权限'}}</text>
+    </view>
+  </view>
+  <view
+    wx:if="{{allowed && listStatus === 'ready'}}"
+    class="erp-footer meetings-create"
+  >
+    <button
+      class="erp-primary-button"
+      disabled="{{busy}}"
+      bind:tap="openEditor"
+    >新建产品会</button>
+  </view>
+  <erp-tabbar
+    id="main-tabs"
+    active="meeting"
+    expanded="{{allowed}}"
+    supplier-visible="{{supplierVisible}}"
+    todo-count="{{todoCount}}"
+  />
+
+  <view
+    wx:if="{{editorVisible}}"
+    class="erp-overlay"
+    catch:tap="closeEditor"
+  >
+    <view
+      class="erp-sheet"
+      catch:tap="stopTap"
+    >
+      <view class="erp-sheet__header">
+        <text class="erp-sheet__title">新建产品会</text>
+        <view
+          class="erp-sheet__close"
+          bind:tap="closeEditor"
+          role="button"
+          aria-label="关闭新建产品会"
+        >
+          <t-icon
+            name="close"
+            size="18px"
+          />
+        </view>
+      </view>
+      <scroll-view
+        scroll-y
+        class="erp-sheet__body"
+      >
+        <view class="erp-field meetings-editor-field">
+          <view class="meetings-editor-label"><text class="erp-field__required">* </text>会议名称</view>
+          <view class="meetings-editor-box">
+            <input
+              class="erp-field__input"
+              value="{{editor.name}}"
+              maxlength="50"
+              placeholder="请输入会议名称"
+              placeholder-class="erp-field__placeholder"
+              data-field="name"
+              bind:input="inputEditor"
+            />
+          </view>
+          <text
+            wx:if="{{editorErrors.name}}"
+            class="erp-field__error"
+          >{{editorErrors.name}}</text>
+        </view>
+        <view class="erp-field meetings-editor-field">
+          <view class="meetings-editor-label"><text class="erp-field__required">* </text>会议时间</view>
+          <view class="meetings-editor-box">
+            <picker
+              class="meetings-date-picker"
+              mode="date"
+              value="{{editorDate}}"
+              bind:change="pickEditorDate"
+            >
+              <text>{{editorDate || '选择日期'}}</text>
+            </picker>
+            <picker
+              class="meetings-time-picker"
+              mode="time"
+              value="{{editorTime}}"
+              bind:change="pickEditorTime"
+            >
+              <text>{{editorTime || '选择时间'}}</text>
+            </picker>
+          </view>
+          <text
+            wx:if="{{editorErrors.scheduledAt}}"
+            class="erp-field__error"
+          >{{editorErrors.scheduledAt}}</text>
+        </view>
+        <view class="erp-field meetings-editor-field">
+          <view class="meetings-editor-label"><text class="erp-field__required">* </text>负责人</view>
+          <view class="meetings-editor-box">
+            <view
+              class="meetings-owner"
+              bind:tap="chooseOwner"
+              role="button"
+              aria-label="选择负责人"
+            >
+              <text class="meetings-owner__text {{editor.ownerName ? '' : 'erp-field__placeholder'}}">{{editor.ownerName || '请选择负责人'}}</text>
+              <t-icon
+                name="chevron-right"
+                size="14px"
+                color="#00000066"
+              />
+            </view>
+          </view>
+          <text
+            wx:if="{{editorErrors.ownerId}}"
+            class="erp-field__error"
+          >{{editorErrors.ownerId}}</text>
+        </view>
+        <view class="erp-field meetings-editor-field">
+          <view class="meetings-editor-label">备注</view>
+          <view class="meetings-editor-box meetings-editor-box--note">
+            <textarea
+              class="erp-field__textarea"
+              value="{{editor.note}}"
+              maxlength="500"
+              placeholder="请输入备注（选填）"
+              placeholder-class="erp-field__placeholder"
+              data-field="note"
+              bind:input="inputEditor"
+            />
+          </view>
+        </view>
+        <view class="meetings-editor-hint">请先选择会议负责人。</view>
+        <view
+          wx:if="{{editorError}}"
+          class="meetings-editor-error"
+        >{{editorError}}</view>
+      </scroll-view>
+      <view class="erp-sheet__footer erp-safe-area">
+        <button
+          class="erp-secondary-button"
+          disabled="{{busy}}"
+          bind:tap="closeEditor"
+        >取消</button>
+        <button
+          class="erp-primary-button {{busy ? 'erp-primary-button--disabled' : ''}}"
+          disabled="{{busy}}"
+          bind:tap="saveEditor"
+        >{{busy ? '提交中…' : '保存并准备名单'}}</button>
+      </view>
+    </view>
+  </view>
+</view>

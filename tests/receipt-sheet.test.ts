@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
+const { dirname, resolve } = require('node:path');
 
 const confirm = { currentTarget: { dataset: { index: 1 } }, detail: {} };
 const cancel = { currentTarget: { dataset: { index: 0 } }, detail: {} };
@@ -50,6 +51,7 @@ async function receiptPage(role = 'admin', samples, options = {}) {
       return rows.map((row, index) => ({ ...row, receiptBatchId: 'receipt-' + index, version: 1 }));
     },
     async inboundPreview() { return []; },
+    ...(options.getSample ? { getSample: options.getSample } : {}),
     async inspectReceipt(id, version, outcome, reason, form) {
       inspections.push({ id, version, outcome, reason, form });
       assert.ok(id);
@@ -84,8 +86,13 @@ function pickShelf(page, index, value) {
   page.pickShelf(fieldEvent(index, 'shelf', page.data.shelves.findIndex(s => s.id === value) + 1));
 }
 
+function readTemplate(file) {
+  return readFileSync(file, 'utf8').replace(/<include\s+src="([^"]+)"\s*\/>/g,
+    (_, source) => readTemplate(resolve(dirname(file), source)));
+}
+
 test('receipt popup binds visibility, editors, dismissal and confirmation', () => {
-  const source = readFileSync(require.resolve('../apps/miniprogram/pages/sample-receive/index.wxml'), 'utf8');
+  const source = readTemplate(require.resolve('../apps/miniprogram/pages/sample-receive/index.wxml'));
   const [list, sheet] = source.split('<t-popup');
   assert.ok(sheet, 'the receipt popup is missing');
   const popup = sheet.slice(0, sheet.indexOf('>'));
@@ -507,4 +514,115 @@ test('合并签收返回部分成功时，只重试已登记的批次', async t 
   assert.deepEqual(received.map(item => item.stage), ['registered', 'confirmed']);
   assert.equal(received[1].rows[0].receiptBatchId, 'receipt-0');
   assert.equal(received[0].commandId, received[1].commandId);
+});
+
+
+test('待入库首屏展开真实批次并保留版本、状态、实收与登记时间', async t => {
+  const sample = { id: 'pending-sample', name: '真实批次样品', code: 'REAL-01', reviewStatus: 'approved', status: 'stored', remainingQuantity: 0, pendingInboundQuantity: 3 };
+  const { page, received, restore } = await receiptPage('delegated', [sample], {
+    getSample: async () => ({ sample, receipts: [{
+      id: 'receipt-real', state: 'late', quantity: 3, version: 4,
+      receivedAt: '2026-12-24T06:30:00Z', inspections: [{ outcome: 'passed' }],
+    }] }),
+  });
+  t.after(restore);
+  assert.equal(page.data.pendingCount, 1);
+  assert.deepEqual(page.data.waiting.map(row => ({
+    receiptBatchId: row.receiptBatchId, version: row.version, state: row.state, quantity: row.quantity,
+  })), [{ receiptBatchId: 'receipt-real', version: 4, state: 'late', quantity: 3 }]);
+  assert.equal(page.data.waiting[0].inspectionLabel, '质检合格');
+  assert.match(page.data.waiting[0].receivedLabel, /登记于 2026-12-24/);
+  page.openPendingBatch(tapRow(0));
+  assert.equal(page.data.phase, 'registered');
+  assert.equal(page.data.receiptBatches[0].receiptBatchId, 'receipt-real');
+  assert.equal(page.data.receiptBatches[0].version, 4);
+  assert.equal(received.length, 0);
+});
+
+test('确认页补齐日期缺项并随原批次提交，货位仍可暂不分配', async t => {
+  const sample = { id: 'dated', name: '日期样品', code: 'DATE-01', reviewStatus: 'approved', status: 'transit', remainingQuantity: 2 };
+  const { page, received, restore } = await receiptPage('admin', [sample], { id: sample.id });
+  t.after(restore);
+  page.openReceiptSheet();
+  page.fillExpected(tapRow(0));
+  await page.dialogAction(confirm);
+  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
+  const client = require('../apps/miniprogram/services/warehouse-api');
+  client.inboundPreview = async () => ['生产日期', '到期日期'];
+  await page.retryInboundReadiness();
+  assert.equal(page.data.receiptBatches[0].inboundReady, false);
+  page.batchDate({ currentTarget: { dataset: { index: 0, field: 'manufacturedOn' } }, detail: { value: '2026-12-01' } });
+  page.batchDate({ currentTarget: { dataset: { index: 0, field: 'expiresOn' } }, detail: { value: '2028-12-01' } });
+  assert.equal(page.data.receiptBatches[0].inboundReady, true);
+  await page.confirmInbound(tapRow(0));
+  const confirmed = received.find(item => item.stage === 'confirmed').rows[0];
+  assert.equal(confirmed.receiptBatchId, 'receipt-0');
+  assert.equal(confirmed.manufacturedOn, '2026-12-01');
+  assert.equal(confirmed.expiresOn, '2028-12-01');
+  assert.equal(confirmed.shelfId, '');
+  assert.equal(page.data.phase, 'done');
+});
+
+test('确认入库网络未知经 operations 核实后只展示服务端批次与库存', async t => {
+  const sample = { id: 'verify', name: '待核实样品', code: 'VERIFY-01', reviewStatus: 'approved', status: 'transit', remainingQuantity: 2 };
+  const { page, received, restore } = await receiptPage('admin', [sample], { id: sample.id });
+  t.after(restore);
+  page.openReceiptSheet();
+  page.fillExpected(tapRow(0));
+  await page.dialogAction(confirm);
+  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
+  const client = require('../apps/miniprogram/services/warehouse-api');
+  const operationPaths = [];
+  client.confirmReceipts = async () => { throw new Error('网络中断'); };
+  client.call = async path => {
+    operationPaths.push(path);
+    return { status: 'found', result: { id: 'receipt-0' } };
+  };
+  client.getSample = async () => ({
+    sample: { ...sample, stockQuantity: 8, remainingQuantity: 0 },
+    receipts: [{ id: 'receipt-0', state: 'confirmed', quantity: 2, version: 3, receivedAt: '2026-12-24T07:00:00Z' }],
+  });
+  await page.confirmInbound(tapRow(0));
+  assert.equal(page.data.phase, 'done');
+  assert.equal(page.data.receiptBatches[0].state, 'confirmed');
+  assert.equal(page.data.receiptBatches[0].quantity, 2);
+  assert.equal(page.data.receiptBatches[0].stockQuantity, 8);
+  assert.equal(page.data.receiptBatches[0].remainingQuantity, 0);
+  assert.match(page.data.receiptBatches[0].resultMeta, /确认入库 2 件 · 当前在库 8 件/);
+  assert.equal(operationPaths.length, 1);
+  assert.match(operationPaths[0], /%3Aconfirm$/i);
+  assert.equal(received.filter(item => item.stage === 'registered').length, 1);
+});
+
+test('确认记录未回包时保持待核实并以同号重试原内容', async t => {
+  const sample = { id: 'retry-confirm', name: '重试样品', code: 'RETRY-01', reviewStatus: 'approved', status: 'transit', remainingQuantity: 1 };
+  const { page, received, restore } = await receiptPage('admin', [sample], { id: sample.id });
+  t.after(restore);
+  page.openReceiptSheet();
+  page.fillExpected(tapRow(0));
+  await page.dialogAction(confirm);
+  await page.inspect({ currentTarget: { dataset: { index: 0, outcome: 'passed' } } });
+  const client = require('../apps/miniprogram/services/warehouse-api');
+  const originalConfirm = client.confirmReceipts;
+  const commandIds = [];
+  client.confirmReceipts = async (rows, commandId) => {
+    commandIds.push(commandId);
+    if (commandIds.length === 1) throw new Error('网络中断');
+    return originalConfirm(rows, commandId);
+  };
+  client.call = async () => ({ status: 'absent' });
+  await page.confirmInbound(tapRow(0));
+  assert.equal(page.data.phase, 'unverified');
+  assert.equal(page.data.receiptBatches[0].resultLabel, '待核实');
+  assert.notEqual(page.data.receiptBatches[0].finished, true);
+  client.getSample = async () => ({
+    sample: { ...sample, stockQuantity: 7, remainingQuantity: 0 },
+    receipts: [{ id: 'receipt-0', state: 'confirmed', quantity: 1, version: 2 }],
+  });
+  await page.retryOriginal();
+  assert.equal(page.data.phase, 'done');
+  assert.equal(commandIds.length, 2);
+  assert.equal(commandIds[0], commandIds[1]);
+  assert.equal(received.filter(item => item.stage === 'registered').length, 1);
+  assert.equal(page.data.receiptBatches[0].stockQuantity, 7);
 });

@@ -1,60 +1,8 @@
-<view class="tasks-page">
-  <view class="tasks-filter">
-    <text class="tasks-filter-label">任务状态</text>
-    <picker
-      range="{{buckets}}"
-      range-key="label"
-      value="{{index}}"
-      bindchange="select"
-      disabled="{{loading}}"
-    >
-      <view class="tasks-filter-value">{{buckets[index].label}} ▾</view>
-    </picker>
-  </view>
-  <view
-    wx:if="{{loading && !rows.length}}"
-    class="tasks-state"
-  >正在读取待办…</view>
-  <view
-    wx:elif="{{!rows.length && !error}}"
-    class="tasks-state"
-  >当前没有待办</view>
-  <view class="tasks-list">
-    <view
-      wx:for="{{rows}}"
-      wx:key="id"
-      class="task-card"
-      hover-class="task-card-pressed"
-      data-index="{{index}}"
-      bindtap="open"
-      role="button"
-      aria-label="办理{{item.title}}"
-    >
-      <view class="task-card-head">
-        <text class="task-title">{{item.title}}</text>
-        <text class="task-bucket {{item.bucket}}">{{item.bucketLabel}}</text>
-      </view>
-      <view class="task-sample">{{item.sampleName || '样品'}}</view>
-      <view class="task-meta">{{item.sampleCode || item.sampleId}}</view>
-    </view>
-  </view>
-  <view
-    wx:if="{{loading && rows.length}}"
-    class="tasks-state"
-  >正在加载…</view>
-  <view
-    wx:if="{{error}}"
-    class="tasks-state tasks-error"
-  >
-    <text>{{error}}</text>
-    <button
-      class="tasks-link"
-      bindtap="retry"
-    >重试</button>
-  </view>
+<view class="tasks-redirect">
+  <text>{{error || '正在打开待办…'}}</text>
   <button
-    wx:if="{{hasMore && !loading && !error}}"
-    class="tasks-more"
-    bindtap="more"
-  >加载更多待办</button>
+    wx:if="{{error}}"
+    class="tasks-retry"
+    bind:tap="openTodo"
+  >重试</button>
 </view>
