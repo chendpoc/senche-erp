@@ -26,16 +26,22 @@ interface Instance {
 declare const Component: (options: Record<string,unknown>) => void;
 declare const wx: {
   showModal(options: {title: string}): Promise<{confirm: boolean}>;
+  chooseMessageFile(options: {count: number; type: string; success(result: {tempFiles: {path: string; name: string; size: number}[]}): void; fail(error: unknown): void}): void;
   showToast(options: {title: string; icon: 'none'}): void;
 };
+const { warehouseAction } = require('../../miniprogram_npm/@senche/constants/actions');
+const { evidenceFile, openSheetDocument } = require('../../services/page-utils');
 const api: {
+  draftOwner(): string;
+  callAction(action: string, args: unknown[]): Promise<{url: string;mime: string;object_key: string}>;
+  uploadFlowFile(file: {path: string; name: string; size: number}, id: string): Promise<string>;
   getPreparation(id: string): Promise<Preparation>;
   savePreparation(id: string, action: string, fields: object): Promise<unknown>;
 } = require('../../services/warehouse-api');
 const kinds: Kind[] = ['bom', 'design', 'risk'];
 const { preparationLabel }: typeof import('../../miniprogram_npm/@senche/constants/sample-status') = require('../../miniprogram_npm/@senche/constants/sample-status');
 const results = { pending: '待审核', passed: '已通过', rejected: '未通过' };
-const inputTypes = new Set(['short_text', 'long_text', 'number', 'decimal', 'date', 'select', 'multi_select']);
+const inputTypes = new Set(['short_text', 'long_text', 'number', 'decimal', 'date', 'select', 'multi_select', 'file']);
 function project(fields: Field[] | undefined, values: Values) {
   return (fields || []).filter(f => f.permission !== 'hidden').map(f => {
     const value = Object.hasOwn(values, f.field_key) ? values[f.field_key] : f.value;
@@ -47,7 +53,7 @@ function project(fields: Field[] | undefined, values: Values) {
     const writable = inputTypes.has(f.type) && (f.permission === 'editable' ||
       (empty && ['fill_once','supplement_only'].includes(f.permission)));
     const displayValue = (v: Value | undefined) => options.find(option => option.value === v)?.label ?? String(v ?? '');
-    return {...f,value:value ?? '',options,writable,display:Array.isArray(value) ? value.map(displayValue).join('、') : displayValue(value)};
+    return {...f,value:value ?? '',options,writable,display:f.type === 'file' && value ? '已上传' : Array.isArray(value) ? value.map(displayValue).join('、') : displayValue(value)};
   });
 }
 Component({
@@ -63,8 +69,10 @@ Component({
       try {
         const state = await api.getPreparation(id);
         if (!this.active || id !== this.properties.sampleId) return;
-        this.setData({ state, statusLabel: preparationLabel(state.status, state.canReady) });
-        this.showKind(this.data.index);
+        const workbook = state.definitions?.some(item => item.formVersionId === 'preparation-bom/workbook');
+        this.setData({ state, statusLabel: preparationLabel(state.status, state.canReady),
+          labels: workbook ? ['买手报价'] : ['买手报价', '设计', '风控审核'] });
+        this.showKind(workbook ? 0 : this.data.index);
       } catch (e) { if (this.active && id === this.properties.sampleId) this.setData({error:e instanceof Error ? e.message : '读取准备状态失败'}); }
     },
     showKind(this: Instance, index: number) {
@@ -90,6 +98,48 @@ Component({
       const fields = this.data.fields.slice();
       fields[index] = {...field, value: value ?? '', display: field.options.find(o => o.value === value)?.label ?? String(value ?? '')};
       this.setData({fields});
+    },
+    removeFile(this: Instance, e: {currentTarget:{dataset:{fieldIndex:number}}}) {
+      if (this.data.saving) return;
+      const index = Number(e.currentTarget.dataset.fieldIndex);
+      const fields = this.data.fields.slice();
+      if (!fields[index]?.writable || fields[index].type !== 'file') return;
+      fields[index] = {...fields[index],value:'',display:''};
+      this.setData({fields});
+    },
+    async openFile(this: Instance, e: {currentTarget:{dataset:{file:string}}}) {
+      const fileId = e.currentTarget.dataset.file;
+      const id = this.properties.sampleId;
+      const owner = api.draftOwner();
+      const active = () => this.active && id === this.properties.sampleId && owner === api.draftOwner();
+      if (!owner || !fileId) return;
+      try {
+        const file = await api.callAction(warehouseAction.uploadsDownload,[{object_key:fileId}]);
+        if (!active()) return;
+        if (!file?.url || file.object_key !== fileId) throw new Error('附件不可用');
+        await openSheetDocument({...evidenceFile(fileId,file.mime,0),url:file.url},active);
+      } catch (cause) {
+        if (active()) wx.showToast({title:cause instanceof Error ? cause.message : '附件打开失败',icon:'none'});
+      }
+    },
+    async upload(this: Instance, e: {currentTarget:{dataset:{fieldIndex:number}}}) {
+      if (this.data.saving) return;
+      const index = Number(e.currentTarget.dataset.fieldIndex);
+      const id = this.properties.sampleId;
+      this.setData({saving:true});
+      try {
+        const file = await new Promise<{path:string;name:string;size:number}>((resolve,reject) =>
+          wx.chooseMessageFile({count:1,type:'all',success:r=>resolve(r.tempFiles[0]),fail:reject}));
+        const value = await api.uploadFlowFile(file,id);
+        if (!this.active || id !== this.properties.sampleId) return;
+        const fields = this.data.fields.slice();
+        fields[index] = {...fields[index],value,display:'已上传'};
+        this.setData({fields});
+      } catch (cause) {
+        if (this.active) wx.showToast({title:cause instanceof Error ? cause.message : '上传失败',icon:'none'});
+      } finally {
+        if (this.active) this.setData({saving:false});
+      }
     },
     async save(this: Instance, e: {currentTarget:{dataset:{action:string;result?:string}}}) {
       if (this.data.saving || !this.data.state) return;

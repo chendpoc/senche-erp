@@ -1,6 +1,7 @@
 {
-  "navigationBarTitleText": "Excel 模板与台账",
+  "navigationBarTitleText": "导出样品台账",
   "navigationStyle": "default",
   "navigationBarBackgroundColor": "#ffffff",
-  "navigationBarTextStyle": "black"
+  "navigationBarTextStyle": "black",
+  "usingComponents": {}
 }

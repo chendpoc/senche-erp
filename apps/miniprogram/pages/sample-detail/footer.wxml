@@ -1,0 +1,112 @@
+<view
+  wx:if="{{ !dossier.enabled && !sample.deleted && tab === 'home' && (primaryAction || onsiteRuntime.actions.length || flowRuntime.tasks.length || sample.canEdit || sample.canReceive || sample.canConfirm || (sample.canVerify && !sample.verified)) }}"
+  class="footer-actions"
+>
+  <view class="primary">
+    <t-button
+      wx:if="{{ primaryAction }}"
+      theme="primary"
+      block
+      disabled="{{ busy || flowBusy || onsiteBusy || retryWrite }}"
+      bind:tap="startPrimary"
+    >{{ primaryAction.label }}</t-button>
+    <t-button
+      wx:elif="{{ onsiteRuntime.actions.length }}"
+      theme="primary"
+      block
+      data-tab="receipt"
+      bind:tap="changeTab"
+    >{{ onsiteRuntime.actions[0].title }}</t-button>
+    <t-button
+      wx:elif="{{ flowRuntime.tasks.length }}"
+      theme="primary"
+      block
+      data-tab="published"
+      bind:tap="changeTab"
+    >查看并办理</t-button>
+    <t-button
+      wx:elif="{{ sample.canVerify && !sample.verified }}"
+      theme="primary"
+      block
+      loading="{{ busy }}"
+      bind:tap="verifySample"
+    >标记为已核实</t-button>
+    <t-button
+      wx:elif="{{ sample.canReceive || sample.canConfirm }}"
+      theme="primary"
+      block
+      bind:tap="receive"
+      disabled="{{ busy || flowBusy || onsiteBusy || retryWrite }}"
+    >{{ sample.canReceive ? "收样与入库" : "确认入库" }}</t-button>
+    <t-button
+      wx:elif="{{ sample.canEdit }}"
+      theme="primary"
+      block
+      bind:tap="edit"
+      disabled="{{ busy || flowBusy || onsiteBusy || retryWrite }}"
+    >编辑资料</t-button>
+  </view>
+</view>
+<view
+  wx:elif="{{ dossier.enabled && dossierTodo && tab === 'home' }}"
+  class="footer-actions"
+>
+  <view class="primary">
+    <t-button
+      theme="primary"
+      block
+      bind:tap="openDossierTodo"
+    >{{ dossierTodo.label }}</t-button>
+  </view>
+</view>
+<view
+  wx:elif="{{ !sample.deleted && activeGroup.actions.length && activeGroup.actions[0].kind === 'form' }}"
+  class="footer-actions"
+>
+  <view class="primary">
+    <t-button
+      theme="primary"
+      block
+      data-node-key="{{ activeGroup.actions[0].nodeKey }}"
+      data-task-id="{{ activeGroup.actions[0].taskId }}"
+      data-form-version-id="{{ activeGroup.actions[0].formVersionId }}"
+      bind:tap="openInformationForm"
+      disabled="{{ busy || retryWrite }}"
+    >{{ activeGroup.actions[0].label }}</t-button>
+  </view>
+</view>
+<view
+  wx:elif="{{ !sample.deleted && tab === 'basic' && sample.canEdit }}"
+  class="footer-actions"
+>
+  <view class="primary">
+    <t-button
+      theme="primary"
+      block
+      bind:tap="edit"
+      disabled="{{ busy || retryWrite }}"
+    >编辑资料</t-button>
+  </view>
+</view>
+<view
+  wx:elif="{{ !sample.deleted && tab === 'receipt' && (sample.canReceive || sample.canConfirm) && !sample.onsiteProgress }}"
+  class="footer-actions"
+>
+  <view class="receipt-actions">
+    <t-button
+      wx:if="{{ sample.canReceive }}"
+      theme="primary"
+      variant="outline"
+      block
+      bind:tap="registerReceipt"
+      disabled="{{ busy || flowBusy || onsiteBusy || retryWrite }}"
+    >登记收样</t-button>
+    <t-button
+      wx:if="{{ sample.canConfirm }}"
+      theme="primary"
+      block
+      bind:tap="confirmReceipt"
+      disabled="{{ busy || flowBusy || onsiteBusy || retryWrite }}"
+    >确认入库</t-button>
+  </view>
+</view>

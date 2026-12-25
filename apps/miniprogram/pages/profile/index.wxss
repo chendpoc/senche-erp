@@ -1,0 +1,83 @@
+@import "../../styles/erp.wxss";
+
+page {
+  background: #f3f3f3;
+  color: #000000e6;
+}
+
+.profile-page {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.profile-nav-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.profile-nav-back::after {
+  border: 0;
+}
+
+.profile-intro {
+  padding: 16px 16px 8px;
+  color: #00000099;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.profile-form {
+  margin-top: 8px;
+  background: #ffffff;
+}
+
+.profile-field {
+  position: relative;
+}
+
+.profile-field + .profile-field::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  height: 1px;
+  background: #e7e7e7;
+  content: '';
+}
+
+.profile-input {
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 9px 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.profile-input--error {
+  padding-right: 12px;
+  padding-left: 12px;
+  border-color: #d54941;
+}
+
+.profile-error {
+  margin: 0 16px;
+  padding: 10px 0 12px;
+  color: #d54941;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.profile-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
+  padding: 16px;
+}

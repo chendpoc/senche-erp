@@ -1,4 +1,6 @@
+import { correctionTask } from './context.ts';
 import type { z } from 'zod';
+import { stageAction, actionNeedsComment, workflowApprovalBlocker } from '@senche/utils/workflow-stage';
 import { permissionCode } from '@senche/constants';
 import { assertVersionMatch } from '../db/query.ts';
 import { computeFieldDiffs, fieldDiff } from '../audit/index.ts';
@@ -16,7 +18,6 @@ import {
   computeFieldPatches,
   evaluateFieldPermissions,
   fail,
-  projectFields,
   validateFlowReferences,
 } from '../flow-fields.ts';
 import { checkSelectionCommand, selectionNext } from './selection.ts';
@@ -24,7 +25,7 @@ import { selectionDefinitionId, standardDefinitionId, standardPricing } from '..
 import { live, operation, permission, parse } from './policy.ts';
 import { boundRows, checkRequiredForms, submittedFormIds, type BoundRow } from './bound-forms.ts';
 import { nodeValues, ownerTask, context, form, node, selectNode, type Context } from './context.ts';
-import { view } from './queries.ts';
+import { taskFields, view } from './queries.ts';
 import { outgoing, activate } from './activation.ts';
 
 async function prepare(
@@ -77,12 +78,18 @@ export function evaluateCommand(
 ) {
   if (c.sample.id !== p.sampleId || !access.permissions.includes(permission[p.actionType])) denied();
   assertVersionMatch(c.sample.version, p.expectedVersion, conflict);
-  const task = c.tasks.find((t) => t.node_id === p.nodeKey && ownerTask(t, actor, access.roleIds));
+  const task = c.tasks.find((t) => t.node_id === p.nodeKey && ownerTask(t, actor, access.roleIds)) ??
+    (p.actionType==='update' && correctionTask(c,p.nodeKey,actor,access.roleIds));
   if (!task) denied();
   const n = selectNode(c, actor, access.roleIds, p.nodeKey),
     f = form(c, n);
-  if (p.actionType === 'reject' && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
-  checkSelectionCommand(c, p, access.roleIds);
+  for (const key of ['buyer_bom_file','pricing_bom_file']) {
+    const value = p.payload[key];
+    if (value && !/\.xlsx?$/i.test(String(value))) fail('FILE_INVALID','请上传 Excel 格式的 BOM 文件');
+  }
+  const action = stageAction({ nodeKey: p.nodeKey, definitionId: c.instance.definition_id }, p.actionType);
+  if (actionNeedsComment(action, undefined) && !p.comment) fail('COMMENT_REQUIRED', '退回必须填写原因');
+  checkSelectionCommand(c, p, access.roleIds, partial);
   const evaluated = evaluateFieldPermissions(
     n,
     p.skip ? { fields: [] } : f,
@@ -108,6 +115,22 @@ export function planAction(
   rows: BoundRow[] = [],
   roles: string[] = [],
 ) {
+  // Selection starts the schedule on the business day of the meeting decision.
+  const startsSchedule =
+    ['N5_PRODUCT_MEETING', 'END_KEEP'].includes(n.node_key) &&
+    p.actionType === 'submit' && p.payload.product_decision === 'selected' &&
+    !evaluated.values.schedule_start_date &&
+    [...c.forms.values()].some((schema) => schema.fields.some((field) => field.field_key === 'oa_contract_payment_days'));
+  const startDate = startsSchedule
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+    : undefined;
+  if (startDate) {
+    evaluated.field_diffs.push(...computeFieldDiffs(
+      { schedule_start_date: evaluated.values.schedule_start_date },
+      { schedule_start_date: startDate },
+    ));
+    evaluated.values.schedule_start_date = startDate;
+  }
   const computed = computeFieldPatches([...c.forms.values()], evaluated.values);
   const values = computed.values,
     extra = { ...evaluated.extraDataPatch, ...computed.extraDataPatch },
@@ -121,6 +144,10 @@ export function planAction(
       extra.final_price = price.final_price;
       values.final_price = price.final_price;
     }
+  }
+  if (!partial && [selectionDefinitionId, standardDefinitionId].includes(c.instance.definition_id)) {
+    const blocker = workflowApprovalBlocker(n.node_key, p.actionType, values);
+    if (blocker) fail('INVALID_ARGUMENT', blocker);
   }
   const advance =
     ['submit', 'approve', 'reject'].includes(p.actionType) ||
@@ -232,19 +259,27 @@ export function transition(plan: ReturnType<typeof planAction>) {
       taskStatus = parallel ? 'ready' : 'completed';
       if (!parallel) state.activeNodes = state.activeNodes.filter((k) => k !== n.node_key);
     }
-  } else if (task.status === 'ready' && !plan.complete) {
+  } else if (!p.nodeKey.startsWith('info_') && task.status === 'ready' && !plan.complete) {
     state.completedNodes = state.completedNodes.filter((k) => k !== n.node_key);
     taskStatus = 'active';
   }
+  const calculated = selection && !p.skip && p.actionType !== 'reject'
+    ? Object.fromEntries([...c.forms.values()].flatMap((schema) => schema.fields)
+        .filter((field) => (field.computed || (field.field_key === 'schedule_start_date' &&
+          ['N5_PRODUCT_MEETING', 'END_KEEP'].includes(n.node_key))) &&
+          plan.diffs.some((diff) => diff.field_key === field.field_key))
+        .map((field) => [field.field_key, values[field.field_key]]))
+    : {};
   const submission =
     selection && (p.actionType === 'reject' || n.node_key === 'N8_CEO_APPROVE')
       ? {
           ...p.payload,
+          ...calculated,
           snapshot: { ...values, forms: c.instance.form_values, boundSubmissions: plan.boundSubmissions },
           skippedNodes: state.skippedNodes,
           returnNodeKeys: p.returnNodeKeys,
         }
-      : p.payload;
+      : { ...p.payload, ...calculated };
   return { returned, taskStatus, submission };
 }
 
@@ -270,6 +305,9 @@ export async function executeFlowAction(
   const { returned, taskStatus, submission } = transition(plan);
   const state = c.instance.state;
   if (next.length) {
+    if (n.node_key === 'END_KEEP' && next.includes('N5_PRODUCT_MEETING')) {
+      state.completedNodes = state.completedNodes.filter(k => !['END_KEEP','N5_PRODUCT_MEETING'].includes(k));
+    }
     if (returned.length) {
       await tx.query(
         "UPDATE wf_task SET status='returned',updated_at=now(),version=version+1 WHERE instance_id=$1 AND node_id=ANY($2::text[]) AND status IN " +
@@ -293,7 +331,7 @@ export async function executeFlowAction(
         actor.userId,
       ]);
     }
-  } else if (task.status === 'ready' && !plan.complete) {
+  } else if (!p.nodeKey.startsWith('info_') && task.status === 'ready' && !plan.complete) {
     await tx.query("UPDATE wf_task SET status='active',updated_at=now(),version=version+1 WHERE id=$1", [
       task.id,
     ]);
@@ -370,7 +408,7 @@ export async function previewFields(tx: Tx, actor: Actor, input: unknown) {
   for (const actionType of actions) {
     try {
       const { values } = await prepare(tx, actor, { ...p, actionType }, false, true);
-      return { fields: projectFields(n, form(c, n), values, access.roleIds) };
+      return { fields: taskFields(c,n,values,actor,access.roleIds) };
     } catch (e) {
       if (!(e instanceof Error) || !('status' in e) || e.status === 409) throw e;
       error ??= e;

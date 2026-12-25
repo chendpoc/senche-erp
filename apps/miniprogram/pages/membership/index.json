@@ -1,4 +1,6 @@
 {
-  "navigationStyle": "default",
-  "navigationBarTitleText": "仓库成员"
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "成员管理",
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black"
 }

@@ -1,55 +1,89 @@
-<t-navbar
-  title="{{!picking ? '' : '选择样品分类'}}"
-  t-class-left="{{!picking ? 'catalog-navbar-left' : ''}}"
-  t-class-center="{{!picking ? 'catalog-navbar-no-center' : ''}}"
->
+<view class="erp-page catalog">
+  <t-navbar
+    title="{{picking ? '选择分类' : '分类管理'}}"
+  >
+    <view
+      slot="left"
+      class="catalog-navbar"
+    >
+      <button
+        class="nav-back"
+        aria-label="返回"
+        bind:tap="goBack"
+      >
+        <t-icon
+          name="chevron-left"
+          size="21"
+        />
+      </button>
+    </view>
+  </t-navbar>
   <view
-    slot="left"
-    class="catalog-navbar"
+    wx:if="{{!picking && allowed && !loading && !edit && !menu && !removing}}"
+    class="erp-footer"
   >
     <button
-      class="nav-back"
-      aria-label="返回"
-      bind:tap="goBack"
-    >
-      <t-icon
-        name="chevron-left"
-        size="21"
-      />
-    </button>
-    <text
-      wx:if="{{!picking}}"
-      class="catalog-navbar-title"
-    >分类管理</text>
-    <button
-      wx:if="{{!picking && allowed}}"
-      class="nav-add"
+      class="erp-primary-button"
       bind:tap="startAdd"
     >新增一级分类</button>
   </view>
-</t-navbar>
-<view class="catalog">
-  <view wx:if="{{loading}}">正在读取分类…</view>
   <view
-    wx:if="{{error}}"
-    class="warning"
-  >{{error}}</view>
-  <block wx:if="{{allowed}}">
+    wx:if="{{loading}}"
+    class="erp-state"
+  >
+    <view class="erp-state__title">正在读取分类…</view>
+  </view>
+  <view
+    wx:elif="{{error && !allowed}}"
+    class="erp-state"
+    role="alert"
+  >
+    <t-icon
+      class="erp-state__icon"
+      name="lock-on"
+      size="48"
+    />
+    <view class="erp-state__title">{{error === '仅管理员可维护分类' ? error : '分类读取失败'}}</view>
+    <view class="erp-state__description">{{error === '仅管理员可维护分类' ? '如需维护分类，请联系管理员开通权限。' : error}}</view>
+    <button
+      wx:if="{{error === '仅管理员可维护分类'}}"
+      class="erp-secondary-button erp-state__action"
+      bind:tap="goBack"
+    >返回</button>
+    <button
+      wx:else
+      class="erp-secondary-button erp-state__action"
+      bind:tap="refresh"
+    >重试</button>
+  </view>
+  <block wx:elif="{{allowed}}">
+    <view
+      wx:if="{{error}}"
+      class="catalog-warning"
+      role="alert"
+    >
+      <text>{{error}}</text>
+      <button bind:tap="refresh">重新读取</button>
+    </view>
     <view
       wx:if="{{picking}}"
-      class="path"
+      class="category-crumbs"
     >
       <button
-        class="crumb"
+        class="category-crumb"
         bind:tap="backToRoot"
-      >全部分类</button>
+      >全部</button>
       <block
         wx:for="{{trail}}"
         wx:key="id"
       >
-        <text>／</text>
+        <t-icon
+          class="category-crumb-separator"
+          name="chevron-right"
+          size="12"
+        />
         <button
-          class="crumb"
+          class="category-crumb {{index === trail.length - 1 ? 'category-crumb--current' : ''}}"
           data-id="{{item.id}}"
           bind:tap="navigate"
         >{{item.name}}</button>
@@ -57,80 +91,92 @@
     </view>
     <view
       wx:if="{{picking}}"
-      class="rows"
+      class="erp-list category-list"
     >
-      <view
+      <button
         wx:for="{{children}}"
         wx:key="id"
-        class="category-row"
+        class="erp-cell category-node {{activeId === item.id ? 'category-node--active' : ''}}"
+        data-id="{{item.id}}"
+        bind:tap="navigate"
+      >
+        <text class="erp-cell__main erp-cell__title">{{item.name}}</text>
+        <t-icon
+          wx:if="{{activeId === item.id}}"
+          class="category-selected"
+          name="check"
+          size="16"
+        />
+        <t-icon
+          wx:elif="{{item.hasChildren}}"
+          class="erp-cell__arrow"
+          name="chevron-right"
+          size="16"
+        />
+      </button>
+      <view
+        wx:if="{{!children.length}}"
+        class="erp-state"
+      >
+        <view class="erp-state__title">{{activeId ? '此分类暂无子分类' : '暂无可用分类'}}</view>
+        <view class="erp-state__description">{{activeId ? '可直接选用当前分类，或返回上一级。' : '请联系管理员在分类管理中维护。'}}</view>
+      </view>
+    </view>
+    <view
+      wx:if="{{picking}}"
+      class="category-footer erp-safe-area"
+    >
+      <view class="category-selection">当前选择：{{current ? current.label : '—'}}</view>
+      <button
+        class="erp-primary-button"
+        disabled="{{!activeId || current.enabled === false || current.selectable === false}}"
+        bind:tap="pick"
+      >选用当前分类</button>
+    </view>
+    <view
+      wx:if="{{!picking}}"
+      class="erp-list tree category-tree"
+    >
+      <view
+        wx:for="{{tree}}"
+        wx:key="id"
+        class="tree-row {{menu.id === item.id ? 'active-row' : ''}}"
+        style="padding-left:{{12 + (item.path.length - 1) * 16}}px"
       >
         <button
-          class="node"
+          class="tree-name"
           data-id="{{item.id}}"
-          bind:tap="navigate"
+          bind:tap="toggleNode"
         >
-          <text>{{item.name}}</text>
           <t-icon
-            name="chevron-right"
+            name="{{item.hasChildren ? (item.expanded ? 'chevron-down' : 'chevron-right') : 'circle-filled'}}"
+            size="{{item.hasChildren ? '18' : '7'}}"
+          />
+          <text class="tree-label">{{item.name}}</text>
+          <text
+            wx:if="{{item.enabled === false}}"
+            class="erp-tag"
+          >已停用</text>
+        </button>
+        <button
+          class="more-action"
+          data-id="{{item.id}}"
+          aria-label="{{item.name}}的操作"
+          bind:tap="actions"
+        >
+          <t-icon
+            name="ellipsis"
             size="18"
           />
         </button>
-        <button
-          wx:if="{{!picking}}"
-          class="more"
-          data-id="{{item.id}}"
-          bind:tap="actions"
-          aria-label="{{item.name}}的操作"
-        >···</button>
       </view>
       <view
-        wx:if="{{!children.length}}"
-        class="empty"
-      >{{activeId ? '此分类暂无子分类' : '暂无分类'}}</view>
-    </view>
-    <block wx:if="{{!picking}}">
-      <view class="tree">
-        <view
-          wx:for="{{tree}}"
-          wx:key="id"
-          class="tree-row {{menu.id === item.id ? 'active-row' : ''}}"
-          style="padding-left:{{12 + (item.path.length - 1) * 16}}px"
-        >
-          <button
-            class="tree-name"
-            data-id="{{item.id}}"
-            bind:tap="toggleNode"
-          >
-            <t-icon
-              name="{{item.hasChildren ? (item.expanded ? 'chevron-down' : 'chevron-right') : 'circle-filled'}}"
-              size="{{item.hasChildren ? '18' : '7'}}"
-            />
-            {{item.name}}
-          </button>
-          <button
-            class="more-action"
-            data-id="{{item.id}}"
-            aria-label="{{item.name}}的操作"
-            bind:tap="actions"
-          >
-            <t-icon
-              name="ellipsis"
-              size="18"
-            />
-          </button>
-        </view>
+        wx:if="{{!tree.length}}"
+        class="erp-state"
+      >
+        <view class="erp-state__title">暂无分类</view>
+        <view class="erp-state__description">使用右上角“新增一级分类”开始维护。</view>
       </view>
-    </block>
-    <view
-      wx:else
-      class="footer"
-    >
-      <t-button
-        theme="primary"
-        disabled="{{!activeId}}"
-        bind:tap="pick"
-        block
-      >选用当前分类</t-button>
     </view>
   </block>
   <t-popup
@@ -138,7 +184,7 @@
     placement="bottom"
     bind:visible-change="closeMenu"
   >
-    <view class="manage-sheet">
+    <view class="manage-sheet erp-safe-area">
       <view class="handle"></view>
       <view class="menu-context">
         <view>
@@ -174,7 +220,7 @@
           name="edit-2"
           size="18"
         />
-        <view class="menu-label">重命名</view>
+        <view class="menu-label">编辑分类</view>
         <t-icon
           name="chevron-right"
           size="17"
@@ -208,12 +254,13 @@
     placement="bottom"
     bind:visible-change="closeEdit"
   >
-    <view class="manage-sheet">
+    <view class="manage-sheet erp-safe-area">
       <view class="handle"></view>
       <view class="sheet-title">
-        {{edit === 'rename' ? '重命名分类' : (editParent === '全部分类' ? '新增一级分类' : '新增子分类')}}
+        {{edit === 'rename' ? '编辑分类' : (editParent === '全部分类' ? '新增一级分类' : '新增子分类')}}
         <button
           aria-label="关闭表单"
+          disabled="{{busy}}"
           bind:tap="closeEdit"
         >
           <t-icon
@@ -236,7 +283,7 @@
             class="name-input"
             placeholder="请输入分类名称"
             value="{{editName}}"
-            bindinput="inputName"
+            bind:input="inputName"
             disabled="{{busy}}"
           />
           <button
@@ -244,15 +291,34 @@
             class="clear-name"
             aria-label="清空分类名称"
             bind:tap="clearName"
-          ><t-icon
+          >
+            <t-icon
               name="close-circle-filled"
               size="17"
-            /></button>
+            />
+          </button>
         </view>
         <view class="field-hint">同一父分类下名称不可重复</view>
+        <block wx:if="{{editTop}}">
+          <view class="field-title">食品属性</view>
+          <picker
+            range="{{editFoodOptions}}"
+            value="{{editFood ? 1 : 0}}"
+            bind:change="pickFood"
+            disabled="{{busy}}"
+          >
+            <view class="parent-box">{{editFood ? '食品类' : '非食品类'}}</view>
+          </picker>
+          <view class="field-hint">{{editFood ? '该类别的样品走食品 BOM 报价与核价' : '该类别的样品走非食品 BOM 报价与核价'}}</view>
+        </block>
+        <view
+          wx:else
+          class="field-hint"
+        >食品属性跟随上级分类</view>
         <view
           wx:if="{{editError}}"
           class="warning"
+          role="alert"
         >{{editError}}</view>
       </view>
       <view class="sheet-buttons">
@@ -263,6 +329,7 @@
         <button
           class="primary-button"
           loading="{{busy}}"
+          disabled="{{busy}}"
           bind:tap="save"
         >确定</button>
       </view>
@@ -293,6 +360,7 @@
         >取消</button>
         <button
           loading="{{busy}}"
+          disabled="{{busy}}"
           class="delete-button"
           bind:tap="remove"
         >删除</button>

@@ -1,0 +1,64 @@
+<t-popup
+  visible="{{scanVisible}}"
+  placement="bottom"
+  bind:visible-change="closeScan"
+  close-btn
+>
+  <view class="popup-body">
+    <view class="popup-title">扫码查询</view>
+    <view class="scan-action">
+      <t-button
+        theme="primary"
+        block
+        bind:tap="realScan"
+        icon="scan"
+      >打开相机扫码</t-button>
+    </view>
+    <block wx:if="{{!isCloud}}">
+      <view class="section-title">样品演示码</view>
+      <sample-card
+        wx:for="{{samples}}"
+        wx:key="id"
+        compact
+        admin-view="{{false}}"
+        sample="{{item}}"
+        bind:open="demoScanSample"
+      />
+      <view class="section-title">货架演示码</view>
+      <view
+        wx:for="{{shelves}}"
+        wx:key="id"
+        class="menu-row"
+        data-id="{{item.id}}"
+        bind:tap="openShelf"
+      >
+        <text>{{item.name}}</text>
+        <text class="link">查看 {{item.stockQuantity}} 件在库</text>
+      </view>
+    </block>
+  </view>
+</t-popup>
+<t-popup
+  visible="{{logsVisible}}"
+  placement="bottom"
+  bind:visible-change="closeLogs"
+>
+  <view class="global-audit">
+    <view class="global-audit-title">
+      <text>{{user.role === 'admin' ? '操作日志' : '我的操作记录'}}</text>
+      <text
+        aria-role="button"
+        aria-label="关闭日志"
+        class="global-audit-close"
+        bind:tap="closeLogs"
+      >关闭</text>
+    </view>
+    <audit-log
+      id="global-audit"
+      wx:if="{{logsVisible}}"
+      rows="{{logs}}"
+      filterable="{{user.role === 'admin'}}"
+    />
+  </view>
+</t-popup>
+<include src="./admin-preview.wxml" />

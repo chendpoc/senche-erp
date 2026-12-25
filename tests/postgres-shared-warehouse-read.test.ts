@@ -290,13 +290,14 @@ test(
   },
 );
 
-test('shared create attachment routing requires an explicitly empty sample id', () => {
+test('shared reads preflight new sheets only and never handle native photos', () => {
   const env = 'combined-pony-d8g6eu28363d20b29';
   assert.equal(supportsSharedRead(env, 'uploadImage', []), true);
-  for (const [action, index] of [['reserveSamplePhoto',1],['finalizeSamplePhoto',1],['uploadSampleSheet',3]] as const) {
-    assert.equal(supportsSharedRead(env,action,[]),false);
-    const args = Array(index).fill(null);
-    assert.equal(supportsSharedRead(env,action,[...args,'sample-existing']),false);
-    assert.equal(supportsSharedRead(env,action,[...args,'']),true);
+  for (const action of ['reserveSamplePhoto', 'finalizeSamplePhoto']) {
+    for (const id of ['', 'sample-existing'])
+      assert.equal(supportsSharedRead(env, action, ['request', id]), false);
   }
+  assert.equal(supportsSharedRead(env, 'uploadSampleSheet', []), false);
+  assert.equal(supportsSharedRead(env, 'uploadSampleSheet', [null, null, null, 'sample-existing']), false);
+  assert.equal(supportsSharedRead(env, 'uploadSampleSheet', [null, null, null, '']), true);
 });

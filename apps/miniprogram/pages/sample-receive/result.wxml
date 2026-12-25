@@ -1,0 +1,86 @@
+<view class="erp-content result-view">
+  <view class="result-hero">
+    <view class="result-icon {{resultTone}}">
+      <t-icon
+        name="{{phase === 'done' ? 'check-circle-filled' : 'error-circle'}}"
+        size="48"
+      />
+    </view>
+    <view class="result-title">{{resultTitle}}</view>
+    <view class="result-subtitle">{{resultSubtitle}}</view>
+  </view>
+  <view
+    wx:if="{{notice || conflictMessage}}"
+    class="status-notice {{resultTone}}"
+  >{{conflictMessage || notice}}</view>
+  <view
+    wx:if="{{error}}"
+    class="status-notice error"
+  >{{error}}</view>
+  <view class="erp-list result-list">
+    <view
+      wx:for="{{receiptBatches}}"
+      wx:key="id"
+      class="erp-cell result-row"
+    >
+      <view class="erp-cell__main">
+        <view class="result-code">{{item.receiptBatchId || item.code || item.name}}</view>
+        <view
+          wx:if="{{!item.receiptBatchId}}"
+          class="result-batch-pending"
+        >批次号待核实</view>
+        <view class="result-meta">{{item.resultMeta || (item.receiptBatchId ? '已登记，入库结果待确认' : '登记与入库结果待核实')}}</view>
+        <view
+          wx:if="{{item.version}}"
+          class="result-version"
+        >批次版本 {{item.version}}</view>
+      </view>
+      <view class="erp-tag erp-tag--{{item.resultTone || 'warning'}}">{{item.resultLabel || '待核实'}}</view>
+    </view>
+  </view>
+  <view
+    wx:if="{{partial}}"
+    class="result-footnote"
+  >实收、确认入库和当前在库分别展示；仍有待收数量时可稍后继续收样。</view>
+  <view class="result-actions erp-safe-area">
+    <button
+      wx:if="{{phase === 'unverified'}}"
+      class="erp-primary-button"
+      loading="{{saving}}"
+      disabled="{{saving}}"
+      bind:tap="verifyAgain"
+    >重新核实</button>
+    <button
+      wx:if="{{phase === 'unverified'}}"
+      class="erp-secondary-button"
+      disabled="{{saving}}"
+      bind:tap="retryOriginal"
+    >重试原内容</button>
+    <button
+      wx:if="{{phase === 'unverified' && canEditUnknown}}"
+      class="erp-secondary-button"
+      disabled="{{saving}}"
+      bind:tap="editAfterUnknown"
+    >修改登记内容</button>
+    <button
+      wx:if="{{phase === 'conflict' || phase === 'inconsistent'}}"
+      class="erp-primary-button"
+      disabled="{{saving}}"
+      bind:tap="verifyAgain"
+    >重新核实</button>
+    <button
+      wx:if="{{phase === 'stocking' && !saving && canConfirm && canReceive}}"
+      class="erp-primary-button"
+      bind:tap="retryStock"
+    >继续原批次入库</button>
+    <navigator
+      wx:if="{{receiptBatches.length === 1 && receiptBatches[0].id}}"
+      class="erp-primary-button"
+      url="/pages/sample-detail/index?id={{receiptBatches[0].id}}"
+    >查看样品详情</navigator>
+    <button
+      class="erp-secondary-button"
+      bind:tap="toWorkbench"
+    >返回待办</button>
+  </view>
+</view>

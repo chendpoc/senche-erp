@@ -1,13 +1,10 @@
 const { receiptQr, intakeRows } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const { shelfStock } = require('../../services/shelf-stock');
 const { withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
-const { errorCode } = require('../../miniprogram_npm/@senche/constants/error-codes');
-const { formatDatasetEntries } = require('../../miniprogram_npm/@senche/utils/sample-view.js');
 const api = require('../../services/warehouse-api');
-const { toast, backToList, isAdmissionDenied, sampleProgress } = require('../../services/page-utils');
+const { toast, backToList, isAdmissionDenied } = require('../../services/page-utils');
 const detailSlotKey = (scope, sampleId) => 'senche.detail.v1:' + scope + ':' + sampleId;
-const onsiteSlotKey = (scope, sampleId) => 'senche.onsite.v1:' + scope + ':' + sampleId;
-const { prompt, guardPage, photoSections, openSheetDocument, evidenceFile } = require('../../services/page-utils');
+const { prompt, guardPage, photoSections, evidenceFile } = require('../../services/page-utils');
 function batchHistory(row, intake) {
   const render = (entry, template, title) => ({
     title, at: entry.recordedAt || '', note: entry.reason || entry.note || '',
@@ -23,29 +20,111 @@ function batchHistory(row, intake) {
     render(inspection, intake?.inspectionForm, '第 ' + (index + 1) + ' 次质检 · ' + outcomes[inspection.outcome]))];
 }
 
+const { businessInfo, detailPages, informationTabs, workflowMethods } = require('./workflow');
+const { filterAuditLogs } = require('../../services/dossier');
+function dossierInfo(dossier, tab) {
+  const { names, labels } = require('../../services/dossier');
+  const rights = dossier.rights || {};
+  const fields = Array.isArray(dossier.fields) ? dossier.fields : [];
+  const missing = Array.isArray(dossier.missing) ? dossier.missing : [];
+  const infoGroups = Object.keys(names).filter(key => rights[key]).map(key => {
+    const groupFields = fields.filter(field => field.group === key);
+    const count = groupFields.filter(field => missing.includes(field.key)).length;
+    const status = count ? '待补充 ' + count + ' 项' : groupFields.length ? '已完善' : '无需填写';
+    return { key, title:names[key], description:'', status, theme:count?'warning':groupFields.length?'success':'default', missingCount:count };
+  });
+  const completed = infoGroups.filter(group => group.status === '已完善').length;
+  const pending = infoGroups.find(group => group.missingCount > 0 && rights[group.key] === 2);
+  const dossierTodo = pending ? {
+    kind: 'dossier', group: pending.key, title: '待补充 ' + pending.title,
+    detail: pending.missingCount + ' 项资料待补充', label: '去完善',
+  } : null;
+  const dossierProgress = {
+    completed, visible: infoGroups.length, total: Object.keys(names).length,
+    label: '已完善 ' + completed + '/' + infoGroups.length + (infoGroups.length === Object.keys(names).length ? '' : '（仅计可见资料）'),
+  };
+  const decisionHistory = tab !== 'history' ? [] : (dossier.history || []).map(e=>({
+    previous:(e.previous || []).map(a=>({...a,label:a.label+(e.op==='intakeCheck'?'':'修改前'),file:dossier.files[a.fileKey]?.name})),
+    title:[labels[e.op], names[e.group] || e.value].filter(Boolean).join(' · '),
+    description:e.actor+' · '+String(e.at || '').slice(0,16).replace('T',' '),
+  }));
+  return { infoGroups, decisionHistory, dossierProgress, dossierTodo };
+}
 Page(guardPage({
-  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'tasks', user: {}, logs: [], busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [],
+  ...workflowMethods(api),
+  ...require('./onsite')(api),
+  ...require('./published')(api),
+  ...require('./attachments')(api),
+  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'home', infoGroups: [], documentGroups: [], dossierProgress: null, dossierTodo: null, infoView: null, informationLoading: false, informationError: '', primaryAction: null, activeGroup: null, user: {}, logs: [], visibleLogs: [], logFilter: 'all', logStatus: 'loading', logError: '', canViewAudit: false, hasMoreLogs: false, busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [], stockShelfRows: [], quantityDisplay: {},
     onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
-  onUnload() { this.unloaded = true; },
+  onUnload() { this.unloaded = true; this.fileDraft = null; },
   onLoad(options) {
     this.id = options.id;
     this.receiptId = options.receiptId;
     this.unitId = options.unitId || '';
-    if (this.unitId || this.receiptId) this.setData({ tab: 'archive' });
+    this.detailSubpage = options.sub === '1';
+    this.section = options.section || '';
+    const tab = detailPages.includes(options.group) ? options.group : this.unitId || this.receiptId ? 'receipt' : 'home';
+    if (tab !== this.data.tab) this.setData({ tab });
+    if (tab !== 'home') this.setDetailTitle(tab);
     this.showCreatedQr = options.saved === 'created';
     if (options.saved) toast('样品资料已保存');
   },
-  onHide() { this.detailHidden = true; this.clearDetail(); this.setData({ loading: true }); },
-  async onShow() { this.detailHidden = false; await this.refresh(); },
+  onHide() { this.detailHidden = true; this.clearDetail(true); },
+  async onShow() {
+    this.detailHidden = false;
+    await this.refresh();
+    if (this.fileDraft && !this.detailHidden) wx.nextTick(() => this.resumeDossierFile());
+  },
+  async exportWorkbook() {
+    const { sample, user, canDownloadWorkbook, exporting } = this.data;
+    if (exporting || !canDownloadWorkbook || !sample || sample.deleted) return;
+    const revision = this.refreshRevision;
+    const current = () => !this.unloaded && !this.detailHidden && revision === this.refreshRevision;
+    this.setData({ exporting: true });
+    try {
+      await require('../../services/sample-workbook').exportSample(sample.id, user.id, current);
+    } catch (error) {
+      if (current()) toast(error.message || '导出失败，请重试');
+    } finally {
+      if (!this.unloaded) this.setData({ exporting: false });
+    }
+  },
+  async reloadDossier(event) {
+    if (this.detailHidden || this.unloaded) return;
+    const { record, previous } = event?.detail || {};
+    try {
+      if (record?.enabled && record.id === this.id && this.data.dossier?.revision === previous &&
+          record.revision > previous && (!this.section || record.rights[this.section])) {
+        const info = dossierInfo(record, this.data.tab);
+        this.setData({ dossier: record, ...info, documentGroups: info.infoGroups, 'sample.name': record.name, error: '' });
+        return;
+      }
+      await this.refresh();
+    } catch {
+      if (this.unloaded || this.detailHidden) return;
+      this.clearDetail();
+      this.setData({ error: '资料刷新失败，请重新打开样品' });
+    }
+  },
   async refresh() {
     if (this.detailHidden) return;
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
-    this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
+    if (this.data.datasetRows?.length || this.data.datasetRowsMessage || this.data.datasetRowsPending)
+      this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
     let result;
-    try { result = await api.getSample(this.id, { view: 'detailPage' }); }
+    let dossier;
+    try {
+      const home = this.data.tab === 'home' && !this.section && !this.receiptId && !this.unitId;
+      [result, dossier] = home && api.getSampleHome ? await api.getSampleHome(this.id) : await Promise.all([
+        api.getSample(this.id, { view: 'detailPage' }),
+        api.callAction ? require('../../services/dossier').read(this.id) : null,
+      ]);
+    }
     catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
       this.clearDetail();
+      if (this.data.tab === 'history') this.setData({ logStatus: 'error', logError: error.message || '操作记录读取失败，请重试' });
       throw error;
     }
     if (this.unloaded || revision !== this.refreshRevision) return;
@@ -76,9 +155,22 @@ Page(guardPage({
     }
     result.intakeRows = sample.intake ? intakeRows(sample.intake, sample.reviewStatus) : [];
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
-    result.canDownloadWorkbook = api.hasPerm?.('excel:template:download', result) || api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
+    result.canDownloadWorkbook = api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
+    result.canViewAudit = typeof api.hasPerm === 'function' ? api.hasPerm('audit:log:view', result) : true;
+    result.logStatus = result.auditAvailability === 'unsupported' || result.logsAvailability === 'unsupported'
+      ? 'unsupported' : result.canViewAudit ? 'ready' : 'denied';
+    result.logError = '';
+    result.logs = result.canViewAudit ? result.logs || [] : [];
+    result.visibleLogs = filterAuditLogs(result.logs, this.data.logFilter);
+    result.hasMoreLogs = result.logStatus === 'ready' && result.logs.length >= 100;
     result.receipts = (result.receipts || sample.receipts || []).map(row => ({
-      ...row, forms: batchHistory(row, sample.intake || sample), batchNumber: row.id.slice(-8), scanned: row.id === this.receiptId,
+      ...row, forms: batchHistory(row, sample.intake || sample),
+      receivedAt: row.received_at || row.receivedAt || '',
+      confirmedAt: row.confirmed_at || row.confirmedAt || '',
+      batchNumber: row.batchCode || row.receiptCode || row.code || row.id,
+      stateLabel: ({ registered: '待确认入库', confirmed: '已确认入库', voided: '已作废' })[row.state] || row.stateLabel || '状态待核实',
+      outcomeLabel: ({ passed: '合格', failed: '不合格', closed: '关单' })[row.outcome] || row.outcome || '—',
+      scanned: row.id === this.receiptId,
     }));
     if (this.receiptId) result.receipts.sort((a,b) => Number(b.scanned) - Number(a.scanned));
     const timeline = [];
@@ -105,18 +197,50 @@ Page(guardPage({
     const stockShelves = [...new Set(shelfStock({ ...sample, units: result.units })
       .map(item => item.shelfName || shelfNames.get(item.shelfId)).filter(Boolean))];
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
+    const stockShelfRows = (sample.stockByShelf || []).map(item => ({
+      ...item, shelfName: item.shelfName || shelfNames.get(item.shelfId) || item.shelfId || '货位待核对',
+    }));
+    const quantityText = value => value == null ? '—' : value;
+    const quantityDisplay = {
+      declared: quantityText(sample.quantity),
+      received: sample.onsiteProgress ? quantityText(sample.onsiteProgress.receivedQuantity) : quantityText(sample.receivedQuantity),
+      stocked: quantityText(sample.onsiteProgress ? sample.onsiteProgress.stockedQuantity : sample.stockedQuantity),
+      pending: quantityText(sample.pendingInboundQuantity),
+      stock: quantityText(sample.onsiteProgress ? sample.onsiteProgress.currentStockQuantity : sample.stockQuantity),
+    };
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
-    this.setData({ ...result, nodeFlow: Boolean(api.workflowReady?.()), presentationMode: false, error: '', categoryLabel: (sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections: pictures, tabs: [
-      ...(!sample.deleted ? [{ value: 'tasks', label: '当前任务' }] : []),
-      { value: 'progress', label: '流程表单' }, { value: 'archive', label: '样品资料' },
-    ].concat(sample.logisticsVisible ? [{value:'logistics',label:'物流流转'}] : []).concat([{value:'history',label:'操作记录'}]), tab: (sample.deleted && this.data.tab === 'tasks') || (!sample.logisticsVisible && this.data.tab === 'logistics') ? 'archive' : this.data.tab, loading: false, sellingPoints: String(sample.sellingPoints || '').split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean) });
+    if(this.unloaded||this.detailHidden||revision!==this.refreshRevision)return;
+    const nodeFlow = !dossier?.enabled && Boolean(api.workflowReady?.());
+    const info = dossier?.enabled
+      ? { infoGroups: [], primaryAction: null, workflowRecords: [] }
+      : businessInfo(null, sample, result.intakeRows);
+    let tab = this.data.tab === 'shipping' && !sample.logisticsVisible ? 'home' : this.data.tab;
+    let decisionHistory = [];
+    let dossierProgress = null;
+    let dossierTodo = null;
+    if (dossier?.enabled) {
+      ({ infoGroups: info.infoGroups, decisionHistory, dossierProgress, dossierTodo } = dossierInfo(dossier, tab));
+      if (dossier.rights[this.section]) {
+        tab = 'dossier';
+        wx.setNavigationBarTitle?.({title:require('../../services/dossier').names[this.section]});
+      } else if (!['receipt','shipping','history','more'].includes(tab)) tab = 'home';
+    }
+    this.setData({ ...result, ...info, decisionHistory, dossierProgress, dossierTodo,
+      documentGroups: info.infoGroups.filter(group => group.key !== 'receipt'),
+      section:this.section, activeGroup: dossier?.enabled ? null : info.infoGroups.find(group=>group.key===tab) || null,
+      dossier,nodeFlow, infoView:null, informationLoading:nodeFlow, informationError:'', presentationMode:false,
+      error:'', categoryLabel:(sample.category || []).join(' / '), timeline, stockLocation, stockShelfRows, quantityDisplay, coverUrl, photoSections:pictures,
+      tab, loading:false, sellingPoints:String(sample.sellingPoints || '').split(/[；;\n]+/).map(s=>s.trim()).filter(Boolean) });
     if (this.receiptId && result.receipts[0]?.scanned) {
       wx.nextTick(() => wx.pageScrollTo({ selector: '#scanned-receipt', duration: 0 }));
       this.receiptId = '';
     }
-    if (sample.onsiteProgress) await this.loadOnsiteRuntime();
-    else if (this.data.tab === 'progress') void this.loadFlowProgress();
+    if (!dossier?.enabled) {
+      if (sample.onsiteProgress) await this.loadOnsiteRuntime();
+      if (nodeFlow) await this.loadInformation(revision);
+      else if (!sample.onsiteProgress && ['published', 'home'].includes(this.data.tab)) void this.loadFlowProgress();
+    }
     if (this.unloaded || this.detailHidden || revision !== this.refreshRevision) return;
     if (this.showCreatedQr) {
       this.showCreatedQr = false;
@@ -127,15 +251,15 @@ Page(guardPage({
     this.clearDetail();
     this.setData({ error: error.message });
   },
-  clearDetail() {
+  clearDetail(loading = false) {
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     this.invalidateTracking();
     this.clearCode();
     this.detailScope = '';
     this.pendingDetail = null;
-    this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false });
-    this.setData({ loading: false, presentationMode: false, error: '', sample: null, photoSections: [], intakeRows: [], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
-      logs: [], timeline: [], flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
+    this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false,
+      loading, presentationMode: false, error: '', sample: null, dossier:null, decisionHistory:[], photoSections: [], intakeRows: [], workflowRecords:[], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
+      logs: [], visibleLogs: [], logStatus: loading ? 'loading' : 'error', logError: '', canViewAudit: false, hasMoreLogs: false, timeline: [], infoView:null, infoGroups:[], documentGroups: [], dossierProgress: null, dossierTodo: null, primaryAction:null, activeGroup:null, informationLoading:false, informationError:'', flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', stockShelfRows: [], quantityDisplay: {}, coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
       onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
@@ -148,7 +272,8 @@ Page(guardPage({
   invalidateTracking() {
     this.trackingKey = '';
     this.trackingGeneration = (this.trackingGeneration || 0) + 1;
-    this.setData({ tracking: null, trackingError: '', trackingRetryAfter: 0, trackingPending: false });
+    if (this.data.tracking || this.data.trackingError || this.data.trackingPending || this.data.trackingRetryAfter)
+      this.setData({ tracking: null, trackingError: '', trackingRetryAfter: 0, trackingPending: false });
   },
   // 主动查询：只在用户点击时出站，回包带查询时间与来源；失败不保留上一次结果。
   // 每次查询领一个代次，回包（成功或失败）先核对代次与当前票，换票或失权后的旧回包直接丢弃。
@@ -174,213 +299,36 @@ Page(guardPage({
       this.trackingKey = '';
       this.setData({
         tracking: null, trackingPending: false,
-        trackingError: (error && error.message) || '物流查询未完成，请稍后重试',
+        trackingError: error?.code === 'ACTION_UNKNOWN' ? '物流查询待接入' : (error && error.message) || '物流查询未完成，请稍后重试',
         trackingRetryAfter: Number(error && error.retryAfterSeconds) || 0,
       });
     }
   },
+  setDetailTitle(tab) {
+    const title = this.data.infoGroups?.find(g=>g.key===tab)?.title || informationTabs().find(g=>g.key===tab)?.title ||
+      ({home:'样品档案',more:'更多',history:'操作记录',shipping:'物流信息',published:'办理资料'})[tab];
+    if (title) wx.setNavigationBarTitle?.({title});
+  },
   changeTab(e) {
-    const tab = e.currentTarget.dataset.tab || e.detail.value;
-    this.setData({ tab });
-    if (tab === 'progress' && !this.data.sample?.onsiteProgress) void this.loadFlowProgress();
-  },
-  async loadDatasetRows() {
-    const { sample, presentationMode, datasetRowsPending } = this.data;
-    if (!sample || presentationMode || datasetRowsPending || this.detailHidden || this.unloaded) return;
-    const revision = this.refreshRevision;
-    const current = () => !this.detailHidden && !this.unloaded && this.refreshRevision === revision;
-    this.setData({ datasetRows: [], datasetRowsPending: true, datasetRowsMessage: '' });
-    try {
-      const rows = await api.getWorkflowDatasetRows(sample.id);
-      if (current()) this.setData({ datasetRows: rows.map((row, index) => ({
-        index, datasetId: row.datasetId, at: row.at, details: formatDatasetEntries(row.values).join(' · '),
-      })), datasetRowsMessage: rows.length ? '' : '此样品暂无填报记录' });
-    } catch (error) {
-      if (current()) this.setData({ datasetRowsMessage: error.message || '填报记录加载失败，请重试' });
-    } finally {
-      if (current()) this.setData({ datasetRowsPending: false });
+    const tab = e.currentTarget.dataset.tab || e.detail?.value;
+    if (this.detailHidden || !this.data.sample || this.unloaded || this.data.busy) return;
+    if (tab === 'home') {
+      if (this.detailSubpage) return wx.navigateBack({delta:1});
+      this.setData({tab,activeGroup:null});
+      return this.setDetailTitle(tab);
     }
-  },
-  async loadFlowProgress() {
-    const { sample, user } = this.data;
-    if (!sample || this.detailHidden || this.unloaded) return;
-    const canRequest = !sample.deleted && (user.role === 'admin' || (user.id && (user.id === sample.submitterId || sample.typeReadable === true)));
-    const revision = this.refreshRevision;
-    const request = this.flowRequest = (this.flowRequest || 0) + 1;
-    const stillCurrent = () => !this.unloaded && !this.detailHidden && this.refreshRevision === revision && this.flowRequest === request;
-    const canRead = canRequest && typeof api.getWorkflowRuntime === 'function';
-    this.setData({ flowProgress: sampleProgress(sample, null, canRequest ? 'missing' : 'private'),
-      flowPending: Boolean(canRead), flowRuntime: null, flowError: '', flowBusy: Boolean(this.flowSubmission) });
-    if (!canRead) return;
-    try {
-      const runtime = await api.getWorkflowRuntime(sample.id);
-      if (stillCurrent()) this.setData({ flowProgress: sampleProgress(sample, runtime), flowPending: false, flowRuntime: runtime });
-    } catch (error) {
-      if (!stillCurrent()) return;
-      const availability = error?.code === errorCode.workflowAccess ? 'private'
-        : ['ACTION', errorCode.workflowSetup].includes(error?.code) ? 'missing' : 'unavailable';
-      this.setData({ flowProgress: sampleProgress(sample, null, availability), flowPending: false });
+    if (this.data.dossier?.rights?.[tab]) {
+      const url = '/pages/sample-detail/index?id=' + encodeURIComponent(this.id) + '&section=' + encodeURIComponent(tab) + '&sub=1';
+      return wx.navigateTo({url});
     }
-  },
-  async submitWorkflowTask(event) {
-    const { sample, flowRuntime, flowBusy } = this.data;
-    const input = event.detail;
-    if (flowBusy || this.flowSubmission || this.data.busy || this.data.onsiteBusy || !sample || !flowRuntime || input.expectedRevision !== flowRuntime.revision
-      || input.nodeId !== flowRuntime.currentNodeId || this.detailHidden || this.unloaded) return;
-    const approval = flowRuntime.tasks?.some(task => task.id === input.nodeId && task.kind === 'approval');
-    const command = { ...input, sampleId: sample.id };
-    const fingerprint = JSON.stringify(command);
-    if (this.workflowIntent?.fingerprint !== fingerprint) {
-      this.workflowIntent = { fingerprint, requestId: 'flow-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) };
-    }
-    const intent = this.workflowIntent;
-    const submission = this.flowSubmission = {};
-    const revision = this.refreshRevision;
-    const stillCurrent = () => !this.unloaded && !this.detailHidden && this.refreshRevision === revision;
-    this.setData({ flowBusy: true, flowError: '' });
-    try {
-      await api.completeWorkflow({ ...command, requestId: intent.requestId });
-      if (this.workflowIntent === intent) this.workflowIntent = null;
-      if (stillCurrent()) {
-        toast(approval ? '已审核通过' : '已提交办理');
-        await this.loadFlowProgress();
-      }
-    } catch (error) {
-      if (!stillCurrent()) return;
-      if (approval && (error.code === errorCode.workflowConflict || error.code === errorCode.workflowAccess)) {
-        if (this.workflowIntent === intent) this.workflowIntent = null;
-        toast(error.code === errorCode.workflowConflict ? '流程已更新，正在查看最新结果' : '当前审核权限已变化');
-        await this.loadFlowProgress();
-        return;
-      }
-      this.setData({ flowError: error.message || '提交未完成，请重试。' });
-    } finally {
-      if (this.flowSubmission === submission) {
-        this.flowSubmission = null;
-        if (!this.unloaded) this.setData({ flowBusy: false });
-      }
-    }
-  },
-  refreshWorkflow() { if (!this.data.flowBusy) void this.loadFlowProgress(); },
-  async loadOnsiteRuntime() {
-    const sample = this.data.sample;
-    if (!sample?.onsiteProgress || this.unloaded || this.detailHidden) return;
-    const scope = this.detailScope;
-    const pending = this.readOnsiteOperation();
-    const revision = this.refreshRevision;
-    const request = this.onsiteRead = (this.onsiteRead || 0) + 1;
-    const active = () => !this.unloaded && !this.detailHidden && revision === this.refreshRevision && request === this.onsiteRead;
-    const canLoad = !sample.deleted && typeof api.getOnsiteRuntime === 'function';
-    this.setData({ onsiteRuntime: null, onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: canLoad, onsiteLoadError: '', onsiteRetry: Boolean(pending),
-      onsiteBusy: Boolean(this.onsiteSubmission?.scope === scope && this.onsiteSubmission?.sampleId === sample.id) });
-    if (!canLoad) { this.setData({ onsiteActionId: '' }); return; }
-    try {
-      const runtime = await api.getOnsiteRuntime(sample.id);
-      if (!active()) return;
-      if (!runtime || runtime.scope !== scope) throw new Error('无法读取此批次的办理信息，请刷新后重试。');
-      const actions = (Array.isArray(runtime.actions) ? runtime.actions : []).map((action) => Array.isArray(action.shelfOptions)
-        ? { ...action, shelfOptions: [{ label: '请选择入库货位', value: '' }, ...action.shelfOptions] } : action);
-      const current = this.data.onsiteActionId;
-      const onsiteActionId = actions.some((action) => action.id === current) ? current : (actions.length === 1 ? actions[0].id : '');
-      this.setData({ onsiteRuntime: { ...runtime, actions }, onsiteActionId, onsiteViewGeneration: request });
-    } catch (error) {
-      if (active()) this.setData({ onsiteActionId: '', onsiteLoadError: error.message || '暂时无法读取办理信息。' });
-    } finally {
-      if (active()) this.setData({ onsiteLoading: false });
-    }
-  },
-  selectOnsiteAction(event) {
-    if (this.data.onsiteBusy || this.data.onsiteRetry) return;
-    const id = event.currentTarget.dataset.id;
-    if (id !== this.data.onsiteActionId && this.data.onsiteRuntime?.actions?.some((action) => action.id === id)) {
-      this.setData({ onsiteActionId: id, onsiteShelfIndex: 0, onsiteError: '' });
-    }
-  },
-  selectOnsiteShelf(event) {
-    const { id, viewGeneration } = event.currentTarget.dataset;
-    if (this.data.onsiteBusy || this.data.onsiteRetry || id !== this.data.onsiteActionId ||
-      Number(viewGeneration) !== this.data.onsiteViewGeneration) return;
-    const action = this.data.onsiteRuntime?.actions?.find((item) => item.id === this.data.onsiteActionId);
-    const index = Number(event.detail.value);
-    if (Number.isSafeInteger(index) && action?.shelfOptions?.[index]) this.setData({ onsiteShelfIndex: index, onsiteError: '' });
-  },
-  readOnsiteOperation() {
-    if (!this.detailScope || !this.id) return null;
-    const operation = wx.getStorageSync(onsiteSlotKey(this.detailScope, this.id));
-    return operation?.scope === this.detailScope && operation?.sampleId === this.id && operation?.requestId ? operation : null;
-  },
-  async submitOnsiteAction(event) {
-    const { onsiteRuntime, onsiteActionId, sample, onsiteBusy, busy, retryWrite } = this.data;
-    if (this.unloaded || this.detailHidden || this.onsiteSubmission || onsiteBusy || busy || retryWrite ||
-      !sample?.onsiteProgress || sample.deleted || !onsiteRuntime || onsiteRuntime.scope !== this.detailScope || !this.detailScope) return;
-    if (this.readOnsiteOperation()) { this.setData({ onsiteRetry: true }); return; }
-    const action = onsiteRuntime.actions?.find((item) => item.id === onsiteActionId);
-    if (!action?.form || action.form.id !== event.detail.formId || action.id !== event.currentTarget.dataset.id || event.detail.attachments?.length) return;
-    const shelfId = action.shelfOptions?.[this.data.onsiteShelfIndex]?.value;
-    if (action.shelfOptions && !shelfId) { this.setData({ onsiteError: '请选择入库货位。' }); return; }
-    const operation = {
-      sampleId: sample.id, actionId: action.id, operationId: action.operationId, expectedRevision: onsiteRuntime.revision,
-      requestId: 'onsite-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12),
-      values: action.shelfOptions ? { ...event.detail.values, shelfId } : event.detail.values, scope: this.detailScope,
-    };
-    try {
-      wx.setStorageSync(onsiteSlotKey(operation.scope, operation.sampleId), operation);
-    } catch {
-      this.setData({ onsiteError: '无法保存本次办理，请清理本机存储后重试。' });
-      return;
-    }
-    await this.runOnsiteOperation(operation, false);
-  },
-  retryOnsiteAction() {
-    if (this.onsiteSubmission || this.data.onsiteBusy || this.data.busy || this.data.retryWrite) return;
-    const operation = this.readOnsiteOperation();
-    if (operation) return this.runOnsiteOperation(operation, true);
-    this.setData({ onsiteRetry: false, onsiteError: '' });
-    return this.refresh();
-  },
-  async runOnsiteOperation(operation, verifyFirst) {
-    const active = () => !this.unloaded && !this.detailHidden && this.detailScope === operation.scope && this.id === operation.sampleId;
-    if (!active() || this.onsiteSubmission) return;
-    this.onsiteSubmission = operation;
-    const clearStored = () => {
-      const key = onsiteSlotKey(operation.scope, operation.sampleId);
-      if (wx.getStorageSync(key)?.requestId === operation.requestId) wx.removeStorageSync(key);
-    };
-    this.setData({ onsiteBusy: true, onsiteError: '' });
-    try {
-      const query = { sampleId: operation.sampleId, operationId: operation.operationId, requestId: operation.requestId, scope: operation.scope };
-      let result = verifyFirst ? await api.getOnsiteActionResult(query) : null;
-      if (!result) {
-        if (!active()) return;
-        if (this.data.sample?.deleted) {
-          this.setData({ onsiteError: '本批次已归档，暂无可核实的办理回执。' });
-          return;
-        }
-        result = await api.applyOnsiteAction(operation);
-      }
-      if (result?.operationId !== operation.operationId || !['applied', 'replayed', 'alreadyApplied'].includes(result?.status)) {
-        throw new Error('无法确认本次办理，请按原编号核实。');
-      }
-      clearStored();
-      if (active()) {
-        this.setData({ onsiteRetry: false, onsiteActionId: '' });
-        toast(result.status === 'alreadyApplied' ? '该操作已完成，已读取办理结果' : '办理已记录');
-        await this.refresh();
-      }
-    } catch (error) {
-      if (!active()) return;
-      if (error.code === 'SCOPE' || isAdmissionDenied(error.code)) { this.clearDetail(); return; }
-      const rejected = [errorCode.onsiteConflict, errorCode.onsiteInvalid, 'REJECTED', 'CAPACITY'].includes(error.code);
-      if (rejected) clearStored();
-      this.setData({ onsiteRetry: !rejected, onsiteError: error.message || '办理结果待确认，请按原编号核实。' });
-    } finally {
-      if (this.onsiteSubmission === operation) this.onsiteSubmission = null;
-      if (active()) this.setData({ onsiteBusy: false });
-    }
+    if (!detailPages.includes(tab) || (tab === 'shipping' && !this.data.sample.logisticsVisible)) return;
+    const url = '/pages/sample-detail/index?id=' + encodeURIComponent(this.id) + '&group=' + encodeURIComponent(tab) + '&sub=1';
+    if (this.detailSubpage) return wx.redirectTo({url});
+    return wx.navigateTo({url});
   },
   handleIntake(event) {
     const row = this.data.intakeRows?.[event.currentTarget.dataset.index];
-    if (!row?.action || this.detailHidden || this.data.busy || this.data.retryWrite) return;
+    if (!row?.action || !this.data.sample || this.data.sample.deleted || this.detailHidden || this.data.busy || this.data.retryWrite) return;
     const id = encodeURIComponent(this.id);
     if (row.action === 'edit') return this.edit();
     if (row.action === 'receive') return this.receive();
@@ -405,15 +353,42 @@ Page(guardPage({
     });
   },
   async verifySample() {
-    if (!this.data.sample?.canVerify || this.data.sample.verified || this.data.busy) return;
+    if (!this.data.sample?.canVerify || this.data.sample.deleted || this.data.sample.verified || this.data.busy) return;
     this.setData({ busy: true });
     try {
       await api.saveSample({ ...this.data.sample, verified: true }, this.id, 'verify-' + Date.now(), { verify: true });
       if (!this.unloaded) await this.refresh();
     } finally { if (!this.unloaded) this.setData({ busy: false }); }
   },
-  edit() { wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` }); },
-  receive() { wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` }); },
+  edit() {
+    const sample = this.data.sample;
+    if (!sample?.canEdit || sample.deleted) return;
+    wx.navigateTo({ url: `/pages/sample-form/index?id=${encodeURIComponent(this.id)}` });
+  },
+  receive() {
+    const sample = this.data.sample;
+    if (sample?.deleted || !(sample?.canReceive || sample?.canConfirm)) return;
+    wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` });
+  },
+  registerReceipt() {
+    const sample = this.data.sample;
+    if (sample?.deleted || !sample?.canReceive) return;
+    wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` });
+  },
+  confirmReceipt(event) {
+    const sample = this.data.sample;
+    const receiptId = event?.currentTarget?.dataset?.id || '';
+    if (sample?.deleted || !sample?.canConfirm) return;
+    if (receiptId && !this.data.receipts.some(row => row.id === receiptId && row.state === 'registered')) return;
+    wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` +
+      (receiptId ? '&receiptId=' + encodeURIComponent(receiptId) : '') });
+  },
+  openDossierTodo() {
+    const action = this.data.dossierTodo;
+    if (action?.group && this.data.dossier?.rights?.[action.group] === 2) {
+      this.changeTab({ currentTarget: { dataset: { tab: action.group } } });
+    }
+  },
   dismissAction(event) {
     if (this.data.busy || event?.detail?.visible === true) return;
     this.setData({ actionDialog: '' });
@@ -421,8 +396,16 @@ Page(guardPage({
   confirmAction() {
     const action = this.data.actionDialog;
     const sample = this.data.sample;
-    if (!sample || sample.deleted || action !== 'archive' || !sample.canEdit) return;
+    if (!sample || sample.deleted || action !== 'archive' || !sample.canEdit || sample.version == null) return;
     return this.withWrite(async () => {
+      const expectedVersion = sample.version;
+      const latest = await api.getSample(this.id);
+      if (this.unloaded || this.detailHidden) return;
+      if (latest?.sample?.version !== expectedVersion) {
+        this.setData({ actionDialog: '' });
+        await this.refresh();
+        throw Object.assign(new Error('样品已更新，请核对最新版本后再归档'), { code: 'VERSION_CONFLICT' });
+      }
       this.setData({ actionDialog: '' });
       await api.deleteSample(this.id);
       if (!this.unloaded) backToList();
@@ -510,34 +493,25 @@ Page(guardPage({
   retryDetailOperation() { return this.withWrite(() => this.replayDetailOperation(), true); },
   copyCode() { wx.setClipboardData({ data: this.data.sample.code }); },
   copyTracking() { wx.setClipboardData({ data: this.data.sample.trackingNo }); },
-  clearCover(e) {
-    if (e.currentTarget.dataset.src === this.data.coverUrl) this.setData({ coverUrl: '' });
+  openProductCard() {
+    const sample = this.data.sample;
+    if (!sample?.code) return;
+    wx.navigateTo({ url: '/pages/product-card/index?code=' + encodeURIComponent(sample.code) +
+      '&id=' + encodeURIComponent(sample.id) });
   },
-  previewImage(e) {
-    const index = Number(e.currentTarget.dataset.index);
-    const group = this.data.photoSections.find(item => item.rows.some(row => row.index === index && row.src));
-    if (group && this.data.sample) wx.navigateTo({ url: '/pages/sample-gallery/index?id=' + encodeURIComponent(this.data.sample.id) +
-      '&group=' + encodeURIComponent(group.name) + '&index=' + index });
+  openExport() {
+    const sample = this.data.sample;
+    if (!sample || sample.deleted || !this.data.canDownloadWorkbook) return;
+    wx.navigateTo({ url: '/pages/sample-export/index?scope=single&sampleId=' + encodeURIComponent(sample.id) });
   },
-  async previewDocument(event) {
-    const revision = this.refreshRevision;
-    const active = () => !this.unloaded && revision === this.refreshRevision;
-    const fileId = event.currentTarget.dataset.file;
-    const doc = fileId ? { fileId, name: event.currentTarget.dataset.name } : this.data.sample.documents[event.currentTarget.dataset.index];
-    try {
-      const result = await api.getSample(this.id);
-      const url = result.documentUrls?.[doc.fileId];
-      if (!url) throw new Error('附件不可用');
-      if (active()) await openSheetDocument({ name: doc.name, url }, active);
-    } catch {
-      if (active()) wx.showToast({ title: '附件打开失败，请刷新重试', icon: 'none' });
-    }
+  filterLogs(event) {
+    const filter = event.currentTarget.dataset.filter;
+    if (!['all', 'receive', 'document'].includes(filter) || this.data.logStatus !== 'ready') return;
+    this.setData({ logFilter: filter, visibleLogs: filterAuditLogs(this.data.logs, filter) });
   },
-  async previewSheet() {
-    const revision = this.refreshRevision;
-    const file = await api.getSampleSheet(this.id);
-    const active = () => !this.unloaded && revision === this.refreshRevision;
-    if (active()) await openSheetDocument(file, active);
+  retryLogs() { return this.refresh(); },
+  loadMoreLogs() {
+    if (this.data.hasMoreLogs) toast('加载更多待接入，完整记录请前往 Web 端审计中心');
   },
   openCard() { this.setData({ cardVisible: true }); },
   closeCard() { this.setData({ cardVisible: false }); },
@@ -562,7 +536,8 @@ Page(guardPage({
   clearCode() {
     this.showCreatedQr = false;
     this.qrRevision = (this.qrRevision || 0) + 1;
-    this.setData({ codeVisible: false, batchNumber: '', qrPayload: '', qrPending: false, qrError: '' });
+    if (this.data.codeVisible || this.data.batchNumber || this.data.qrPayload || this.data.qrPending || this.data.qrError)
+      this.setData({ codeVisible: false, batchNumber: '', qrPayload: '', qrPending: false, qrError: '' });
   },
   retryCode() { return this.loadSampleQr(); },
   async loadSampleQr() {

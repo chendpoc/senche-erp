@@ -1,11 +1,13 @@
 import { permissionCode, warehouseAction, webAction } from '@senche/constants';
+import { z } from 'zod';
 import { AppError } from './actions/app-error.ts';
+import { databaseFailure } from './shared-rpc.ts';
 import { defineAction } from './actions/define-action.ts';
 import { createHash } from 'node:crypto';
 import type { TransactionContext } from './database.ts';
 import type { createGateway, GatewayAccess } from './gateway.ts';
 import { authenticate, dispatchAuth } from './auth.ts';
-import { authenticateNative, nativeAuth, type NativeContext } from './native-auth.ts';
+import { authenticateNative, nativeAuth, nativeOperation, type NativeContext } from './native-auth.ts';
 import {
   accessibleSampleIds,
   assertSampleAccess,
@@ -156,12 +158,41 @@ export async function handleBusinessRequest<T>(
     ) {
       return await gateway.system(async (tx) => {
         if (native) {
-          if (!credentials.workspace || !['auth.mpSession', 'auth.inviteRedeem', 'joinStatus', 'issueWebLogin'].includes(action)) denied('UNAUTHORIZED', 401);
-          return nativeAuth(tx, action === 'joinStatus' ? 'auth.mpSession' : action, args, credentials, credentials.workspace!);
+          if (!credentials.workspace || !nativeOperation(action)) denied('UNAUTHORIZED', 401);
+          return nativeAuth(tx, action, args, credentials, credentials.workspace!);
         }
         const result = await dispatchAuth(tx, action, args, credentials);
         if (!result) denied();
         return result;
+      });
+    }
+    if (action === 'profile.get' || action === 'profile.update') {
+      return await gateway.system(async (tx) => {
+        try {
+          const principal = await authenticateNative(tx, credentials, credentials.workspace ?? '');
+          let input: unknown = {};
+          if (action === 'profile.update') {
+            const parsed = z.strictObject({
+              name: z.string().trim().min(1).max(40),
+              phone: z.string().trim().regex(/^1[3-9][0-9]{9}$/),
+              department: z.string().trim().max(60).optional().default(''),
+              position: z.string().trim().max(60).optional().default(''),
+            }).safeParse(args[0] ?? {});
+            if (!parsed.success) throw new AppError('INVALID_ARGUMENT', '请填写姓名和 11 位手机号', 400);
+            input = parsed.data;
+          }
+          const result = await tx.query<{ profile: unknown }>(
+            'SELECT senche.stage_profile_v1($1,$2,$3) AS profile',
+            [principal.userId, action, input],
+          );
+          return { ok: true, data: result.rows[0].profile };
+        } catch (error) {
+          const status = obj(error).status;
+          if (typeof status === 'number') throw error;
+          const e = obj(error);
+          const mapped = databaseFailure(typeof e.code === 'string' ? e.code : '', typeof e.message === 'string' ? e.message : '');
+          throw new AppError(mapped.code, mapped.message, mapped.status);
+        }
       });
     }
     const actorFor = async (tx: TransactionContext) => {

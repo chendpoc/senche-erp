@@ -84,8 +84,11 @@ test('Stage 4 template routes and permissions expose only the approved sample wo
   ]);
   const paths = routes.flatMap(route=>[route.path,...(route.children??[]).map(child=>child.path)]);
   assert.deepEqual(routes.filter(route=>!route.meta?.hideInMenu).map(route=>route.meta?.title),
-    ['供应商管理','样品管理','货架与分类管理','流程与模板配置中心','组织与权限','操作审计日志']);
+    ['供应商管理','样品管理','货架与分类管理','样品属性','组织与权限','操作审计日志']);
   for(const path of ['/samples','/inbound','/master','/access','/excel','/audit','/scan','/forms','/flows']) assert.ok(paths.includes(path),path);
+  const attributes = routes.find(route => route.path === '/configuration')!.children!;
+  assert.deepEqual(attributes.filter(r => !r.meta?.hideInMenu).map(r => r.path), ['/excel']);
+  for (const path of ['/forms','/flows']) assert.equal(attributes.find(r => r.path===path)?.redirect, '/excel');
   const permitted=authorizedRoutes(routes,(p)=>!p||p===permissionCode.warehouseShelfManage);
   assert.deepEqual(permitted.map(r=>r.name),['Master']);
   assert.deepEqual(permitted[0].children?.filter(r=>!r.meta?.hideInMenu).map(r=>r.name),['MasterShelves']);

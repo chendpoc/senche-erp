@@ -13,7 +13,8 @@ const nodeLabels = {
     N7_EXEC_OFFICE: "总办排期",
 };
 function excelTemplateNodes(template, additionalLabels) {
-    if (template?.layout_type !== 'list_table' || !template.fields?.node_keys?.length)
+    if (!template?.fields?.node_keys?.length ||
+        (template.layout_type !== 'list_table' && template.layout_type !== 'structured_form'))
         return [];
     return [template.target_node_key, ...template.fields.node_keys].map(id => ({
         id,

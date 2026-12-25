@@ -9,9 +9,26 @@ import MemberInvites from '../components/member-invites.ts';
 import PageHeader from '../components/page-header.ts';
 import DataTable from '../components/data-table.ts';
 
+const scopeNames = {
+  ALL: '全部数据',
+  DEPT_AND_CHILD: '本部门及下级',
+  DEPT: '本部门',
+  SELF: '仅本人',
+  CUSTOM: '自定义',
+};
 type Resource = 'users' | 'roles' | 'menus';
 interface Row extends Option {
   phone_masked?: string;
+  profile?: {
+    name?: string;
+    phone?: string;
+    department?: string;
+    position?: string;
+    complete?: boolean;
+    updatedAt?: string;
+  };
+  username?: string;
+  wechat_bound?: boolean;
   dept_id?: string;
   status?: string;
   role_ids?: string[];
@@ -144,7 +161,7 @@ export default defineComponent({
         status: row?.status ?? 'active',
         role_ids: [...(row?.role_ids ?? [])],
         inbound_confirm: row?.inbound_confirm ?? false,
-        username: '',
+        username: row?.username ?? '',
         password: '',
         data_scope: row?.data_scope ?? 'SELF',
         menu_ids: [...(row?.menu_ids ?? [])],
@@ -302,6 +319,8 @@ export default defineComponent({
       ...(tab.value === 'users'
         ? [
             { title: '角色', dataIndex: 'role_ids', key: 'roles', width: 200 },
+            { title: '手机号', key: 'phone', width: 130 },
+            { title: '部门 / 岗位', key: 'profileMeta', width: 170 },
             { title: '状态', dataIndex: 'status', key: 'status', width: 100 },
           ]
         : []),
@@ -352,6 +371,8 @@ export default defineComponent({
       can: session.can,
       resourcePermissions,
       fixedRoles,
+      scopeNames,
+      scopeOptions: Object.entries(scopeNames).map(([value, label]) => ({ value, label })),
       roleOptions: computed(() => roles.value.map((row) => ({ value: row.id, label: row.name }))),
       menuOptions: computed(() => menus.value.map((row) => ({ value: row.id, label: row.name }))),
     };
@@ -370,35 +391,46 @@ export default defineComponent({
           <a-tab-pane v-if="rolePage && can(permissionCode.sysMenuManage)" key="menus" tab="菜单" />
         </a-tabs>
       </a-card>
-      <data-table :scroll="{ x: 1040 }" :pagination="{ pageSize: 30 }" :columns="columns" :rows="rows" :loading="loading">
+      <data-table :scroll="{ x: tab==='users' ? 1320 : 720 }" :pagination="{ pageSize: 30 }" :columns="columns" :rows="rows" :loading="loading">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><a-button type="link" @click="edit(record)">{{ record.name || record.id }}</a-button></template>
           <template v-else-if="column.key === 'roles'">{{ record.role_ids?.map(id=>roles.find(role=>role.id===id)?.name??id).join('、') || '—' }}</template>
+          <template v-else-if="column.key === 'scope'">{{scopeNames[record.data_scope] || record.data_scope}}</template>
           <template v-else-if="column.key === 'type'">{{ record.type }} · {{record.client_scope}}</template>
+          <template v-else-if="column.key === 'phone'">{{ record.profile?.phone || '—' }}</template>
+          <template v-else-if="column.key === 'profileMeta'">{{ [record.profile?.department, record.profile?.position].filter(Boolean).join(' / ') || '—' }}</template>
           <template v-else-if="column.key === 'status'"><a-tag :color="record.status === 'active' ? 'green' : 'default'">{{ record.status === 'active' ? '启用' : '停用' }}</a-tag></template>
           <template v-else-if="column.key === 'actions'" class="table-actions">
             <a-button v-if="can(resourcePermissions[tab])" type="link" @click="edit(record)">编辑</a-button>
             <template v-if="tab === 'users'">
-              <a-button type="link" @click="passwordUser=record">重置密码</a-button>
-              <a-button type="link" @click="openInvites(record)">绑定微信</a-button>
-              <a-button type="link" @click="unbindWechat(record)">解绑微信</a-button>
+              <a-button type="link" :disabled="!record.username" :title="record.username ? undefined : '该成员尚未设置登录账号，请先编辑补充'" @click="passwordUser=record">重置密码</a-button>
+              <a-button type="link" :disabled="record.wechat_bound" :title="record.wechat_bound ? '该成员已绑定微信，无需重复绑定' : undefined" @click="openInvites(record)">绑定微信</a-button>
+              <a-button type="link" :disabled="!record.wechat_bound" :title="record.wechat_bound ? undefined : '该成员尚未绑定微信'" @click="unbindWechat(record)">解绑微信</a-button>
             </template>
             <a-button v-if="can(resourcePermissions[tab]) && !fixedRoles" type="link" danger @click="remove(record)">删除</a-button>
           </template>
         </template>
       </data-table>
-      <a-modal v-model:open="visible" :title="editing ? '编辑记录' : '新增记录'" @ok="save">
+      <a-modal v-model:open="visible" :title="(editing ? '编辑' : '新增') + ({users:'成员',roles:'角色',menus:'菜单'}[tab]) + (editing ? ' · '+editing.name : '')" @ok="save">
         <a-form layout="vertical">
           <a-form-item v-if="!editing" label="记录 ID（可选）"><a-input v-model:value="form.id" /></a-form-item>
           <a-form-item label="名称" required><a-input v-model:value="form.name" /></a-form-item>
+          <template v-if="tab === 'users' && editing?.profile">
+            <a-descriptions bordered :column="2" size="small" title="个人信息" style="margin-bottom:16px">
+              <a-descriptions-item label="手机号">{{ editing.profile.phone || '—' }}</a-descriptions-item>
+              <a-descriptions-item label="部门 / 团队">{{ editing.profile.department || '—' }}</a-descriptions-item>
+              <a-descriptions-item label="岗位">{{ editing.profile.position || '—' }}</a-descriptions-item>
+              <a-descriptions-item label="更新时间">{{ editing.profile.updatedAt || '—' }}</a-descriptions-item>
+            </a-descriptions>
+          </template>
           <a-form-item v-if="tab === 'users'" label="角色"><a-select v-model:value="form.role_ids" mode="multiple" :options="roleOptions" /></a-form-item>
           <a-form-item v-if="canGrantInbound" label="确认入库" extra="仅追加内部买手原可见范围内的确认权。关闭后仍保留其他角色已有权限。">
             <a-switch v-model:checked="form.inbound_confirm" />
           </a-form-item>
           <a-form-item v-if="tab === 'users'" label="状态"><a-select v-model:value="form.status" :options="[{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]" /></a-form-item>
-          <a-form-item v-if="tab === 'users' && !editing" label="登录账号"><a-input v-model:value="form.username" /></a-form-item>
+          <a-form-item v-if="tab === 'users'" label="登录账号" :extra="editing ? '用于账号密码登录，修改后建议同步重置密码' : '设置后可使用账号密码登录后台'"><a-input v-model:value="form.username" autocomplete="off" /></a-form-item>
           <a-form-item v-if="tab === 'users' && !editing" label="初始密码"><a-input v-model:value="form.password" type="password" /></a-form-item>
-          <a-form-item v-if="tab === 'roles'" label="数据范围"><a-select v-model:value="form.data_scope" :options="['ALL','DEPT_AND_CHILD','DEPT','SELF','CUSTOM'].map(value => ({ value, label: value }))" /></a-form-item>
+          <a-form-item v-if="tab === 'roles'" label="数据范围"><a-select v-model:value="form.data_scope" :options="scopeOptions" /></a-form-item>
           <a-form-item v-if="tab === 'roles'" label="菜单权限"><a-select v-model:value="form.menu_ids" mode="multiple" :options="menuOptions" /></a-form-item>
           <template v-if="tab === 'menus'">
             <a-form-item label="上级菜单"><a-input v-model:value="form.parent_id" /></a-form-item>
@@ -412,6 +444,12 @@ export default defineComponent({
       </a-modal>
       <a-modal :open="inviteVisible" :title="(inviteUser?.name || inviteUser?.id) + ' · 微信邀请'" :footer="null" @cancel="closeInvites">
         <a-space direction="vertical" style="width:100%">
+          <a-descriptions v-if="inviteUser?.profile?.complete" bordered :column="2" size="small" title="成员个人信息">
+            <a-descriptions-item label="姓名">{{ inviteUser.profile.name || inviteUser.name }}</a-descriptions-item>
+            <a-descriptions-item label="手机号">{{ inviteUser.profile.phone || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="部门 / 团队">{{ inviteUser.profile.department || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="岗位">{{ inviteUser.profile.position || '—' }}</a-descriptions-item>
+          </a-descriptions>
           <a-alert v-if="inviteCode" type="success" show-icon message="邀请码仅本次显示，请通过可信渠道交付">
             <template #description><a-typography-paragraph copyable :content="inviteCode" style="word-break:break-all">{{ inviteCode }}</a-typography-paragraph></template>
           </a-alert>
@@ -423,6 +461,9 @@ export default defineComponent({
             <a-table-column title="有效期" data-index="expires_at" />
             <a-table-column title="状态" key="state">
               <template #default="{ record }">{{ record.redeemed_at ? '已使用' : record.revoked_at ? '已撤销' : '待使用' }}</template>
+            </a-table-column>
+            <a-table-column title="核销时间" key="redeemed_at">
+              <template #default="{ record }">{{ record.redeemed_at ? new Date(record.redeemed_at).toLocaleString('zh-CN') : '—' }}</template>
             </a-table-column>
             <a-table-column title="操作" key="actions">
               <template #default="{ record }"><a-button v-if="!record.redeemed_at && !record.revoked_at" type="link" danger @click="revokeInvite(record)">撤销</a-button></template>

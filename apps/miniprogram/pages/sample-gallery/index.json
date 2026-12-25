@@ -1,7 +1,8 @@
 {
-  "navigationStyle": "default",
+  "navigationStyle": "custom",
   "navigationBarTitleText": "样品图片",
   "navigationBarBackgroundColor": "#000000",
   "navigationBarTextStyle": "white",
-  "disableScroll": true
+  "disableScroll": true,
+  "usingComponents": {}
 }

@@ -1,12 +1,18 @@
 import { deterministicUuid } from '@senche/database/basic-excel-import';
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { excelData, planExcelRow, type ExcelContext } from '@senche/database/excel-plan';
+import {
+  excelData,
+  renderTemplate,
+  planExcelRow,
+  type ExcelContext,
+} from '@senche/database/excel-plan';
 import { previewRows } from '@senche/database/excel-service';
 import { bindTemplate, validateTemplate } from '@senche/database/excel-template';
 import { hash, parse, display, summarize } from '@senche/database/excel-shared';
 import { scopedReceiptRow } from '@senche/database/excel-job-views';
-import { buildWorkbook, createReceipt, inspectWorkbook } from '@senche/database/excel-workbook';
+import { createReceipt, inspectWorkbook } from '@senche/database/excel-workbook';
+import { structuredBomLayout } from '@senche/database/excel-layout';
 import { conflict, denied } from '@senche/database/rbac-access';
 import { uploadFormAttachment } from '@senche/database/flow-attachment';
 import { fail, versionKey, projectFields } from '@senche/database/flow-fields';
@@ -51,6 +57,57 @@ export class ExcelWorkflowService {
         includeDisabled,
       });
       return ok({ rows: rows.slice(0, pageSize), hasMore: rows.length > pageSize });
+    }
+    if (action === 'excel.templatePreview') {
+      const { templateId } = parse(z.object({ templateId: versionKey }), input);
+      const ctx = await get({ templateId, purpose: 'manage' });
+      const t = ctx.t;
+      if (t.layout === 'structured_form') {
+        const kind = t.template_code === 'food_bom_form' ? ('food' as const) : ('nonfood' as const);
+        const layout = structuredBomLayout(kind, 'pricing', false);
+        const columnNumber = (letters: string) =>
+          [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+        let maxRow = 0,
+          maxCol = 0;
+        const placed: { r: number; c: number; text: string; input: boolean }[] = [];
+        for (const cell of layout.cells) {
+          const match = /^([A-Z]+)(\d+)$/.exec(cell.address);
+          if (!match) continue;
+          const c = columnNumber(match[1]!),
+            r = Number(match[2]);
+          maxRow = Math.max(maxRow, r);
+          maxCol = Math.max(maxCol, c);
+          placed.push({ r, c, text: cell.label ?? '', input: Boolean(cell.input) });
+        }
+        const rows = Array.from({ length: maxRow }, () => Array.from({ length: maxCol }, () => ''));
+        const inputs = Array.from({ length: maxRow }, () =>
+          Array.from({ length: maxCol }, () => false),
+        );
+        for (const cell of placed) {
+          rows[cell.r - 1]![cell.c - 1] = cell.text;
+          inputs[cell.r - 1]![cell.c - 1] = cell.input;
+        }
+        return ok({
+          layout: 'structured_form',
+          sheet: layout.name,
+          columns: [],
+          rows,
+          inputs,
+          merges: layout.merges ?? [],
+        });
+      }
+      const columns = (t.columns_json ?? []).map((c) => ({
+        label: c.header_label,
+        editable: c.is_editable,
+      }));
+      return ok({
+        layout: 'list_table',
+        sheet: t.source_sheet || '数据填报',
+        columns,
+        rows: Array.from({ length: 3 }, () => columns.map(() => '')),
+        inputs: Array.from({ length: 3 }, () => columns.map((c) => c.editable)),
+        merges: [],
+      });
     }
     if (action === 'excel.toggleTemplate') {
       return ok(
@@ -207,30 +264,17 @@ export class ExcelWorkflowService {
         (!p.sampleIds.length || ctx.samples.length !== new Set(p.sampleIds).size)
       )
         denied();
-      const { w } = excelData(ctx, actor, workspace);
-      const widths: Record<string, number> = {};
-      if (ctx.source) {
-        const { sheet, meta } = await inspectWorkbook(
-          await this.files.read(ctx.source),
-          excelSecret,
-        );
-        if (meta.target_node_key === ctx.nodeKey)
-          sheet.columns.forEach((c, i) => {
-            const key = t.layout === 'structured_form' ? String(i) : meta.column_keys[i];
-            if (key && c.width && c.width >= 5 && c.width <= 100) widths[key] = c.width;
-          });
-      }
-      const fileId = await this.files.store(
-        'templates',
-        await buildWorkbook(w.spec, w.rows, excelSecret, widths),
+      const { bytes, total } = await renderTemplate(ctx, actor, workspace, excelSecret, (id) =>
+        this.files.read(id),
       );
+      const fileId = await this.files.store('templates', bytes);
       await call('export', {
         context,
         stamp: ctx.stamp,
         purpose: 'template',
         templateId: t.id,
         version: t.version,
-        total: w.rows.length,
+        total,
         fileId,
       });
       return ok({ url: await this.files.url(fileId), fileName: t.name + '.xlsx', expiresIn: 300 });
@@ -264,8 +308,16 @@ export class ExcelWorkflowService {
         m.audience !== hash(JSON.stringify([workspace, actor.userId])))
     )
       fail('TEMPLATE_MISMATCH', '模板、账号或版本不匹配', 409);
+    let categoryId: string | undefined;
+    if (inspected && t.mode === 'batch_create' && !history) {
+      categoryId = parse(z.object({ categoryId: versionKey.optional() }), input).categoryId;
+      const needsCategory = !t.columns_json.some((c) => c.field_key === 'category_id');
+      if (needsCategory && !categoryId) fail('CATEGORY_REQUIRED', '请选择样品分类', 400);
+    }
     const { b, w, data, allowed, staged } = excelData(ctx, actor, workspace, history);
-    const logs = inspected ? previewRows(inspected, t, b, data, w, allowed, staged) : ctx.logs;
+    const logs = inspected
+      ? previewRows(inspected, t, b, data, w, allowed, staged, { categoryId })
+      : ctx.logs;
     const keys = new Map(w.spec.columns.map((c) => [c.column_key, c.field_key]));
     const views = logs.map((r) =>
       scopedReceiptRow(
@@ -280,7 +332,13 @@ export class ExcelWorkflowService {
       ? { jobId: input.jobId, status: ctx.job.status, ...ctx.job.summary }
       : await call<{ existing?: boolean; jobId: string }>('preview', {
           jobId: deterministicUuid(
-            JSON.stringify([workspace, actor.userId, t.id, hash(incoming!.bytes)]),
+            JSON.stringify([
+              workspace,
+              actor.userId,
+              t.id,
+              hash(incoming!.bytes),
+              typeof input.categoryId === 'string' ? input.categoryId : '',
+            ]),
           ),
           context,
           stamp: ctx.stamp,

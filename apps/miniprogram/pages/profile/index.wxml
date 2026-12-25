@@ -1,0 +1,125 @@
+<view class="erp-page profile-page">
+  <t-navbar title="{{required ? '填写个人信息' : '个人信息'}}">
+    <button
+      wx:if="{{!required}}"
+      slot="left"
+      class="profile-nav-back"
+      aria-label="返回"
+      disabled="{{saving || busy}}"
+      bind:tap="goBack"
+    >
+      <t-icon
+        name="chevron-left"
+        size="21"
+      />
+    </button>
+  </t-navbar>
+  <view
+    wx:if="{{loading}}"
+    class="erp-state"
+  >
+    <view class="erp-state__title">正在读取个人信息…</view>
+  </view>
+  <view
+    wx:elif="{{loadError}}"
+    class="erp-state"
+    role="alert"
+  >
+    <view class="erp-state__title">个人信息读取失败</view>
+    <view class="erp-state__description">{{loadError}}</view>
+    <button
+      class="erp-secondary-button erp-state__action"
+      bind:tap="load"
+    >重试</button>
+  </view>
+  <block wx:else>
+    <view
+      wx:if="{{required}}"
+      class="profile-intro"
+    >填写后即可进入样品库；之后可在「我的」中随时修改。</view>
+    <view class="profile-form">
+      <view class="erp-field profile-field">
+        <text class="erp-field__label"><text class="erp-field__required">* </text>姓名</text>
+        <input
+          class="erp-field__input profile-input {{errors.name ? 'profile-input--error' : ''}}"
+          value="{{form.name}}"
+          data-field="name"
+          maxlength="40"
+          disabled="{{saving || busy}}"
+          placeholder="请输入真实姓名"
+          aria-label="姓名"
+          bind:input="input"
+        />
+        <view
+          wx:if="{{errors.name}}"
+          class="erp-field__error"
+          role="alert"
+        >{{errors.name}}</view>
+      </view>
+      <view class="erp-field profile-field">
+        <text class="erp-field__label"><text class="erp-field__required">* </text>手机号</text>
+        <input
+          class="erp-field__input profile-input {{errors.phone ? 'profile-input--error' : ''}}"
+          type="number"
+          value="{{form.phone}}"
+          data-field="phone"
+          maxlength="11"
+          disabled="{{saving || busy}}"
+          placeholder="请输入 11 位手机号"
+          aria-label="手机号"
+          bind:input="input"
+        />
+        <view
+          wx:if="{{errors.phone}}"
+          class="erp-field__error"
+          role="alert"
+        >{{errors.phone}}</view>
+      </view>
+      <view class="erp-field profile-field">
+        <text class="erp-field__label">部门 / 团队（选填）</text>
+        <input
+          class="erp-field__input profile-input"
+          value="{{form.department}}"
+          data-field="department"
+          maxlength="60"
+          disabled="{{saving || busy}}"
+          placeholder="请输入部门或团队"
+          aria-label="部门或团队"
+          bind:input="input"
+        />
+      </view>
+      <view class="erp-field profile-field">
+        <text class="erp-field__label">岗位（选填）</text>
+        <input
+          class="erp-field__input profile-input"
+          value="{{form.position}}"
+          data-field="position"
+          maxlength="60"
+          disabled="{{saving || busy}}"
+          placeholder="请输入岗位"
+          aria-label="岗位"
+          bind:input="input"
+        />
+      </view>
+      <view
+        wx:if="{{error}}"
+        class="profile-error"
+        role="alert"
+      >{{error}}</view>
+    </view>
+    <view class="profile-actions erp-safe-area">
+      <button
+        class="erp-primary-button"
+        loading="{{saving || busy}}"
+        disabled="{{saving || busy}}"
+        bind:tap="save"
+      >{{required ? '保存并进入样品库' : '保存'}}</button>
+      <button
+        wx:if="{{!required}}"
+        class="erp-secondary-button"
+        disabled="{{saving || busy}}"
+        bind:tap="goBack"
+      >取消</button>
+    </view>
+  </block>
+</view>

@@ -29,7 +29,18 @@ test('release refs run the full isolated release gate', () => {
   assert.match(workflow, /postgres:16/);
   assert.match(workflow, /PG_TEST_URL/);
   assert.match(workflow, /PG_SHARED_TEST_URL/);
-  assert.match(workflow, /test-release\.ts/);
+  assert.match(workflow, /suite: \[server, pg-1, pg-2, pg-3, pg-4\]/);
+  assert.match(workflow, /fail-fast: false/);
+  assert.match(workflow, /needs: \[release-checks, database-tests\]/);
+  assert.match(workflow, /always\(\) && !github\.event\.deleted/);
+  for (const command of ['typecheck', 'test:business', 'build:release', 'test:server', 'test:postgres', 'build:function', 'test:quality']) {
+    assert.ok(workflow.includes(`pnpm ${command}`));
+    assert.ok(source('scripts/test-release.ts').includes(`'${command}'`));
+  }
+  assert.match(workflow, /pnpm build:web\s+pnpm test:server/);
+  assert.match(workflow, /test "\$CHECKS_RESULT" = success/);
+  assert.match(workflow, /test "\$DATABASE_RESULT" = success/);
+  assert.match(source('scripts/test-postgres.ts'), /\.\.\.process\.argv\.slice\(2\)/);
 });
 
 test('feature pushes leave full verification to pull request CI', () => {

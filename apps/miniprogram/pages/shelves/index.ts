@@ -3,32 +3,35 @@ const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require
 const warehouse = require('../../services/warehouse-api');
 const { backToList, detail, guardPage, sampleThumbnail, toast } = require('../../services/page-utils');
 
-type Shelf = { id: string; name: string; code: string; count: number; stockQuantity: number };
+type Shelf = { id: string; name: string; code: string; area?: string; enabled?: boolean; statusLabel: string; count: number; stockQuantity: number };
 type RowEvent = { currentTarget: { dataset: { id: string } } };
 
 Page(guardPage({
-  data: { admin: false, loading: true, busy: false, error: '', shelves: [], shelf: null, rows: [], filtered: [], search: '',
+  data: { admin: false, loading: true, busy: false, error: '', shelves: [], filteredShelves: [], shelf: null, rows: [], filtered: [], search: '', shelfSearch: '',
     viewing: false, menu: null, removing: null, codeVisible: false, tag: null, payload: '', edit: '', name: '', editError: '' },
   onLoad(options) {
     this.shelfId = options.id || '';
     this.setData({ viewing: Boolean(this.shelfId) });
-    wx.setNavigationBarTitle({ title: this.shelfId ? '货架样品' : '货架管理' });
+    wx.setNavigationBarTitle({ title: this.shelfId ? '货架详情' : '货架' });
   },
   goBack: backToList,
   onShow() { return this.refresh(); },
   onHide() {
     cancelPageRead(this);
-    this.setData({ loading: true, admin: false, shelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null,
-      codeVisible: false, edit: '', payload: '' });
+    this.setData({ loading: true, admin: false, shelves: [], filteredShelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null,
+      search: '', shelfSearch: '', codeVisible: false, edit: '', payload: '' });
   },
   onUnload() { this.gone = true; },
   async refresh() {
     const current = beginPageRead(this);
     try {
-      const state = await warehouse.getSnapshot();
+      const state = warehouse.getShelves ? await warehouse.getShelves(this.shelfId) : await warehouse.getSnapshot();
       if (this.gone || !current()) return;
       const admin = withAuthGuard(warehouse, state)('warehouse:shelf:manage', () => state.user.role === 'admin');
-      const shelves: Shelf[] = state.shelves;
+      const shelves: Shelf[] = state.shelves.map(item => ({
+        ...item,
+        statusLabel: item.enabled === true ? '启用' : (item.enabled === false ? '停用' : '—'),
+      }));
       if (!admin) this.setData({ menu: null, removing: null, edit: '' });
       const shelf = shelves.find(item => item.id === this.shelfId) || null;
       const records = admin ? state.samples.concat(state.archivedSamples || []) : state.samples;
@@ -36,26 +39,36 @@ Page(guardPage({
         const stock = shelfStock(sample, shelf.id);
         if (!stock.length) return [];
         const received = stock.map(unit => unit.receivedAt || '').filter(Boolean).sort().pop() || '';
-        return [{ id: sample.id, name: sample.name, code: sample.code, archived: sample.deleted, quantity: stock.reduce((sum, item) => sum + item.quantity, 0),
+        return [{ id: sample.id, sampleId: sample.id, name: sample.name, code: sample.code, archived: sample.deleted, quantity: stock.reduce((sum, item) => sum + item.quantity, 0),
           owner: sample.ownerName, thumb: sampleThumbnail(sample), icon: sample.icon, received: received.slice(0, 10) }];
       }) : [];
       const error = this.shelfId && !shelf ? '货架已删除或不可查看' : (!admin && !this.shelfId ? '仅管理员可维护货架' : '');
       const tag = this.data.codeVisible ? shelves.find(item => item.id === this.data.tag?.id) || null : null;
-      this.setData({ filtered: this.matchRows(rows, this.data.search), admin, shelves: admin ? shelves : [], shelf, rows, tag, codeVisible: Boolean(tag),
+      const visibleShelves = admin ? shelves : [];
+      this.setData({ filtered: this.matchRows(rows, this.data.search), admin, shelves: visibleShelves,
+        filteredShelves: this.matchShelves(visibleShelves, this.data.shelfSearch), shelf, rows, tag, codeVisible: Boolean(tag),
         payload: tag ? 'senche://shelf/' + tag.id : '', error, loading: false });
     } catch (error) {
       if (this.gone || !current()) return;
-      this.setData({ admin: false, shelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null, codeVisible: false, edit: '',
+      this.setData({ admin: false, shelves: [], filteredShelves: [], rows: [], filtered: [], shelf: null, tag: null, menu: null, removing: null, codeVisible: false, edit: '',
         payload: '', loading: false, error: error.message || '无法读取货架' });
     }
   },
   matchRows(rows, text: string) {
     const keyword = text.trim().toLowerCase();
-    return rows.filter(row => [row.name, row.code].some(value => value.toLowerCase().includes(keyword)));
+    return rows.filter(row => [row.name, row.code].some(value => String(value || '').toLowerCase().includes(keyword)));
+  },
+  matchShelves(rows: Shelf[], text: string) {
+    const keyword = text.trim().toLowerCase();
+    return rows.filter(row => [row.name, row.code, row.area].some(value => String(value || '').toLowerCase().includes(keyword)));
   },
   searchShelf(event) {
     const search = event.detail.value;
     this.setData({ search, filtered: this.matchRows(this.data.rows, search) });
+  },
+  searchShelves(event) {
+    const shelfSearch = event.detail.value;
+    this.setData({ shelfSearch, filteredShelves: this.matchShelves(this.data.shelves, shelfSearch) });
   },
   thumbnailError(event: RowEvent) {
     const rows = this.data.rows.map(row => row.id === event.currentTarget.dataset.id ? { ...row, thumb: '' } : row);

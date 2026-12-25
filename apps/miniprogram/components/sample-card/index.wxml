@@ -54,8 +54,8 @@
         wx:if="{{adminView}}"
         class="admin-card-details"
       >
-        <text class="compact-submitter">提交人：{{sample.submitterName}}</text>
-        <text class="compact-quantity">数量：{{sample.quantity}} 件</text>
+        <text class="compact-submitter">提交人：{{sample.submitterName || '—'}}</text>
+        <text class="compact-quantity">{{sample.dossierStock == null ? '数量：' + sample.quantity : '在库：' + sample.dossierStock}} 件</text>
       </view>
       <text
         wx:else

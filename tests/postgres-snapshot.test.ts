@@ -148,9 +148,12 @@ test(
           await tx.query('UPDATE sys_mp_allowlist SET deleted_at=now(),version=version+1');
           assert.equal((await admission()).code, 'PHONE_NOT_ALLOWED');
           await tx.query("UPDATE sys_user SET deleted_at=now(),version=version+1 WHERE id='buyer-admin'");
-          assert.equal((await admission()).code, 'MEMBERSHIP');
-          await tx.query('UPDATE sys_user_identity SET deleted_at=now(),version=version+1');
           assert.equal((await admission()).code, 'PHONE_REQUIRED');
+          assert.equal(
+            (await tx.query('SELECT count(*)::int AS count FROM sys_user_identity WHERE deleted_at IS NULL')).rows[0]
+              .count,
+            0,
+          );
           throw rollback;
         }),
         (err) => err === rollback,

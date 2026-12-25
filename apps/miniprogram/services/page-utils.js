@@ -27,6 +27,15 @@ function recordResolvedScan(api, attempt, result) {
 module.exports = { inviteAuthorizationMessage, toast, confirm, eventValue, detail, backToList, sampleThumbnail, cameraAttempt, recordResolvedScan };
 
 const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
+function listReadError(error, subject) {
+  if (error.status === 403 || error.code === errorCode.forbidden) return `暂无权限查看${subject}，请联系管理员`;
+  if (error.status === 401 || error.code === errorCode.sessionRevoked) return '登录已失效，请重新登录';
+  return `${subject}暂时无法加载，请重试`;
+}
+module.exports.listReadError = listReadError;
+module.exports.accessLost = error => [401, 403].includes(error.status) ||
+  [errorCode.forbidden, errorCode.sessionRevoked, errorCode.accountDisabled, errorCode.unauthorized].includes(error.code);
+
 function isAdmissionDenied(code) {
   return ['INVITE_REQUIRED', errorCode.accountDisabled, errorCode.membership, errorCode.identity].includes(code);
 }
@@ -144,7 +153,7 @@ const fileExtensions = {
 };
 
 function evidenceFile(fileId, mime, index) {
-  const type = fileExtensions[mime];
+  const type = fileExtensions[mime] || (!mime && /\.(jpe?g|png|webp)$/i.exec(fileId)?.[1]);
   return { fileId, name: '附件 ' + (index + 1) + (type ? '.' + type : '') };
 }
 
@@ -164,7 +173,19 @@ async function openSheetDocument(file, active) {
     filePath, fileType: file.name.split('.').pop().toLowerCase(), success: resolve, fail: reject,
   }));
 }
-Object.assign(module.exports, { PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, evidenceFile });
+function choosePhotoFile(success, fail) {
+  wx.chooseMedia({
+    count: 1, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['compressed'],
+    success: ({ tempFiles }) => {
+      const file = tempFiles[0];
+      if (!file?.tempFilePath) return fail({ errMsg: '未选择图片' });
+      const path = file.tempFilePath;
+      success({ path, size: file.size, name: /\.png$/i.test(path) ? '图片.png' : '图片.jpg' });
+    },
+    fail,
+  });
+}
+Object.assign(module.exports, { choosePhotoFile, PHOTO_KINDS, photoSections, previewPhotoGroup, openSheetDocument, evidenceFile });
 
 // Older snapshots expose only the two-level picker. Matching the seed IDs also preserves a
 // selection when the client sees the first snapshot from an upgraded warehouse.

@@ -19,14 +19,19 @@
       <view>{{sample.name}}</view>
       <text>{{sample.code}}</text>
       <view wx:if="{{sample.submitterName}}">原提交人 · {{sample.submitterName}}</view>
+      <view>确认版本 · {{sample.version == null ? "待核实" : sample.version}}</view>
     </view>
     <view class="action-options">
-      <button bindtap="dismissAction">取消</button>
+      <button
+        disabled="{{busy}}"
+        bind:tap="dismissAction"
+      >取消</button>
       <button
         id="confirm-detail-action"
         class="archive-danger"
-        bindtap="confirmAction"
-      >归档</button>
+        disabled="{{busy || sample.version == null}}"
+        bind:tap="confirmAction"
+      >{{busy ? "正在归档…" : "按当前版本归档"}}</button>
     </view>
   </view>
 </t-popup>

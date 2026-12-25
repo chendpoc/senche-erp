@@ -4,12 +4,10 @@ import { formObject, graphObject, FlowError } from './flow-fields.ts';
 import { encodeCoreRows } from './snapshot-codec.ts';
 import { materializeMpSnapshot } from './shared-warehouse-read.ts';
 import { sharedRpc, failure, targetEnvironment } from './shared-rpc.ts';
-import type { NativeContext } from './native-auth.ts';
-import { nativeIdentityDigest } from './native-auth.ts';
+import { nativeIdentityDigest, validNativeContext, type NativeContext } from './native-auth.ts';
 
 type Event = { action?: string; args?: unknown };
 type Document = ReturnType<typeof materializeMpSnapshot>;
-const hash = nativeIdentityDigest;
 const fields = z.record(z.string(), z.unknown());
 const item = z.object({ id: z.string() }).catchall(z.unknown());
 const payload = z
@@ -129,14 +127,7 @@ export async function sharedCreate<T>(
   ) => Promise<T>,
   request: typeof fetch = fetch,
 ) {
-  if (
-    ctx.client !== 'miniprogram' ||
-    !ctx.openId ||
-    !/^[A-Za-z0-9_-]{20,128}$/.test(ctx.openId) ||
-    !ctx.appId ||
-    !/^wx[A-Za-z0-9]{16,32}$/.test(ctx.appId)
-  )
-    return failure('UNAUTHORIZED');
+  if (!validNativeContext(ctx)) return failure('UNAUTHORIZED');
   if (!apiKey) return failure('AUTH_SETUP');
   if (!supportsSharedCreate(targetEnvironment, event) || !Array.isArray(event.args))
     return failure('INVALID_INPUT');
@@ -144,7 +135,7 @@ export async function sharedCreate<T>(
   const requestId = event.args[seal ? 0 : 2];
   if (typeof requestId !== 'string' || !/^[A-Za-z0-9-]{16,96}$/.test(requestId))
     return failure('INVALID_INPUT');
-  const identity = hash(ctx.appId, ctx.openId);
+  const identity = nativeIdentityDigest(ctx.appId, ctx.openId);
   const definition = fields.safeParse(event.args[0]).data?.workflowDefinitionId;
   const params = {
     workspace,

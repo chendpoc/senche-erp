@@ -1,0 +1,92 @@
+@import '../../styles/erp.wxss';
+
+.product-card-page {
+  box-sizing: border-box;
+  padding-bottom: 16px;
+}
+
+.product-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.product-summary-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.product-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.product-summary-row .erp-tag {
+  flex: none;
+  max-width: 40%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.product-code,
+.product-progress {
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.product-progress {
+  padding: 12px 16px 0;
+}
+
+.product-value {
+  max-width: 62%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.product-hint {
+  padding: 10px 16px 0;
+  color: var(--erp-text-placeholder);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.product-parameter-label {
+  flex: none;
+  max-width: 42%;
+  color: var(--erp-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.product-parameter-value {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.product-empty-row {
+  padding: 22px 16px;
+  color: var(--erp-text-placeholder);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.product-footer {
+  margin-top: auto;
+  padding: 24px 16px 10px;
+}
+
+.product-card-page .erp-state__action + .erp-state__action {
+  margin-top: 0;
+}

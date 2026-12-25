@@ -1,0 +1,86 @@
+<view class="erp-tabbar">
+  <view class="erp-tabbar__items">
+    <view
+      class="erp-tabbar__item {{active === 'library' ? 'erp-tabbar__item--active' : ''}}"
+      data-value="library"
+      bind:tap="handleTabTap"
+      hover-class="erp-tabbar__item--pressed"
+      role="button"
+      aria-label="样品库"
+      aria-current="{{active === 'library' ? 'page' : 'false'}}"
+    >
+      <view class="erp-tabbar__icon-wrap">
+        <t-icon
+          class="erp-tabbar__icon"
+          name="view-module"
+          size="24px"
+          color="{{active === 'library' ? '#0052D9' : '#00000099'}}"
+        />
+      </view>
+      <text class="erp-tabbar__label">样品库</text>
+    </view>
+    <view
+      class="erp-tabbar__item {{active === 'todo' ? 'erp-tabbar__item--active' : ''}}"
+      data-value="todo"
+      bind:tap="handleTabTap"
+      hover-class="erp-tabbar__item--pressed"
+      role="button"
+      aria-label="待办"
+      aria-current="{{active === 'todo' ? 'page' : 'false'}}"
+    >
+      <view class="erp-tabbar__icon-wrap {{todoBadge ? 'erp-tabbar__icon-wrap--badge' : ''}}">
+        <t-icon
+          class="erp-tabbar__icon"
+          name="assignment"
+          size="24px"
+          color="{{active === 'todo' ? '#0052D9' : '#00000099'}}"
+        />
+        <view
+          wx:if="{{todoBadge}}"
+          class="erp-tabbar__badge"
+        >{{todoBadge}}</view>
+      </view>
+      <text class="erp-tabbar__label">待办</text>
+    </view>
+    <view
+      wx:if="{{expanded && supplierVisible}}"
+      class="erp-tabbar__item {{active === 'supplier' ? 'erp-tabbar__item--active' : ''}}"
+      data-value="supplier"
+      bind:tap="handleTabTap"
+      hover-class="erp-tabbar__item--pressed"
+      role="button"
+      aria-label="供应商"
+      aria-current="{{active === 'supplier' ? 'page' : 'false'}}"
+    >
+      <view class="erp-tabbar__icon-wrap">
+        <t-icon
+          class="erp-tabbar__icon"
+          name="shop"
+          size="24px"
+          color="{{active === 'supplier' ? '#0052D9' : '#00000099'}}"
+        />
+      </view>
+      <text class="erp-tabbar__label">供应商</text>
+    </view>
+    <view
+      class="erp-tabbar__item {{active === 'mine' ? 'erp-tabbar__item--active' : ''}}"
+      data-value="mine"
+      bind:tap="handleTabTap"
+      hover-class="erp-tabbar__item--pressed"
+      role="button"
+      aria-label="我的"
+      aria-current="{{active === 'mine' ? 'page' : 'false'}}"
+    >
+      <view class="erp-tabbar__icon-wrap">
+        <t-icon
+          class="erp-tabbar__icon"
+          name="user"
+          size="24px"
+          color="{{active === 'mine' ? '#0052D9' : '#00000099'}}"
+        />
+      </view>
+      <text class="erp-tabbar__label">我的</text>
+    </view>
+  </view>
+  <view class="erp-tabbar__safe-area" />
+</view>

@@ -57,6 +57,29 @@ function downloadName(mime: string, name?: string) {
   return '附件.' + extension;
 }
 
+export async function sendAttachment(
+  storage: NativeStorage,
+  res: Response,
+  key: string,
+  metadata: { mime: string; original_name?: string },
+) {
+  if (!storage.read) throw new AuthError(errorCode.unavailable, '文件读取失败', 503);
+  const name = downloadName(metadata.mime, metadata.original_name);
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (c) => '%' + c.charCodeAt(0).toString(16),
+  );
+  const bytes = await storage.read(key);
+  res
+    .set({
+      'Content-Type': metadata.mime,
+      'Content-Disposition': `attachment; filename*=UTF-8''${encoded}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    .send(bytes);
+}
+
 @Controller('attachments')
 class UploadController {
   constructor(
@@ -138,21 +161,7 @@ class UploadController {
   @Get('download')
   async download(@Req() req: AuthRequest, @Query('key') key: unknown, @Res() res: Response) {
     const file = await this.authorize(req, key);
-    if (!this.storage.read) throw new AuthError(errorCode.unavailable, '文件读取失败', 503);
-    const name = downloadName(file.metadata.mime, file.metadata.original_name);
-    const encoded = encodeURIComponent(name).replace(
-      /['()*]/g,
-      (c) => '%' + c.charCodeAt(0).toString(16),
-    );
-    const bytes = await this.storage.read(file.key);
-    res
-      .set({
-        'Content-Type': file.metadata.mime,
-        'Content-Disposition': `attachment; filename*=UTF-8''${encoded}`,
-        'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff',
-      })
-      .send(bytes);
+    return sendAttachment(this.storage, res, file.key, file.metadata);
   }
 
   @Get('url')

@@ -1,22 +1,37 @@
+const { warehouseAction, webAction } = require('../miniprogram_npm/@senche/constants/actions');
 const server = require('./server-api');
 const config = require('../config/cloudbase');
 const { permissionCode } = require('../miniprogram_npm/@senche/constants/permissions');
 const { deliveryMode, sampleReviewLabels, preparationLabels, inventoryStatusLabels, inventoryStatusOptions, sampleListStage, meetingOutcomeLabels } = require('../miniprogram_npm/@senche/constants/sample-status');
 
 let snapshot;
+function rememberLookups(data) {
+  snapshot = { ...data, actor: server.currentUser()?.id, revision: server.lookupRevision?.(), expires: Date.now() + 30000 };
+}
+function currentLookups() {
+  if (snapshot && (snapshot.actor !== server.currentUser()?.id ||
+      snapshot.revision !== server.lookupRevision?.() || snapshot.expires <= Date.now())) snapshot = undefined;
+  return snapshot;
+}
 const unsupported = () => { throw Object.assign(new Error('该操作已移出当前样品台账范围'), { code: 'ACTION_UNKNOWN', status: 400 }); }
-const role = (roles, current) => roles.includes('super_admin') || roles.includes('warehouse_manager') || roles.includes('warehouse_operator')
+const role = roles => roles.includes('super_admin') || roles.includes('warehouse_manager')
   ? 'admin' : roles.includes('internal_buyer') ? 'internalBuyer' : 'buyer';
+function auditLabel(action) {
+  if (action === 'workflow.reviewStage') return '查看流程资料';
+  return action === 'workflow.meetingReturnUpgrade' ? '启用产品会打回' : action;
+}
 function currentUser() {
   const user = server.currentUser() || { id: '', name: '' };
   const roles = server.roleIds();
-  return { ...user, role: role(roles, user), canWorkbench: roles.includes('super_admin') || roles.includes('warehouse_manager'), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
+  return { ...user, role: role(roles), canWorkbench: roles.includes('super_admin') || roles.includes('warehouse_manager'), sampleExport: server.hasPerm(permissionCode.sampleExportXlsx),
     canReceive: server.hasPerm(permissionCode.inboundReceive), canConfirm: server.hasPerm(permissionCode.inboundConfirm),
     canApprove: server.hasPerm(permissionCode.workflowNodeApprove),
     canViewPreparation: roles.some(id => ['internal_buyer', 'super_admin', 'warehouse_manager'].includes(id)),
+    stageAdmin: !roles.includes('external_buyer') && roles.some(id => id === 'super_admin' || id === 'warehouse_manager'),
     sensitiveView: roles.some(id => id === 'super_admin' || id === 'warehouse_manager') };
 }
 function mapSample(row) {
+  const snapshot = currentLookups();
   const inventoryStatus = row.inventoryStatus || (row.status === 'stored' ? 'stored' : 'not_stocked');
   const stockByShelf = row.stockByShelf || [];
   const receivedQuantity = row.actualReceivedQuantity ?? row.receivedQuantity;
@@ -27,6 +42,7 @@ function mapSample(row) {
   const shelf = snapshot?.shelves?.find(item => item.id === row.shelfId);
   return {
     id: row.id, code: row.productCode || row.code, productCode: row.productCode, qrCode: row.qrCode,
+    dossierTags: row.dossierTags, independent: row.independent === true,
     name: row.name, status: row.status, deliveryMode: row.deliveryMode, categoryId: row.categoryId,
     category: category?.path || (category ? [category.name] : []), typeId: row.categoryId, typeCode: category?.codePrefix || category?.code || '',
     submitterId: row.submitterId || '', ownerId: row.ownerId || '', submitterName: row.submitterName || row.submitterId || '', ownerName: row.ownerName || row.ownerId || '',
@@ -77,21 +93,22 @@ async function samplePages(path) {
 async function quickQueryOptions() {
   await server.startSession();
   const user = currentUser();
-  const [categories, shelves, owners] = await Promise.all([
+  const [categories, shelves, owners, mode] = await Promise.all([
     server.call('master/categories/lookup'),
     server.call('master/shelves/lookup'),
     server.hasPerm(permissionCode.sysUserManage) ? server.call('rbac/users?pageSize=200') : Promise.resolve({ rows: [] }),
+    server.callAction('workflow.currentNode', [{ sampleId: '_', dossier: { op: 'list', view: 'mode' } }]),
   ]);
   const categoryNodes = categoryTree(categories.rows);
-  snapshot = { categories: categories.rows, categoryNodes, shelves: shelves.rows };
-  return { user, categories: categoryNodes, shelves: shelves.rows, owners: owners.rows };
+  rememberLookups({ categories: categories.rows, categoryNodes, shelves: shelves.rows });
+  return { user, categories: categoryNodes, shelves: shelves.rows, owners: owners.rows, mode };
 }
-async function querySamples(filters, page = 1) {
+async function querySamples(filters, page = 1, independent = false) {
   const pageSize = 50;
   const query = { page, pageSize, keyword: filters.keyword?.trim(), inventoryStatus: filters.status, stageLabel: filters.stage,
     shelfId: filters.shelf, ownerId: filters.owner, categoryId: filters.type };
   const url = (path, params) => path + '?' + Object.entries(params).filter(([,value]) => value !== undefined && value !== '').map(([key,value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value)).join('&');
-  const archivedOnly = ['淘汰', 'meeting:eliminated'].includes(filters.stage);
+  const archivedOnly = !independent && ['淘汰', 'meeting:eliminated'].includes(filters.stage);
   const requests = archivedOnly ? [] : [server.call(url('samples', query))];
   if (server.hasPerm(permissionCode.sampleRecordDelete) && (archivedOnly || (!filters.type && (filters.shelf || query.keyword)))) {
     requests.push(server.call(url('samples/pool', archivedOnly || filters.shelf ? query : { ...query, keyword: '', exactCode: query.keyword })));
@@ -113,6 +130,7 @@ async function receiptRows(sampleId, documentUrls) {
     if (!after || seen.has(after)) throw new Error('收样记录已变化，请刷新');
     seen.add(after);
   }
+  const snapshot = currentLookups();
   return rows.map(row => ({
     ...row, shelfId: row.original_shelf_id || row.assigned_shelf_id || '',
     shelfName: snapshot?.shelves?.find(shelf => shelf.id === (row.original_shelf_id || row.assigned_shelf_id))?.name || '',
@@ -157,7 +175,101 @@ function categoryTree(categories) {
   append('', []);
   return nodes;
 }
+async function getLibraryLogs() {
+  let logs = [];
+  if (server.hasPerm(permissionCode.auditLogView)) {
+    const audit = await server.call('audit?pageSize=50');
+    logs = audit.rows.map(row => ({ id: row.id, sampleId: row.objectId || '', action: row.action,
+      text: auditLabel(row.action), time: row.createdAt, actor: row.actorName || row.actorId || '' }));
+  }
+  return logs;
+}
+async function getLibraryPage(page, filters, reuseCategories, verifying) {
+  const revision = server.lookupRevision?.();
+  const actor = server.currentUser()?.id;
+  const [view, lookup] = await Promise.all([
+    server.callAction('workflow.currentNode', [
+      { sampleId: '_', dossier: { op: 'list', view: 'libraryPage', page, ...filters } },
+    ]),
+    reuseCategories && actor && currentLookups()?.workspace?.memberId === actor
+      ? { rows: snapshot.categories } : server.call('master/categories/lookup'),
+    verifying,
+  ]);
+  if (revision !== server.lookupRevision?.() || actor !== server.currentUser()?.id)
+    throw new Error('会话已变化，请重新加载');
+  if (!view.enabled) return null;
+  if (view.page !== page || !Array.isArray(view.rows))
+    throw new Error('样品库版本不一致，请联系管理员');
+  const categories = lookup.rows;
+  const user = currentUser();
+  if (actor && actor !== user.id) throw new Error('会话已变化，请重新加载');
+  if (!server.hasPerm(permissionCode.sampleRecordCreate)) clearPrivateSlots(user.id);
+  if (!user.sensitiveView) sanitizePrivateSlots(user.id);
+  const categoryNodes = categoryTree(categories);
+  const workspace = { id: config.workspaceId, memberId: user.id, accountId: user.id };
+  rememberLookups({ categories, categoryNodes, workspace });
+  return {
+    user, workspace, permissions: server.permissions(), categories, categoryNodes,
+    libraryPage: page, libraryPages: Math.ceil(view.total / view.pageSize),
+    dossier: { enabled: true, admin: view.admin },
+    samples: view.rows.map(row => ({
+      id: row.id, name: row.name, code: row.code, inventoryStatus: row.inventoryStatus,
+      inventoryLabel: inventoryStatusLabels[row.inventoryStatus],
+      thumbnailUrl: row.photoUrls?.[row.cover] || (row.cover?.startsWith('cloud://') ? '' : row.cover || ''),
+      ownerName: row.ownerName || '', submitterName: row.submitterName || '', dossierStock: row.stock ?? null,
+      stageLabel: row.missing ? '待补充 ' + row.missing + ' 项' : '',
+      meetingLabel: [row.decision, row.pendingMeeting && '待评审'].filter(Boolean).join(' · '),
+    })),
+    statuses: [{ value: '', label: '全部入库状态' }, ...inventoryStatusOptions],
+    progressiveIntake: true, receiptTotalsReady: true, createProtocol: 2, createPaused: false,
+    counts: {}, shelves: [], types: [], archivedSamples: [], logs: [], tasks: [], parcels: [], unclaimedExceptions: [],
+  };
+}
+function submitContext() {
+  const user = currentUser();
+  if (!user.id) throw new Error('请重新登录');
+  return { user, workspace: { id: config.workspaceId, memberId: user.id, accountId: user.id },
+    createProtocol: 2, createPaused: false };
+}
+async function getFormContext() {
+  await server.startSession();
+  const state = submitContext();
+  const [categories, suppliers] = await Promise.all([
+    server.call('master/categories/lookup'), server.call('master/suppliers/lookup'),
+  ]);
+  if (server.currentUser()?.id !== state.user.id) throw new Error('会话已变化，请重新加载');
+  if (!server.hasPerm(permissionCode.sampleRecordCreate)) clearPrivateSlots(state.user.id);
+  if (!state.user.sensitiveView) sanitizePrivateSlots(state.user.id);
+  const categoryNodes = categoryTree(categories.rows);
+  const lookups = { workspace: state.workspace, categories: categories.rows, categoryNodes, suppliers: suppliers.rows };
+  rememberLookups(lookups);
+  return { ...state, ...lookups, progressiveIntake: true,
+    types: categories.rows.map(row => ({ ...row, selectable: true, ownerId: state.user.id, visibility: 'public' })) };
+}
+async function getWorkbench(verifying) {
+  await verifying;
+  return {
+    ...submitContext(), permissions: server.permissions(), profileCounts: { mine: null, submitted: null }, receiptTotalsReady: true,
+    categories: [], categoryNodes: [], samples: [], archivedSamples: [], types: [], tasks: [], logs: [], shelves: [],
+    statuses: [{ value: '', label: '全部入库状态' }, ...inventoryStatusOptions],
+  };
+}
+async function getCatalog(picking) {
+  await server.startSession();
+  const { rows } = picking ? await server.call('master/categories/lookup')
+    : await server.callAction('workbench.categories.list', [{}]);
+  const categories = new Map(rows.map(row => [row.id, row]));
+  const categoryNodes = categoryTree(rows).map(node => ({ ...node, hasSamples: categories.get(node.id)?.hasSamples }));
+  return { user: currentUser(), permissions: server.permissions(), categories: rows, categoryNodes };
+}
+async function getShelves(shelfId) {
+  await server.startSession();
+  const { shelves, rows } = await server.callAction('workbench.shelves.list', [{ shelfId: shelfId || '' }]);
+  const samples = rows.map(row => ({ ...row, thumbnailUrl: row.photoUrls?.[row.cover] || '' }));
+  return { user: currentUser(), permissions: server.permissions(), shelves, samples, archivedSamples: [] };
+}
 async function getSnapshot() {
+  const actor = server.currentUser()?.id;
   const [samplePage, categories, suppliers, shelves] = await Promise.all([
     samplePages('samples'),
     server.call('master/categories/lookup'),
@@ -165,12 +277,13 @@ async function getSnapshot() {
     server.call('master/shelves/lookup'),
   ]);
   const user = currentUser();
+  if (actor && actor !== user.id) throw new Error('会话已变化，请重新加载');
   if (!server.hasPerm(permissionCode.sampleRecordCreate)) clearPrivateSlots(user.id);
   if (!user.sensitiveView) sanitizePrivateSlots(user.id);
   const categoryNodes = categoryTree(categories.rows);
   const base = { categories: categories.rows, categoryNodes, suppliers: suppliers.rows };
   const shelfRows = shelves.rows.map(shelf => ({ ...shelf, count: 0, stockQuantity: 0 }));
-  snapshot = { ...base, shelves: shelfRows };
+  rememberLookups({ ...base, shelves: shelfRows });
   const samples = samplePage.rows.map(mapSample);
   const archivePage = server.hasPerm(permissionCode.sampleRecordDelete)
     ? await samplePages('samples/pool') : { rows: [] };
@@ -190,12 +303,7 @@ async function getSnapshot() {
       shelf.stockQuantity += item.quantity;
     }
   }
-  let logs = [];
-  if (server.hasPerm(permissionCode.auditLogView)) {
-    const audit = await server.call('audit?pageSize=50');
-    logs = audit.rows.map(row => ({ id: row.id, sampleId: row.objectId || '', action: row.action,
-      text: row.action === 'workflow.meetingReturnUpgrade' ? '启用产品会打回' : row.action, time: row.createdAt, actor: row.actorName || row.actorId || '' }));
-  }
+  const logs = await getLibraryLogs();
   const state = {
     progressiveIntake: true,
     receiptTotalsReady: samplePage.rows.every(row => row.receivedQuantity != null),
@@ -219,25 +327,47 @@ async function getSnapshot() {
     statuses: [{ value: '', label: '全部入库状态' }, ...inventoryStatusOptions],
     parcels: [], unclaimedExceptions: [], createPaused: false,
   };
-  snapshot = state;
+  rememberLookups({ ...base, shelves: shelfRows, workspace: state.workspace });
   return state;
+}
+async function getSampleHome(sampleId) {
+  const [row, dossier] = await Promise.all([
+    server.call('samples/' + encodeURIComponent(sampleId)),
+    server.callAction('workflow.currentNode', [{ sampleId, dossier: { op: 'detail' } }]),
+  ]);
+  const summary = dossier?.enabled && (row.actualReceivedQuantity ?? row.receivedQuantity) != null;
+  const urls = {};
+  const receipts = summary ? [] : await receiptRows(sampleId, urls);
+  return [await sampleDetail(sampleId, row, receipts, urls, summary), dossier];
 }
 async function getSample(sampleId) {
   const documentUrls = {};
   const [row, receipts] = await Promise.all([
     server.call('samples/' + encodeURIComponent(sampleId)), receiptRows(sampleId, documentUrls),
   ]);
-  const sample = withReceiptSummary(mapSample(row), receipts);
-  const user = currentUser();
-  let logs = [];
-  if (server.hasPerm(permissionCode.auditLogView)) {
-    const audit = await server.call('audit?objectId=' + encodeURIComponent(sampleId) + '&pageSize=100');
-    logs = audit.rows.map(item => ({ id: item.id, sampleId, action: item.action, text: item.action === 'workflow.meetingReturnUpgrade' ? '启用产品会打回' : item.action,
-      time: item.createdAt, actor: item.actorName || item.actorId || '' }));
+  return sampleDetail(sampleId, row, receipts, documentUrls, false);
+}
+async function sampleDetail(sampleId, row, receipts, documentUrls, summary) {
+  const snapshot = currentLookups();
+  const needsShelf = row.shelfId || row.stockByShelf?.length || receipts.some(item =>
+    item.shelfId || (item.state === 'confirmed' && server.hasPerm(permissionCode.sampleLocationUpdate)));
+  const [categories, locations, audit] = await Promise.all([
+    !snapshot && row.categoryId ? server.call('master/categories/lookup') : null,
+    !snapshot?.shelves && needsShelf ? server.call('master/shelves/lookup') : null,
+    !summary && server.hasPerm(permissionCode.auditLogView)
+      ? server.call('audit?objectId=' + encodeURIComponent(sampleId) + '&pageSize=100') : null,
+  ]);
+  const shelves = locations?.rows ?? snapshot?.shelves ?? [];
+  if (locations) {
+    for (const item of receipts) item.shelfName = shelves.find(shelf => shelf.id === item.shelfId)?.name || '';
   }
-  const shelves = snapshot?.shelves ?? (row.stockByShelf?.length || (sample.canLocation && receipts.some(item => item.state === 'confirmed' && !item.shelfId))
-    ? (await server.call('master/shelves/lookup')).rows : []);
-  return { ...sample, sample, documentUrls: { ...row.photoUrls, ...documentUrls }, user, logs, shelves, units: [], receipts };
+  const sample = withReceiptSummary(mapSample(row), receipts);
+  if (categories) sample.category = categoryTree(categories.rows).find(c => c.id === row.categoryId)?.path || [];
+  if (locations) sample.shelfName = shelves.find(shelf => shelf.id === row.shelfId)?.name || '';
+  const user = currentUser();
+  const logs = (audit?.rows || []).map(item => ({ id: item.id, sampleId, action: item.action, text: auditLabel(item.action),
+    time: item.createdAt, actor: item.actorName || item.actorId || '' }));
+  return { ...(summary ? {} : sample), sample, documentUrls: { ...row.photoUrls, ...documentUrls }, user, logs, shelves, units: [], receipts };
 }
 function createBody(fields) {
   return {
@@ -271,20 +401,41 @@ async function saveSample(fields, sampleId, requestId, options) {
       ...(options?.verify === true && fields.verified === true && server.hasPerm(permissionCode.sampleVerify)
         ? { verified: true } : {}),
     } })
-    : await server.call('samples', { method: 'POST', key: requestId, body });
-  return { id: data.id, status: 'committed', canOpen: true, scope: snapshot?.workspace, createProtocol: 2 };
+    : await server.call('samples', { method: 'POST', key: requestId,
+      body: options?.scope ? { ...body, submitScope: options.scope } : body });
+  return { id: data.id, status: 'committed', canOpen: true, scope: options?.scope ? data.scope : snapshot?.workspace, createProtocol: 2 };
 }
 async function inboundPreview(sampleId) {
   const result = await server.call('inbound/receipts?sampleId=' + encodeURIComponent(sampleId) + '&limit=1');
   return result.missingFields || [];
 }
-async function registerReceipts(rows, commandId) {
+async function getReceiptContext(id) {
+  const [row, shelves] = await Promise.all([
+    server.call('samples/' + encodeURIComponent(id)), server.call('master/shelves/lookup'),
+  ]);
+  return { user: currentUser(), samples: [mapSample(row)], shelves: shelves.rows,
+    receiptTotalsReady: row.receivedQuantity != null || row.actualReceivedQuantity != null };
+}
+function stockFields(row) {
+  return {
+    ...(row.shelfId ? { shelfId: row.shelfId } : {}),
+    ...(row.manufacturedOn || row.expiresOn ? { manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn } : {}),
+  };
+}
+function stockResult(row) {
+  return { id: row.id, remainingQuantity: Math.max(0, Number(row.expectedQuantity ?? row.quantity) - Number(row.quantity)),
+    stockQuantity: row.quantity };
+}
+async function registerReceipts(rows, commandId, stock = false) {
   const result = [];
   for (const row of rows) {
+    const submitScope = stock ? submitContext().workspace : undefined;
     const receipt = await server.call('inbound/receipts', { method: 'POST', key: commandId + ':' + row.id,
-      body: { sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending',
+      body: { ...(stock ? { confirmAfter: stockFields(row), submitScope } : {}),
+        sampleId: row.id, quantity: row.quantity, note: row.note || undefined, state: 'pending',
         formVersionId: row.formVersionId, formValues: row.formValues, evidenceFiles: row.evidenceFiles } });
-    result.push({ id: row.id, receiptBatchId: receipt.id, state: receipt.state, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
+    result.push({ ...(stock ? { confirmed: receipt.stocked ? stockResult(row) : null, confirmError: receipt.confirmError, submitScope } : {}),
+      id: row.id, receiptBatchId: receipt.id, state: receipt.state, version: receipt.version, shelfId: row.shelfId, quantity: row.quantity,
       expectedQuantity: row.expectedQuantity, manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn });
   }
   return result;
@@ -293,18 +444,20 @@ async function confirmReceipts(rows, commandId) {
   const result = [];
   for (const row of rows) {
     await server.call('inbound/confirm', { method: 'POST', key: commandId + ':' + row.id + ':confirm',
-      body: { receiptBatchId: row.receiptBatchId, version: row.version, shelfId: row.shelfId || undefined,
-        manufacturedOn: row.manufacturedOn, expiresOn: row.expiresOn } });
-    result.push({ id: row.id,
-      remainingQuantity: Math.max(0, Number(row.expectedQuantity ?? row.quantity) - Number(row.quantity)),
-      stockQuantity: row.quantity });
+      body: { receiptBatchId: row.receiptBatchId, version: row.version,
+        ...(row.submitScope ? { submitScope: row.submitScope } : {}), ...stockFields(row) } });
+    result.push(stockResult(row));
   }
   return result;
 }
+async function getCategory(id) {
+  return server.call('master/categories/' + encodeURIComponent(id));
+}
 async function maintainCategory(command) {
   const body = { name: command.name, parentId: command.parentId || undefined };
+  if (command.isFood !== undefined) body.isFood = command.isFood;
   if (command.operation === 'add') return server.call('master/categories', { method: 'POST', body });
-  const current = await server.call('master/categories/' + command.id);
+  const current = await getCategory(command.id);
   if (command.operation === 'rename') return server.call('master/categories/' + command.id, { method: 'PATCH', body: { ...body, version: current.version } });
   return server.call('master/categories/' + command.id, { method: 'DELETE', body: { version: current.version } });
 }
@@ -435,11 +588,38 @@ async function meetingSamples(id) {
   if (id && !cards.length) throw new Error('样品不在演示范围内');
   return cards;
 }
+// Only reuse the completion flag. The profile editor always reads the full record.
+let completedProfile;
+async function getProfileStatus(verifying, fresh = false) {
+  const actor = server.currentUser()?.id;
+  const revision = server.lookupRevision?.();
+  if (!fresh && actor && completedProfile?.actor === actor && completedProfile.revision === revision &&
+      completedProfile.expires > Date.now()) {
+    await verifying;
+    if (actor === server.currentUser()?.id && revision === server.lookupRevision?.()) return { complete: true };
+    return getProfileStatus(null, true);
+  }
+
+  completedProfile = undefined;
+  const profile = await server.call('me/profile', { fresh });
+  if (profile?.complete && actor && actor === server.currentUser()?.id && revision === server.lookupRevision?.())
+    completedProfile = { actor, revision, expires: Date.now() + 30000 };
+  return { complete: profile?.complete === true };
+}
+async function getProfile(sessionReady = false) {
+  if (!sessionReady) await server.startSession();
+  return server.call('me/profile');
+}
+async function saveProfile(profile) {
+  const saved = await server.call('me/profile', { method: 'PATCH', body: profile });
+  await server.startSession();
+  return saved;
+}
 const api = {
-  meetingSamples, quickQueryOptions, querySamples,
+  getProfile, getProfileStatus, saveProfile, meetingSamples, quickQueryOptions, querySamples,
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
-  ...server, inboundPreview, getSnapshot, getSample, saveSample, registerReceipts, confirmReceipts, maintainCategory, maintainShelf, uploadImages,
+  ...server, getWorkbench, getCatalog, getShelves, getReceiptContext, submitContext, getFormContext, inboundPreview, getLibraryPage, getLibraryLogs, getSnapshot, getSample, getSampleHome, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,
   getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
   savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
   inspectReceipt: (receiptBatchId, version, outcome, reason, form = {}) =>
@@ -472,9 +652,7 @@ const api = {
   },
   getSampleSheet: unsupported,
   queryTracking: unsupported,
-  getWorkflowRuntime: async () => ({ available: false }),
   getWorkflowDatasetRows: async () => [],
-  getWorkflowProgress: async () => null,
   getOnsiteRuntime: async () => null,
   getOnsiteActionResult: async () => null,
   uploadFlowFile: async (file, sampleId) => {
@@ -486,7 +664,8 @@ const api = {
   flowRequest: async (action, input) => {
     if (action === 'qrcode.resolve') return resolveCode(input.code, input.mode === 'presentation').then(result => result.resolved);
     if (action === 'workflow.executeAction') return server.call('workflow/execute', {method:'POST', body:input});
-    if (['workflow.currentNode', 'workflow.previewFields', 'workflow.uploadAttachment'].includes(action))
+    if ([warehouseAction.workflowListTasks, webAction.excel.listTemplates, webAction.excel.exportTemplate,
+      warehouseAction.workflowCurrentNode, warehouseAction.workflowPreviewFields, warehouseAction.workflowUploadAttachment].includes(action))
       return server.callAction(action, [input]);
     return unsupported();
   },

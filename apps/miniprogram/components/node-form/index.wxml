@@ -1,216 +1,499 @@
 <template name="file-links">
   <t-button
-    wx:for="{{files}}"
+    wx:for="{{ files }}"
     wx:key="*this"
     theme="primary"
     variant="text"
     size="small"
-    data-file="{{item}}"
+    data-file="{{ item }}"
     bind:tap="openFile"
-  >查看附件{{files.length > 1 ? index + 1 : ''}}</t-button>
+    >查看附件{{ files.length > 1 ? index + 1 : "" }}</t-button
+  >
 </template>
-<view class="node-form">
-  <view wx:if="{{!loaded}}">正在读取节点表单…</view>
-  <view wx:elif="{{runtime}}">
-    <view class="heading">{{runtime.title || '流程已完成'}}</view>
-    <t-cell-group theme="card">
+<view class="node-form {{ editable && actions.length ? 'has-actions' : '' }}">
+  <view
+    wx:if="{{ !loaded }}"
+    class="state"
+    >正在读取资料…</view
+  >
+  <view
+    wx:elif="{{ retryDraft }}"
+    class="state"
+  >
+    <text>未能读取最新内容，填写内容已保留</text>
+    <t-button
+      size="small"
+      bind:tap="retryDraftRead"
+      >重新核对</t-button
+    >
+  </view>
+  <view
+    wx:elif="{{ conflicts.length }}"
+    class="compare"
+  >
+    <view class="heading">以下内容也被他人修改，请选择要保留的值</view>
+    <view
+      wx:for="{{ conflicts }}"
+      wx:key="key"
+      class="compare-field"
+    >
+      <view>{{ item.label }}</view>
+      <view class="compare-value">
+        <text>{{ item.latest }}</text>
+        <t-button
+          variant="outline"
+          size="small"
+          data-key="{{ item.key }}"
+          data-latest="{{ true }}"
+          bind:tap="resolveConflict"
+          >使用新值</t-button
+        >
+      </view>
+      <view class="compare-value">
+        <text>{{ item.mine }}</text>
+        <t-button
+          variant="outline"
+          size="small"
+          data-key="{{ item.key }}"
+          bind:tap="resolveConflict"
+          >保留我的</t-button
+        >
+      </view>
+    </view>
+  </view>
+  <view wx:elif="{{ runtime }}">
+    <view
+      wx:if="{{ notice }}"
+      class="notice"
+      >{{ notice }}</view
+    >
+    <view class="heading">{{ recordTitle || "资料已办理" }}</view>
+    <view
+      wx:if="{{ editable && reviewPair && reviewOtherActions.length }}"
+      class="review-actions"
+    >
+      <t-button
+        wx:for="{{ reviewOtherActions }}"
+        wx:key="id"
+        size="small"
+        variant="text"
+        theme="primary"
+        data-action="{{ item.id }}"
+        disabled="{{ busy || uploading || projecting || action === item.id }}"
+        bind:tap="selectReview"
+        >{{ item.label }}</t-button
+      >
+    </view>
+    <t-cell-group
+      wx:if="{{ forms.length || (!editable && runtime.activeNodes.length) }}"
+      theme="card"
+    >
       <t-cell
-        wx:for="{{forms}}"
+        wx:for="{{ forms }}"
         wx:key="identity"
-        data-node="{{item.nodeKey}}"
-        data-task="{{item.taskId}}"
-        data-form="{{item.formVersionId}}"
-        title="{{item.title}}"
-        note="{{item.statusLabel}}"
+        data-node="{{ item.nodeKey }}"
+        data-task="{{ item.taskId }}"
+        data-form="{{ item.formVersionId }}"
+        title="{{ item.title }}"
+        note="{{ item.statusLabel }}"
         arrow
         bind:click="edit"
       />
-      <block wx:if="{{!editable}}">
+      <block wx:if="{{ !editable }}">
         <t-cell
-          wx:for="{{runtime.activeNodes}}"
+          wx:for="{{ runtime.activeNodes }}"
           wx:key="nodeKey"
-          data-node="{{item.nodeKey}}"
-          title="{{item.title}}"
-          note="{{item.status === 'ready' ? '已完成' : '查看'}}"
-          arrow
+          data-node="{{ item.nodeKey }}"
+          title="{{ item.title }}"
+          note="{{ item.status === 'ready' ? '已完成' : item.selectable === false ? '办理中' : '查看' }}"
+          arrow="{{ item.selectable !== false }}"
           bind:click="edit"
         />
       </block>
+    </t-cell-group>
+    <view
+      wx:if="{{ editable && actions.length > 1 && !reviewPair && !meeting }}"
+      class="choice-card"
+    >
       <t-radio-group
-        wx:if="{{editable && actions.length > 1}}"
-        value="{{action}}"
-        options="{{actions}}"
+        t-class="choices"
+        value="{{ action }}"
+        options="{{ actions }}"
+        disabled="{{ busy || uploading }}"
+        borderless
         bind:change="choose"
       />
-      <t-cell
-        wx:if="{{editable && runtime.canSkip && action === 'submit'}}"
-        title="跳过此项"
-      >
+    </view>
+    <t-cell-group
+      wx:if="{{ editable && runtime.canSkip && action === 'submit' }}"
+      theme="card"
+    >
+      <t-cell title="跳过此项">
         <t-switch
           slot="note"
-          value="{{skip}}"
+          value="{{ skip }}"
+          disabled="{{ busy || uploading }}"
           bind:change="toggleSkip"
         />
       </t-cell>
-      <block wx:if="{{editable && targeted}}">
-        <t-cell
-          title="退回专项"
-          required
-        />
-        <t-checkbox-group
-          options="{{runtime.returnOptions}}"
-          value="{{returnNodeKeys}}"
-          bind:change="target"
-        />
-      </block>
     </t-cell-group>
-    <t-cell-group
-      wx:if="{{!currentOnly && !skip && fields.length}}"
-      theme="card"
+    <view
+      wx:if="{{ editable && targeted }}"
+      id="node-targets"
+      class="choice-card {{ invalidKey === 'targets' ? 'invalid' : '' }}"
+    >
+      <view class="choice-title">退回专项<text class="required">*</text></view>
+      <t-checkbox-group
+        t-class="choices"
+        options="{{ runtime.returnOptions }}"
+        value="{{ returnNodeKeys }}"
+        disabled="{{ busy }}"
+        borderless
+        bind:change="target"
+      />
+    </view>
+    <view
+      wx:if="{{ !currentOnly && !skip && writableCount }}"
+      class="fields"
     >
       <block
-        wx:for="{{fields}}"
+        wx:for="{{ fields }}"
         wx:key="field_key"
       >
         <t-cell
-          wx:if="{{!item.writable}}"
-          title="{{item.label}}"
-          note="{{item.display || '—'}}"
+          wx:if="{{ item.field_key === scheduleStart }}"
+          title="排期（{{ scheduleCount }} 项）"
+          note="{{ (scheduleMissing ? '还需填 ' + scheduleMissing + ' 项 · ' : '') + (showSchedule ? '收起' : '展开') }}"
+          right-icon="{{ showSchedule ? 'chevron-up' : 'chevron-down' }}"
+          bind:click="toggleSchedule"
         />
-        <t-cell
-          wx:elif="{{item.type === 'select' || item.type === 'date'}}"
-          title="{{item.label}}"
-          required="{{item.required}}"
-          note="{{item.display || '请选择'}}"
-          arrow
-          data-index="{{index}}"
-          bind:click="openPicker"
-        />
-        <block wx:elif="{{item.type === 'multi_select'}}">
+        <view
+          wx:if="{{ item.writable && (!item.schedule || showSchedule) }}"
+          id="node-field-{{ item.field_key }}"
+          class="entry {{ invalidKey === 'field-' + item.field_key ? 'invalid' : '' }}"
+        >
+          <block wx:if="{{ item.inlineChoice || item.type === 'multi_select' }}">
+            <view class="choice-title"
+              >{{ item.label }}<text
+                wx:if="{{ completing && item.required }}"
+                class="required"
+                >*</text
+              ></view
+            >
+            <t-radio-group
+              wx:if="{{ item.inlineChoice }}"
+              t-class="choices"
+              value="{{ item.value }}"
+              options="{{ item.options }}"
+              data-index="{{ index }}"
+              disabled="{{ busy }}"
+              borderless
+              bind:change="change"
+            />
+            <t-checkbox-group
+              wx:else
+              t-class="choices"
+              options="{{ item.options }}"
+              value="{{ item.value || [] }}"
+              data-index="{{ index }}"
+              disabled="{{ busy }}"
+              borderless
+              bind:change="change"
+            />
+          </block>
           <t-cell
-            title="{{item.label}}"
-            required="{{item.required}}"
+            wx:elif="{{ item.type === 'select' || item.type === 'date' }}"
+            title="{{ item.label }}"
+            required="{{ completing && item.required }}"
+            note="{{ item.display || '请选择' }}"
+            arrow
+            data-index="{{ index }}"
+            bind:click="openPicker"
           />
-          <t-checkbox-group
-            options="{{item.options}}"
-            value="{{item.value || []}}"
-            data-index="{{index}}"
+          <t-cell
+            wx:elif="{{ item.type === 'image' || item.type === 'file' }}"
+            title="{{ item.label }}"
+            required="{{ completing && item.required }}"
+            note="{{ item.display ? '更换附件' : '选择附件' }}"
+            arrow
+            data-index="{{ index }}"
+            bind:click="attach"
+          />
+          <t-textarea
+            wx:elif="{{ item.type === 'long_text' }}"
+            value="{{ item.display }}"
+            disabled="{{ busy }}"
+            autosize
+            cursor-spacing="{{ 120 }}"
+            placeholder="请输入"
+            data-index="{{ index }}"
             bind:change="change"
+          >
+            <view
+              slot="label"
+              class="textarea-label"
+              >{{ item.label }}<text
+                wx:if="{{ completing && item.required }}"
+                class="required"
+                >*</text
+              ></view
+            >
+          </t-textarea>
+          <t-input
+            wx:else
+            layout="{{ item.label.length > 9 ? 'vertical' : 'horizontal' }}"
+            align="{{ item.label.length > 9 ? 'left' : 'right' }}"
+            type="{{ item.type === 'number' || item.type === 'decimal' ? 'digit' : 'text' }}"
+            value="{{ item.display }}"
+            disabled="{{ busy }}"
+            cursor-spacing="{{ 120 }}"
+            placeholder="请输入"
+            data-index="{{ index }}"
+            bind:change="change"
+          >
+            <text slot="label"
+              >{{ item.label }}<text
+                wx:if="{{ completing && item.required }}"
+                class="required"
+                >*</text
+              ></text
+            >
+          </t-input>
+          <template
+            is="file-links"
+            data="{{ files: item.files }}"
           />
+        </view>
+      </block>
+    </view>
+    <view
+      wx:if="{{ editable && needsReason }}"
+      id="node-reason"
+      class="fields {{ invalidKey === 'reason' ? 'invalid' : '' }}"
+    >
+      <t-textarea
+        label="{{ skip ? '跳过原因' : action === 'reject' ? '退回原因' : '不批准原因' }}"
+        placeholder="填写原因"
+        value="{{ comment }}"
+        disabled="{{ busy }}"
+        autosize
+        cursor-spacing="{{ 120 }}"
+        bind:change="comment"
+      >
+        <text
+          slot="label"
+          class="required"
+          >*</text
+        >
+      </t-textarea>
+    </view>
+    <t-cell-group
+      wx:if="{{ !currentOnly && !skip && referenceCount }}"
+      theme="card"
+    >
+      <t-cell
+        wx:if="{{ editable && actions.length }}"
+        title="参考资料（{{ referenceCount }}）"
+        note="{{ showReference ? '收起' : '展开' }}"
+        bind:click="toggleReference"
+      />
+      <block wx:if="{{ !editable || !actions.length || showReference }}">
+        <block
+          wx:for="{{ fields }}"
+          wx:key="field_key"
+        >
+          <block wx:if="{{ !item.writable }}">
+            <t-cell
+              title="{{ item.label }}"
+              note="{{ item.display || '—' }}"
+            />
+            <template
+              is="file-links"
+              data="{{ files: item.files }}"
+            />
+          </block>
         </block>
-        <t-cell
-          wx:elif="{{item.type === 'image' || item.type === 'file'}}"
-          title="{{item.label}}"
-          required="{{item.required}}"
-          note="{{item.display ? '更换附件' : '选择附件'}}"
-          arrow
-          data-index="{{index}}"
-          bind:click="attach"
-        />
-        <t-textarea
-          wx:elif="{{item.type === 'long_text'}}"
-          label="{{item.label + (item.required ? ' *' : '')}}"
-          value="{{item.display}}"
-          autosize
-          placeholder="请输入"
-          data-index="{{index}}"
-          bind:change="change"
-        />
-        <t-input
-          wx:else
-          label="{{item.label + (item.required ? ' *' : '')}}"
-          layout="vertical"
-          type="{{item.type === 'number' || item.type === 'decimal' ? 'digit' : 'text'}}"
-          value="{{item.display}}"
-          placeholder="请输入"
-          data-index="{{index}}"
-          bind:change="change"
-        />
-        <template
-          is="file-links"
-          data="{{files: item.files}}"
-        />
       </block>
     </t-cell-group>
     <t-picker
-      wx:if="{{pickerField.type === 'select'}}"
+      wx:if="{{ pickerField.type === 'select' }}"
       visible
-      title="{{pickerField.label}}"
-      value="{{[pickerField.value]}}"
-      data-index="{{pickerIndex}}"
+      title="{{ pickerField.label }}"
+      value="{{ [pickerField.value] }}"
+      data-index="{{ pickerIndex }}"
       bind:confirm="change"
       bind:close="closePicker"
     >
-      <t-picker-item options="{{pickerField.options}}" />
+      <t-picker-item options="{{ pickerField.options }}" />
     </t-picker>
     <t-date-time-picker
-      wx:if="{{pickerField.type === 'date'}}"
+      wx:if="{{ pickerField.type === 'date' }}"
       visible
-      title="{{pickerField.label}}"
+      title="{{ pickerField.label }}"
       mode="date"
       format="YYYY-MM-DD"
-      value="{{pickerField.value || ''}}"
-      data-index="{{pickerIndex}}"
+      value="{{ pickerField.value || '' }}"
+      data-index="{{ pickerIndex }}"
       bind:confirm="change"
       bind:close="closePicker"
     />
-    <view
-      wx:if="{{editable && actions.length}}"
-      class="actions"
+    <t-cell-group
+      wx:if="{{ history.length }}"
+      theme="card"
     >
-      <t-textarea
-        wx:if="{{needsReason}}"
-        placeholder="填写操作原因"
-        value="{{comment}}"
-        bind:change="comment"
+      <t-cell
+        title="办理记录（{{ history.length }}）"
+        note="{{ showHistory ? '收起' : '展开' }}"
+        bind:click="toggleHistory"
       />
-      <t-button
-        theme="primary"
-        block
-        loading="{{busy}}"
-        disabled="{{busy || uploading}}"
-        bind:tap="submit"
-      >{{skip ? '确认跳过' : actionLabel}}</t-button>
-      <t-button
-        wx:if="{{!formVersionId}}"
-        block
-        variant="outline"
-        disabled="{{busy || uploading}}"
-        bind:tap="saveDraft"
-      >保存草稿</t-button>
-    </view>
-    <view
-      wx:for="{{history}}"
-      wx:key="id"
-      class="history"
-    >
-      <view>{{item.at}} · {{item.actionLabel}} {{item.sourceLabel}}</view>
-      <view wx:if="{{formVersionId}}">版本 {{item.revision}} · {{item.actor}}</view>
+    </t-cell-group>
+    <block wx:if="{{ showHistory }}">
       <view
-        wx:for="{{item.values}}"
-        wx:for-item="field"
-        wx:key="key"
+        wx:for="{{ history }}"
+        wx:key="id"
+        class="history"
       >
-        {{field.label}} · {{field.value}}
-        <template
-          is="file-links"
-          data="{{files: field.files}}"
-        />
+        <view>{{ item.at }} · {{ item.actionLabel }} {{ item.sourceLabel }}</view>
+        <view wx:if="{{ formVersionId }}">版本 {{ item.revision }} · {{ item.actor }}</view>
+        <view
+          wx:for="{{ item.values }}"
+          wx:for-item="field"
+          wx:key="key"
+        >
+          {{ field.label }} · {{ field.value }}
+          <template
+            is="file-links"
+            data="{{ files: field.files }}"
+          />
+        </view>
+        <text wx:if="{{ item.comment }}">{{ item.comment }}</text>
+        <view
+          wx:for="{{ item.changes }}"
+          wx:for-item="diff"
+          wx:key="key"
+          >{{ diff.label }} · {{ diff.text }}</view
+        >
       </view>
-      <text wx:if="{{item.comment}}">{{item.comment}}</text>
+    </block>
+    <view
+      wx:if="{{ editable && actions.length }}"
+      class="footer"
+    >
       <view
-        wx:for="{{item.changes}}"
-        wx:for-item="diff"
-        wx:key="key"
-      >{{diff.label}} · {{diff.text}}</view>
+        wx:if="{{ projectionError }}"
+        class="issue"
+      >
+        <text>{{ projectionError }}</text>
+        <t-button
+          size="small"
+          bind:tap="retryProjection"
+          >重试</t-button
+        >
+      </view>
+      <view
+        wx:elif="{{ error }}"
+        class="issue"
+        >{{ error }}</view
+      >
+      <view
+        wx:elif="{{ blocked }}"
+        class="issue"
+        >{{ blocked }}</view
+      >
+      <view
+        wx:elif="{{ targeted && !returnNodeKeys.length }}"
+        class="issue"
+      >请选择退回专项</view>
+      <view
+        wx:elif="{{ needsReason && !hasReason }}"
+        class="issue"
+      >请填写原因</view>
+      <view
+        wx:elif="{{ (action === 'approve' || action === 'submit' || writableCount > 6) && missingCount && !projecting }}"
+        class="locate"
+        role="button"
+        bindtap="locateMissing"
+        >还有 {{ missingCount }} 项必填 · 去填写 ›</view
+      >
+      <view
+        wx:if="{{meeting}}"
+        class="actions"
+      >
+        <t-button
+          wx:if="{{runtime.nodeKey==='END_KEEP'}}"
+          theme="primary"
+          block
+          disabled="{{busy || projecting}}"
+          data-choice="resume"
+          bind:tap="decide"
+        >重新上会</t-button>
+        <block wx:else>
+          <t-button
+            wx:if="{{canSaveNote}}"
+            size="small"
+            variant="text"
+            disabled="{{busy || projecting}}"
+            data-choice="note"
+            bind:tap="decide"
+          >保存备注</t-button>
+          <t-button
+            wx:for="{{meetingChoices}}"
+            wx:key="value"
+            size="small"
+            theme="{{item.value==='selected'?'primary':item.value==='eliminated'?'danger':'default'}}"
+            variant="{{item.value==='selected'?'base':'outline'}}"
+            disabled="{{busy || projecting}}"
+            data-choice="{{item.value}}"
+            bind:tap="decide"
+          >{{item.label}}</t-button>
+        </block>
+      </view>
+      <view
+        wx:else
+        class="actions"
+      >
+        <t-button
+          wx:if="{{ reviewPair }}"
+          variant="outline"
+          disabled="{{ busy || uploading || projecting }}"
+          data-action="{{ action === 'approve' ? 'reject' : 'approve' }}"
+          bind:tap="selectReview"
+          >{{ action === "approve" ? "退回" : "返回审核" }}</t-button
+        >
+        <t-button
+          wx:if="{{ !formVersionId && action !== 'reject' && !skip && writableCount }}"
+          variant="outline"
+          disabled="{{ busy || uploading || projecting }}"
+          bind:tap="saveDraft"
+          >保存草稿</t-button
+        >
+        <view class="primary">
+          <t-button
+            theme="{{ action === 'reject' ? 'danger' : 'primary' }}"
+            block
+            loading="{{ busy || projecting }}"
+            disabled="{{ busy || uploading || projecting || !!projectionError || !!blocked || ((action === 'approve' || action === 'submit') && missingCount > 0) || (needsReason && !hasReason) || (targeted && !returnNodeKeys.length) }}"
+            bind:tap="submit"
+            >{{ skip ? "确认跳过" : actionLabel }}</t-button
+          >
+        </view>
+      </view>
     </view>
   </view>
-  <view wx:elif="{{!error}}">此样品尚未启动流程。</view>
-  <view wx:if="{{error}}">
-    <text>{{error}}</text>
+  <view
+    wx:elif="{{ !error }}"
+    class="state"
+    >暂无可办理资料。</view
+  >
+  <view
+    wx:else
+    class="state"
+  >
+    <text>{{ error }}</text>
     <t-button
       size="small"
       bind:tap="load"
-    >重试</t-button>
+      >重试</t-button
+    >
   </view>
 </view>

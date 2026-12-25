@@ -1,0 +1,81 @@
+<view
+  wx:if="{{cancelVisible}}"
+  class="erp-overlay"
+  catch:tap="stopTap"
+>
+  <view class="erp-dialog">
+    <text class="erp-dialog__title">取消会议</text>
+    <text class="erp-dialog__description">取消后本场名单与筹备信息将删除，且不可恢复；仅未开始的会议可取消。具体删除与审计方式待后端确认。</text>
+    <view
+      wx:if="{{mutationError}}"
+      class="session-mutation-error"
+    >{{mutationError}}</view>
+    <view class="erp-dialog__actions">
+      <button
+        class="erp-secondary-button"
+        disabled="{{busy}}"
+        data-dialog="cancel"
+        bind:tap="closeDialog"
+      >再想想</button>
+      <button
+        class="erp-primary-button erp-primary-button--danger"
+        disabled="{{busy}}"
+        bind:tap="confirmCancel"
+      >确认取消</button>
+    </view>
+  </view>
+</view>
+<view
+  wx:if="{{startVisible && session}}"
+  class="erp-overlay"
+  catch:tap="stopTap"
+>
+  <view class="erp-dialog">
+    <text class="erp-dialog__title">开始会议</text>
+    <text class="erp-dialog__description">共 {{session.totalCount}} 款样品进入评审。开始后名单冻结，逐款记录定品、留样或淘汰。</text>
+    <view
+      wx:if="{{mutationError}}"
+      class="session-mutation-error"
+    >{{mutationError}}</view>
+    <view class="erp-dialog__actions">
+      <button
+        class="erp-secondary-button"
+        disabled="{{busy}}"
+        data-dialog="start"
+        bind:tap="closeDialog"
+      >再检查一下</button>
+      <button
+        class="erp-primary-button"
+        disabled="{{busy || !canStart}}"
+        bind:tap="confirmStart"
+      >开始评审</button>
+    </view>
+  </view>
+</view>
+<view
+  wx:if="{{endVisible && session}}"
+  class="erp-overlay"
+  catch:tap="stopTap"
+>
+  <view class="erp-dialog">
+    <text class="erp-dialog__title">结束会议</text>
+    <text class="erp-dialog__description">已评审 {{session.reviewedCount}}/{{session.totalCount}} 款。{{canFinish ? '结束后本场记录只读，可在历史场次回看。' : '仍有样品未评审，请继续完成后再结束。'}}</text>
+    <view
+      wx:if="{{mutationError}}"
+      class="session-mutation-error"
+    >{{mutationError}}</view>
+    <view class="erp-dialog__actions">
+      <button
+        class="erp-secondary-button"
+        disabled="{{busy}}"
+        data-dialog="end"
+        bind:tap="closeDialog"
+      >继续评审</button>
+      <button
+        class="erp-primary-button {{!canFinish || busy ? 'erp-primary-button--disabled' : ''}}"
+        disabled="{{busy || !canFinish}}"
+        bind:tap="confirmFinish"
+      >结束会议</button>
+    </view>
+  </view>
+</view>

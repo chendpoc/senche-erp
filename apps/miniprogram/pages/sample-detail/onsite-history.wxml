@@ -1,0 +1,20 @@
+<template name="onsite-history">
+  <view
+    wx:if="{{ history.length }}"
+    class="panel detail-facts"
+  >
+    <view class="facts-heading">现场办理记录</view>
+    <view
+      wx:for="{{ history }}"
+      wx:key="id"
+      class="onsite-history-row"
+    >
+      <view>{{ item.command === "confirmOnsiteStock" ? "确认入库" : "登记收样" }} · {{ item.quantity == null ? "数量待确认" : item.quantity + " 件" }}</view>
+      <view class="muted">{{ item.actor }} · {{ item.at }}<text wx:if="{{ item.shelfName }}"> · {{ item.shelfName }}</text></view>
+      <view
+        wx:if="{{ item.reviewReason }}"
+        class="muted"
+      >{{ item.reviewReason }}</view>
+    </view>
+  </view>
+</template>

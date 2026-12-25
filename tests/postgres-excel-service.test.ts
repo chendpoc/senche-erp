@@ -279,7 +279,11 @@ test(
           if (k in supplied) s.getCell(2, i + 1).value = supplied[k];
         });
       });
-      const created = await call('previewImport', { templateId: 'buyer_initial_list', contentBase64: seed });
+      const created = await call('previewImport', {
+        templateId: 'buyer_initial_list',
+        contentBase64: seed,
+        categoryId: 'fresh-test',
+      });
       assert.equal(created.passed, 1, JSON.stringify(created.rows));
       assert.equal((await call('commitImport', { jobId: created.jobId, commitMode: 'atomic' })).committed, 1);
       const fresh = await transaction(pool, (tx) =>

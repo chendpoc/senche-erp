@@ -4,18 +4,19 @@
   "navigationBarBackgroundColor": "#ffffff",
   "navigationBarTextStyle": "black",
   "usingComponents": {
+    "t-skeleton": "tdesign-miniprogram/skeleton/skeleton",
     "sample-preparation": "/components/sample-preparation/index",
-    "node-form": "/components/node-form/index",
+    "stage-overview": "/components/stage-overview/index",
     "audit-log": "/components/audit-log/index",
+    "t-cell-group": "tdesign-miniprogram/cell-group/cell-group",
     "t-cell": "tdesign-miniprogram/cell/cell",
     "t-tag": "tdesign-miniprogram/tag/tag",
     "t-popup": "tdesign-miniprogram/popup/popup",
     "sample-qr": "/components/sample-qr/index",
     "selling-card": "/components/selling-card/index",
-    "sample-timeline": "/components/sample-timeline/index",
     "schema-form": "/components/schema-form/index",
     "workflow-task": "/components/workflow-task/index",
-    "t-tabs": "tdesign-miniprogram/tabs/tabs",
-    "t-tab-panel": "tdesign-miniprogram/tab-panel/tab-panel"
+    "t-icon": "tdesign-miniprogram/icon/icon",
+    "dossier": "/components/dossier/index"
   }
 }

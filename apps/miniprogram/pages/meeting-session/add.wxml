@@ -1,0 +1,115 @@
+<view
+  wx:if="{{addVisible}}"
+  class="erp-overlay"
+  catch:tap="closeAdd"
+>
+  <view
+    class="erp-sheet"
+    catch:tap="stopTap"
+  >
+    <view class="erp-sheet__header">
+      <text class="erp-sheet__title">添加样品</text>
+      <view
+        class="erp-sheet__close"
+        bind:tap="closeAdd"
+        role="button"
+        aria-label="关闭添加样品"
+      >
+        <t-icon
+          name="close"
+          size="18px"
+        />
+      </view>
+    </view>
+    <view class="erp-sheet__body">
+      <view class="erp-search candidate-search">
+        <t-icon
+          name="search"
+          size="16px"
+          color="#00000066"
+        />
+        <input
+          class="erp-search__input"
+          value="{{candidateKeyword}}"
+          placeholder="搜索样品名称或编码"
+          confirm-type="search"
+          bind:input="inputCandidateKeyword"
+          bind:confirm="searchCandidates"
+        />
+      </view>
+      <scroll-view
+        scroll-y
+        class="candidate-list"
+      >
+        <view
+          wx:if="{{candidateStatus === 'loading'}}"
+          class="erp-state candidate-state"
+        >正在读取候选样品…</view>
+        <view
+          wx:elif="{{candidateStatus === 'error'}}"
+          class="erp-state candidate-state"
+        >
+          <text>{{candidateError}}</text>
+          <button
+            class="erp-secondary-button erp-state__action"
+            bind:tap="retryCandidates"
+          >重试</button>
+        </view>
+        <view
+          wx:elif="{{!candidateRows.length}}"
+          class="erp-state candidate-state"
+        >没有符合条件的样品</view>
+        <block wx:else>
+          <view
+            wx:for="{{candidateRows}}"
+            wx:key="sampleId"
+            class="candidate-row"
+            data-sample-id="{{item.sampleId}}"
+            bind:tap="toggleCandidate"
+            role="button"
+          >
+            <view class="candidate-row__check">
+              <t-icon
+                name="{{item.selected ? 'check-circle-filled' : 'check-circle'}}"
+                size="20px"
+                color="{{item.selected ? '#0052D9' : '#00000066'}}"
+              />
+            </view>
+            <image
+              wx:if="{{item.thumb}}"
+              class="candidate-row__image"
+              src="{{item.thumb}}"
+              mode="aspectFill"
+              lazy-load
+            />
+            <view
+              wx:else
+              class="candidate-row__image candidate-row__placeholder"
+            >无实拍</view>
+            <view class="candidate-row__main">
+              <text class="candidate-row__name">{{item.name}}</text>
+              <view class="candidate-row__meta">{{item.code}} · {{item.categoryName || '—'}}</view>
+            </view>
+            <text class="candidate-row__state">{{item.eligibilityLabel}}</text>
+          </view>
+          <button
+            wx:if="{{candidateHasMore}}"
+            class="erp-secondary-button"
+            bind:tap="moreCandidates"
+          >加载更多</button>
+        </block>
+      </scroll-view>
+    </view>
+    <view
+      wx:if="{{mutationError}}"
+      class="session-mutation-error"
+    >{{mutationError}}</view>
+    <view class="erp-sheet__footer erp-safe-area">
+      <button
+        class="erp-primary-button {{!selectedCandidateIds.length || busy ? 'erp-primary-button--disabled' : ''}}"
+        disabled="{{!selectedCandidateIds.length || busy}}"
+        bind:tap="addSelected"
+      >完成（已选 {{selectedCandidateIds.length}} 款）</button>
+    </view>
+  </view>
+</view>

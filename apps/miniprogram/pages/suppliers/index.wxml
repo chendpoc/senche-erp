@@ -1,0 +1,222 @@
+<view class="erp-page supplier-page">
+  <t-navbar title="供应商" />
+  <view class="erp-content">
+    <block wx:if="{{allowed}}">
+      <view class="supplier-search-row">
+        <view class="erp-search">
+          <t-icon
+            class="erp-search__icon"
+            name="search"
+            size="18px"
+            bind:tap="applySearch"
+            aria-label="搜索"
+          />
+          <input
+            class="erp-search__input"
+            value="{{searchInput}}"
+            placeholder="搜索供应商名称"
+            placeholder-class="erp-field__placeholder"
+            confirm-type="search"
+            disabled="{{listStatus === 'loading'}}"
+            bind:input="inputSearch"
+            bind:confirm="applySearch"
+          />
+          <button
+            wx:if="{{searchInput && listStatus !== 'loading'}}"
+            class="supplier-search-clear"
+            aria-label="清空搜索"
+            bind:tap="clearSearch"
+          >
+            <t-icon
+              name="close-circle-filled"
+              size="17px"
+            />
+          </button>
+        </view>
+      </view>
+      <view class="erp-filter-bar supplier-filter-bar">
+        <button
+          class="erp-filter {{hasFilters ? 'erp-filter--active' : ''}}"
+          disabled="{{listStatus === 'loading'}}"
+          bind:tap="openFilter"
+        >
+          <t-icon
+            name="filter"
+            size="14px"
+          />
+          筛选
+        </button>
+        <text
+          wx:if="{{listStatus === 'ready'}}"
+          class="supplier-total"
+        >本页 {{rows.length}} 家</text>
+      </view>
+      <view
+        wx:if="{{criteriaText}}"
+        class="supplier-criteria"
+      >{{criteriaText}}</view>
+    </block>
+    <view
+      wx:if="{{listStatus === 'loading'}}"
+      class="erp-state"
+    >
+      <t-icon
+        class="erp-state__icon"
+        name="loading"
+        size="44px"
+      />
+      <view class="erp-state__title">正在读取供应商</view>
+    </view>
+    <view
+      wx:elif="{{listStatus === 'denied'}}"
+      class="erp-state"
+    >
+      <t-icon
+        class="erp-state__icon"
+        name="lock-on"
+        size="44px"
+      />
+      <view class="erp-state__title">无法查看供应商</view>
+      <view class="erp-state__description">{{error}}</view>
+      <button
+        class="erp-secondary-button erp-state__action"
+        bind:tap="retry"
+      >重新检查</button>
+    </view>
+    <view
+      wx:elif="{{listStatus === 'error'}}"
+      class="erp-state"
+    >
+      <t-icon
+        class="erp-state__icon"
+        name="error-circle"
+        size="44px"
+      />
+      <view class="erp-state__title">供应商读取失败</view>
+      <view class="erp-state__description">{{error}}</view>
+      <button
+        class="erp-primary-button erp-state__action"
+        bind:tap="retry"
+      >重试</button>
+    </view>
+    <block wx:elif="{{allowed && listStatus === 'ready'}}">
+      <view
+        wx:if="{{rows.length}}"
+        class="erp-list supplier-list"
+      >
+        <navigator
+          url="/pages/supplier-detail/index?id={{item.id}}"
+          wx:for="{{rows}}"
+          wx:key="id"
+          class="erp-cell supplier-cell"
+        >
+          <view class="erp-cell__main">
+            <view class="supplier-name">{{item.name}}</view>
+            <view class="supplier-meta">{{item.enabled ? '' : '已停用 · '}}{{item.reviewStatus === 'approved' ? '已审核' : item.reviewStatus === 'pending' ? '待审核' : '资料不全'}} {{item.contactName || item.creditCode || ''}}</view>
+          </view>
+          <text class="erp-tag {{item.riskClass}}">{{item.riskLabel}}</text>
+        </navigator>
+      </view>
+      <view
+        wx:else
+        class="erp-state supplier-empty"
+      >
+        <t-icon
+          class="supplier-empty__icon"
+          name="shop"
+          size="64px"
+        />
+        <view class="erp-state__title">{{hasCriteria ? '没有符合条件的供应商' : '暂无供应商'}}</view>
+        <view class="erp-state__description">{{hasCriteria ? '可调整搜索或清除筛选后重新查询' : '请在管理后台添加供应商'}}</view>
+        <button
+          wx:if="{{hasCriteria}}"
+          class="erp-secondary-button erp-state__action"
+          bind:tap="clearCriteria"
+        >清除搜索与筛选</button>
+      </view>
+      <view
+        wx:if="{{page > 1 || hasMore}}"
+        class="supplier-pager"
+      >
+        <button
+          class="supplier-pager__button"
+          disabled="{{page <= 1}}"
+          bind:tap="previousPage"
+        >上一页</button>
+        <text>{{pageText}}</text>
+        <button
+          class="supplier-pager__button supplier-pager__button--next"
+          disabled="{{!hasMore}}"
+          bind:tap="nextPage"
+        >下一页</button>
+      </view>
+    </block>
+  </view>
+  <erp-tabbar
+    id="main-tabs"
+    active="supplier"
+    expanded="{{allowed}}"
+  />
+</view>
+<view
+  wx:if="{{filterVisible}}"
+  class="erp-overlay"
+  bind:tap="closeFilter"
+>
+  <view
+    class="erp-sheet supplier-filter-sheet"
+    catch:tap="noop"
+  >
+    <view class="erp-sheet__header">
+      <view class="erp-sheet__title">筛选</view>
+      <button
+        class="erp-sheet__close"
+        aria-label="关闭筛选"
+        bind:tap="closeFilter"
+      >
+        <t-icon
+          name="close"
+          size="18px"
+        />
+      </button>
+    </view>
+    <scroll-view
+      class="erp-sheet__body"
+      scroll-y
+    >
+      <view class="supplier-filter-group">
+        <view class="supplier-filter-group__title">风险状态</view>
+        <view class="erp-filter-group">
+          <button
+            class="erp-filter {{draftFilters.riskStatus === '' ? 'erp-filter--active' : ''}}"
+            data-group="riskStatus"
+            data-value=""
+            bind:tap="selectFilter"
+          >全部</button>
+          <button
+            class="erp-filter {{draftFilters.riskStatus === 'normal' ? 'erp-filter--active' : ''}}"
+            data-group="riskStatus"
+            data-value="normal"
+            bind:tap="selectFilter"
+          >正常</button>
+          <button
+            class="erp-filter {{draftFilters.riskStatus === 'risky' ? 'erp-filter--active' : ''}}"
+            data-group="riskStatus"
+            data-value="risky"
+            bind:tap="selectFilter"
+          >风险</button>
+        </view>
+      </view>
+    </scroll-view>
+    <view class="erp-sheet__footer erp-safe-area">
+      <button
+        class="erp-secondary-button"
+        bind:tap="resetFilters"
+      >重置</button>
+      <button
+        class="erp-primary-button"
+        bind:tap="applyFilters"
+      >确定</button>
+    </view>
+  </view>
+</view>

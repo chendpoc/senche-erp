@@ -1,0 +1,210 @@
+.session-roster {
+  margin-top: 8px;
+  background: var(--erp-surface);
+}
+
+.roster-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--erp-border-default);
+}
+
+.roster-row__image,
+.candidate-row__image {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  background: var(--erp-page-bg);
+}
+
+.roster-row__placeholder,
+.candidate-row__placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--erp-text-placeholder);
+  font-size: 11px;
+}
+
+.roster-row__main,
+.candidate-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.roster-row__name,
+.candidate-row__name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.roster-row__meta,
+.candidate-row__meta {
+  margin-top: 2px;
+  color: var(--erp-text-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.roster-row__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.roster-row__action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 40px;
+  color: var(--erp-text-secondary);
+}
+
+.roster-row__action--disabled {
+  opacity: 0.3;
+}
+
+.roster-add {
+  padding: 4px 16px 14px;
+}
+
+.roster-add__button {
+  border: 0;
+  background: var(--erp-page-bg);
+  color: var(--erp-brand-primary);
+  font-size: 13px;
+}
+
+.session-rule {
+  padding: 8px 16px;
+  color: var(--erp-text-placeholder);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.session-footer {
+  margin-top: auto;
+}
+
+.session-footer__cancel {
+  width: auto;
+  min-width: 88px;
+  border-color: transparent;
+  color: var(--erp-status-error);
+}
+
+.session-editor-box {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--erp-page-bg);
+}
+
+.session-editor-box--note {
+  align-items: flex-start;
+}
+
+.session-editor-field {
+  padding: 0 0 14px;
+}
+
+.session-editor-label {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.session-editor-date {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-editor-time {
+  flex: none;
+  min-width: 76px;
+  text-align: right;
+}
+
+.session-editor-owner {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.session-editor-hint {
+  padding-bottom: 12px;
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.candidate-search {
+  padding: 0 0 10px;
+  background: var(--erp-page-bg);
+  border-radius: 18px;
+}
+
+.candidate-list {
+  min-height: 220px;
+  max-height: 50vh;
+}
+
+.candidate-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--erp-border-default);
+}
+
+.candidate-row__check {
+  flex: none;
+  width: 28px;
+  height: 40px;
+}
+
+.candidate-row__state {
+  flex: none;
+  max-width: 80px;
+  color: var(--erp-text-placeholder);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: right;
+}
+
+.candidate-state {
+  min-height: 220px;
+}
+
+@media (max-width: 340px) {
+  .roster-row {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .roster-row__actions {
+    gap: 0;
+  }
+
+  .roster-row__action {
+    width: 28px;
+  }
+}

@@ -1,5 +1,5 @@
 import { errorCode, permissionCode } from '@senche/constants';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, StreamableFile } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -17,6 +17,8 @@ import { buildLedgerWorkbook } from '@senche/database/excel-ledger';
 import type { NativeStorage } from './native-storage.js';
 import type { AuthRequest } from './auth.guard.js';
 import type { Runtime } from './runtime.js';
+import type { SampleWorkflowService } from './sample-workflow.service.js';
+import { archiveName, buildArchive, type ArchiveRow } from './sample-archive.js';
 import { StageTwoService } from './stage-two.service.js';
 
 const require = createRequire(import.meta.url);
@@ -48,9 +50,9 @@ export class ExcelService {
     const reply = await this.stage.run(req, 'excel.templateContext', { sampleIds });
     return basicExcelContext.parse(reply.data);
   }
-  async store(purpose: string, bytes: Buffer, id = randomUUID()) {
+  async store(purpose: string, bytes: Buffer, id = randomUUID(), extension = 'xlsx') {
     const key =
-      'excel/' + hash(this.rt.workspace).slice(0, 16) + '/' + purpose + '/' + id + '.xlsx';
+      'excel/' + hash(this.rt.workspace).slice(0, 16) + '/' + purpose + '/' + id + '.' + extension;
     return this.storage.upload(key, bytes);
   }
   url(fileId: string) {
@@ -132,6 +134,34 @@ export class ExcelService {
     const parsed = basicExcelCommit.safeParse(input);
     if (!parsed.success) throw new AuthError(errorCode.invalidArgument, '导入提交参数无效', 400);
     return this.stage.run(req, 'excel.commitImport', parsed.data);
+  }
+  async archive(
+    req: AuthRequest,
+    samples: SampleWorkflowService,
+    format: 'xlsx' | 'zip',
+    filters: Record<string, unknown>,
+  ) {
+    if (!req.principal.permissions.includes(permissionCode.sampleExportXlsx))
+      throw new AuthError(errorCode.forbidden, '没有导出权限', 403);
+    const { data } = await samples.dossier(req, '_', { ...filters, op: 'list', view: 'export' });
+    const { rows, total } = data as { rows: ArchiveRow[]; total: number };
+    if (total > 5000)
+      throw new AuthError(errorCode.invalidArgument, '超过 5000 件，请缩小筛选范围', 400);
+    if (!rows?.length || rows.length !== total)
+      throw new AuthError(errorCode.invalidArgument, '没有可导出的样品，请刷新列表', 400);
+    const bytes = await buildArchive(rows, format, this.storage, this.rt.origin);
+    const fileId = await this.store('ledger', bytes, randomUUID(), format);
+    await this.stage.run(req, 'excel.books.export', { purpose: 'ledger', fileId, total });
+    return new StreamableFile(bytes, {
+      type:
+        format === 'zip'
+          ? 'application/zip'
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition:
+        "attachment; filename*=UTF-8''" +
+        encodeURIComponent(archiveName(rows, format)).replaceAll("'", '%27'),
+      length: bytes.length,
+    });
   }
   async cloudExport(req: AuthRequest, kind: 'template' | 'ledger', input: Record<string, unknown>) {
     const template = kind === 'template';

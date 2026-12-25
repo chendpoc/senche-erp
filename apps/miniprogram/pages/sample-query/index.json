@@ -1,11 +1,8 @@
 {
   "navigationStyle": "default",
-  "navigationBarTitleText": "样品快查",
+  "navigationBarTitleText": "扫码查询",
   "navigationBarBackgroundColor": "#ffffff",
   "navigationBarTextStyle": "black",
   "enablePullDownRefresh": true,
-  "usingComponents": {
-    "t-search": "tdesign-miniprogram/search/search",
-    "t-tag": "tdesign-miniprogram/tag/tag"
-  }
+  "usingComponents": {}
 }

@@ -1,0 +1,81 @@
+.samples-initial-state {
+  justify-content: flex-start;
+  gap: 0;
+  padding: 16px 0;
+  background: var(--erp-surface);
+}
+
+.samples-initial-skeleton,
+.todo-skeleton-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 14px 16px;
+}
+
+.samples-skeleton-title,
+.samples-skeleton-line {
+  height: 16px;
+  border-radius: 4px;
+  background: var(--erp-page-bg);
+}
+
+.samples-skeleton-title {
+  width: 60%;
+}
+
+.samples-skeleton-line {
+  width: 42%;
+  height: 12px;
+}
+
+.sample-page.membership-entry {
+  align-items: center;
+  justify-content: center;
+  padding: 0 32px env(safe-area-inset-bottom);
+  background: #fff;
+}
+
+.membership-entry-content {
+  width: 100%;
+  color: #161616;
+  text-align: center;
+}
+
+.membership-entry-title {
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.membership-entry-hint {
+  margin: 8px 0 36px;
+  color: #777;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.membership-entry-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  border-radius: 4px;
+  background: #07c160;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.membership-entry-retry {
+  margin-top: 4px;
+  background: transparent;
+  color: #555;
+  font-size: 12px;
+  line-height: 44px;
+}
+
+.membership-entry-content button::after {
+  border: 0;
+}

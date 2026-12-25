@@ -1,17 +1,86 @@
-<view class="panel">
-  <view wx:if="{{loading}}">正在读取产品卡…</view>
-  <view wx:elif="{{error}}">{{error}}</view>
+<view class="erp-page product-card-page">
+  <view
+    wx:if="{{loading}}"
+    class="erp-state"
+  >
+    <view class="erp-state__title">正在读取产品卡</view>
+  </view>
+  <view
+    wx:elif="{{error}}"
+    class="erp-state"
+  >
+    <t-icon
+      name="error-circle"
+      size="48"
+      class="erp-state__icon"
+    />
+    <view class="erp-state__title">产品卡暂不可查看</view>
+    <view class="erp-state__description">{{error}}</view>
+    <button
+      class="erp-primary-button erp-state__action"
+      bind:tap="retry"
+    >重试</button>
+    <button
+      class="erp-secondary-button erp-state__action"
+      bind:tap="goBack"
+    >返回</button>
+  </view>
   <block wx:elif="{{sample}}">
-    <view class="page-title">{{sample.name}}</view>
-    <view>{{sample.code}} · {{progress || sample.stage_code || sample.status}}</view>
-    <view>核价状态 · {{sample.pricing_complete ? '已核价' : '待核价'}}</view>
-    <view>买手报价 · {{sample.buyer_quoted_price != null ? sample.buyer_quoted_price : '—'}}</view>
-    <view>核价指导价 · {{sample.pricing_guidance_price != null ? sample.pricing_guidance_price : '—'}}</view>
-    <view>最终价格 · {{sample.final_price != null ? sample.final_price : '—'}}</view>
+    <view class="erp-section product-summary">
+      <view class="product-summary-row">
+        <view class="product-name">{{sample.name}}</view>
+        <view class="erp-tag erp-tag--primary">{{sample.statusLabel}}</view>
+      </view>
+      <view class="product-code">编码 {{sample.code}}</view>
+    </view>
     <view
-      wx:for="{{parameters}}"
-      wx:key="key"
-      class="menu-row"
-    >{{item.key}} · {{item.value}}</view>
+      wx:if="{{progressLabel}}"
+      class="product-progress"
+    >当前环节：{{progressLabel}}</view>
+    <view class="erp-section__header">
+      <view class="erp-section__title">价格信息</view>
+    </view>
+    <view class="erp-list product-price-list">
+      <view
+        wx:for="{{priceRows}}"
+        wx:key="key"
+        class="erp-cell"
+      >
+        <view class="erp-cell__main">{{item.label}}</view>
+        <view class="erp-cell__value product-value">{{item.value}}</view>
+      </view>
+      <view
+        wx:if="{{!priceRows.length}}"
+        class="product-empty-row"
+      >暂无可见价格字段</view>
+    </view>
+    <view
+      wx:if="{{priceHint}}"
+      class="product-hint"
+    >{{priceHint}}</view>
+    <view class="erp-section__header">
+      <view class="erp-section__title">产品参数</view>
+    </view>
+    <view class="erp-list product-parameter-list">
+      <view
+        wx:for="{{parameters}}"
+        wx:key="key"
+        class="erp-cell"
+      >
+        <view class="product-parameter-label">{{item.label}}</view>
+        <view class="product-parameter-value">{{item.value}}</view>
+      </view>
+      <view
+        wx:if="{{!parameters.length}}"
+        class="product-empty-row"
+      >暂无产品参数</view>
+    </view>
+    <view class="product-footer erp-safe-area">
+      <button
+        class="erp-secondary-button"
+        bind:tap="goBack"
+      >返回样品档案</button>
+    </view>
   </block>
+  <view class="erp-safe-area-spacer"></view>
 </view>

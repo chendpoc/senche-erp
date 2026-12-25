@@ -1,19 +1,194 @@
-page { background: #000; color: #fff; }
-.gallery { height: 100vh; display: flex; flex-direction: column; }
-.gallery-stage { position: relative; flex: 1; min-height: 0; }
-.stage { height: 100%; width: 100%; }
-.picture { display: block; width: calc(100% - 32rpx); height: 100%; margin: 0 auto; }
-.thumbnail-bar { padding: 12px 8px calc(12px + env(safe-area-inset-bottom)); background: #171717; }
-.thumbnails { width: 100%; white-space: nowrap; text-align: center; }
-.thumbnail { display: inline-flex; box-sizing: border-box; width: 92rpx; height: 92rpx; margin: 0 4px; padding: 0; background: #252525; border: 4rpx solid transparent; border-radius: 6rpx; vertical-align: middle; }
-.thumbnail::after { border: 0; }
-.thumbnail.selected { border-color: #4f8cff; }
-.thumbnail image { width: 100%; height: 100%; }
-.message { margin: auto; padding: 16px; text-align: center; }
-.message button { margin-top: 12px; font-size: 26rpx; }
+page {
+  background: #000000;
+  color: #ffffff;
+}
 
-.step { position: absolute; top: 50%; transform: translateY(-50%); padding: 0; margin: 0; width: 62rpx; height: 62rpx; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.58); color: white; }
-.step::after { border: 0; }
-.step[disabled] { opacity: .45; background: rgba(0,0,0,.48); color: white; }
-.previous { left: 22rpx; }
-.next { right: 22rpx; }
+.gallery {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.gallery-top {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 8px;
+  box-sizing: border-box;
+  padding-bottom: 6px;
+  padding-left: 4px;
+}
+
+.gallery-back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: #ffffff;
+}
+
+.gallery-back::after,
+.gallery-action::after,
+.gallery-step::after,
+.gallery-thumbnail::after {
+  border: 0;
+}
+
+.gallery-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 40px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gallery-count {
+  flex: none;
+  color: #ffffffb3;
+  font-size: 13px;
+  line-height: 40px;
+  white-space: nowrap;
+}
+
+.gallery-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.gallery-swiper {
+  width: 100%;
+  height: 100%;
+}
+
+.gallery-picture {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+}
+
+.gallery-thumbnail-bar {
+  flex: none;
+  padding: 12px 8px calc(12px + constant(safe-area-inset-bottom));
+  padding: 12px 8px calc(12px + env(safe-area-inset-bottom));
+  background: #171717;
+}
+
+.gallery-thumbnails {
+  width: 100%;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.gallery-thumbnail {
+  display: inline-flex;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  margin: 0 4px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: #252525;
+  vertical-align: middle;
+}
+
+.gallery-thumbnail--selected {
+  border-color: #ffffff;
+}
+
+.gallery-thumbnail image {
+  width: 100%;
+  height: 100%;
+}
+
+.gallery-message {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: 32px 24px calc(32px + env(safe-area-inset-bottom));
+  color: #ffffff40;
+  text-align: center;
+}
+
+.gallery-message-title {
+  color: #ffffffe6;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.gallery-message-subtitle {
+  max-width: 300px;
+  color: #ffffff99;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.gallery-action {
+  min-width: 112px;
+  min-height: 44px;
+  margin: 6px 0 0;
+  border: 1px solid #ffffff40;
+  border-radius: 8px;
+  background: transparent;
+  color: #ffffffe6;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.gallery-action--primary {
+  border-color: #0052d9;
+  background: #0052d9;
+  color: #ffffff;
+}
+
+.gallery-step {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #00000094;
+  color: #ffffff;
+  transform: translateY(-50%);
+}
+
+.gallery-step[disabled] {
+  background: #0000007a;
+  color: #ffffff66;
+  opacity: 1;
+}
+
+.gallery-step--previous {
+  left: 8px;
+}
+
+.gallery-step--next {
+  right: 8px;
+}

@@ -44,6 +44,7 @@ function harness() {
     setStorageSync: (key: string, value: unknown) => storage.set(key, structuredClone(value)),
     removeStorageSync: (key: string) => storage.delete(key),
     showToast() {},
+    navigateTo() {},
   };
   const api: {
     getSample: () => Promise<unknown>; getOnsiteRuntime: () => Promise<unknown>;
@@ -90,7 +91,7 @@ test('current viewers can read onsite progress without falling through to the le
   h.api.getWorkflowRuntime = async () => assert.fail('a bound onsite batch must not read legacy workflow');
   const page = h.makePage();
   await page.onShow();
-  page.changeTab({ currentTarget: { dataset: { tab: 'progress' } } });
+  page.changeTab({ currentTarget: { dataset: { tab: 'receipt' } } });
   assert.equal(page.data.onsiteRuntime.releaseTag, 'v1');
   assert.deepEqual(page.data.onsiteRuntime.actions, []);
 });
@@ -200,7 +201,7 @@ test('legacy workflow submit releases its busy lock after a detail refresh', asy
   h.api.completeWorkflow = () => response.promise;
   const page = h.makePage();
   await page.onShow();
-  page.changeTab({ currentTarget: { dataset: { tab: 'progress' } } });
+  page.changeTab({ currentTarget: { dataset: { tab: 'published' } } });
   await page.loadFlowProgress();
   const submit = page.submitWorkflowTask({ detail: { expectedRevision: 1, nodeId: 'legacy', values: {} } });
   assert.equal(page.data.flowBusy, true);

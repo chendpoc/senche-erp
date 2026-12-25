@@ -2,6 +2,7 @@
   "darkmode": true,
   "pages": [
     "pages/samples/index",
+    "pages/profile/index",
     "pages/auth-gate/index",
     "pages/my-tasks/index",
     "pages/product-card/index",
@@ -14,7 +15,11 @@
     "pages/sample-receive/index",
     "pages/membership/index",
     "pages/categories/index",
-    "pages/shelves/index"
+    "pages/shelves/index",
+    "pages/suppliers/index",
+    "pages/supplier-detail/index",
+    "pages/meetings/index",
+    "pages/meeting-session/index"
   ],
   "themeLocation": "theme.json",
   "usingComponents": {

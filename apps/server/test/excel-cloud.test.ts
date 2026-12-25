@@ -153,8 +153,8 @@ test(
         ),
       );
       assert.ok(
-        (list.rows[0].columns_json as { field_label?: string }[]).every((column) =>
-          Boolean(column.field_label),
+        (list.rows[0].columns_json as { header_label?: string; field_label?: string }[]).every(
+          (column) => Boolean(column.header_label || column.field_label),
         ),
       );
       for (const other of list.rows.filter((row) => row.id !== templateId)) {
@@ -210,6 +210,7 @@ test(
         contentBase64: Buffer.from(await updated.sheet.workbook.xlsx.writeBuffer()).toString(
           'base64',
         ),
+        categoryId: 'fresh-test',
       };
       const preview = await call('previewImport', upload);
       assert.equal(preview.passed, 1, JSON.stringify(preview.rows));
@@ -235,6 +236,7 @@ test(
         contentBase64: Buffer.from(await updated.sheet.workbook.xlsx.writeBuffer()).toString(
           'base64',
         ),
+        categoryId: 'fresh-test',
       });
       await call('saveTemplate', {
         ...t,

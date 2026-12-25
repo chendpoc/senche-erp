@@ -40,12 +40,24 @@ export async function request<T>(
   });
 }
 
-export async function download(path: string, params: Record<string, unknown>, fallback: string) {
+export async function readFile(
+  path: string,
+  params: Record<string, unknown>,
+  fallback: string,
+  post?: object,
+) {
+  const headers: Record<string, string> = { Origin: window.location.origin };
+  if (post) {
+    headers['Content-Type'] = 'application/json';
+    headers[httpHeader.idempotencyKey] = crypto.randomUUID();
+  }
   const fetchFile = () =>
     fetch('/api/' + path + query(params), {
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { Origin: window.location.origin },
+      headers,
+      method: post ? 'POST' : 'GET',
+      body: post ? JSON.stringify(post) : undefined,
     });
   let response = await fetchFile();
   if (response.status === 401) {
@@ -77,7 +89,25 @@ export async function download(path: string, params: Record<string, unknown>, fa
   const disposition = response.headers.get('content-disposition') ?? '';
   const encoded = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
   const name = encoded ? decodeURIComponent(encoded) : fallback;
-  const url = URL.createObjectURL(await response.blob());
+  const blob = await response.blob();
+  return { blob, name };
+}
+
+export async function download(
+  path: string,
+  params: Record<string, unknown>,
+  fallback: string,
+  previewImage?: (blob: Blob, name: string) => void,
+) {
+  const { blob, name } = await readFile(path, params, fallback);
+  if (previewImage && ['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) {
+    previewImage(blob, name);
+    return;
+  }
+  saveDownload(blob, name);
+}
+export function saveDownload(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = name;

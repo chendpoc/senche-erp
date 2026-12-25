@@ -1,3 +1,5 @@
+import { authenticateNative, nativeAuth } from '../packages/database/src/native-auth.ts';
+import type { TransactionContext } from '../packages/database/src/database.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sharedWebSession } from '../packages/database/src/shared-web-session.ts';
@@ -50,4 +52,25 @@ test('mini program session uses native identity without access or refresh tokens
   assert.equal(result.data.user.id, 'admin');
   assert.equal('access_token' in result.data, false);
   assert.equal('refresh_token' in result.data, false);
+});
+
+test('native authorization loads one principal per request and keeps the digest server-side', async () => {
+  let reads = 0;
+  const ctx = { client: 'miniprogram' as const, appId: 'wx0d1335302a36aa18', openId: 'trusted-wechat-identity-001' };
+  const tx = {
+    async query(sql: string) {
+      if (!sql.includes('senche.native_principal_v1')) return { rows: [] };
+      reads++;
+      return { rows: [{ payload: { ...actor, identity: 'b'.repeat(64) } }] };
+    },
+  } as unknown as TransactionContext;
+  const principal = await authenticateNative(tx, ctx, workspace);
+  assert.equal(reads, 1);
+  assert.equal(principal.identity, 'b'.repeat(64));
+  assert.equal(principal.userId, 'admin');
+  const result = await nativeAuth(tx, 'joinStatus', [], ctx, workspace);
+  assert.equal(reads, 2);
+  assert.ok(result.ok);
+  assert.equal('identity' in result.data, false);
+  assert.deepEqual(result.data.permissions, principal.permissions);
 });

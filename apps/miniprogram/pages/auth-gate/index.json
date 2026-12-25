@@ -1,1 +1,6 @@
-{"navigationStyle":"default","navigationBarTitleText":"仓库准入"}
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "仓库准入",
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black"
+}

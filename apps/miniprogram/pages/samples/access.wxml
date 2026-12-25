@@ -1,0 +1,44 @@
+<view
+  wx:if="{{loading && !user.id}}"
+  class="erp-state samples-initial-state"
+>
+  <view
+    wx:for="{{3}}"
+    wx:key="*this"
+    class="samples-initial-skeleton"
+  >
+    <view class="samples-skeleton-title" />
+    <view class="samples-skeleton-line" />
+  </view>
+</view>
+<view
+  wx:elif="{{!user.id && accessDenied}}"
+  class="membership-entry-content"
+>
+  <view class="membership-entry-title">样品仓储</view>
+  <view class="membership-entry-hint">{{error || '使用管理员提供的一次性邀请码完成准入。'}}</view>
+  <button
+    class="membership-entry-primary"
+    bind:tap="openAdmission"
+  >输入邀请码</button>
+  <button
+    class="membership-entry-retry"
+    bind:tap="refresh"
+  >重新检查访问权限</button>
+</view>
+<view
+  wx:elif="{{!loading && !user.id}}"
+  class="erp-state"
+>
+  <t-icon
+    class="erp-state__icon"
+    name="error-circle"
+    size="48px"
+  />
+  <view class="erp-state__title">无法打开样品库</view>
+  <view class="erp-state__description">{{error || '正在连接云仓库'}}</view>
+  <button
+    class="erp-secondary-button erp-state__action"
+    bind:tap="refresh"
+  >重新连接</button>
+</view>

@@ -1,0 +1,102 @@
+<view
+  wx:if="{{filterVisible}}"
+  class="erp-overlay"
+  catch:tap="closeCategories"
+>
+  <view
+    class="erp-sheet library-filter-sheet"
+    catch:tap="noop"
+  >
+    <view class="erp-sheet__header">
+      <text class="erp-sheet__title">筛选</text>
+      <button
+        class="samples-icon-button erp-sheet__close"
+        aria-label="关闭筛选"
+        bind:tap="closeCategories"
+      >
+        <t-icon
+          name="close"
+          size="18px"
+        />
+      </button>
+    </view>
+    <scroll-view
+      class="erp-sheet__body library-filter-body"
+      scroll-y
+    >
+      <view class="library-filter-group">
+        <view class="library-filter-title">品类</view>
+        <view class="erp-filter-group">
+          <button
+            wx:for="{{categoryOptions}}"
+            wx:key="id"
+            class="erp-filter {{draftCategoryIndex === index ? 'erp-filter--active' : ''}}"
+            data-index="{{index}}"
+            bind:tap="stageCategory"
+          >{{item.path.length ? item.path[item.path.length - 1] : '全部'}}</button>
+        </view>
+      </view>
+      <view class="library-filter-group">
+        <view class="library-filter-title">业务阶段</view>
+        <view class="erp-filter-group">
+          <button
+            wx:for="{{stageOptions}}"
+            wx:key="value"
+            class="erp-filter {{draftStage === item.value ? 'erp-filter--active' : ''}}"
+            data-value="{{item.value}}"
+            bind:tap="selectDraftStage"
+          >{{item.label}}</button>
+        </view>
+      </view>
+      <view class="library-filter-group">
+        <view class="library-filter-title">入库状态</view>
+        <view class="erp-filter-group">
+          <button
+            wx:for="{{statuses}}"
+            wx:key="value"
+            class="erp-filter {{draftStatus === item.value ? 'erp-filter--active' : ''}}"
+            data-value="{{item.value}}"
+            bind:tap="selectDraftStatus"
+          >{{item.label}}</button>
+        </view>
+      </view>
+      <view
+        wx:if="{{access.archive}}"
+        class="library-filter-group"
+      >
+        <view class="library-filter-title">归档范围</view>
+        <view class="erp-filter-group">
+          <button
+            wx:for="{{archiveScopes}}"
+            wx:key="*this"
+            class="erp-filter {{draftArchiveScopeIndex === index ? 'erp-filter--active' : ''}}"
+            data-value="{{index}}"
+            bind:tap="selectDraftArchive"
+          >{{item}}</button>
+        </view>
+      </view>
+      <view class="library-filter-group">
+        <view class="library-filter-title">负责人</view>
+        <view class="erp-filter-group">
+          <button
+            wx:for="{{relations}}"
+            wx:key="*this"
+            class="erp-filter {{draftRelationIndex === index ? 'erp-filter--active' : ''}}"
+            data-value="{{index}}"
+            bind:tap="selectDraftRelation"
+          >{{item}}</button>
+        </view>
+      </view>
+    </scroll-view>
+    <view class="erp-sheet__footer erp-safe-area">
+      <button
+        class="erp-secondary-button"
+        bind:tap="resetFilterDraft"
+      >重置</button>
+      <button
+        class="erp-primary-button"
+        bind:tap="applyCategory"
+      >{{applyFilterLabel}}</button>
+    </view>
+  </view>
+</view>

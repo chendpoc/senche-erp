@@ -1,0 +1,83 @@
+<block wx:if="{{ tab === 'shipping' && sample.logisticsVisible }}">
+  <view class="panel shipping-summary">
+    <view class="row between">
+      <view class="shipping-order">
+        <text class="muted small">{{ sample.carrier }}</text>
+        <text class="tracking">{{ sample.trackingNo || "未填写运单号" }}</text>
+      </view>
+      <button
+        wx:if="{{ sample.trackingNo }}"
+        class="shipping-copy"
+        bind:tap="copyTracking"
+      >
+        复制单号
+      </button>
+    </view>
+    <view class="row shipping-status">
+      <text class="shipping-tag {{ tracking.status === 'delivered' ? 'delivered' : '' }}">{{ tracking ? tracking.statusLabel : "快递状态未查询" }}</text>
+      <text>寄样数量 · {{ sample.quantity }} 件</text>
+      <text
+        wx:if="{{ sample.trackingNo }}"
+        class="link"
+        bind:tap="queryTracking"
+        >{{ trackingPending ? "查询中…" : tracking ? "重新查询" : "查询物流" }}</text
+      >
+    </view>
+    <view
+      wx:if="{{ tracking }}"
+      class="muted small"
+      >承运商轨迹 · 查询于 {{ tracking.queriedAt }} · 最近更新
+      {{ tracking.lastEventAt || "暂无" }}</view
+    >
+    <view
+      wx:if="{{ trackingError }}"
+      class="muted small"
+      >{{ trackingError }}</view
+    >
+    <view
+      wx:if="{{ trackingRetryAfter }}"
+      class="muted small"
+      >请 {{ trackingRetryAfter }} 秒后再查。</view
+    >
+  </view>
+  <view
+    wx:if="{{ tracking.status === 'delivered' && sample.remainingQuantity > 0 && !sample.settled }}"
+    class="shipping-notice"
+  >
+    <t-icon
+      name="info-circle"
+      size="18"
+    />
+    <view>快递已签收，待收样</view>
+  </view>
+  <view
+    wx:if="{{ tracking && tracking.events.length }}"
+    class="panel"
+  >
+    <view class="timeline">
+      <view
+        wx:for="{{ tracking.events }}"
+        wx:key="occurredAt"
+        class="timeline-item"
+      >
+        <view class="timeline-title">{{ item.description }}</view>
+        <view class="muted small">{{ item.occurredAt }}</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="panel">
+    <view class="muted small">仓储核收（本仓入库，与快递签收是两条口径）</view>
+    <view class="timeline">
+      <view
+        wx:for="{{ timeline }}"
+        wx:key="title"
+        class="timeline-item"
+      >
+        <view class="timeline-title">{{ item.title }}</view>
+        <view class="muted">{{ item.text }}</view>
+        <view class="muted small">{{ item.time }}</view>
+      </view>
+    </view>
+  </view>
+</block>

@@ -1,62 +1,70 @@
 const { shelfStock } = require('../../services/shelf-stock');
-const { withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
+const { beginPageRead, cancelPageRead, withAuthGuard } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
 const api = require('../../services/warehouse-api');
+const todoApi = require('../../services/todo-api');
 const { sampleListStage, sampleListStageOptions, sampleStageMatches, sampleReceiptCandidate } = require('../../miniprogram_npm/@senche/constants/sample-status');
-const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, resumableScan, withScanIntent, takeRedirectedScan, detailQuery } = require('../../services/page-utils');
+const { cameraAttempt, recordResolvedScan, toast, confirm, detail, prompt, choose, guardPage, catalogOptions, isAdmissionDenied, resumableScan, withScanIntent, takeRedirectedScan, detailQuery, accessLost, listReadError } = require('../../services/page-utils');
 
-type PickerEvent = { detail: { value: string | number } };
-type CategoryTap = { currentTarget: { dataset: { index: number } } };
-type CategoryOption = { id: string; parentId: string; name: string; label: string; path: string[] };
-
-function categoryDraft(options: CategoryOption[], selected: number) {
-  const index = options[selected] ? selected : 0;
-  const ancestors = [];
-  let cursor = index;
-  while (cursor > 0) {
-    ancestors.unshift({ label: options[cursor].name, index: cursor });
-    cursor = options.findIndex(node => node.id === options[cursor].parentId);
-  }
-  const columns = [0, ...ancestors.map(node => node.index)].map((parent, depth) => ({
-    parent,
-    active: ancestors[depth]?.index ?? (depth === 0 ? 0 : -1),
-    choices: options.flatMap((node, child) =>
-      child && node.parentId === options[parent].id ? [{ label: node.name, index: child }] : []),
-  })).filter(column => column.choices.length);
-  return { draftCategoryIndex: index, categoryTrail: ancestors, categoryColumns: columns.slice(-3) };
-}
+const { todoBuckets, todoBucketLabels, emptyTodoOverview, pageTitle, profileRole, libraryCell, categoryDraft } = require('./view');
+import type { CategoryOption, CategoryTap, PickerEvent } from './view';
 
 Page(guardPage({
   data: {
-    access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false },
-    accessDenied: false, error: '',
+    dossier:null, libraryPage: 0, libraryPages: 0, loadingAll: false, librarySummary: '共 0 个样品',
+    access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false, meeting: false, supplier: false },
+    accessDenied: false, error: '', profileComplete: true,
     presentationMode: false,
-    tab: 'library', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
+    tab: 'library', navbarTitle: '样品库', profileRole: '外部买手', quickId: '', quickSample: null, quickError: '', loading: true, user: {}, counts: {}, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], shelves: [], logs: [],
     keyword: '', status: '', stage: '', stageIndex: 0, stageOptions: [{ value: '', label: '全部阶段' }], relationIndex: 0, relations: ['全部人员', '我提报的', '我负责的'], archiveScopeIndex: 0, categoryIndex: 0, categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }], shelfId: '', shelfLabel: '',
-    archiveScopes: ['未归档', '已归档', '全部样品'],
-    categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
+    archiveScopes: ['未归档', '已归档', '全部样品'], filterTags: [],
+    filterVisible: false, categoryVisible: false, draftCategoryIndex: 0, categoryColumns: [], categoryTrail: [],
+    draftStage: '', draftStatus: '', draftRelationIndex: 0, draftArchiveScopeIndex: 0, draftFilterCount: 0, applyFilterLabel: '确定',
+    statusIndex: 0, categoryLabel: '全部分类', emptySummary: '',
     scanVisible: false, logsVisible: false, archivedSamples: [], tasks: [], types: [],
+    todoStatus: 'loading', todoError: '', todoBucket: '', todoBuckets,
+    todoOverview: emptyTodoOverview(), workflowRows: [], todoCount: null,
+    profileCounts: { mine: null, submitted: null },
     statuses: [{ value: '', label: '全部' }, { value: 'pending', label: '待寄出' }, { value: 'transit', label: '运输中' }, { value: 'stored', label: '已入库' }, { value: 'onsite', label: '现场提报 · 未入库' }],
-    tabs: [{ value: 'library', label: '样品库', icon: 'app' }, { value: 'workbench', label: '工作台', icon: 'task' }, { value: 'profile', label: '我的', icon: 'user' }],
   },
-  onLoad(options: { id?: string; unitId?: string; resumeScan?: string } = {}) {
+  onLoad(options: { id?: string; unitId?: string; resumeScan?: string; tab?: string } = {}) {
+    const requestedTab = options.tab || '';
+    const tab = ['library', 'todo', 'profile'].includes(requestedTab) ? requestedTab : 'library';
+    this.todoReadHost = {};
+    this.setData({ tab, navbarTitle: pageTitle(tab) });
+    const app = typeof getApp === 'function' && getApp();
+    if (app?.librarySession) {
+      this.launchSession = app.librarySession;
+      app.librarySession = null;
+    }
     this.returnScan = takeRedirectedScan(options.resumeScan);
     this.returnDetail = detailQuery(options.id, options.unitId);
   },
   onHide() {
+    clearTimeout(this.searchTimer);
+    if (this.todoReadHost) cancelPageRead(this.todoReadHost);
     this.libraryHidden = true;
+    this.libraryLabels = null;
     this.previousStyle = { id: this.data.expandedType, member: this.data.user.id };
     this.closeQuickSample();
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     // Keep the active camera lookup while the native scanner is in the foreground.
-    this.setData({ loading: true, scanVisible: false, categoryVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
-      pendingReceive: [], logs: [], logsVisible: false });
+    this.setData({ loading: true, user: {}, scanVisible: false, categoryVisible: false, filterVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
+      pendingReceive: [], logs: [], logsVisible: false, todoStatus: 'loading', todoError: '', todoOverview: emptyTodoOverview(), workflowRows: [], todoCount: null });
   },
-  async onShow() { this.libraryHidden = false; await this.refresh(); },
-  onUnload() { this.unloaded = true; this.activeLookup = null; this.pendingCamera = null; this.cameraLookup = null; },
-  async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
+  async onShow() { this.libraryHidden = false; await this.loadLibrary(this.data.libraryPage || 1); },
+  onUnload() {
+    clearTimeout(this.searchTimer);
+    if (this.todoReadHost) cancelPageRead(this.todoReadHost);
+    this.unloaded = true;
+    this.activeLookup = null;
+    this.pendingCamera = null;
+    this.cameraLookup = null;
+  },
+  async onPullDownRefresh() { try { await this.loadLibrary(1, false, true); } finally { wx.stopPullDownRefresh(); } },
   clearWarehouse(failure) {
     this.previousStyle = null;
+    if (this.todoReadHost) cancelPageRead(this.todoReadHost);
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     const camera = this.pendingCamera;
     if (failure.code === 'INVITE_REQUIRED' && camera && this.activeLookup === camera.lookup) {
@@ -66,26 +74,96 @@ Page(guardPage({
     this.activeLookup = null;
     this.pendingCamera = null;
     this.cameraLookup = null;
-    this.setData({ user: {}, access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false }, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
+    this.libraryLabels = null;
+    this.setData({ dossier:null, libraryPage: 0, libraryPages: 0, loadingAll: false, user: {}, access: { categories: false, shelves: false, members: false, export: false, create: false, archive: false, meeting: false, supplier: false }, sensitivePolicy: null, numberPrefixes: null, users: [], demoPersonas: [], samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], tasks: [], logs: [], archivedSamples: [],
       counts: {}, shelves: [], types: [], parcels: [], pendingReceive: [], workspace: null,
-      scanVisible: false, categoryVisible: false, logsVisible: false, tab: 'library',
+      scanVisible: false, categoryVisible: false, filterVisible: false, logsVisible: false, tab: 'library', navbarTitle: '样品库', profileRole: '外部买手', filterTags: [],
+      todoStatus: 'loading', todoError: '', todoOverview: emptyTodoOverview(), workflowRows: [], todoCount: null, profileCounts: { mine: null, submitted: null },
       keyword: '', stage: '', stageIndex: 0, stageOptions: [{ value: '', label: '全部阶段' }], relationIndex: 0, archiveScopeIndex: 0, shelfId: '', shelfLabel: '', status: '', categoryIndex: 0, categoryColumns: [], categoryTrail: [],
       categoryOptions: [{ id: '', parentId: '', name: '全部分类', label: '全部分类', path: [] }],
       loading: false, accessDenied: isAdmissionDenied(failure.code),
       error: failure.message || '无法连接云仓库' });
   },
+  noop() {},
   openAdmission() {
     wx.reLaunch({ url: '/pages/auth-gate/index' });
   },
-  async refresh() {
+  openProfile() {
+    wx.navigateTo({ url: '/pages/profile/index' });
+  },
+  needsFullLibrary() {
+    const d = this.data;
+    return d.tab !== 'library' || Boolean(d.archiveScopeIndex || d.shelfId);
+  },
+  libraryFilters() {
+    const { keyword, status, stage, relationIndex, categoryOptions, categoryIndex } = this.data;
+    const path = categoryOptions[categoryIndex]?.path || [];
+    const today = new Date();
+    return {
+      q: keyword.trim(), status, stage, relation: relationIndex,
+      today: [today.getFullYear(), today.getMonth() + 1, today.getDate()].join('-'),
+      ...(path.length ? { categories: categoryOptions.filter(option =>
+        path.every((name, i) => option.path[i] === name)).map(option => option.id) } : {}),
+    };
+  },
+  async turnLibrary(e) {
+    const page = Number(e.currentTarget.dataset.page);
+    if (this.data.loading || this.data.loadingAll || page < 1 || page > this.data.libraryPages) return;
+    this.setData({ loading: true });
+    await this.loadLibrary(page, true);
+    if (!this.libraryHidden && !this.unloaded) wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+  },
+  refresh() { return this.loadLibrary(1); },
+  async loadLibrary(page: number, reuse = false, fresh = false) {
+    clearTimeout(this.searchTimer);
     if (this.libraryHidden) return;
     if (this.data.quickId) this.closeQuickSample();
     const revision = this.refreshRevision = (this.refreshRevision || 0) + 1;
     let state;
+    let profileComplete = this.data.profileComplete;
     try {
-      if (api.isCloud && api.startSession) await api.startSession();
+      const workbench = api.isCloud && api.getWorkbench && this.data.tab !== 'library';
+      const libraryPage = api.isCloud && api.getLibraryPage && !this.needsFullLibrary();
+      if (!reuse && typeof api.getProfile === 'function') {
+        const parallel = (libraryPage || workbench) && typeof api.startSession === 'function';
+        const verifying = parallel ? (this.launchSession || api.startSession()) : null;
+        this.launchSession = null;
+        if (!api.sessionReady?.()) await verifying;
+        if (this.unloaded || revision !== this.refreshRevision) return;
+        const [profile, firstPage] = await Promise.all([
+          parallel && api.getProfileStatus ? api.getProfileStatus(verifying, fresh) : api.getProfile(parallel),
+          workbench ? api.getWorkbench(verifying) : parallel ? api.getLibraryPage(page, this.libraryFilters(), false, verifying) : null,
+        ]);
+        state = firstPage;
+        if (this.unloaded || revision !== this.refreshRevision) return;
+        profileComplete = profile?.complete === true;
+        if (!profileComplete) {
+          wx.reLaunch({ url: '/pages/profile/index?required=1', fail: () => this.clearWarehouse(new Error('未能打开个人信息页，请重试')) });
+          return;
+        }
+      }
+      if (libraryPage && (reuse || !api.getProfile || !api.startSession))
+        state = await api.getLibraryPage(page, this.libraryFilters(), reuse);
       if (this.unloaded || revision !== this.refreshRevision) return;
-      state = await api.getSnapshot({ thumbnails: true });
+      if (!state && workbench) state = await api.getWorkbench();
+      if (!state) state = await api.getSnapshot({ thumbnails: true });
+      if (this.unloaded || revision !== this.refreshRevision) return;
+      if (state.libraryPage > 1 && !state.samples.length) return this.refresh();
+      if (!state.libraryPage && api.callAction && !state.presentationMode && !libraryPage && !workbench)
+        state.dossier = await require('../../services/dossier').read('_', 'list', { view: 'library' });
+      if (this.unloaded || revision !== this.refreshRevision) return;
+      if (!state.libraryPage && state.dossier?.enabled) {
+        const { labels, admin } = state.dossier;
+        state.samples = state.samples.map(sample => {
+          const info = labels[sample.id];
+          const decision = info?.decisions.decision || '';
+          const stageLabel = info?.missing ? '待补充 ' + info.missing + ' 项' : '';
+          const meetingLabel = info?.listed && !info.done ? [decision, '待评审'].filter(Boolean).join(' · ') : decision;
+          return { ...sample, dossierStock:info?.stock, stageLabel, meetingLabel, reviewLabel: '', preparationLabel: '', meetingOutcome: null };
+        });
+        this.libraryLabels = labels;
+        state.dossier = { enabled: true, admin };
+      } else this.libraryLabels = null;
     } catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
       this.clearWarehouse(error);
@@ -99,10 +177,11 @@ Page(guardPage({
     const draftIndex = this.data.categoryVisible ? matchCategory(this.data.draftCategoryIndex) : categoryIndex;
     const allowed = withAuthGuard(api, state);
     const admin = state.user.role === 'admin';
-    const access = { meeting: state.user.canWorkbench && allowed(permissionCode.samplePresentationView, false), tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
+    const access = { meeting: state.user.canWorkbench && allowed(permissionCode.samplePresentationView, false), supplier: allowed(permissionCode.warehouseSupplierManage, admin), tasks: allowed(permissionCode.workflowNodeSubmit, false) || allowed(permissionCode.workflowNodeApprove, false), categories: allowed(permissionCode.warehouseCategoryManage, admin), shelves: allowed(permissionCode.warehouseShelfManage, admin),
       members: allowed(permissionCode.sysUserManage, admin), export: allowed(permissionCode.sampleExportXlsx, admin && state.user.sampleExport) || allowed(permissionCode.excelTemplateDownload, false) || allowed(permissionCode.sampleImportXlsx, false),
       create: allowed(permissionCode.sampleRecordCreate, true), archive: allowed(permissionCode.sampleRecordDelete, admin) };
-    const candidates = state.user.canWorkbench && state.user.canReceive ? state.samples.filter(sampleReceiptCandidate) : [];
+    if (state.dossier?.enabled) access.tasks = false;
+    const candidates = !state.libraryPage && state.user.canWorkbench && state.user.canReceive ? state.samples.filter(sampleReceiptCandidate) : [];
     let pendingReceive = candidates.filter(sample => Number(sample.remainingQuantity) > 0);
     if (!state.receiptTotalsReady && typeof api.getSample === 'function') {
       try {
@@ -114,22 +193,28 @@ Page(guardPage({
         return;
       }
     }
-    const pendingInbound = state.user.canWorkbench && (state.user.canReceive || state.user.canConfirm)
+    const pendingInbound = !state.libraryPage && state.user.canWorkbench && (state.user.canReceive || state.user.canConfirm)
       ? state.samples.filter(sample => sample.pendingInboundQuantity > 0) : [];
     pendingReceive = [...new Map([...pendingReceive, ...pendingInbound].map(sample => [sample.id, sample])).values()];
-    this.setData({ ...state, access, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
+    const profileCounts = state.profileCounts || (state.libraryPage ? { mine: null, submitted: null } : {
+      mine: state.samples.filter(sample => sample.ownerId === state.user.id).length,
+      submitted: state.samples.filter(sample => sample.submitterId === state.user.id).length,
+    });
+    const patch = { dossier: null, libraryPage: 0, libraryPages: 0, ...state, loadingAll: false, profileComplete, access, profileCounts, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
-      tab: this.data.tab === 'workbench' && !state.user.canWorkbench ? 'library' : this.data.tab });
+      tab: this.data.tab === 'workbench' ? 'todo' : this.data.tab };
     if (this.data.shelfId) {
       const shelf = state.shelves.find(item => item.id === this.data.shelfId);
-      this.setData({ shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
+      Object.assign(patch, { shelfId: shelf?.id || '', shelfLabel: shelf?.name || '' });
       if (!shelf) toast('货架已删除');
     }
     if (this.previousStyle) {
-      this.setData({ expandedType: this.previousStyle.member === state.user.id ? this.previousStyle.id : '' });
+      patch.expandedType = this.previousStyle.member === state.user.id ? this.previousStyle.id : '';
       this.previousStyle = null;
     }
-    this.applyFilters();
+    this.renderLibrary(patch);
+    if (api.isCloud && api.getWorkbench && this.data.tab === 'profile')
+      void this.loadCounts(fresh);
     if (this.returnDetail) {
       const query = this.returnDetail;
       this.returnDetail = '';
@@ -142,29 +227,56 @@ Page(guardPage({
     this.returnScan = null;
     if (scan && scan.memberId === state.user.id) await this.resolveInput(scan.code, this.beginLookup(), scan.attempt);
     await this.finishCamera();
+    if (this.data.tab === 'todo') await this.loadTodo();
   },
   applyFilters() {
-    const { samples, keyword, status, stage, categoryOptions, categoryIndex, relationIndex, user, shelfId } = this.data;
+    if (!this.data.libraryPage) return this.renderLibrary();
+    this.setData({ loadingAll: true, filtered: [], individualBatches: [] });
+    return this.loadLibrary(1, true);
+  },
+  renderLibrary(patch = {}) {
+    const data = { ...this.data, ...patch };
+    const { samples, keyword, status, stage, categoryOptions, categoryIndex, relationIndex, user, shelfId } = data;
     const query = keyword.trim().toLowerCase();
     const category = (categoryOptions[categoryIndex] || categoryOptions[0]).path;
-    const archiveScopeIndex = this.data.access.archive ? this.data.archiveScopeIndex : 0;
-    const archived = this.data.archivedSamples || [];
+    const archiveScopeIndex = data.access.archive ? data.archiveScopeIndex : 0;
+    const archived = data.archivedSamples || [];
     const source = archiveScopeIndex === 1 ? archived : archiveScopeIndex === 2 ? samples.concat(archived) : samples;
-    const stageOptions = [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(source, stage)];
+    const independent = data.dossier?.enabled;
+    const stageOptions = independent
+      ? ['', '资料待补充', '资料已完善', '已实收', '未实收', '30天内到期', '已过期',
+        ...(data.dossier.admin ? ['资质待审核', '资质通过', '资质不通过', '报价待审核', '报价通过', '报价不通过', '待评审', '已评审', '定品', '留样', '淘汰'] : [])
+      ].map(value => ({value, label:value || '全部状态'}))
+      : [{ value: '', label: '全部阶段' }, ...sampleListStageOptions(source, stage)];
     const stageIndex = Math.max(0, stageOptions.findIndex(option => option.value === stage));
-    const eligible = source.filter(s => sampleStageMatches(s, stage) && (!status || (s.inventoryStatus || s.status) === status) &&
+    const selected = stageOptions[stageIndex].value;
+    const today = new Date();
+    today.setHours(0,0,0,0);
+    const matchesState = s => {
+      if (!independent) return sampleStageMatches(s, stage);
+      if (!selected) return true;
+      const info = this.libraryLabels?.[s.id];
+      if (!info) return false;
+      const {qa,bid,decision} = info.decisions;
+      const days = (Date.parse(info.expires + 'T00:00:00') - today.getTime()) / 86400000;
+      return [info.missing ? '资料待补充' : '资料已完善', info.received > 0 ? '已实收' : '未实收',
+        days < 0 ? '已过期' : days <= 30 ? '30天内到期' : '',
+        '资质' + (qa || '待审核'), '报价' + (bid || '待审核'), decision,
+        info.listed ? (info.done ? '已评审' : '待评审') : ''].includes(selected);
+    };
+    const eligible = data.libraryPage ? source : source.filter(s => matchesState(s) && (!status || (s.inventoryStatus || s.status) === status) &&
       (relationIndex !== 1 || s.submitterId === user.id) && (relationIndex !== 2 || s.ownerId === user.id) &&
       category.every((c, i) => s.category[i] === c) &&
       (!shelfId || shelfStock(s, shelfId).length > 0));
     const batches = new Map(eligible.map(sample => [sample.id, sample] as const));
-    const types = new Map(this.data.types.map(type => [type.id, type] as const));
+    const types = new Map(data.types.map(type => [type.id, type] as const));
     const matches = fields => !query || fields.join(' ').toLowerCase().includes(query);
     const matchesBatch = s => matches([s.name, s.code, s.brand, s.supplier, s.ownerName, s.trackingNo]);
     const groupedIds = new Set();
     const matchingIds = new Set();
     const styleRows = [];
     let expandedBatches = [];
-    for (const group of this.data.batchGroups) {
+    for (const group of data.batchGroups) {
       const type = types.get(group.typeId);
       if (!type) continue;
       const rows = group.batchIds.map(id => batches.get(id)).filter(Boolean);
@@ -172,29 +284,74 @@ Page(guardPage({
       const hits = matches([type.name, type.code, type.spec]) ? rows : rows.filter(matchesBatch);
       if (!hits.length) continue;
       for (const hit of hits) matchingIds.add(hit.id);
-      styleRows.push({ id: type.id, name: type.name, code: type.code, spec: type.spec, selectable: type.selectable === true, count: rows.length });
-      if (type.id === this.data.expandedType) expandedBatches = rows;
+      styleRows.push({ thumbnailUrl: hits.find(row => row.thumbnailUrl)?.thumbnailUrl || '', id: type.id, name: type.name, code: type.code, spec: type.spec, selectable: type.selectable === true, count: rows.length });
+      if (type.id === data.expandedType) expandedBatches = rows;
     }
-    const individualBatches = eligible.filter(s => !groupedIds.has(s.id) && matchesBatch(s));
+    const individualBatches = eligible.filter(s => !groupedIds.has(s.id) && (data.libraryPage || matchesBatch(s)));
     for (const sample of individualBatches) matchingIds.add(sample.id);
     const filtered = eligible.filter(s => matchingIds.has(s.id));
-    const statusIndex = Math.max(0, this.data.statuses.findIndex((option) => option.value === status));
-    const filters = [stage && '阶段「' + stageOptions[stageIndex].label + '」', category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + this.data.statuses[statusIndex].label + '」',
-      relationIndex && this.data.relations[relationIndex], archiveScopeIndex && this.data.archiveScopes[archiveScopeIndex], shelfId && '货架「' + this.data.shelfLabel + '」'].filter(Boolean);
+    const statusIndex = Math.max(0, data.statuses.findIndex((option) => option.value === status));
+    const filters = [stage && (independent ? selected : '阶段「' + stageOptions[stageIndex].label + '」'), category.length && '分类「' + category.join(' / ') + '」', status && '状态「' + data.statuses[statusIndex].label + '」',
+      relationIndex && data.relations[relationIndex], archiveScopeIndex && data.archiveScopes[archiveScopeIndex], shelfId && '货架「' + data.shelfLabel + '」'].filter(Boolean);
     const emptySummary = [filters.join('、'), query ? '未找到匹配「' + keyword.trim() + '」的样品记录（共 0 条）' : '共 0 条样品记录'].filter(Boolean).join('，');
     const categoryLabel = category.length ? '分类：' + category[category.length - 1] : '全部分类';
-    this.setData({ filtered, styleRows, individualBatches, expandedType: expandedBatches.length ? this.data.expandedType : '', expandedBatches, statusIndex, stageIndex, stageOptions, archiveScopeIndex, hasFilters: Boolean(query || filters.length), categoryLabel, emptySummary });
+    const stageText = stage ? (independent ? selected : stageOptions[stageIndex].label) : '';
+    const filterTags = [
+      query ? { key: 'keyword', label: '搜索「' + keyword.trim() + '」' } : null,
+      category.length ? { key: 'category', label: '品类 ' + category.join(' / ') } : null,
+      stageText ? { key: 'stage', label: '阶段 ' + stageText } : null,
+      status ? { key: 'status', label: '状态 ' + data.statuses[statusIndex].label } : null,
+      relationIndex ? { key: 'relation', label: data.relations[relationIndex] } : null,
+      archiveScopeIndex ? { key: 'archive', label: data.archiveScopes[archiveScopeIndex] } : null,
+      shelfId ? { key: 'shelf', label: '货架 ' + data.shelfLabel } : null,
+    ].filter(Boolean);
+    const librarySummary = data.libraryPage && data.libraryPages > 1 ? `本页 ${filtered.length} 个样品` : `共 ${filtered.length} 个样品`;
+    this.setData({ ...patch, filtered: filtered.map(libraryCell), styleRows, individualBatches: individualBatches.map(libraryCell), expandedType: expandedBatches.length ? data.expandedType : '', expandedBatches: expandedBatches.map(libraryCell), statusIndex, stageIndex, stageOptions, archiveScopeIndex, hasFilters: Boolean(query || filters.length), filterTags, librarySummary, navbarTitle: pageTitle(data.tab), profileRole: profileRole(user), categoryLabel, emptySummary });
   },
-  changeTab(e) { this.setTab(e.currentTarget.dataset.tab); },
-  setTab(tab: 'library' | 'workbench' | 'profile') {
-    if (tab === 'workbench' && !this.data.user.canWorkbench) return;
-    this.setData({ tab });
+  async loadCounts(fresh = false) {
+    const revision = this.refreshRevision;
+    const scope = api.lookupRevision?.();
+    const current = () => !this.unloaded && !this.libraryHidden && this.refreshRevision === revision &&
+      this.data.tab === 'profile' && scope === api.lookupRevision?.();
+    this.setData({ profileCounts: { mine: null, submitted: null } });
+    try {
+      const profileCounts = await api.callAction('workbench.profile.get', [{}], { fresh });
+      if (current()) this.setData({ profileCounts });
+    } catch (error) {
+      if (!current()) return;
+      if (accessLost(error)) this.clearWarehouse(error);
+      else toast('样品数量读取失败，请下拉刷新');
+    }
+  },
+  changeTab(e) { this.setTab(e.currentTarget.dataset.tab || e.currentTarget.dataset.value); },
+  changeMainTab(e) { this.setTab(e.detail.value); },
+  setTab(tab: 'library' | 'todo' | 'workbench' | 'profile' | 'mine') {
+    const selected = tab === 'workbench' ? 'todo' : tab === 'mine' ? 'profile' : tab;
+    if (selected === this.data.tab) return;
+    clearTimeout(this.searchTimer);
+    this.refreshRevision = (this.refreshRevision || 0) + 1;
+    if (this.data.tab === 'todo' && this.todoReadHost) cancelPageRead(this.todoReadHost);
+    this.setData({ tab: selected, navbarTitle: pageTitle(selected), loadingAll: false, filterVisible: false, categoryVisible: false });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+    if (api.isCloud && api.getWorkbench && this.data.user.id) {
+      if (selected === 'todo') return this.loadTodo();
+      if (selected === 'profile') return this.loadCounts();
+      this.setData({ loadingAll: true });
+      return this.loadLibrary(1, true);
+    }
+    if (selected === 'todo' && this.data.user.id) return this.loadTodo();
   },
-  search(e) { this.setData({ keyword: e.detail.value }); this.applyFilters(); },
+  search(e) {
+    this.setData({ keyword: e.detail.value });
+    if (!this.data.libraryPage) return this.applyFilters();
+    clearTimeout(this.searchTimer);
+    this.refreshRevision++;
+    this.setData({ loadingAll: true, filtered: [], individualBatches: [] });
+    this.searchTimer = setTimeout(() => this.applyFilters(), 250);
+  },
   pickStage(e: PickerEvent) {
     const stage = this.data.stageOptions[Number(e.detail.value)]?.value || '';
-    const archiveScopeIndex = this.data.access.archive && ['淘汰', 'meeting:eliminated'].includes(stage) ? 1 : this.data.archiveScopeIndex;
+    const archiveScopeIndex = !this.data.dossier?.enabled && this.data.access.archive && ['淘汰', 'meeting:eliminated'].includes(stage) ? 1 : this.data.archiveScopeIndex;
     this.setData({ stage, archiveScopeIndex });
     this.applyFilters();
   },
@@ -205,16 +362,69 @@ Page(guardPage({
     this.applyFilters();
   },
   openCategories() {
-    this.setData({ ...categoryDraft(this.data.categoryOptions, this.data.categoryIndex), categoryVisible: true });
+    this.setData({
+      ...categoryDraft(this.data.categoryOptions, this.data.categoryIndex),
+      draftStage: this.data.stage,
+      draftStatus: this.data.status,
+      draftRelationIndex: this.data.relationIndex,
+      draftArchiveScopeIndex: this.data.archiveScopeIndex,
+      filterVisible: true,
+      categoryVisible: true,
+    });
+    this.updateDraftFilterMeta();
+  },
+  updateDraftFilterMeta() {
+    const count = [this.data.draftCategoryIndex, this.data.draftStage, this.data.draftStatus,
+      this.data.draftRelationIndex, this.data.draftArchiveScopeIndex].filter(Boolean).length;
+    this.setData({ draftFilterCount: count, applyFilterLabel: count ? `确定（${count} 项）` : '确定' });
   },
   stageCategory(e: CategoryTap) {
     this.setData(categoryDraft(this.data.categoryOptions, Number(e.currentTarget.dataset.index)));
+    this.updateDraftFilterMeta();
   },
-  closeCategories() { this.setData({ categoryVisible: false }); },
+  selectDraftStage(e) {
+    this.setData({ draftStage: e.currentTarget.dataset.value || '' });
+    this.updateDraftFilterMeta();
+  },
+  selectDraftStatus(e) {
+    this.setData({ draftStatus: e.currentTarget.dataset.value || '' });
+    this.updateDraftFilterMeta();
+  },
+  selectDraftRelation(e) {
+    this.setData({ draftRelationIndex: Number(e.currentTarget.dataset.value) || 0 });
+    this.updateDraftFilterMeta();
+  },
+  selectDraftArchive(e) {
+    const value = Number(e.currentTarget.dataset.value) || 0;
+    if (!this.data.access.archive || !this.data.archiveScopes[value]) return;
+    this.setData({ draftArchiveScopeIndex: value });
+    this.updateDraftFilterMeta();
+  },
+  closeCategories() { this.setData({ categoryVisible: false, filterVisible: false }); },
   applyCategory() {
     if (!this.data.categoryVisible) return;
-    this.setData({ categoryVisible: false, categoryIndex: this.data.draftCategoryIndex });
+    let archiveScopeIndex = this.data.draftArchiveScopeIndex;
+    if (!this.data.dossier?.enabled && this.data.access.archive && ['淘汰', 'meeting:eliminated'].includes(this.data.draftStage)) archiveScopeIndex = 1;
+    this.setData({
+      categoryVisible: false,
+      filterVisible: false,
+      categoryIndex: this.data.draftCategoryIndex,
+      stage: this.data.draftStage,
+      status: this.data.draftStatus,
+      relationIndex: this.data.draftRelationIndex,
+      archiveScopeIndex,
+    });
     this.applyFilters();
+  },
+  resetFilterDraft() {
+    this.setData({
+      ...categoryDraft(this.data.categoryOptions, 0),
+      draftStage: '',
+      draftStatus: '',
+      draftRelationIndex: 0,
+      draftArchiveScopeIndex: 0,
+    });
+    this.updateDraftFilterMeta();
   },
   pickRelation(e: PickerEvent) { this.setData({ relationIndex: Number(e.detail.value) }); this.applyFilters(); },
   pickArchiveScope(e: PickerEvent) {
@@ -226,7 +436,29 @@ Page(guardPage({
     const id = e.currentTarget.dataset.id;
     this.setData({ expandedType: this.data.expandedType === id ? '' : id }); this.applyFilters();
   },
-  resetFilters() { this.setData({ keyword: '', status: '', stage: '', relationIndex: 0, archiveScopeIndex: 0, categoryIndex: 0, shelfId: '', shelfLabel: '' }); this.applyFilters(); },
+  clearSearch() { this.setData({ keyword: '' }); this.applyFilters(); },
+  removeFilter(e) {
+    const key = e.currentTarget.dataset.key;
+    const patch = {
+      keyword: { keyword: '' },
+      category: { categoryIndex: 0 },
+      stage: { stage: '' },
+      status: { status: '' },
+      relation: { relationIndex: 0 },
+      archive: { archiveScopeIndex: 0 },
+      shelf: { shelfId: '', shelfLabel: '' },
+    }[key];
+    if (!patch) return;
+    this.setData(patch);
+    this.applyFilters();
+  },
+  resetFilters() {
+    this.setData({
+      keyword: '', status: '', stage: '', relationIndex: 0, archiveScopeIndex: 0, categoryIndex: 0, shelfId: '', shelfLabel: '',
+      draftStatus: '', draftStage: '', draftRelationIndex: 0, draftArchiveScopeIndex: 0, draftCategoryIndex: 0,
+    });
+    this.applyFilters();
+  },
   openLibrarySample(e) {
     if (this.data.user.role !== 'admin') return this.openSample(e);
     return this.loadQuickSample(e.detail?.id || e.currentTarget.dataset.id);
@@ -237,21 +469,29 @@ Page(guardPage({
     const request = this.quickRequest = {};
     this.setData({ quickId: id, quickSample: null, quickError: '' });
     try {
-      const { sample, user } = await api.getSample(id);
+      const [result, record] = this.data.dossier?.enabled && api.getSampleHome
+        ? await api.getSampleHome(id) : await Promise.all([
+        api.getSample(id),
+        this.data.dossier?.enabled ? require('../../services/dossier').read(id) : null,
+      ]);
+      const { sample, user } = result;
       if (request !== this.quickRequest || this.unloaded || this.data.user.id !== member.id || this.data.user.role !== 'admin') return;
       if (user?.role !== 'admin' || user.active === false || user.id !== member.id || sample?.id !== id) {
         this.setData({ quickError: '当前身份无法查看此档案' });
         return;
       }
       const privateVisible = this.data.user.sensitiveView === true && user.sensitiveView === true && sample.sensitiveVisible === true;
+      const independent = Boolean(record?.enabled);
+      const meeting = independent ? [record.decisions.decision, record.round && !record.done ? '本轮待评审' : ''].filter(Boolean).join(' · ') : '';
       this.setData({ quickSample: {
-        name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.inventoryLabel || sample.statusLabel, archived: Boolean(sample.archived || sample.deleted), stageLabel: sampleListStage(sample),
+        independent, stock:record?.stock, received:record?.received,
+        name: sample.name, code: sample.code, status: sample.status, statusLabel: sample.inventoryLabel || sample.statusLabel, archived: Boolean(sample.archived || sample.deleted), stageLabel: independent ? meeting : sampleListStage(sample),
         reviewLabel: sample.reviewLabel, preparationLabel: sample.preparationLabel,
         image: (sample.imageUrls || [])[0] || sample.thumbnailUrl || '',
         tracking: sample.logisticsVisible && sample.trackingNo ? [sample.carrier, sample.trackingNo].filter(Boolean).join(' · ') : '',
         category: (sample.category || []).join(' / '), quantity: sample.quantity,
         submitter: sample.submitterName, at: sample.createdAt, points: sample.sellingPoints || sample.description,
-        privateVisible, cost: privateVisible ? sample.cost : '', contact: privateVisible ? sample.contact : '',
+        privateVisible:privateVisible && !independent, cost: privateVisible && !independent ? sample.cost : '', contact: privateVisible && !independent ? sample.contact : '',
         canEdit: sample.canEdit && !sample.deleted, canReceive: sample.canReceive && !sample.deleted,
       } });
     } catch (error) {
@@ -273,12 +513,13 @@ Page(guardPage({
     }
   },
   receive() { wx.navigateTo({ url: '/pages/sample-receive/index' }); },
-  showStatus(e) { this.resetFilters(); this.setData({ status: e.currentTarget.dataset.status }); this.applyFilters(); this.setTab('library'); },
-  showMine() { this.resetFilters(); this.setData({ relationIndex: 2 }); this.applyFilters(); this.setTab('library'); },
+  showStatus(e) { this.resetFilters(); this.setData({ status: e.currentTarget.dataset.status }); this.setTab('library'); if (!api.isCloud || !api.getWorkbench) this.applyFilters(); },
+  showMine() { this.resetFilters(); this.setData({ relationIndex: 2 }); this.setTab('library'); if (!api.isCloud || !api.getWorkbench) this.applyFilters(); },
+  showSubmitted() { this.resetFilters(); this.setData({ relationIndex: 1 }); this.setTab('library'); if (!api.isCloud || !api.getWorkbench) this.applyFilters(); },
   openShelf(e) {
     const shelf = this.data.shelves.find((s) => s.id === e.currentTarget.dataset.id);
     if (!shelf) return;
-    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false, archiveScopeIndex: this.data.access.archive ? 2 : 0 }); this.applyFilters(); this.setTab('library');
+    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false, archiveScopeIndex: this.data.access.archive ? 2 : 0 }); this.setTab('library'); if (!api.isCloud || !api.getWorkbench) this.applyFilters();
   },
   openScan() {
     if (this.cameraLookup) return;
@@ -297,7 +538,7 @@ Page(guardPage({
     return lookup;
   },
   async demoScanSample(e) {
-    const id = e.currentTarget.dataset.id;
+    const id = e.detail?.id || e.currentTarget.dataset.id;
     const lookup = this.beginLookup();
     try { await api.logScan(id); }
     catch (error) { if (this.activeLookup === lookup) throw error; return; }
@@ -322,7 +563,7 @@ Page(guardPage({
       fail: (error) => {
         if (this.cameraLookup !== lookup) return;
         this.cameraLookup = null;
-        if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast('扫码未完成，请使用下方演示码');
+        if (this.activeLookup === lookup && !/cancel/.test(error.errMsg)) toast(api.isCloud ? '扫码未完成，请重试或手动搜索样品' : '扫码未完成，请使用下方演示码');
       },
     });
   },
@@ -343,7 +584,15 @@ Page(guardPage({
     if (!selected) return;
     await api.switchUser(selected.id); this.resetFilters(); await this.refresh(); toast('演示身份已切换');
   },
-  showLogs() { this.setData({ logsVisible: true }); },
+  async showLogs() {
+    const revision = this.refreshRevision;
+    try {
+      const logs = this.data.isCloud && api.getLibraryLogs ? await api.getLibraryLogs() : this.data.logs;
+      if (!this.unloaded && revision === this.refreshRevision) this.setData({ logs, logsVisible: true });
+    } catch (error) {
+      if (!this.unloaded && revision === this.refreshRevision) toast(error.message || '日志加载失败');
+    }
+  },
   closeLogs() { this.setData({ logsVisible: false }); },
   async manageUsers() {
     if (api.isCloud) {
@@ -365,9 +614,71 @@ Page(guardPage({
     }
     await this.refresh(); toast('人员信息已更新');
   },
+  selectTodoBucket(e) {
+    const todoBucket = e.currentTarget.dataset.value || '';
+    const rows = this.data.todoOverview.workflow.rows
+      .filter(row => !todoBucket || row.bucket === todoBucket)
+      .map(row => ({ ...row, bucketLabel: todoBucketLabels[row.bucket] || '待办理' }));
+    this.setData({ todoBucket, workflowRows: rows });
+  },
+  retryTodo() { return this.loadTodo(); },
+  async loadTodo() {
+    const member = this.data.user.id;
+    if (!member || this.data.tab !== 'todo') return;
+    this.todoReadHost ||= {};
+    const currentRead = beginPageRead(this.todoReadHost);
+    this.setData({ todoStatus: 'loading', todoError: '', todoOverview: emptyTodoOverview(), workflowRows: [], todoCount: null });
+    try {
+      const overview = await todoApi.getTodoOverview(api.isCloud ? api.callAction : undefined);
+      if (!currentRead() || this.data.user.id !== member || this.data.tab !== 'todo') return;
+      const workflowRows = overview.workflow.rows
+        .filter(row => !this.data.todoBucket || row.bucket === this.data.todoBucket)
+        .map(row => ({ ...row, bucketLabel: todoBucketLabels[row.bucket] || '待办理' }));
+      const empty = !overview.receive.rows.length && !overview.inbound.rows.length && !overview.workflow.rows.length;
+      this.setData({
+        todoStatus: empty ? 'empty' : 'ready',
+        todoOverview: overview,
+        workflowRows,
+        todoCount: overview.badgeTotal,
+      });
+    } catch (error) {
+      if (!currentRead() || this.data.user.id !== member) return;
+      if (accessLost(error) || isAdmissionDenied(error.code)) {
+        const message = isAdmissionDenied(error.code) ? error.message : listReadError(error, '待办');
+        this.clearWarehouse(Object.assign(new Error(message), { code: error.code, status: error.status }));
+        return;
+      }
+      this.setData({ todoStatus: 'error', todoError: listReadError(error, '待办'), todoOverview: emptyTodoOverview(), workflowRows: [], todoCount: null });
+    }
+  },
+  openTodoItem(e) {
+    const kind = e.currentTarget.dataset.kind;
+    const index = Number(e.currentTarget.dataset.index);
+    const source = kind === 'workflow' ? this.data.workflowRows : this.data.todoOverview[kind]?.rows;
+    const row = source?.[index];
+    if (!row?.sampleId) return;
+    if (kind === 'receive') {
+      wx.navigateTo({ url: '/pages/sample-receive/index?id=' + encodeURIComponent(row.sampleId) });
+      return;
+    }
+    if (kind === 'inbound') {
+      if (!row.receiptBatchId) return toast('入库批次已变化，请刷新待办');
+      wx.navigateTo({ url: '/pages/sample-receive/index?id=' + encodeURIComponent(row.sampleId) + '&receiptId=' + encodeURIComponent(row.receiptBatchId) });
+      return;
+    }
+    if (kind === 'workflow') {
+      if (!row.nodeKey || !row.taskId) return toast('流程任务参数已变化，请刷新待办');
+      wx.navigateTo({
+        url: '/pages/sample-form/index?id=' + encodeURIComponent(row.sampleId) +
+          '&nodeKey=' + encodeURIComponent(row.nodeKey) +
+          '&taskId=' + encodeURIComponent(row.taskId) +
+          (row.formVersionId ? '&formVersionId=' + encodeURIComponent(row.formVersionId) : ''),
+      });
+    }
+  },
   taskOpen(e) {
-    const task = this.data.tasks.find((x) => x.id === e.currentTarget.dataset.id);
-    if (task?.sampleId) detail(task.sampleId);
+    const index = this.data.workflowRows.findIndex(row => row.id === e.currentTarget.dataset.id || row.taskId === e.currentTarget.dataset.id);
+    if (index >= 0) this.openTodoItem({ currentTarget: { dataset: { kind: 'workflow', index } } });
   },
   async findCode() {
     const lookup = this.beginLookup();

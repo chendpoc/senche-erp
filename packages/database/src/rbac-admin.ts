@@ -38,6 +38,8 @@ const resources = {
   users: {
     table: 'sys_user',
     cols: `e.id,e.version,e.name,e.status,e.username,e.dept_id,e.phone_masked,
+    e.service_fields->'profile' AS profile,
+    EXISTS(SELECT FROM sys_user_identity WHERE user_id=e.id AND provider='wechat_openid_sha256' AND deleted_at IS NULL) AS wechat_bound,
     EXISTS(SELECT FROM sys_user_role WHERE user_id=e.id AND deleted_at IS NULL AND inbound_confirm) AS inbound_confirm,
     ARRAY(SELECT role_id FROM sys_user_role WHERE user_id=e.id AND deleted_at IS NULL ORDER BY role_id) AS role_ids`,
   },

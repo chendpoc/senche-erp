@@ -66,8 +66,8 @@
             <text>{{quickSample.category || '未记录'}}</text>
           </view>
           <view class="archive-fact">
-            <text>寄样数量</text>
-            <text>{{quickSample.quantity}} 件</text>
+            <text>{{quickSample.independent?'实收 / 在库':'寄样数量'}}</text>
+            <text>{{quickSample.independent?quickSample.received+' / '+quickSample.stock:quickSample.quantity}} 件</text>
           </view>
           <view class="archive-fact">
             <text>原提交人</text>
@@ -122,7 +122,7 @@
       class="archive-tools"
     >
       <navigator
-        wx:if="{{quickSample.canReceive}}"
+        wx:if="{{quickSample.canReceive && !quickSample.independent}}"
         url="/pages/sample-detail/index?id={{quickId}}"
         aria-label="查看完整档案"
         class="archive-more"
@@ -133,7 +133,7 @@
         />
       </navigator>
       <navigator
-        wx:if="{{quickSample.canEdit}}"
+        wx:if="{{quickSample.canEdit && !quickSample.independent}}"
         url="/pages/sample-form/index?id={{quickId}}"
         class="archive-edit"
       >
@@ -144,7 +144,12 @@
         编辑
       </navigator>
       <navigator
-        wx:if="{{quickSample.canReceive}}"
+        wx:if="{{quickSample.independent && quickSample.canReceive}}"
+        url="/pages/sample-receive/index?id={{quickId}}"
+        class="archive-edit"
+      >收样与库存</navigator>
+      <navigator
+        wx:if="{{quickSample.canReceive && !quickSample.independent}}"
         url="/pages/sample-receive/index?id={{quickId}}"
         class="archive-main"
       >

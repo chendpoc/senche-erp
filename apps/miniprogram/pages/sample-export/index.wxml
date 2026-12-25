@@ -1,277 +1,145 @@
-<view class="page">
-  <view
-    wx:if="{{loading}}"
-    class="hint"
-  >正在读取台账权限…</view>
-  <block wx:elif="{{allowed}}">
-    <view
-      wx:if="{{importAllowed}}"
-      class="card"
-    >
-      <view class="heading">导入样品台账</view>
-      <view class="hint">使用 Web 管理后台下载的签名导入模板。</view>
-      <text
-        wx:if="{{importName}}"
-        class="label"
-      >{{importName}}</text>
-      <view class="buttons">
+<view class="erp-page export-page">
+  <view class="erp-overlay export-overlay">
+    <view class="erp-sheet export-sheet">
+      <view class="erp-sheet__header">
+        <view class="erp-sheet__title">{{panel === 'result' && exportResult ? '导出结果' : '导出样品台账'}}</view>
         <button
-          bindtap="chooseImportFile"
-          disabled="{{busy || importCommitPending}}"
-        >选取工作簿</button>
-        <button
-          wx:if="{{importName && !importPreview}}"
-          bindtap="previewImport"
-          disabled="{{busy || importCommitPending}}"
-        >预览变更</button>
-      </view>
-      <view
-        wx:if="{{importPreview && !importResult}}"
-        class="sample"
-      >
-        <view>共 {{importPreview.total}} 行 · 可提交 {{importPreview.passed}} 行 · 异常 {{importPreview.failed}} 行</view>
-        <view
-          wx:for="{{importPreview.rows}}"
-          wx:key="rowNumber"
-          class="sample"
+          class="erp-sheet__close export-close"
+          disabled="{{busy}}"
+          bind:tap="goBack"
+          aria-label="关闭导出"
         >
-          <text>第 {{item.rowNumber}} 行</text>
-          <text
-            wx:for="{{item.errors}}"
-            wx:for-item="issue"
-            wx:key="*this"
-            class="hint"
-          >{{issue}}</text>
+          <t-icon
+            name="close"
+            size="18"
+          />
+        </button>
+      </view>
+      <scroll-view
+        scroll-y
+        class="erp-sheet__body export-body"
+      >
+        <view
+          wx:if="{{loading}}"
+          class="erp-state"
+        >
+          <view class="erp-state__title">正在读取导出权限</view>
+        </view>
+        <view
+          wx:elif="{{!allowed || !ledgerAllowed}}"
+          class="erp-state"
+        >
+          <t-icon
+            name="lock-on"
+            size="48"
+            class="erp-state__icon"
+          />
+          <view class="erp-state__title">无样品导出权限</view>
+          <view class="erp-state__description">{{error || '如需导出样品台账，请联系管理员开通权限'}}</view>
+        </view>
+        <view
+          wx:elif="{{!query.sampleId}}"
+          class="erp-state"
+        >
+          <view class="erp-state__title">缺少导出对象</view>
+          <view class="erp-state__description">请从样品档案重新打开导出台账</view>
+        </view>
+        <block wx:elif="{{panel === 'result' && exportResult}}">
+          <view class="export-result-hero">
+            <t-icon
+              name="check-circle"
+              size="40"
+            />
+            <view class="export-result-title">文件已生成</view>
+            <view class="export-result-subtitle">文件已保存到本机</view>
+          </view>
+          <view class="export-file-card">
+            <t-icon
+              name="file"
+              size="24"
+            />
+            <view class="export-file-main">
+              <view class="export-file-name">{{exportResult.fileName}}</view>
+              <view class="export-file-size">{{exportResult.sizeLabel}}</view>
+            </view>
+          </view>
+          <view class="export-file-path">
+            <view class="export-file-label">本机路径</view>
+            <text user-select>{{exportResult.path}}</text>
+          </view>
+          <view class="export-pending-note">文件有效期与分享地址待接入</view>
           <view
-            wx:for="{{item.field_diffs}}"
-            wx:for-item="diff"
-            wx:key="field"
-            class="hint"
-          >{{diff.field}} · {{diff.before}} → {{diff.after}}</view>
-        </view>
+            wx:if="{{shareError}}"
+            class="export-share-error"
+            role="alert"
+          >{{shareError}}</view>
+        </block>
+        <block wx:else>
+          <view class="export-object">当前对象：样品 {{query.sampleId}}</view>
+          <view
+            wx:if="{{preview && preview.preview.length}}"
+            class="export-object export-object--confirmed"
+          >{{preview.preview[0].name}}（{{preview.preview[0].code}}）</view>
+          <view class="export-options-title">导出内容</view>
+          <view class="export-fixed-list">
+            <view
+              wx:for="{{exportContents}}"
+              wx:key="*this"
+              class="export-fixed-item"
+            >
+              <t-icon
+                name="checkmark"
+                size="18"
+              />
+              <view>{{item}}</view>
+            </view>
+          </view>
+          <view class="export-fixed-hint">以上内容为固定导出范围，仅包含有权查看的字段</view>
+          <view
+            wx:if="{{preview}}"
+            class="export-preview"
+          >
+            <view>匹配 {{preview.total}} 条</view>
+            <view>数据版本 {{preview.revision}}</view>
+          </view>
+        </block>
         <view
-          wx:if="{{importPreview.hasMore}}"
-          class="hint"
-        >仅显示前 {{importPreview.rows.length}} 行</view>
-        <view class="buttons">
+          wx:if="{{error && allowed && ledgerAllowed}}"
+          class="export-error"
+          role="alert"
+        >{{error}}</view>
+        <view
+          wx:if="{{notice && panel === 'result'}}"
+          class="export-notice"
+        >{{notice}}</view>
+      </scroll-view>
+      <view class="erp-sheet__footer export-footer erp-safe-area">
+        <block wx:if="{{allowed && ledgerAllowed && query.sampleId && panel === 'result' && exportResult}}">
           <button
-            disabled="{{busy || importCommitPending}}"
-            bindtap="chooseImportMode"
-            data-mode="atomic"
-            class="{{importMode === 'atomic' ? 'selected' : ''}}"
-          >整批提交</button>
-          <button
-            disabled="{{busy || importCommitPending}}"
-            bindtap="chooseImportMode"
-            data-mode="partial"
-            class="{{importMode === 'partial' ? 'selected' : ''}}"
-          >跳过异常行</button>
-        </view>
-        <button
-          class="primary"
-          bindtap="commitImport"
-          disabled="{{busy || !importPreview.passed || (importMode === 'atomic' && importPreview.failed)}}"
-        >{{importCommitPending ? '重试本次提交' : '确认提交'}}</button>
-      </view>
-      <button
-        wx:if="{{importPreview.receiptUrl}}"
-        disabled="{{busy}}"
-        bindtap="openImportReceipt"
-      >打开完整校验回执</button>
-      <view
-        wx:if="{{importResult}}"
-        class="hint"
-      >已提交 {{importResult.committed}} 行 · 异常 {{importResult.failed}} 行</view>
-    </view>
-    <view
-      class="card"
-      wx:if="{{templates.length}}"
-    >
-      <view class="heading">受保护模板</view>
-      <picker
-        range="{{templates}}"
-        range-key="name"
-        value="{{templateIndex}}"
-        disabled="{{busy}}"
-        bindchange="chooseTemplate"
-      ><view class="control">{{templates[templateIndex].name}} ▾</view></picker>
-      <picker
-        wx:if="{{templateNodes.length}}"
-        range="{{templateNodes}}"
-        range-key="name"
-        value="{{templateNodeIndex}}"
-        disabled="{{busy}}"
-        bindchange="chooseTemplateNode"
-      ><view class="control">{{templateNodes[templateNodeIndex].name}} ▾</view></picker>
-      <checkbox-group
-        wx:if="{{query.scope !== 'single' && templates[templateIndex].mode !== 'batch_create'}}"
-        bindchange="chooseTemplateSamples"
-      >
-        <label
-          wx:for="{{templateSamples}}"
-          wx:key="id"
-        ><checkbox
-            value="{{item.id}}"
+            class="erp-primary-button"
             disabled="{{busy}}"
-          />{{item.code}} · {{item.name}}</label>
-      </checkbox-group>
-      <button
-        bindtap="generateTemplate"
-        disabled="{{busy}}"
-      >生成受保护模板</button>
-      <view
-        wx:if="{{templateLink}}"
-        class="buttons"
-      ><button bindtap="copyTemplate">复制下载链接</button><button bindtap="openTemplate">打开模板</button></view>
+            bind:tap="shareExport"
+          >分享文件（待接入）</button>
+          <button
+            class="erp-secondary-button"
+            disabled="{{busy}}"
+            loading="{{busy}}"
+            bind:tap="openExportedFile"
+          >打开文件</button>
+        </block>
+        <button
+          wx:elif="{{allowed && ledgerAllowed && query.sampleId}}"
+          class="erp-primary-button {{busy ? 'erp-primary-button--disabled' : ''}}"
+          disabled="{{busy}}"
+          loading="{{busy}}"
+          bind:tap="generateExport"
+        >{{preview && requestId ? '重试当前导出' : '生成并导出'}}</button>
+        <button
+          wx:else
+          class="erp-secondary-button"
+          bind:tap="goBack"
+        >返回</button>
+      </view>
     </view>
-    <block wx:if="{{ledgerAllowed}}">
-      <view
-        wx:if="{{query.scope !== 'single'}}"
-        class="buttons"
-      >
-        <button
-          data-value="filtered"
-          bindtap="scope"
-          class="{{query.scope === 'filtered' ? 'selected' : ''}}"
-        >按条件筛选</button>
-        <button
-          data-value="all"
-          bindtap="scope"
-          class="{{query.scope === 'all' ? 'selected' : ''}}"
-        >全部活动样品</button>
-      </view>
-      <view
-        wx:if="{{query.scope === 'single'}}"
-        class="card"
-      >只导出当前样品</view>
-      <view
-        wx:if="{{query.scope === 'filtered'}}"
-        class="card"
-      >
-        <text class="label">分类</text>
-        <picker
-          range="{{categories}}"
-          range-key="name"
-          value="{{categoryIndex}}"
-          bindchange="category"
-        ><view class="control">{{categories[categoryIndex].name}} ▾</view></picker>
-        <text class="label">状态</text>
-        <checkbox-group
-          bindchange="multiple"
-          data-key="statuses"
-        ><label
-            wx:for="{{statuses}}"
-            wx:key="id"
-          ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
-        <text
-          wx:if="{{!blind}}"
-          class="label"
-        >负责人</text>
-        <checkbox-group
-          wx:if="{{!blind}}"
-          bindchange="multiple"
-          data-key="ownerIds"
-        ><label
-            wx:for="{{owners}}"
-            wx:key="id"
-          ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
-        <text class="label">在库货架</text>
-        <checkbox-group
-          bindchange="multiple"
-          data-key="shelfIds"
-        ><label
-            wx:for="{{shelves}}"
-            wx:key="id"
-          ><checkbox value="{{item.id}}"/>{{item.name}}</label></checkbox-group>
-        <text class="label">创建日期（北京时间）</text>
-        <view class="buttons">
-          <picker
-            mode="date"
-            value="{{query.from}}"
-            data-key="from"
-            bindchange="date"
-          ><view class="control">{{query.from || '起始日期'}}</view></picker>
-          <picker
-            mode="date"
-            value="{{query.until}}"
-            data-key="until"
-            bindchange="date"
-          ><view class="control">{{query.until || '结束日期'}}</view></picker>
-          <button
-            wx:if="{{query.from || query.until}}"
-            bindtap="clearDates"
-          >清除</button>
-        </view>
-        <text class="label">搜索</text>
-        <view class="buttons">
-          <button
-            data-value="text"
-            bindtap="mode"
-            class="{{query.mode === 'text' ? 'selected' : ''}}"
-          >文字包含</button>
-          <button
-            data-value="pattern"
-            bindtap="mode"
-            class="{{query.mode === 'pattern' ? 'selected' : ''}}"
-          >模式匹配</button>
-        </view>
-        <picker
-          wx:if="{{query.mode === 'pattern'}}"
-          range="{{fields}}"
-          range-key="name"
-          value="{{fieldIndex}}"
-          bindchange="field"
-        ><view class="control">{{fields[fieldIndex].name}} ▾</view></picker>
-        <input
-          value="{{query.search}}"
-          maxlength="128"
-          placeholder="{{query.mode === 'pattern' ? '例如：杯|壶' : (blind ? '名称或编号' : '名称、编号、品牌或厂家')}}"
-          bindinput="search"
-        />
-      </view>
-      <button
-        class="preview-action {{preview ? '' : 'primary'}}"
-        bindtap="previewRows"
-        loading="{{busy}}"
-        disabled="{{busy}}"
-      >预览导出结果</button>
-      <view
-        wx:if="{{preview}}"
-        class="card"
-      >
-        <view class="heading">匹配 {{preview.total}} 条</view>
-        <view
-          wx:for="{{preview.conditions}}"
-          wx:key="index"
-          class="hint"
-        >{{item[0]}}：{{item[1]}}</view>
-        <view
-          wx:for="{{preview.preview}}"
-          wx:key="code"
-          class="sample"
-        >{{item.name}} · {{item.code}}<text class="hint">{{item.status}}</text></view>
-        <view
-          wx:if="{{preview.total > 10}}"
-          class="hint"
-        >上方预览前 10 条</view>
-        <view
-          wx:if="{{preview.total > preview.limit}}"
-          class="error"
-        >超过 {{preview.limit}} 行，请缩小筛选范围</view>
-        <button
-          class="primary"
-          bindtap="download"
-          disabled="{{busy || !preview.total || preview.total > preview.limit}}"
-        >导出全部 {{preview.total}} 条 XLSX</button>
-      </view>
-    </block>
-  </block>
-  <view
-    wx:if="{{error}}"
-    class="error"
-  >{{error}}</view>
-  <view
-    wx:if="{{notice}}"
-    class="hint"
-  >{{notice}}</view>
+  </view>
 </view>
