@@ -68,7 +68,7 @@
           <text class="shelf-head__name">{{shelf.name}}</text>
           <text class="erp-tag {{shelf.enabled === true ? 'erp-tag--success' : ''}}">{{shelf.statusLabel}}</text>
         </view>
-        <view class="shelf-head__meta">{{shelf.area || '—'}}　在库 {{shelf.stockQuantity}} 件</view>
+        <view class="shelf-head__meta">{{shelf.area || shelf.code || ''}}　在库 {{shelf.stockQuantity}} 件</view>
       </view>
       <button
         class="shelf-code-link"
@@ -185,7 +185,7 @@
             <text class="shelf-open__name">{{item.name}}</text>
             <text class="erp-tag {{item.enabled === true ? 'erp-tag--success' : ''}}">{{item.statusLabel}}</text>
           </view>
-          <view class="shelf-open__meta">{{item.area || '—'}}　样品 {{item.count}} 个　在库 {{item.stockQuantity}} 件</view>
+          <view class="shelf-open__meta">{{item.area || item.code || ''}}　样品 {{item.count}} 个　在库 {{item.stockQuantity}} 件</view>
         </button>
         <button
           class="more-action"

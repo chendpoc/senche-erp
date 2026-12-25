@@ -135,7 +135,7 @@
     </view>
     <view
       wx:if="{{!picking}}"
-      class="erp-list category-tree"
+      class="erp-list tree category-tree"
     >
       <view
         wx:for="{{tree}}"

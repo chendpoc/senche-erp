@@ -151,7 +151,7 @@
   </view>
   <view
     wx:if="{{allowed && listStatus === 'ready'}}"
-    class="erp-footer meetings-create"
+    class="erp-footer erp-safe-area meetings-create"
   >
     <button
       class="erp-primary-button"
@@ -271,7 +271,6 @@
             />
           </view>
         </view>
-        <view class="meetings-editor-hint">请先选择会议负责人。</view>
         <view
           wx:if="{{editorError}}"
           class="meetings-editor-error"

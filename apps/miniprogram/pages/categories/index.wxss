@@ -149,3 +149,5 @@ page {
 .catalog .category-tree { width: auto; margin: 8px 12px; border-radius: 12px; overflow: hidden; }
 .catalog .tree-row { min-height: 54px; }
 .catalog .tree-label { min-width: 0; overflow-wrap: anywhere; }
+.catalog .tree .tree-name { min-height: 48px; font-size: 16px; }
+.catalog .tree .more-action { min-width: 44px; min-height: 44px; }
