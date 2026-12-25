@@ -1,0 +1,122 @@
+<view
+  wx:if="{{editorVisible}}"
+  class="erp-overlay"
+  catch:tap="closeEditor"
+>
+  <view
+    class="erp-sheet"
+    catch:tap="stopTap"
+  >
+    <view class="erp-sheet__header">
+      <text class="erp-sheet__title">编辑产品会</text>
+      <view
+        class="erp-sheet__close"
+        bind:tap="closeEditor"
+        role="button"
+        aria-label="关闭编辑产品会"
+      >
+        <t-icon
+          name="close"
+          size="18px"
+        />
+      </view>
+    </view>
+    <scroll-view
+      scroll-y
+      class="erp-sheet__body"
+    >
+      <view class="erp-field session-editor-field">
+        <view class="session-editor-label"><text class="erp-field__required">* </text>会议名称</view>
+        <view class="session-editor-box">
+          <input
+            class="erp-field__input"
+            value="{{editor.name}}"
+            maxlength="50"
+            placeholder="请输入会议名称"
+            data-field="name"
+            bind:input="inputEditor"
+          />
+        </view>
+        <text
+          wx:if="{{editorErrors.name}}"
+          class="erp-field__error"
+        >{{editorErrors.name}}</text>
+      </view>
+      <view class="erp-field session-editor-field">
+        <view class="session-editor-label"><text class="erp-field__required">* </text>会议时间</view>
+        <view class="session-editor-box">
+          <picker
+            class="session-editor-date"
+            mode="date"
+            value="{{editorDate}}"
+            bind:change="pickEditorDate"
+          ><text>{{editorDate || '选择日期'}}</text></picker>
+          <picker
+            class="session-editor-time"
+            mode="time"
+            value="{{editorTime}}"
+            bind:change="pickEditorTime"
+          ><text>{{editorTime || '选择时间'}}</text></picker>
+        </view>
+        <text
+          wx:if="{{editorErrors.scheduledAt}}"
+          class="erp-field__error"
+        >{{editorErrors.scheduledAt}}</text>
+      </view>
+      <view class="erp-field session-editor-field">
+        <view class="session-editor-label"><text class="erp-field__required">* </text>负责人</view>
+        <view class="session-editor-box">
+          <picker
+            range="{{owners}}"
+            range-key="name"
+            bind:change="chooseOwner"
+          >
+            <view
+              class="session-editor-owner"
+              role="button"
+            >
+              <text>{{editor.ownerName || '请选择负责人'}}</text>
+              <t-icon
+                name="chevron-right"
+                size="14px"
+              />
+            </view>
+          </picker>
+        </view>
+        <text
+          wx:if="{{editorErrors.ownerId}}"
+          class="erp-field__error"
+        >{{editorErrors.ownerId}}</text>
+      </view>
+      <view class="erp-field session-editor-field">
+        <view class="session-editor-label">备注</view>
+        <view class="session-editor-box session-editor-box--note">
+          <textarea
+            class="erp-field__textarea"
+            value="{{editor.note}}"
+            maxlength="500"
+            placeholder="请输入备注（选填）"
+            data-field="note"
+            bind:input="inputEditor"
+          />
+        </view>
+      </view>
+      <view
+        wx:if="{{editorError}}"
+        class="session-mutation-error"
+      >{{editorError}}</view>
+    </scroll-view>
+    <view class="erp-sheet__footer erp-safe-area">
+      <button
+        class="erp-secondary-button"
+        disabled="{{busy}}"
+        bind:tap="closeEditor"
+      >取消</button>
+      <button
+        class="erp-primary-button"
+        disabled="{{busy}}"
+        bind:tap="saveEditor"
+      >保存修改</button>
+    </view>
+  </view>
+</view>

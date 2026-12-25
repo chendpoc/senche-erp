@@ -1,4 +1,5 @@
-import { selectionRpc } from './selection-rpc.ts';
+import { miniWorkflowActions, sharedMiniWorkflow, type MiniExcelStorage } from './shared-mini-workflow.ts';
+import { nodeActions, sharedMiniNode, type SignPhotoUrls } from './shared-mini-node.ts';
 import { z } from 'zod';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { permissionCode, sampleStatusLabels } from '@senche/constants';
@@ -6,26 +7,16 @@ import { AppError } from './actions/app-error.ts';
 import { basicExcelCommit, basicExcelPreviewResult, basicExcelReceiptPath, prepareBasicExcelPreview } from './basic-excel-import.ts';
 import { FlowError } from './flow-fields.ts';
 import { sharedNativeAuth } from './shared-native-auth.ts';
-import type { NativeContext } from './native-auth.ts';
-import { nativeIdentityDigest } from './native-auth.ts';
+import { nativeIdentityDigest, validNativeContext, type NativeContext } from './native-auth.ts';
 import { miniStageArgs, supportsMiniStage } from './stage.ts';
 import { writeFingerprint } from './stage-write.ts';
 import { failure, sharedRpc, targetEnvironment } from './shared-rpc.ts';
 
-const hash = nativeIdentityDigest;
 const uploadInput = z.strictObject({
   fileId: z.string().max(512),
   ticket: z.string().regex(/^[0-9a-f]{64}$/),
 });
-type ImportStorage = {
-  bucket: string;
-  physicalBucket: string;
-  secret: string;
-  download: (fileId: string) => Promise<Buffer>;
-  upload: (path: string, bytes: Buffer) => Promise<string>;
-  url: (fileId: string) => Promise<string>;
-};
-type SignPhotoUrls = (fileIds: string[]) => Promise<ReadonlyMap<string, string>>;
+type ImportStorage = MiniExcelStorage & { physicalBucket: string };
 const photoMaterial = z.object({
   preparationStatus: z.string().nullish(),
   selectionMeetingReady: z.boolean().nullish(),
@@ -75,7 +66,11 @@ async function presentSamplePhotos(action: string, body: object, signPhotoUrls: 
   const page = action === 'samples.detail' || action === 'inbound.batches' ? undefined : samplePage.safeParse(body);
   if (page && !page.success) return body;
   const rows = page?.data.rows ?? [body];
-  const refs = rows.map(row => photoIds(row, page !== undefined));
+  const refs = rows.map(row => {
+    if (action !== 'libraryPage') return photoIds(row, page !== undefined);
+    const cover = row && typeof row === 'object' && 'cover' in row ? row.cover : null;
+    return typeof cover === 'string' && cover.startsWith(`cloud://${targetEnvironment}.`) ? [cover] : [];
+  });
   const uniqueIds = [...new Set(refs.flat())];
   const batches: string[][] = [];
   for (let start = 0; start < uniqueIds.length; start += photoUrlBatchSize) {
@@ -103,7 +98,7 @@ async function presentSamplePhotos(action: string, body: object, signPhotoUrls: 
 
 export function supportsSharedMiniStage(env: string, action: unknown): action is string {
   return env === targetEnvironment && typeof action === 'string' &&
-    !action.startsWith('rbac.') && (supportsMiniStage(action) || action === 'workflow.currentNode' || action === 'workflow.previewFields' || action === 'workflow.executeAction');
+    !action.startsWith('rbac.') && (supportsMiniStage(action) || miniWorkflowActions.has(action) || nodeActions.has(action));
 }
 
 export async function sharedMiniStage(
@@ -116,41 +111,24 @@ export async function sharedMiniStage(
   storage?: ImportStorage,
   signPhotoUrls?: SignPhotoUrls,
 ) {
-  if (
-    ctx.client !== 'miniprogram' ||
-    !ctx.openId ||
-    !/^[A-Za-z0-9_-]{20,128}$/.test(ctx.openId) ||
-    !ctx.appId ||
-    !/^wx[A-Za-z0-9]{16,32}$/.test(ctx.appId)
-  )
-    return failure('UNAUTHORIZED');
+  if (!validNativeContext(ctx)) return failure('UNAUTHORIZED');
   if (!apiKey) return failure('AUTH_SETUP');
   if (!supportsSharedMiniStage(targetEnvironment, event.action) || !Array.isArray(event.args))
     return failure('INVALID_ARGUMENT');
 
-  if (event.action === 'workflow.currentNode' || event.action === 'workflow.previewFields' || event.action === 'workflow.executeAction') {
-    const writing = event.action === 'workflow.executeAction';
-    const payload = z.looseObject({
-      sampleId: z.string().trim().min(1).max(160),
-      nodeKey: z.string().trim().min(1).max(160).optional(),
-    }).safeParse(event.args[0]);
-    if (!payload.success || event.args.length !== (writing ? 2 : 1)) return failure('INVALID_ARGUMENT');
-    const key = event.args[1];
-    if (writing && (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)))
-      return failure('INVALID_IDEMPOTENCY_KEY');
-    try {
-      const data = await selectionRpc(apiKey, workspace, hash(ctx.appId,ctx.openId), 'miniprogram',
-        payload.data.sampleId, writing ? payload.data : undefined, writing ? key : undefined,
-        writing ? undefined : payload.data.nodeKey, request, ctx.appId,
-        event.action === 'workflow.previewFields' ? payload.data : undefined);
-      if (event.action === 'workflow.previewFields') return { ok: true as const, data: { fields: data?.fields ?? [] } };
-      return { ok: true as const, data: !writing && data && typeof data==='object' ? {...data, shared:true} : data };
-    } catch (error) {
-      if (error instanceof AppError || error instanceof FlowError)
-        return { ok: false as const, status: error.status, code: error.code, message: error.message };
-      return failure('UNAVAILABLE');
-    }
+  const identity = nativeIdentityDigest(ctx.appId, ctx.openId);
+  const principal = { workspace, app_id: ctx.appId, identity_hash: identity };
+  if (miniWorkflowActions.has(event.action))
+    return sharedMiniWorkflow(event.action, event.args, principal, apiKey, request, storage);
+  if (nodeActions.has(event.action)) {
+    const reply = await sharedMiniNode(event.action, event.args, principal, apiKey, request, signPhotoUrls);
+    const dossier = event.args[0]?.dossier;
+    if (reply.ok && signPhotoUrls && dossier?.op === 'list' && dossier.view === 'libraryPage' &&
+        reply.data && typeof reply.data === 'object' && 'page' in reply.data && 'rows' in reply.data)
+      return { ok: true as const, data: await presentSamplePhotos('libraryPage', reply.data, signPhotoUrls) };
+    return reply;
   }
+
   let staged: ReturnType<typeof miniStageArgs>;
   try {
     staged = miniStageArgs(event.action, event.args);
@@ -159,11 +137,8 @@ export async function sharedMiniStage(
       ? 'INVALID_IDEMPOTENCY_KEY' : 'INVALID_ARGUMENT');
   }
   const { input, key } = staged;
-  const identity = hash(ctx.appId, ctx.openId);
   const send = (operation: string, payload: unknown, requestKey?: string) => sharedRpc('senche_native_material_v1', {
-    workspace,
-    app_id: ctx.appId,
-    identity_hash: identity,
+    ...principal,
     operation,
     input: payload,
     request_key: requestKey ?? null,
@@ -247,6 +222,26 @@ export async function sharedMiniStage(
       base64: file.toString('base64'), count: total, revision } };
   }
 
+  // Keep separate transactions and idempotency keys. A retry can resume after registration.
+  if (event.action === 'inbound.receipts' && input && typeof input === 'object' && 'confirmAfter' in input) {
+    const { confirmAfter, ...receipt } = input;
+    const fields = z.strictObject({
+      shelfId: z.string().optional(), manufacturedOn: z.string().optional(), expiresOn: z.string().optional(),
+    }).safeParse(confirmAfter);
+    if (!fields.success || !key || key.length > 120 || !('submitScope' in receipt) || !receipt.submitScope)
+      return failure('INVALID_ARGUMENT');
+    const registered = await send(event.action, receipt, key);
+    if (!registered.ok) return registered;
+    const batch = z.object({ id: z.string(), version: z.number() }).safeParse(registered.body);
+    if (!batch.success) return failure('UNAVAILABLE');
+    const confirmed = await send('inbound.confirm', {
+      receiptBatchId: batch.data.id, version: batch.data.version, ...fields.data, submitScope: receipt.submitScope,
+    }, key + ':confirm');
+    if (!confirmed.ok && (confirmed.status === 401 || confirmed.code === 'SESSION_REVOKED')) return confirmed;
+    return { ok: true as const, data: { ...batch.data, stocked: confirmed.ok,
+      confirmError: confirmed.ok ? '' : confirmed.message || '已登记，请重试入库' } };
+  }
+
   let reply: Awaited<ReturnType<typeof send>>;
   try {
     reply = await send(event.action === 'excel.ledgerWorkbook' ? 'excel.ledger' : event.action, input, key);
@@ -269,6 +264,9 @@ export async function sharedMiniStage(
     if (!rows.success) return failure('UNAVAILABLE');
     const { buildLedgerWorkbook } = await import('./excel-ledger.ts');
     return { ok: true as const, data: { fileName: '样品台账.xlsx', base64: (await buildLedgerWorkbook(rows.data.rows)).toString('base64') } };
+  }
+  if (signPhotoUrls && ['meetings.get', 'meetings.candidates.list', 'workbench.shelves.list'].includes(event.action)) {
+    return { ok: true as const, data: await presentSamplePhotos('libraryPage', reply.body, signPhotoUrls) };
   }
   if (signPhotoUrls && ['samples.list', 'samples.pool', 'samples.detail', 'inbound.batches'].includes(event.action)) {
     return { ok: true as const, data: await presentSamplePhotos(event.action, reply.body, signPhotoUrls) };

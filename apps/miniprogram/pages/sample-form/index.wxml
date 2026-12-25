@@ -11,484 +11,71 @@
 </block>
 <view
   wx:else
-  class="sample-page sample-form {{id ? 'edit-form' : ''}}"
+  class="erp-page sample-page sample-form {{id ? 'edit-form' : ''}} {{draftTypeId ? 'append-form' : ''}}"
 >
   <view
     wx:if="{{loading || checkingAccess}}"
-    class="loading"
-  >正在准备表单…</view>
+    class="erp-state"
+  >
+    <t-skeleton
+      theme="paragraph"
+      animation="gradient"
+      delay="{{150}}"
+    />
+  </view>
   <view
     wx:elif="{{unavailable}}"
-    class="empty"
+    class="erp-state"
   >
-    <view class="empty-title">当前样品不可编辑</view>
-    <t-button bind:tap="goBack">返回</t-button>
+    <view class="erp-state__title">{{unavailableTitle}}</view>
+    <view class="erp-state__description">{{unavailableDescription}}</view>
+    <button
+      class="erp-secondary-button erp-state__action"
+      bind:tap="goBack"
+    >返回</button>
   </view>
   <view
     wx:elif="{{offline}}"
-    class="panel"
+    class="erp-state"
   >
-    <text class="field-label">仓库加载失败</text>
-    <view class="muted small">{{error || '请重试连接，确认当前账号和工作区后继续。'}}</view>
+    <view class="erp-state__title">表单暂时无法加载</view>
+    <view class="erp-state__description">{{error || '请重试连接，确认当前账号和工作区后继续。'}}</view>
     <view
       wx:if="{{pendingHint}}"
-      class="muted small"
+      class="erp-state__description"
     >{{pendingHint}}</view>
-    <t-button
-      size="extra-small"
-      variant="outline"
+    <button
+      class="erp-secondary-button erp-state__action"
       bind:tap="retryConnection"
-    >重试连接</t-button>
+    >重试连接</button>
   </view>
   <block wx:else>
-    <view
-      wx:if="{{pending}}"
-      class="panel"
-    >
-      <text class="field-label">待核实的原寄样提交</text>
-      <view class="muted small">{{pending.verifiable ? '原编号 ' + pending.requestId + '。该编号已发出且结果未知，只可按原编号核实或原样重发，不能换号重复提交。' : '本机记录的原编号、范围或冻结参数不完整，请保留原编号并联系样品间核对。'}}</view>
-      <view class="pending-actions">
-        <t-button
-          size="extra-small"
-          variant="outline"
-          disabled="{{saving}}"
-          bind:tap="verifyPending"
-        >核实原编号</t-button>
-      </view>
-    </view>
-    <view
-      wx:if="{{pendingHint}}"
-      class="panel"
-    >
-      <text class="field-label">待核实的寄样提交</text>
-      <view class="muted small">{{pendingHint}}</view>
-    </view>
-    <view
-      wx:if="{{stale}}"
-      class="panel"
-    >
-      <text class="field-label">本页已失效</text>
-      <view class="muted small">当前账号、工作区或云函数版本已变化，本页不再发送任何操作。请退出并重新进入后再核对原编号。</view>
-    </view>
-    <view
-      wx:if="{{createPaused}}"
-      class="panel"
-    >
-      <text class="field-label">建档已暂停</text>
-      <view class="muted small">当前部署暂停新建档案。原编号仍可核实或结束；请勿重复提交。</view>
-    </view>
-    <view
-      wx:if="{{id}}"
-      class="form-card record-identity"
-    >
-      <view class="form-heading"><text>系统归档标识</text><text class="muted small">不可修改</text></view>
-      <view class="identity-row"><text>样品唯一编号</text><text>{{form.code}}</text></view>
-      <view class="identity-row"><text>原提交人</text><text>{{form.submitterName || '未记录'}}</text></view>
-      <view class="identity-row"><text>提交时间</text><text>{{form.createdAt || '未记录'}}</text></view>
-    </view>
-    <view class="form-card">
-      <view class="form-heading"><text>{{id ? '基础规格参数' : (draftTypeId ? '追加新批次' : (firstBatch ? '新款首批提报' : '基础信息'))}}</text><text class="muted small">* 为必填项</text></view>
-      <view class="field">
-        <text class="field-label">样品名称<text class="required">*</text></text>
-        <input
-          data-field="name"
-          value="{{form.name}}"
-          bindinput="input"
-          placeholder="例如：轻量随行保温杯"
-          maxlength="60"
-        />
-      </view>
-      <view class="field">
-        <text class="field-label">样品分类<text
-            wx:if="{{!id}}"
-            class="required"
-          >*</text></text>
-        <view
-          class="picker-value"
-          role="button"
-          bind:tap="openCategoryPicker"
-        >
-          <text class="{{categoryLabel ? '' : 'placeholder'}}">{{categoryLabel || '选择样品分类'}}</text>
-          <t-icon
-            name="chevron-right"
-            size="18"
-          />
-        </view>
-      </view>
+    <view class="erp-content form-content">
+      <include src="./notices.wxml" />
+      <include src="./fields.wxml" />
+      <block wx:if="{{!draftTypeId}}">
+        <include src="./uploads.wxml" />
+        <include src="./supply.wxml" />
+      </block>
+      <include src="./delivery.wxml" />
       <view
-        wx:if="{{!id && progressiveIntake}}"
-        class="field"
+        wx:if="{{!id}}"
+        class="submission-info"
+      >{{progressiveIntake ? '负责人' : '提交人'}} · {{user.name || user.id || '当前账号'}}</view>
+      <view
+        wx:if="{{error}}"
+        class="form-error"
+      >{{error}}</view>
+      <view
+        wx:if="{{failureDiagnostic}}"
+        class="diagnostic-action"
       >
-        <text class="field-label">负责人</text>
-        <text>{{user.name}}</text>
-      </view>
-      <view class="field">
-        <text class="field-label">寄样数量</text>
-        <view class="quantity-control">
-          <button
-            class="quantity-step"
-            disabled="{{locked || form.quantity <= 1}}"
-            data-delta="-1"
-            bindtap="stepQuantity"
-            aria-label="减少寄样数量"
-          >−</button>
-          <input
-            disabled="{{locked}}"
-            data-field="quantity"
-            value="{{form.quantity}}"
-            bindinput="input"
-            type="number"
-            placeholder="填写寄样数量"
-            maxlength="6"
-          />
-          <button
-            class="quantity-step"
-            disabled="{{locked || form.quantity >= 10000}}"
-            data-delta="1"
-            bindtap="stepQuantity"
-            aria-label="增加寄样数量"
-          >＋</button>
-        </view>
-        <text class="quantity-unit">件</text>
-      </view>
-    </view>
-    <view class="form-card">
-      <view class="form-heading"><text>实物及合规图像凭证<text
-            wx:if="{{!id}}"
-            class="required"
-          >*</text></text><text class="muted small">{{form.images.length}} / 9</text></view>
-      <view
-        wx:for="{{photoSections}}"
-        wx:for-item="section"
-        wx:key="name"
-        class="photo-section"
-      >
-        <view class="photo-heading">
-          <text>{{index + 1}}. {{section.name}}</text>
-          <text
-            wx:if="{{id}}"
-            class="muted small"
-          >{{section.rows.length}} 张</text>
-        </view>
-        <view class="photo-grid">
-          <view
-            wx:for="{{section.rows}}"
-            wx:for-item="row"
-            wx:key="index"
-            class="photo-item"
-          >
-            <image
-              class="photo"
-              src="{{row.src}}"
-              mode="aspectFill"
-              data-index="{{row.index}}"
-              bindtap="previewImage"
-            />
-            <button
-              class="remove-photo"
-              data-index="{{row.index}}"
-              catchtap="removeImage"
-              aria-label="移除图片"
-            >
-              <t-icon
-                name="close"
-                size="12"
-              />
-            </button>
-          </view>
-          <button
-            wx:if="{{form.images.length < 9 && section.name !== '未分类图片' && section.name !== '检测报告'}}"
-            class="add-photo"
-            data-kind="{{section.name}}"
-            bindtap="chooseImages"
-            disabled="{{selectingImages || saving}}"
-            aria-label="添加{{section.name}}图片"
-          >
-            <t-icon
-              name="add"
-              size="20"
-            />
-            <text>添加{{section.name === '样品实拍' ? '图片' : section.name}}</text>
-          </button>
-        </view>
-      </view>
-    </view>
-    <view class="form-card">
-      <view
-        class="form-heading"
-      ><text>文件附件</text><text class="muted small">{{form.documents.length || 0}} / 10</text></view>
-      <view class="muted small">Office、PDF；检测报告也支持图片文件 · 每个文件最多 10 MB</view>
-      <view
-        wx:for="{{form.documents}}"
-        wx:key="index"
-        class="field"
-      >
-        <text style="flex:1;word-break:break-all">{{item.kind ? item.kind + ' · ' : ''}}{{item.name}}</text>
         <button
-          size="mini"
-          bindtap="removeDocument"
-          data-index="{{index}}"
-          disabled="{{saving || selectingSheet}}"
-        >移除</button>
-      </view>
-      <button
-        wx:if="{{!form.documents || form.documents.length < 10}}"
-        bindtap="chooseDocuments"
-        disabled="{{saving || selectingSheet}}"
-      >上传办公附件</button>
-      <button
-        wx:if="{{!form.documents || form.documents.length < 10}}"
-        data-kind="report"
-        bindtap="chooseDocuments"
-        disabled="{{saving || selectingSheet}}">上传检测报告</button>
-    </view>
-    <view class="form-card">
-      <view class="form-heading"><text>规格与供货信息</text></view>
-      <view
-        wx:if="{{!progressiveIntake}}"
-        class="field"
-      >
-        <text class="field-label">同商品同规格档案<text class="required">*</text></text>
-        <picker
-          disabled="{{id || draftTypeId}}"
-          data-field="typeId"
-          range="{{types}}"
-          range-key="name"
-          value="{{typeIndex}}"
-          bindchange="typeChange"
-        >
-          <view class="picker-value">
-            <text class="{{form.typeId || intent === 'createNew' ? '' : 'placeholder'}}">{{typeLabel}}</text>
-            <t-icon
-              wx:if="{{!id && !draftTypeId}}"
-              name="chevron-right"
-              size="18"
-            />
-          </view>
-        </picker>
-        <view class="muted small">{{intent === 'createNew' ? '本次按新规格档案建档：请填写名称、分类与可辨认规格。新建档案对仓库内成员可见，管理员可收窄可见范围。' : (form.typeId ? '本次沿用款号和规格，提交后生成独立批号和二维码。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
-      </view>
-      <view
-        wx:if="{{!progressiveIntake || id}}"
-        class="field"
-      >
-        <text class="field-label">规格（选填）</text>
-        <input
-          disabled="{{!!draftTypeId}}"
-          data-field="spec"
-          value="{{form.spec}}"
-          bindinput="input"
-          placeholder="例如：350 mL / 20 cm / 型号 A1"
-          maxlength="40"
-        />
-      </view>
-      <view
-        wx:if="{{progressiveIntake}}"
-        class="field"
-      >
-        <text class="field-label">关联供应商（可后补）</text>
-        <picker
-          range="{{suppliers}}"
-          range-key="name"
-          bindchange="selectSupplier"
-          disabled="{{!suppliers.length}}"
-        >
-          <view class="picker-value">{{form.supplier || (suppliers.length ? '选择已有供应商' : '可先保存，供应商建档后再关联')}}</view>
-        </picker>
-      </view>
-      <view
-        wx:else
-        class="field"
-      >
-        <text class="field-label">厂家名称<text class="required">*</text></text>
-        <input
-          data-field="supplier"
-          value="{{form.supplier}}"
-          bindinput="input"
-          placeholder="填写厂家 / 供应商名称"
-          maxlength="80"
-        />
-      </view>
-      <view class="field">
-        <text class="field-label">工厂背书</text>
-        <textarea
-          data-field="factoryEndorsement"
-          value="{{form.factoryEndorsement}}"
-          bindinput="input"
-          placeholder="供应商能力与履约说明"
-          maxlength="500"
-          auto-height
-        />
-      </view>
-      <view class="field">
-        <text class="field-label">产能</text>
-        <input
-          data-field="capacity"
-          value="{{form.capacity}}"
-          bindinput="input"
-          placeholder="例如：每日 100 件"
-          maxlength="200"
-        />
+          class="erp-secondary-button"
+          bind:tap="copyFailureDiagnostic"
+        >复制故障诊断</button>
       </view>
     </view>
-    <view class="form-card">
-      <view class="form-heading"><text>产品参数与补充说明</text></view>
-      <view class="field notes">
-        <text class="field-label">描述／备注（含规格）<text
-            wx:if="{{!id}}"
-            class="required"
-          >*</text></text>
-        <textarea
-          data-field="description"
-          value="{{form.description}}"
-          bindinput="input"
-          placeholder="规格、材质、包装等补充信息"
-          maxlength="500"
-          auto-height
-        />
-      </view>
-    </view>
-    <view class="form-card">
-      <view class="form-heading"><text>交样方式</text></view>
-      <picker
-        disabled="{{!!id}}"
-        range="{{['现场交样', '快递寄样']}}"
-        value="{{form.deliveryMode === 'onsite' ? 0 : 1}}"
-        bindchange="deliveryChange"
-      >
-        <view class="picker-value">{{form.deliveryMode === 'onsite' ? '现场交样（无需运单）' : '快递寄样'}}</view>
-      </picker>
-      <view
-        wx:if="{{form.deliveryMode !== 'onsite'}}"
-        class="field"
-      >
-        <text class="field-label">快递公司<text class="required">*</text></text>
-        <picker
-          disabled="{{locked}}"
-          range="{{carriers}}"
-          bindchange="carrierChange"
-        >
-          <view class="picker-value">
-            <text>{{form.carrier}}</text>
-            <t-icon
-              name="chevron-right"
-              size="18"
-            />
-          </view>
-        </picker>
-      </view>
-      <view
-        wx:if="{{form.deliveryMode !== 'onsite'}}"
-        class="field"
-      >
-        <text class="field-label">快递单号{{progressiveIntake ? '（可后补）' : ''}}<text
-            wx:if="{{!progressiveIntake}}"
-            class="required"
-          >*</text></text>
-        <view class="tracking-input">
-          <input
-            disabled="{{locked}}"
-            data-field="trackingNo"
-            value="{{form.trackingNo}}"
-            bindinput="input"
-            placeholder="填写寄样快递单号"
-            maxlength="40"
-          />
-          <button
-            wx:if="{{!locked}}"
-            class="tracking-scan"
-            aria-label="扫码识别单号"
-            disabled="{{scanningTracking || selectingSheet || saving}}"
-            bindtap="scanTrackingNo"
-          >
-            <t-icon
-              name="scan"
-              size="22"
-              color="#0052d9"
-            />
-          </button>
-        </view>
-      </view>
-    </view>
-    <view
-      wx:if="{{user.sensitiveView}}"
-      class="form-card private-card"
-    >
-      <view class="form-heading"><text>保密信息</text><text class="private-badge">仅获准管理员可见</text></view>
-      <view class="field">
-        <text class="field-label">样品成本（元）</text>
-        <input
-          data-field="cost"
-          value="{{form.cost}}"
-          bindinput="input"
-          type="digit"
-          placeholder="仅有保密权限的人员可见"
-          maxlength="12"
-        />
-      </view>
-      <view class="field">
-        <text class="field-label">供货联系人</text>
-        <input
-          data-field="contact"
-          value="{{form.contact}}"
-          bindinput="input"
-          placeholder="姓名及联系方式"
-          maxlength="80"
-        />
-      </view>
-    </view>
-    <view
-      wx:if="{{!id}}"
-      class="form-card submission-info"
-    >
-      <view class="form-heading">系统记录信息</view>
-      <view class="field"><text class="field-label">提交人</text><text>{{user.name}}</text></view>
-      <view class="field"><text class="field-label">提交时间</text><text>提交后自动记录</text></view>
-    </view>
-    <view
-      wx:if="{{error}}"
-      class="form-error"
-    >{{error}}</view>
-    <view
-      wx:if="{{!id}}"
-      class="draft-action"
-    >
-      <t-button
-        variant="text"
-        size="small"
-        disabled="{{saving || selectingImages || selectingSheet}}"
-        bind:tap="saveDraft"
-      >
-        存为草稿
-      </t-button>
-    </view>
-    <view class="footer-actions">
-      <t-button
-        variant="outline"
-        disabled="{{saving || selectingImages || selectingSheet}}"
-        bind:tap="cancelForm"
-      >取消</t-button>
-      <view class="primary">
-        <t-button
-          theme="primary"
-          block
-          id="submit-sample"
-          loading="{{saving}}"
-          disabled="{{saving || selectingImages || selectingSheet}}"
-          bind:tap="submit"
-        >{{id ? '保存修改' : (draftTypeId ? '提交新增批次' : '提交样品')}}</t-button>
-      </view>
-    </view>
+    <include src="./footer.wxml" />
   </block>
-  <view
-    wx:if="{{failureDiagnostic}}"
-    class="panel"
-  >
-    <t-button
-      size="extra-small"
-      variant="outline"
-      bind:tap="copyFailureDiagnostic"
-    >复制故障诊断</t-button>
-  </view>
-  <!-- Original photos are uploaded directly without a preprocessing canvas. -->
 </view>

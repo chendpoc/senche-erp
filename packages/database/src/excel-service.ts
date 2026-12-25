@@ -241,7 +241,8 @@ export function previewRows(
     };
     if (t.mode === 'batch_create') {
       if (defaults.categoryId && !row.payload.category_id) row.payload.category_id = defaults.categoryId;
-      if (!row.payload.buyer_channel) row.payload.buyer_channel = 'internal';
+      if (!row.payload.buyer_channel && b.form.fields.some(field => field.field_key === 'buyer_channel'))
+        row.payload.buyer_channel = 'internal';
     }
     const actual = data.rows.get(String(row.sampleId));
     try {

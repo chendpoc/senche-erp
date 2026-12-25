@@ -1,0 +1,124 @@
+<view
+  class="panel"
+  wx:if="{{tab==='qualification'}}"
+>
+  <t-cell
+    title="工厂名称"
+    note="{{sample.supplier || '—'}}"
+  />
+  <t-cell
+    title="工厂背书"
+    note="{{sample.factoryEndorsement || '—'}}"
+  />
+  <t-cell
+    title="产能"
+    note="{{sample.capacity || '—'}}"
+  />
+  <t-cell
+    title="负责人"
+    note="{{sample.ownerName || '—'}}"
+  />
+  <t-cell
+    title="补充说明"
+    note="{{sample.description || '—'}}"
+  />
+  <t-cell
+    title="快递单号"
+    note="{{sample.trackingNo || '—'}}"
+  />
+  <t-button
+    wx:if="{{sample.canEdit && !sample.deleted}}"
+    variant="outline"
+    size="small"
+    bind:tap="edit"
+  >编辑工厂信息</t-button>
+</view>
+<sample-preparation
+  selection-stage="{{ sample.selectionStage }}"
+  wx:if="{{ tab === 'pricing' && user.canViewPreparation && !sample.selectionStage && sample.reviewStatus === 'approved' && sample.id && !sample.deleted && !presentationMode }}"
+  sample-id="{{ sample.id }}"
+/>
+<block wx:if="{{ activeGroup }}">
+  <view
+    class="panel"
+    wx:if="{{infoView.manageRecords && activeGroup.record.length}}"
+  >
+    <view class="panel-title">{{tab==='basic'?'其他信息':activeGroup.title}}</view>
+    <t-cell
+      wx:for="{{activeGroup.record}}"
+      wx:key="field_key"
+      title="{{item.label}}"
+      note="{{item.display}}"
+    />
+    <t-button
+      theme="primary"
+      block
+      data-node-key="{{activeGroup.recordKey}}"
+      bind:tap="openInformationForm"
+    >编辑资料</t-button>
+  </view>
+  <view
+    wx:if="{{ informationLoading }}"
+    class="panel"
+    >正在读取资料…</view
+  >
+  <view
+    wx:elif="{{ informationError }}"
+    class="panel information-read-error"
+  >
+    <text>{{ informationError }}</text><t-button
+      size="small"
+      variant="text"
+      theme="primary"
+      bind:tap="retryInformation"
+      >重试</t-button
+    >
+  </view>
+  <block wx:else>
+    <block
+      wx:for="{{ activeGroup.nodes }}"
+      wx:key="key"
+    >
+      <stage-overview
+        wx:if="{{ infoView.overview }}"
+        sample-id="{{ sample.id }}"
+        category-key="{{ activeGroup.key }}"
+        stage-key="{{ item.key }}"
+        separate-schedule="{{ activeGroup.key === 'schedule' && activeGroup.nodes.length > 1 }}"
+        provided-view="{{ infoView }}"
+      />
+      <view
+        wx:else
+        class="panel"
+        ><t-cell
+          title="{{ item.title }}"
+          note="{{ item.actionable ? '去办理' : '查看' }}"
+          arrow="{{ item.actionable }}"
+          data-node-key="{{ item.key }}"
+          bind:click="openInformationForm"
+      /></view>
+    </block>
+    <view
+      wx:if="{{ activeGroup.boundForms.length }}"
+      class="panel"
+    >
+      <view class="facts-heading">附表</view>
+      <t-cell
+        wx:for="{{ activeGroup.boundForms }}"
+        wx:key="identity"
+        title="{{ item.title }}"
+        note="{{ item.status }}"
+        arrow="{{ item.allowedActions.length > 0 }}"
+        data-node-key="{{ item.nodeKey }}"
+        data-task-id="{{ item.taskId }}"
+        data-form-version-id="{{ item.formVersionId }}"
+        bind:click="openInformationForm"
+      />
+    </view>
+    <view
+      wx:if="{{ !activeGroup.record.length && !activeGroup.nodes.length && !activeGroup.boundForms.length && tab !== 'basic' && tab !== 'receipt' }}"
+      class="panel information-empty"
+      >暂无可查看资料</view
+    >
+  </block>
+</block>

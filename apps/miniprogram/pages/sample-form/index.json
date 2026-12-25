@@ -1,1 +1,2 @@
-{ "usingComponents": { "node-form": "/components/node-form/index" }, "navigationStyle": "default", "navigationBarTitleText": "新增样品", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black" }
+{ "usingComponents": {
+    "t-skeleton": "tdesign-miniprogram/skeleton/skeleton", "node-form": "/components/node-form/index" }, "navigationStyle": "default", "navigationBarTitleText": "新增样品", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black" }

@@ -1,0 +1,48 @@
+<block wx:if="{{ tab === 'history' }}">
+  <view class="history-heading">
+    <view>
+      <view class="history-title">操作记录</view>
+      <view class="history-subtitle">本样品 · {{ sample.code }}</view>
+    </view>
+    <t-button
+      wx:if="{{ sample.canEdit && !sample.deleted }}"
+      size="small"
+      variant="outline"
+      disabled="{{ busy || retryWrite }}"
+      bind:tap="addSampleNote"
+    >记录进展</t-button>
+  </view>
+  <view
+    wx:if="{{ logStatus === 'ready' }}"
+    class="log-filters"
+  >
+    <button
+      class="log-filter {{ logFilter === 'all' ? 'log-filter--active' : '' }}"
+      data-filter="all"
+      bind:tap="filterLogs"
+    >全部</button>
+    <button
+      class="log-filter {{ logFilter === 'receive' ? 'log-filter--active' : '' }}"
+      data-filter="receive"
+      bind:tap="filterLogs"
+    >收样入库</button>
+    <button
+      class="log-filter {{ logFilter === 'document' ? 'log-filter--active' : '' }}"
+      data-filter="document"
+      bind:tap="filterLogs"
+    >资料变更</button>
+  </view>
+  <view class="panel audit-panel">
+    <audit-log
+      rows="{{ visibleLogs }}"
+      timeline
+      filtered="{{ logFilter !== 'all' }}"
+      status="{{ logStatus }}"
+      error="{{ logError }}"
+      has-more="{{ hasMoreLogs }}"
+      bind:retry="retryLogs"
+      bind:more="loadMoreLogs"
+    />
+  </view>
+  <view class="audit-web-hint">完整检索请前往 Web 端审计中心</view>
+</block>

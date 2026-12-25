@@ -1,0 +1,8 @@
+<dossier
+  wx:if="{{ tab === 'dossier' && dossier.rights[section] }}"
+  record="{{ dossier }}"
+  section="{{ section }}"
+  id="dossier-form"
+  bind:pickfile="pickDossierFile"
+  bind:reload="reloadDossier"
+/>

@@ -4,7 +4,7 @@ import { request } from '../../request/admin-api.ts';
 import type { Sample } from '../model.ts';
 
 export function transitionSample(
-  row: Sample,
+  row: Pick<Sample, 'id' | 'name' | 'version'>,
   action: 'archive' | 'restart',
   reload: () => Promise<void>,
 ) {

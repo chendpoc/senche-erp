@@ -1,0 +1,89 @@
+<view
+  wx:if="{{tab === 'library'}}"
+  class="erp-content library-content"
+>
+  <view class="library-search-row">
+    <view class="erp-search">
+      <t-icon
+        class="erp-search__icon"
+        name="search"
+        size="18px"
+      />
+      <input
+        class="erp-search__input"
+        value="{{keyword}}"
+        placeholder="搜索样品名称或编码"
+        placeholder-class="erp-field__placeholder"
+        confirm-type="search"
+        bind:input="search"
+      />
+      <button
+        wx:if="{{keyword}}"
+        class="samples-icon-button library-search-clear"
+        aria-label="清空搜索"
+        bind:tap="clearSearch"
+      >
+        <t-icon
+          name="close-circle-filled"
+          size="16px"
+        />
+      </button>
+    </view>
+    <button
+      class="samples-icon-button library-scan-button"
+      aria-label="扫码查询"
+      bind:tap="openScan"
+    >
+      <t-icon
+        name="scan"
+        size="20px"
+      />
+    </button>
+  </view>
+  <view class="erp-filter-bar">
+    <button
+      class="erp-filter {{hasFilters ? 'erp-filter--active' : ''}}"
+      bind:tap="openCategories"
+    >
+      <t-icon
+        name="filter"
+        size="14px"
+      />
+      <text>筛选</text>
+    </button>
+    <text class="library-summary">{{librarySummary}}</text>
+  </view>
+  <view
+    wx:if="{{hasFilters}}"
+    class="library-filter-tags"
+  >
+    <view
+      wx:for="{{filterTags}}"
+      wx:key="key"
+      class="library-filter-tag"
+    >
+      <text>{{item.label}}</text>
+      <button
+        class="samples-icon-button library-filter-tag-close"
+        data-key="{{item.key}}"
+        aria-label="移除{{item.label}}"
+        bind:tap="removeFilter"
+      >
+        <t-icon
+          name="close"
+          size="12px"
+        />
+      </button>
+    </view>
+    <button
+      class="samples-text-button library-clear-all"
+      bind:tap="resetFilters"
+    >清除筛选</button>
+  </view>
+  <navigator
+    wx:if="{{shelfId}}"
+    class="library-shelf-link"
+    url="/pages/shelves/index?id={{shelfId}}"
+  >{{shelfLabel}} · 查看货架与标签</navigator>
+  <include src="./library-list.wxml" />
+</view>

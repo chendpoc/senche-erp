@@ -1,3 +1,4 @@
+import { canWriteWorkflowField, emptyWorkflowValue as isEmpty } from '@senche/utils/workflow-stage';
 import { flowNodeKind } from '@senche/constants';
 import { assertNever } from '@senche/utils';
 import { nonnegativeNumber as number, sumMeasuredValues } from '@senche/utils/numbers';
@@ -123,6 +124,7 @@ export const nodeObject = z.strictObject({
     flowNodeKind.end,
   ]),
   stage_code: key,
+  information_tab: z.enum(['basic','receipt','qualification','pricing','product','logistics','schedule','order','factory','quality']).optional(),
   assignee_policy: z.strictObject({
     kind: z.enum(['owner', 'role', 'department_head', 'user', 'category_role']),
     id: versionKey.optional(),
@@ -231,8 +233,6 @@ export function parseForm(input: unknown): FormSchema {
   }
   return form;
 }
-const isEmpty = (v: unknown) =>
-  v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && v.length === 0);
 export function evaluateCondition(c: Condition, values: Values) {
   const actual = values[c.field];
   switch (c.op) {
@@ -302,6 +302,20 @@ export function buyerIdentityField(f: Field) {
 export function blindField(nodeKey: string, f: Field) {
   return isBlindReviewNode(nodeKey) && buyerIdentityField(f);
 }
+const scheduleOwners: Record<string, string> = {
+  schedule_start_date: 'N5_PRODUCT_MEETING',
+  design_days: 'N6D_DESIGN',
+  sample_days: 'N6D_DESIGN',
+  inspection_days: 'N6C_QC_AUDIT',
+  packaging_days: 'N6A_BUYER_DETAIL',
+  production_days: 'N6A_BUYER_DETAIL',
+  transport_days: 'N6E_LOGISTICS',
+  oa_contract_payment_days: 'N7_EXEC_OFFICE',
+  bulk_sample_days: 'N7_EXEC_OFFICE',
+  testing_days: 'N7_EXEC_OFFICE',
+  schedule_buffer_days: 'N7_EXEC_OFFICE',
+};
+
 function policy(n: NodeConfig, f: Field, values: Values, roles: string[]) {
   let permission = n.field_permissions[f.field_key] ?? 'hidden';
   const overrides = new Set(
@@ -328,6 +342,15 @@ function policy(n: NodeConfig, f: Field, values: Values, roles: string[]) {
     if (r.visible === false) permission = 'hidden';
     if (r.required !== undefined) required = r.required;
   }
+  // The workbook allows the buyer to leave the pre-meeting BOM blank.
+  if (n.node_key === 'N1_SUBMIT' && f.field_key.startsWith('buyer_bom_')) required = false;
+  // Parallel participants share the schedule; only the owning specialty and
+  // final scheduling node require its inputs before advancing.
+  if (n.node_key === 'N7_EXEC_OFFICE' && f.field_key === 'schedule_start_date' &&
+      Object.hasOwn(n.field_permissions, 'oa_contract_payment_days')) required = true;
+  const owner = scheduleOwners[f.field_key];
+  if (owner && n.node_key.startsWith('N6') && n.node_key !== owner &&
+      Object.hasOwn(n.field_permissions, 'oa_contract_payment_days')) required = false;
   return { permission, required: required && permission !== 'hidden' && permission !== 'readonly' };
 }
 function validate(f: Field, v: unknown) {
@@ -394,21 +417,32 @@ function validate(f: Field, v: unknown) {
 function sum(v: Values, keys: string[]) {
   return sumMeasuredValues(keys.map((key) => number(v[key])));
 }
+const variableDays = ['packaging_days', 'bulk_sample_days', 'production_days', 'testing_days'];
+const defaultDays = ['design_days', 'sample_days', 'inspection_days'];
+const fixedDays: Record<string,number> = { oa_contract_payment_days:5, transport_days:1, schedule_buffer_days:2 };
+const dependencies: Record<(typeof formulas)[number], string[]> = {
+  product_volume_m3: ['length_mm', 'width_mm', 'height_mm'],
+  product_total_weight_kg: ['content_weight_kg', 'packaging_weight_kg'],
+  gross_weight_kg: ['product_total_weight_kg', 'courier_material_weight_kg'],
+  total_schedule_days: [...variableDays, ...defaultDays, ...Object.keys(fixedDays)],
+  estimated_delivery_date: ['schedule_start_date','total_schedule_days'],
+};
 function computed(formula: (typeof formulas)[number], v: Values): unknown {
   switch (formula) {
     case 'product_volume_m3': {
-      const dims = ['length_mm', 'width_mm', 'height_mm'].map((k) => number(v[k]));
+      const dims = dependencies[formula].map((k) => number(v[k]));
       return dims.some((n) => n === null) ? null : dims.reduce<number>((p, n) => p * n!, 1) / 1e9;
     }
     case 'product_total_weight_kg':
-      return sum(v, ['content_weight_kg', 'packaging_weight_kg']);
     case 'gross_weight_kg':
-      return sum(v, ['product_total_weight_kg', 'courier_material_weight_kg']);
+      return sum(v, dependencies[formula]);
     case 'total_schedule_days': {
-      const variable = sum(v, ['packaging_days', 'bulk_sample_days', 'production_days', 'testing_days']);
-      const defaults = ['design_days', 'sample_days', 'inspection_days'].map((k) => number(v[k] ?? 5));
-      if (variable === null || defaults.some((n) => n === null)) return null;
-      return Math.ceil(defaults[0]! + Math.max(defaults[1]!, defaults[2]!) + variable + 5 + 1 + 2);
+      const variable = sum(v, variableDays);
+      const defaults = defaultDays.map((k) => number(v[k] ?? 5));
+      const fixed = Object.entries(fixedDays).map(([k, days]) => number(v[k] ?? days));
+      if (variable === null || defaults.some((n) => n === null) || fixed.some((n) => n === null)) return null;
+      return Math.ceil(defaults[0]! + Math.max(defaults[1]!, defaults[2]!) + variable +
+        fixed.reduce<number>((sum, n) => sum + n!, 0));
     }
     case 'estimated_delivery_date': {
       if (
@@ -455,7 +489,10 @@ export function computeFieldPatches(forms: FormSchema[], current: Values) {
 }
 export function projectFields(n: NodeConfig, form: FormSchema, values: Values, roles: string[] = []) {
   const current = computeFieldPatches([form], values).values;
-  const triggers = new Set(form.fields.flatMap(f => f.conditional_rules?.map(r => r.when.field) ?? []));
+  const triggers = new Set(form.fields.flatMap(f => [
+    ...(f.conditional_rules?.map(r => r.when.field) ?? []),
+    ...(f.computed ? dependencies[f.computed] : []),
+  ]));
   return form.fields.flatMap((f) => {
     const p = policy(n, f, current, roles);
     return p.permission === 'hidden'
@@ -501,13 +538,7 @@ export function evaluateFieldPermissions(
     if (p === 'readonly') fail('FIELD_READONLY', '字段只读', 403);
     if (p === 'fill_once' && !isEmpty(old)) fail('FIELD_LOCKED_AFTER_FILL', '已填字段不可更改', 403);
     if (p === 'supplement_only' && !isEmpty(old)) fail('FIELD_SUPPLEMENT_ONLY', '仅可补录空值', 403);
-    const submitting = act === 'submit' || act === 'approve';
-    if (
-      (p === 'editable' && !submitting && act !== 'update') ||
-      (p === 'fill_once' && !submitting) ||
-      (p === 'supplement_only' && ((!submitting && act !== 'supplement') || isEmpty(next))) ||
-      act === 'reject'
-    )
+    if (!canWriteWorkflowField({permission:p,value:old},act) || (p === 'supplement_only' && isEmpty(next)))
       fail('FIELD_ACTION_FORBIDDEN', '字段不允许此操作', 403);
     validate(f, next);
     addPatch(out, f, old, next);

@@ -128,6 +128,16 @@ test(
       const fv2 = await call('form.publish', { formId, expectedVersion: f2.version });
       assert.equal(fv2.number, 2);
       assert.deepEqual((await call('form.getVersion', { versionId: fv1.id })).snapshot, form);
+      const multi=graph(fv1.id);
+      multi.nodes[1].assignee_policy={kind:'role',id:'internal_buyer',routes:{
+        internal_buyer:'internal_buyer',retired_role:'retired_role',
+      }};
+      const unsafe = await call('workflow.saveDraft',{
+        definitionId:'multi-role-draft',name:'Multi',expectedVersion:0,draft:multi,
+      });
+      await assert.rejects(call('workflow.publish',{
+        definitionId:'multi-role-draft',expectedVersion:unsafe.version,
+      }), {code:'ASSIGNEE_INVALID'});
       const definitionId = 'designer-test-process';
       const w = await call('workflow.saveDraft', {
         definitionId,

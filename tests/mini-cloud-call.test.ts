@@ -597,3 +597,133 @@ test('batch forms use independent inbound commands and recover signed evidence U
   assert.equal(detail.sample.receiptForm.id, 'r');
   assert.equal(detail.sample.inspectionForm.id, 'i');
 });
+
+test('my tasks and workbook templates use the three explicit mini cloud actions', async t => {
+  const seen: unknown[] = [];
+  loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string; args: unknown[] } }) => {
+        seen.push([data.action, data.args]);
+        return { result: { ok: true, data: { rows: [], hasMore: false } } };
+      },
+    },
+  });
+  const warehousePath = require.resolve('../apps/miniprogram/services/warehouse-api.js');
+  delete require.cache[warehousePath];
+  const api = require(warehousePath);
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, cloudbasePath, serverPath, warehousePath]) delete require.cache[path];
+  });
+  const cases = [
+    ['workflow.listTasks', { page: 1, pageSize: 25, bucket: 'approve' }],
+    ['excel.listTemplates', { page: 1, pageSize: 100 }],
+    ['excel.exportTemplate', { templateId: 'buyer_initial_list', sampleIds: [] }],
+  ];
+  for (const [action, query] of cases) await api.flowRequest(action, query);
+  await assert.rejects(api.flowRequest('excel.books.toggle', {}), { code: 'ACTION_UNKNOWN' });
+  assert.deepEqual(
+    seen,
+    cases.map(([action, query]) => [action, [query]]),
+  );
+});
+
+test('workflow reads reject old sessions after a different request loses access', async t => {
+  const routes: string[] = [];
+  const late = Promise.withResolvers();
+  const sent = Promise.withResolvers<void>();
+  const server = loadServer('cloud', {
+    cloud: {
+      callFunction: async ({ data }: { data: { action: string } }) => {
+        if (data.action === 'auth.mpSession') return { result: { ok: true, data: sessionData() } };
+        if (data.action === 'workflow.listTasks') {
+          sent.resolve();
+          return late.promise;
+        }
+        return { result: { ok: false, status: 401, code: 'SESSION_REVOKED' } };
+      },
+    },
+    reLaunch: ({ url }: { url: string }) => routes.push(url),
+  });
+  Object.assign(globalThis, { getCurrentPages: () => [{ route: 'pages/my-tasks/index' }] });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    Reflect.deleteProperty(globalThis, 'getCurrentPages');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  const pending = server.callAction('workflow.listTasks', [{}]);
+  await sent.promise;
+  await assert.rejects(server.callAction('excel.listTemplates', [{}]), { code: 'SESSION_REVOKED' });
+  assert.equal(server.sessionReady(), false);
+  late.resolve({ result: { ok: true, data: { rows: [{ id: 'prior' }] } } });
+  await assert.rejects(pending, { code: 'SESSION_REVOKED' });
+  assert.deepEqual(routes, ['/pages/auth-gate/index']);
+});
+
+test('lookup cache is scoped, canonical, expires and never caches mutable reads or errors', async t => {
+  const calls: string[] = [];
+  let actor = 'first';
+  let denied = false;
+  let permissions = ['sample:list:view'];
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const server = loadServer('cloud', { cloud: {
+    callFunction: async ({ data }: { data: { action: string } }) => {
+      if (data.action === 'auth.mpSession')
+        return { result: { ok: true, data: { ...sessionData(), user: { id: actor }, permissions } } };
+      calls.push(data.action);
+      return { result: denied ? { ok: false, code: 'FORBIDDEN', status: 403 } : { ok: true, data: { rows: [] } } };
+    },
+  } });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'wx');
+    for (const path of [configPath, cloudbasePath, serverPath]) delete require.cache[path];
+  });
+  await server.startSession();
+  const lookup = (q = 'tea') => server.callAction('master.categories.lookup', [{ q, page: 1 }]);
+  await Promise.all([lookup(), server.callAction('master.categories.lookup', [{ page: 1, q: 'tea' }])]);
+  await lookup();
+  assert.equal(calls.length, 1);
+  await lookup('other');
+  now += 31000;
+  await lookup();
+  assert.equal(calls.length, 3);
+  await server.callAction('samples.update', [{}, 'edit-1']);
+  await lookup();
+  assert.equal(calls.length, 5);
+  actor = 'second';
+  await server.startSession();
+  await lookup();
+  permissions = [];
+  await server.startSession();
+  await lookup();
+  assert.equal(calls.length, 7);
+  denied = true;
+  await assert.rejects(lookup('fail'), { code: 'FORBIDDEN' });
+  denied = false;
+  await lookup('fail');
+  assert.equal(calls.length, 9);
+  const detail = () => server.callAction('samples.detail', [{ id: 'sample' }]);
+  await Promise.all([detail(), detail()]);
+  await detail();
+  assert.equal(calls.length, 11);
+
+  const counts = (fresh = false) => server.callAction('workbench.profile.get', [{}], { fresh });
+  const countReads = () => calls.filter(action => action === 'workbench.profile.get').length;
+  await Promise.all([counts(), counts()]);
+  await counts();
+  assert.equal(countReads(), 1);
+  await counts(true);
+  assert.equal(countReads(), 2);
+  await server.callAction('samples.update', [{}, 'edit-2']);
+  await counts();
+  assert.equal(countReads(), 3);
+  now += 31000;
+  await counts();
+  assert.equal(countReads(), 4);
+  actor = 'third';
+  await server.startSession();
+  await counts();
+  assert.equal(countReads(), 5);
+});

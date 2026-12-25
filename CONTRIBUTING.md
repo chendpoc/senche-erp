@@ -33,7 +33,7 @@ pnpm --dir tools run check --tree HEAD --base "$target_sha"
 pnpm test:quality
 ```
 
-PR 与 `main` 使用 `test-affected.ts` 按变更范围运行 lint、类型、业务、服务端、构建和质量检查；共享 Package 变更会触发双端必要回归。提交树检查仍核对实际 diff。发布分支使用独立的 `release-gate`，执行完整 lint、format、类型、业务、服务端、PG、迁移、双构建和质量门禁。CI 使用只读仓库权限。真实微信登录、专用云环境和真机 E2E 另行验证并记录目标和证据。
+PR 与 `main` 使用 `test-affected.ts` 按变更范围运行 lint、类型、业务、服务端、构建和质量检查；共享 Package 变更会触发双端必要回归。提交树检查仍核对实际 diff。发布分支使用独立的 `release-gate`，执行完整 lint、format、类型、业务、服务端、PG、迁移、双构建和质量门禁。发布构建与质量检查、Server 集成测试和四组 PostgreSQL 测试在独立任务中并行运行。每个数据库任务使用独立数据库服务，分片内仍串行；所有任务成功时，汇总 `release-gate` 才通过。本地仍可使用 `node scripts/test-release.ts` 运行完整门禁。CI 使用只读仓库权限。真实微信登录、专用云环境和真机 E2E 另行验证并记录目标和证据。
 
 `main` 不再自动部署专用演示函数。正式环境只在发布评审确认后部署 `sencheWarehouse`；数据库迁移、CloudRun 和小程序上传必须分别核对目标与回读证据。历史演示流程仅保留在归档文档中。
 

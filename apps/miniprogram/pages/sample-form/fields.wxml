@@ -1,0 +1,180 @@
+<view class="erp-section__header">
+  <text class="erp-section__title">{{draftTypeId ? '本批信息' : '基础信息'}}</text>
+  <text class="erp-section__meta">* 为必填项</text>
+</view>
+<view class="erp-list form-list">
+  <view
+    wx:if="{{id}}"
+    class="erp-cell form-readonly"
+  >
+    <text class="erp-field__label">样品编码</text>
+    <text class="form-readonly__value">{{form.code || '—'}}</text>
+  </view>
+  <view
+    wx:if="{{!draftTypeId}}"
+    id="sample-name"
+    class="erp-field form-field {{errors.name ? 'form-field--error' : ''}}"
+  >
+    <text class="erp-field__label"><text class="erp-field__required">* </text>样品名称</text>
+    <input
+      class="erp-field__input form-input {{errors.name ? 'form-input--error' : ''}}"
+      data-field="name"
+      value="{{form.name}}"
+      bind:input="input"
+      placeholder="请输入样品名称"
+      maxlength="50"
+      disabled="{{saving}}"
+    />
+    <text
+      wx:if="{{errors.name}}"
+      class="erp-field__error"
+    >{{errors.name}}</text>
+  </view>
+  <view
+    wx:if="{{!draftTypeId}}"
+    id="sample-category"
+    class="erp-field erp-field--inline form-field {{errors.category ? 'form-field--error' : ''}}"
+  >
+    <text class="erp-field__label"><text
+        wx:if="{{!id || !progressiveIntake}}"
+        class="erp-field__required"
+      >* </text>品类</text>
+    <view
+      class="form-picker"
+      role="button"
+      bind:tap="openCategoryPicker"
+    >
+      <text class="{{categoryLabel ? 'form-picker__value' : 'form-picker__placeholder'}}">{{categoryLabel || '请选择品类'}}</text>
+      <t-icon
+        name="chevron-right"
+        size="16"
+      />
+    </view>
+    <text
+      wx:if="{{errors.category}}"
+      class="erp-field__error form-field__inline-error"
+    >{{errors.category}}</text>
+  </view>
+  <view
+    wx:if="{{!id}}"
+    id="sample-quantity"
+    class="erp-field erp-field--inline form-field {{errors.quantity ? 'form-field--error' : ''}}"
+  >
+    <text class="erp-field__label"><text class="erp-field__required">* </text>{{draftTypeId ? '本批数量' : '寄样数量'}}</text>
+    <view class="quantity-control">
+      <button
+        class="quantity-step"
+        disabled="{{locked || saving || form.quantity <= 1}}"
+        data-delta="-1"
+        bind:tap="stepQuantity"
+        aria-label="减少数量"
+      >−</button>
+      <input
+        class="quantity-input {{errors.quantity ? 'quantity-input--error' : ''}}"
+        disabled="{{locked || saving}}"
+        data-field="quantity"
+        value="{{form.quantity}}"
+        bind:input="input"
+        type="number"
+        placeholder="数量"
+        maxlength="5"
+      />
+      <button
+        class="quantity-step"
+        disabled="{{locked || saving || form.quantity >= 10000}}"
+        data-delta="1"
+        bind:tap="stepQuantity"
+        aria-label="增加数量"
+      >＋</button>
+    </view>
+    <text class="quantity-unit">件</text>
+    <text
+      wx:if="{{errors.quantity}}"
+      class="erp-field__error form-field__inline-error"
+    >{{errors.quantity}}</text>
+  </view>
+  <view
+    wx:if="{{!id && !draftTypeId}}"
+    id="sample-supplier"
+    class="erp-field erp-field--inline form-field {{errors.supplier ? 'form-field--error' : ''}}"
+  >
+    <text class="erp-field__label"><text
+        wx:if="{{!progressiveIntake}}"
+        class="erp-field__required"
+      >* </text>供应商<text
+        wx:if="{{progressiveIntake}}"
+        class="field-optional"
+      >（可后补）</text></text>
+    <picker
+      wx:if="{{progressiveIntake}}"
+      class="form-picker-control"
+      range="{{suppliers}}"
+      range-key="name"
+      bind:change="selectSupplier"
+      disabled="{{!suppliers.length || saving}}"
+    >
+      <view class="form-picker">
+        <text class="{{form.supplier ? 'form-picker__value' : 'form-picker__placeholder'}}">{{form.supplier || (suppliers.length ? '请选择供应商' : '暂无可选供应商')}}</text>
+        <t-icon
+          wx:if="{{suppliers.length}}"
+          name="chevron-right"
+          size="16"
+        />
+      </view>
+    </picker>
+    <input
+      wx:else
+      class="erp-field__input form-inline-input"
+      data-field="supplier"
+      value="{{form.supplier}}"
+      bind:input="input"
+      placeholder="请输入供应商"
+      maxlength="80"
+      disabled="{{saving}}"
+    />
+    <text
+      wx:if="{{errors.supplier}}"
+      class="erp-field__error form-field__inline-error"
+    >{{errors.supplier}}</text>
+  </view>
+  <view
+    id="sample-description"
+    class="erp-field form-field {{errors.description ? 'form-field--error' : ''}}"
+  >
+    <text class="erp-field__label"><text
+        wx:if="{{!id && progressiveIntake && !draftTypeId}}"
+        class="erp-field__required"
+      >* </text>{{draftTypeId ? '本批说明' : '补充说明'}}<text
+        wx:if="{{id || !progressiveIntake || draftTypeId}}"
+        class="field-optional"
+      >（选填）</text></text>
+    <textarea
+      class="erp-field__textarea form-textarea {{errors.description ? 'form-input--error' : ''}}"
+      data-field="description"
+      value="{{form.description}}"
+      bind:input="input"
+      placeholder="{{draftTypeId ? '请输入本批说明' : '请输入样品特点或注意事项'}}"
+      maxlength="500"
+      auto-height
+      disabled="{{saving}}"
+    />
+    <text
+      wx:if="{{errors.description}}"
+      class="erp-field__error"
+    >{{errors.description}}</text>
+  </view>
+  <view
+    wx:if="{{id}}"
+    class="erp-cell form-readonly"
+  >
+    <text class="erp-field__label">归档状态</text>
+    <text class="form-readonly__value">{{archiveLabel}}</text>
+  </view>
+  <view
+    wx:if="{{id && form.version !== undefined}}"
+    class="erp-cell form-readonly"
+  >
+    <text class="erp-field__label">资料版本</text>
+    <text class="form-readonly__value">{{form.version}}</text>
+  </view>
+</view>

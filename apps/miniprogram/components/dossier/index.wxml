@@ -1,0 +1,308 @@
+<t-notice-bar
+  wx:if="{{error}}"
+  visible
+  theme="error"
+  content="{{error}}"
+  operation="刷新"
+  bind:click="qrRefresh"
+/>
+<block wx:if="{{!active}}">
+  <block wx:if="{{record.admin}}">
+    <view
+      wx:if="{{reviews.length}}"
+      class="panel archive-category-list"
+    >
+      <view class="archive-section-heading">样品审核</view>
+      <t-cell
+        wx:for="{{reviews}}"
+        wx:key="key"
+        wx:for-item="rev"
+      >
+        <view
+          slot="title"
+          class="row"
+          data-key="{{rev.key==='qa'?'qualification':'pricing'}}"
+          bind:tap="showGroup"
+        >
+          {{rev.title}}
+          <t-tag
+            size="small"
+            variant="light"
+            theme="{{rev.status==='通过'?'success':rev.status==='不通过'?'danger':'warning'}}"
+          >{{rev.status}}</t-tag>
+        </view>
+        <view
+          slot="description"
+          class="muted"
+          data-key="{{rev.key==='qa'?'qualification':'pricing'}}"
+          bind:tap="showGroup"
+        >{{rev.summary}}</view>
+        <view
+          slot="right-icon"
+          class="row"
+        >
+          <t-button
+            wx:for="{{verdict}}"
+            wx:key="*this"
+            wx:if="{{rev.canWrite}}"
+            size="small"
+            theme="{{index?'danger':'primary'}}"
+            variant="outline"
+            loading="{{busy && busyOp===rev.key && busyValue===item}}"
+            data-op="{{rev.key}}"
+            data-value="{{item}}"
+            disabled="{{busy || item===rev.status}}"
+            bind:tap="run"
+          >{{item}}</t-button>
+        </view>
+      </t-cell>
+    </view>
+    <view class="panel archive-category-list">
+      <view class="archive-section-heading row between">产品会评审</view>
+      <view class="meeting-body">
+        <view class="row between">
+          <text class="muted">{{record.round?(record.done?'本轮已评审':'本轮待评审'):'未加入名单'}}</text>
+          <t-button
+            size="small"
+            variant="outline"
+            disabled="{{busy}}"
+            loading="{{busy && (busyOp==='add'||busyOp==='remove'||busyOp==='rejoin')}}"
+            data-op="{{rejoin?'rejoin':record.round?'remove':'add'}}"
+            bind:tap="run"
+          >{{rejoin?'重新上会':record.round?'移出名单':'加入上会名单'}}</t-button>
+        </view>
+        <t-textarea
+          class="note"
+          bordered
+          autosize
+          maxlength="{{1000}}"
+          value="{{note}}"
+          placeholder="填写评审意见（选填）"
+          bind:change="noteInput"
+        />
+        <view class="actions between">
+          <t-button
+            size="small"
+            variant="text"
+            theme="primary"
+            loading="{{busy && busyOp==='note'}}"
+            data-op="note"
+            wx:if="{{note!==(record.decisions.note||'')}}"
+            disabled="{{busy}}"
+            bind:tap="run"
+          >保存备注</t-button>
+          <t-button
+            wx:for="{{choices}}"
+            wx:key="*this"
+            size="small"
+            variant="{{index===0?'base':'outline'}}"
+            theme="{{index===0?'primary':index===2?'danger':'default'}}"
+            loading="{{busy && busyOp==='decision' && busyValue===item}}"
+            data-op="decision"
+            data-value="{{item}}"
+            disabled="{{busy}}"
+            bind:tap="run"
+          >{{item}}</t-button>
+        </view>
+      </view>
+    </view>
+  </block>
+</block>
+<view
+  wx:else
+  class="dossier-group"
+>
+  <view class="dossier-group__header">
+    <view class="dossier-group__heading">
+      <view class="dossier-group__title">{{group.title}}</view>
+      <view class="dossier-group__meta">
+        <text wx:if="{{record.revision != null}}">资料版本 {{record.revision}}</text>
+        <text wx:if="{{record.version != null}}"> · 档案版本 {{record.version}}</text>
+        <text wx:if="{{record.template != null}}"> · 模板 {{record.template}}</text>
+      </view>
+    </view>
+    <t-button
+      wx:if="{{!editing && record.rights[active]===2 && !record.archived}}"
+      size="small"
+      theme="primary"
+      variant="outline"
+      bind:tap="edit"
+    >编辑资料</t-button>
+  </view>
+  <view class="dossier-fields">
+    <view
+      class="field"
+      wx:for="{{fields}}"
+      wx:key="key"
+      wx:for-item="f"
+    >
+      <view class="field-label">
+        {{f.label}}
+        <text
+          wx:if="{{f.required}}"
+          class="required"
+        >*</text>
+      </view>
+      <block wx:if="{{editing}}">
+        <block wx:if="{{f.type==='select'}}">
+          <t-radio-group
+            options="{{f.optionsList}}"
+            value="{{f.value}}"
+            data-key="{{f.key}}"
+            bind:change="input"
+          />
+          <text
+            wx:if="{{f.value}}"
+            class="link"
+            data-key="{{f.key}}"
+            data-value=""
+            bind:tap="input"
+          >清空选择</text>
+        </block>
+        <view
+          wx:elif="{{f.file}}"
+          class="actions"
+        >
+          <text
+            wx:if="{{f.value}}"
+            class="muted"
+          >{{fileNames[f.key] || f.labelValue}}</text>
+          <t-button
+            disabled="{{busy}}"
+            size="small"
+            data-key="{{f.key}}"
+            data-type="{{f.type}}"
+            bind:tap="upload"
+          >{{f.value?'替换文件':f.type==='excel'?'上传 Excel':'上传附件'}}</t-button>
+          <text
+            wx:if="{{f.value}}"
+            data-key="{{f.key}}"
+            data-value=""
+            class="link"
+            bind:tap="input"
+          >移除</text>
+        </view>
+        <view
+          wx:elif="{{f.type==='date'}}"
+          class="actions"
+        >
+          <picker
+            mode="date"
+            data-key="{{f.key}}"
+            value="{{f.value}}"
+            bind:change="input"
+          >{{f.value||'选择日期'}}</picker>
+          <text
+            wx:if="{{f.value}}"
+            class="link"
+            data-key="{{f.key}}"
+            data-value=""
+            bind:tap="input"
+          >清空日期</text>
+        </view>
+        <t-input
+          wx:else
+          type="{{f.type==='number'?'digit':'text'}}"
+          value="{{f.value}}"
+          maxlength="4000"
+          data-key="{{f.key}}"
+          bind:change="input"
+          placeholder="待补充"
+        />
+      </block>
+      <button
+        wx:elif="{{f.file && f.value}}"
+        class="field-value file-value"
+        data-key="{{f.value}}"
+        bind:tap="openFile"
+      >
+        <text>{{f.labelValue}}</text>
+        <text class="file-preview-label">预览</text>
+      </button>
+      <view
+        wx:else
+        class="field-value"
+      >{{f.labelValue}}</view>
+    </view>
+    <view
+      wx:if="{{!fields.length}}"
+      class="dossier-empty"
+    >此品类当前无需填写本组资料</view>
+  </view>
+  <view
+    class="dossier-edit-actions"
+    wx:if="{{editing}}"
+  >
+    <t-button
+      size="small"
+      disabled="{{busy}}"
+      bind:tap="cancel"
+    >取消</t-button>
+    <t-button
+      theme="primary"
+      size="small"
+      loading="{{busy && busyOp==='save'}}"
+      data-op="save"
+      disabled="{{busy}}"
+      bind:tap="run"
+    >保存修改</t-button>
+  </view>
+  <view
+    wx:if="{{canReview && !editing}}"
+    class="dossier-review"
+  >
+    <view class="dossier-review__heading">
+      <text>{{reviewKey === 'qa' ? '资质审核' : '报价审核'}}</text>
+      <text class="dossier-review__status">当前结论：{{reviewStatus}}</text>
+    </view>
+    <view class="dossier-review__actions">
+      <t-button
+        wx:for="{{verdict}}"
+        wx:key="*this"
+        size="small"
+        theme="{{index?'danger':'primary'}}"
+        variant="outline"
+        loading="{{busy && busyOp===reviewKey && busyValue===item}}"
+        data-op="{{reviewKey}}"
+        data-value="{{item}}"
+        disabled="{{busy || item===reviewStatus}}"
+        bind:tap="run"
+      >{{item}}</t-button>
+    </view>
+  </view>
+  <block wx:if="{{active==='basic' && record.admin && !editing}}">
+    <view class="dossier-category">
+      <text
+        class="link"
+        wx:if="{{!categories}}"
+        bind:tap="chooseCategory"
+      >切换品类</text>
+      <picker
+        wx:else
+        disabled="{{busy}}"
+        range="{{categories}}"
+        range-key="name"
+        bind:change="previewCategory"
+      >{{category.name||'选择新品类 ›'}}</picker>
+      <block wx:if="{{category}}">
+        <view class="muted">{{affected?'不再适用 · '+affected:'没有需要清理的值'}}</view>
+        <view class="actions">
+          <text bind:tap="cancelCategory">取消</text>
+          <text
+            wx:if="{{affected}}"
+            class="hint"
+            data-op="category"
+            data-policy="clear"
+            bind:tap="run"
+          >清空并保留历史</text>
+          <text
+            class="link"
+            data-op="category"
+            data-policy="keep"
+            bind:tap="run"
+          >保留并切换</text>
+        </view>
+      </block>
+    </view>
+  </block>
+</view>

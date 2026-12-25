@@ -37,7 +37,7 @@
     "skipLibCheck": true
   },
   "include": [
-    "src/admin/**/*.{ts,tsx,vue}",
+    "src/admin/pages/**/*.ts",
     "src/admin/vendor/types/**/*.d.ts",
     "vite.config.ts",
     "unocss.config.ts"

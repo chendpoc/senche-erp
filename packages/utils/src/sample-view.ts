@@ -19,7 +19,8 @@ export function excelTemplateNodes(
   template: ExcelTemplateNodes | undefined,
   additionalLabels?: Readonly<Record<string, string>>,
 ): { id: string; name: string }[] {
-  if (template?.layout_type !== 'list_table' || !template.fields?.node_keys?.length) return [];
+  if (!template?.fields?.node_keys?.length ||
+      (template.layout_type !== 'list_table' && template.layout_type !== 'structured_form')) return [];
   return [template.target_node_key, ...template.fields.node_keys].map(id => ({
     id,
     name: additionalLabels?.[id] || nodeLabels[id] || id,

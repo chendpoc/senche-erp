@@ -17,7 +17,7 @@ const sourceSha = productionRelease?.sourceSha ?? 'unversioned';
 
 const { createPool } = require('@senche/database/database');
 const { createGateway } = require('@senche/database/gateway');
-const { sharedNativeAuth, sharedProfile } = require('@senche/database/shared-native-auth');
+const { nativeOperation, sharedNativeAuth, sharedProfile } = require('@senche/database/shared-native-auth');
 const { sharedCreate, supportsSharedCreate } = require('@senche/database/shared-create');
 const { sharedWarehouseRead, supportsSharedRead } = require('@senche/database/shared-warehouse-read');
 const { sharedMiniStage, supportsSharedMiniStage } = require('@senche/database/shared-mini-stage');
@@ -197,8 +197,8 @@ const main = (event) => {
     client:'miniprogram',excelFiles,uploadAttachment,openId:context.OPENID,unionId:context.UNIONID,
     appId:context.APPID,workspace:workspaceId,phoneSecret:cloudSettings.phoneSecret,
   };
-  if (['auth.mpSession','auth.inviteRedeem','joinStatus','issueWebLogin'].includes(event?.action))
-    return sharedNativeAuth(event.action === 'joinStatus' ? 'auth.mpSession' : event.action,event.args ?? [],credentials,workspaceId,cloudSettings.cloudBaseApiKey);
+  if (nativeOperation(event?.action))
+    return sharedNativeAuth(event.action,event.args ?? [],credentials,workspaceId,cloudSettings.cloudBaseApiKey);
   if (['profile.get','profile.update'].includes(event?.action))
     return sharedProfile(event.action,event.args ?? [],credentials,workspaceId,cloudSettings.cloudBaseApiKey);
   if (event?.action === 'auth.logout') return { ok: true, data: {} };

@@ -242,3 +242,82 @@ test('V2.1 accepts the entered unit price without a BOM or calculated totals, le
   contexts.versions[0].definition_id = 'standard-sample-v1';
   assert.equal(decodeFlowContexts(contexts)[0].forms.get(node.form_version_id), snapshot);
 });
+
+test('workbook alignment publishes conditional forms and a shared adjustable schedule', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const sql = await readFile(new URL('../packages/database/src/sql/100_workbook_alignment.sql', import.meta.url), 'utf8');
+  const schema = parseForm({ fields: JSON.parse(sql.split('$fields$')[1]) });
+  const nodes: NodeConfig[] = JSON.parse(sql.split('$nodes$')[1].replaceAll('@workbook_form@','standard-sample-form/3'));
+  const node = (key: string) => nodes.find(n => n.node_key === key)!;
+  const fields = (key: string, values: Record<string, unknown>) => projectFields(node(key), schema, values);
+  assert.ok(fields('N1_SUBMIT', {buyer_bom_format:'text'}).some(f=>f.field_key==='buyer_bom_lines' && !f.required));
+  assert.ok(fields('N6A_BUYER_DETAIL', {buyer_bom_format:'file'}).some(f=>f.field_key==='buyer_bom_file' && f.required));
+  assert.ok(fields('N6E_LOGISTICS', {picked_fulfilment:['direct','destination']}).some(f=>f.field_key==='direct_address' && f.required));
+  assert.ok(fields('N6E_LOGISTICS', {picked_fulfilment:['direct','destination']}).some(f=>f.field_key==='destination_address' && f.required));
+  assert.ok(fields('N6B_PRICING_BOM', {}).some(f=>f.field_key==='inspection_days' && f.permission==='editable' && !f.required));
+  assert.ok(fields('N6C_QC_AUDIT', {}).some(f=>f.field_key==='inspection_days' && f.required));
+  const values = computeFieldPatches([schema], {
+    content_weight_kg: 2, packaging_weight_kg: .5, courier_material_weight_kg: .2,
+    design_days: 3, sample_days: 5, inspection_days: 4, packaging_days: 2, bulk_sample_days: 1,
+    production_days: 10, testing_days: 2, oa_contract_payment_days: 4, transport_days: 3,
+    schedule_buffer_days: 1, schedule_start_date: '2026-12-20',
+  }).values;
+  assert.equal(values.product_total_weight_kg, 2.5);
+  assert.equal(values.gross_weight_kg, 2.7);
+  assert.equal(values.total_schedule_days, 31);
+  assert.equal(values.estimated_delivery_date, '2027-01-20');
+  const { decodeFlowContexts } = await import('../packages/database/src/flow-runtime/context.ts');
+  const { canSkip } = await import('../packages/database/src/flow-runtime/selection.ts');
+  const { selectionPlan } = await import('../packages/database/src/selection-plan.ts');
+  const makeContext = (nodeKey: string) => ({
+    instances: [{id:'i',sample_id:'s',version_id:'v',state:{activeNodes:[nodeKey],completedNodes:[]},current_node_key:nodeKey,status:'active'}],
+    versions: [{id:'v',definition_id:'standard-sample-v21',graph:{nodes,transitions:[
+      {from:'N5_PRODUCT_MEETING',to:'SELECTED_FORK',when:{op:'equals' as const,field:'product_decision',value:'selected'}},
+      {from:'SELECTED_FORK',to:'N6A_BUYER_DETAIL'},
+    ]}}],
+    forms: [{id:'standard-sample-form/3',snapshot:schema}],
+    samples: [{id:'s',version:1,status:'active',owner_id:'buyer',category_id:null,extra_data:{}}],
+    tasks: [{id:'t',instance_id:'i',node_id:nodeKey,assignee_user_id:'user',assignee_role_id:null,status:'active'}],
+    categoryPaths: [] as [string,string[]][],
+  });
+  const [frozen] = decodeFlowContexts(makeContext('N3_SAMPLE_AUDIT'));
+  const audit = frozen.nodes.get('N3_SAMPLE_AUDIT')!;
+  const frozenForm = frozen.forms.get(audit.form_version_id!)!;
+  const reason = (answer: string) => projectFields(audit, frozenForm, {supplier_risk_free:answer})
+    .find(f => f.field_key === 'risk_reason');
+  assert.equal(reason('yes'), undefined);
+  assert.equal(reason('no')?.required, true);
+  const snapshot = (nodeKey: string) => ({
+    contexts: makeContext(nodeKey), actor: {userId:'user',clientScope:'web' as const},
+    roleIds:['warehouse_manager'], permissions:['sample:list:view','workflow:node:submit'], history:[],
+  });
+  const { selectionView } = await import('../packages/database/src/selection-plan.ts');
+  for (const key of ['N6E_LOGISTICS','N7_EXEC_OFFICE']) {
+    const current = snapshot(key);
+    const inputs = {
+      design_days: 3, sample_days: 5, inspection_days: 4, packaging_days: 2, bulk_sample_days: 1,
+      production_days: 10, testing_days: 2, oa_contract_payment_days: 4, transport_days: 3,
+      schedule_buffer_days: 1, schedule_start_date: '2026-12-20',
+    };
+    current.contexts.samples[0].extra_data = inputs;
+    const visible = selectionView(current,key).fields;
+    for (const field of visible.filter(f=>Object.hasOwn(inputs,f.field_key))) assert.equal(field.affectsFields,true,field.field_key);
+    const preview = selectionView(current,key,{
+      sampleId:'s',nodeKey:key,actionType:'submit',expectedVersion:1,payload:{transport_days:5},
+    });
+    const get = (fieldKey:string) => preview.fields.find(f=>f.field_key===fieldKey)?.value;
+    assert.equal(get('total_schedule_days'),33);
+    assert.equal(get('estimated_delivery_date'),'2027-01-22');
+    assert.equal(inputs.transport_days,3);
+  }
+  const selected = selectionPlan(snapshot('N5_PRODUCT_MEETING'), {
+    sampleId:'s',nodeKey:'N5_PRODUCT_MEETING',actionType:'submit',expectedVersion:1,
+    payload:{product_decision:'selected'},
+  });
+  assert.match(String(selected.values.schedule_start_date), /^\d{4}-\d{2}-\d{2}$/);
+  const [specialty] = decodeFlowContexts(makeContext('N6E_LOGISTICS'));
+  assert.equal(canSkip(specialty, 'N6E_LOGISTICS', ['warehouse_manager']), false);
+  assert.throws(() => selectionPlan(snapshot('N6B_PRICING_BOM'), {
+    sampleId:'s',nodeKey:'N6B_PRICING_BOM',actionType:'submit',expectedVersion:1,payload:{},
+  }), /请先完成买手 BOM/);
+});

@@ -1,4 +1,4 @@
-import { computed, defineComponent, reactive, ref, watch } from 'vue';
+import { computed, defineComponent, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import { permissionCode } from '@senche/constants';
@@ -14,8 +14,8 @@ const entities = {
   categories: {
     title: '样品类别',
     permission: permissionCode.warehouseCategoryManage,
-    fields: ['name', 'parentId', 'codePrefix', 'isFood'],
-    columns: ['codePrefix', 'isFood'],
+    fields: ['name', 'parentId', 'isFood'],
+    columns: ['isFood'],
   },
   shelves: {
     title: '货架',
@@ -63,7 +63,6 @@ export function categoryTree(rows: Row[]) {
 const labels: Record<string, string> = {
   name: '名称',
   parentId: '上级类别',
-  codePrefix: '编码前缀',
   isFood: '食品属性',
   code: '货架号',
   warehouseId: '仓库',
@@ -120,7 +119,7 @@ export default defineComponent({
     const filters = ref<Record<string, string>>({});
     const form = ref<Record<string, unknown>>({}),
       files = ref<string[]>([]);
-    const review = reactive({ conclusion: 'approved', note: '' });
+    const review = reactive({ conclusion: '', note: '' });
     const tableRows = computed(() =>
       entity.value === 'categories' ? categoryTree(rows.value) : rows.value,
     );
@@ -265,10 +264,8 @@ export default defineComponent({
     const errors = computed(() => {
       const result: Record<string, string> = {};
       if (!submitted.value) return result;
-      const { name, code, codePrefix } = form.value;
+      const { name, code } = form.value;
       if (!String(name ?? '').trim()) result.name = '请填写名称';
-      if (entity.value === 'categories' && !/^[A-Z0-9]{1,16}$/.test(String(codePrefix ?? '')))
-        result.codePrefix = '编码前缀须为 1–16 位大写字母或数字';
       if (entity.value === 'shelves' && !code) result.code = '请填写货架号';
       return result;
     });
@@ -287,7 +284,14 @@ export default defineComponent({
     }
     function save() {
       submitted.value = true;
-      if (Object.keys(errors.value).length) return;
+      if (Object.keys(errors.value).length) {
+        void nextTick(() =>
+          document
+            .querySelector<HTMLInputElement>('.master-editor .ant-form-item-has-error input')
+            ?.focus(),
+        );
+        return;
+      }
       const body = { ...form.value };
       if (entity.value === 'categories') {
         body.parentId ??= null;
@@ -313,12 +317,12 @@ export default defineComponent({
     function startReview(row: Row) {
       reviewSubmitted.value = false;
       editing.value = row;
-      Object.assign(review, { conclusion: 'approved', note: '' });
+      Object.assign(review, { conclusion: '', note: '' });
       reviewing.value = true;
     }
     function submitReview() {
       reviewSubmitted.value = true;
-      if (noteMissing.value) return;
+      if (!review.conclusion || noteMissing.value) return;
       return write(editing.value, { ...review }, '/review');
     }
     return {
@@ -457,16 +461,13 @@ export default defineComponent({
     </template>
     <a-spin v-else-if="loading" />
     <a-empty v-else description="记录不存在或没有查看权限" />
-    <a-modal v-model:open="visible" :title="(editing?'编辑':'新增')+config.title" :confirm-loading="saving" :ok-button-props="{disabled:uploading}" :width="entity==='categories'?520:undefined" @ok="save">
+    <a-modal class="master-editor compact-editor" centered v-model:open="visible" :title="(editing?'编辑':'新增')+config.title" :confirm-loading="saving" :ok-button-props="{disabled:uploading}" :width="entity==='suppliers'?760:520" @ok="save">
       <a-form v-if="entity==='categories'" layout="vertical">
         <a-form-item label="类别名称" required :help="errors.name" :validate-status="errors.name ? 'error' : undefined">
           <a-input v-model:value="form.name" placeholder="如：休闲零食" :maxlength="60" />
         </a-form-item>
         <a-form-item label="上级类别">
           <a-select show-search option-filter-prop="label" allow-clear :value="form.parentId" placeholder="不选则作为顶级类别" :options="parents.filter(item=>item.id!==editing?.id).map(item=>({value:item.id,label:item.name}))" @change="changeParent" />
-        </a-form-item>
-        <a-form-item label="编码前缀" required :help="errors.codePrefix || '用于生成该类别的产品编码，1–16 位大写字母或数字'" :validate-status="errors.codePrefix ? 'error' : undefined">
-          <a-input v-model:value="form.codePrefix" placeholder="如 SNACK" :maxlength="16" />
         </a-form-item>
         <a-form-item
           v-if="parentCategory"
@@ -482,19 +483,19 @@ export default defineComponent({
           </a-radio-group>
         </a-form-item>
       </a-form>
-      <a-form v-else layout="vertical">
-        <a-form-item v-for="field in config.fields" :key="field" :label="labels[field]" :help="errors[field]" :validate-status="errors[field] ? 'error' : undefined" :required="['name','code','codePrefix'].includes(field)">
+      <a-form v-else layout="vertical" :class="{'form-grid':entity==='suppliers'}">
+        <a-form-item v-for="field in config.fields" :key="field" :label="labels[field]" :help="errors[field]" :validate-status="errors[field] ? 'error' : undefined" :required="['name','code'].includes(field)">
           <a-select v-if="field==='parentId'" show-search option-filter-prop="label" allow-clear v-model:value="form.parentId" placeholder="顶级类别" :options="parents.filter(item=>item.id!==editing?.id).map(item=>({value:item.id,label:item.name}))" />
           <template v-else-if="field==='qualifications'">
             <a-upload :show-upload-list="false" :before-upload="upload" accept="image/jpeg,image/png,image/webp,application/pdf"><a-button :loading="uploading" :disabled="files.length>=20">上传资质 {{files.length}} / 20</a-button></a-upload>
             <div v-for="(key,i) in files" :key="key"><a-button type="link" @click="preview(key)">附件 {{i+1}}</a-button><a-button type="link" danger @click="files.splice(i,1)">移除</a-button></div>
           </template>
           <a-textarea v-else-if="field==='capacity'||field==='endorsement'" v-model:value="form[field]" :maxlength="500" :rows="2" />
-          <a-input v-else v-model:value="form[field]" :placeholder="field==='codePrefix'?'大写字母或数字，如 FOOD':''" />
+          <a-input v-else v-model:value="form[field]" />
         </a-form-item>
       </a-form>
     </a-modal>
-    <a-modal v-model:open="reviewing" title="资质与风险审核" :confirm-loading="saving" @ok="submitReview">
+    <a-modal v-model:open="reviewing" title="资质与风险审核" :confirm-loading="saving" :ok-button-props="{disabled:!review.conclusion || (review.conclusion!=='approved' && !review.note.trim())}" @ok="submitReview">
       <p>{{editing?.name}}</p>
       <a-form layout="vertical">
         <a-form-item label="审核结论"><a-radio-group v-model:value="review.conclusion" :options="decisions" /></a-form-item>

@@ -67,8 +67,7 @@ function receiptLabel(state, outcome) {
         return '已作废';
     if (state !== 'pending' && state !== 'late')
         return '—';
-    const label = outcome === 'passed' ? '待入库' : outcome === 'failed' ? '质检不合格'
-        : outcome === '' ? '待质检' : '已收样';
+    const label = '待入库';
     return state === 'late' ? label + ' · 补到' : label;
 }
 // The receipt UUID is the permanent label identity, including before inspection.
@@ -78,7 +77,7 @@ exports.receiptQr = receiptQr;
 function intakeRows(p, review) {
     const rows = [];
     const missing = p.missing || [];
-    const canEdit = p.edit && missing.some(name => name !== '品类编码前缀');
+    const canEdit = p.edit && missing.length > 0;
     rows.push({ title: '样品基础信息', done: !missing.length,
         status: missing.length ? '缺少' + missing.join('、') : p.missing ? '已齐全' : '已建档',
         action: canEdit ? 'edit' : undefined, button: '编辑样品' });
@@ -95,14 +94,14 @@ function intakeRows(p, review) {
         return rows;
     }
     for (const batch of p.batches) {
-        const passed = batch.outcome === 'passed', failed = batch.outcome === 'failed';
-        const confirm = passed && p.ready && p.confirm;
+        if (batch.outcome === 'closed')
+            continue;
+        const confirm = p.ready && p.confirm;
         rows.push({ title: '批次 ' + batch.id.slice(-8) + ' · ' + batch.quantity + ' 件',
-            batchId: batch.id, done: passed,
-            status: failed ? '质检不合格' : !passed ? '待质检' : !p.ready ? '质检合格' :
-                review === 'pending' ? '质检合格 · 待入库审核' : '质检合格 · 待入库',
-            action: confirm ? 'confirm' : !passed && p.receive ? 'inspect' : undefined,
-            button: confirm ? (review === 'pending' ? '去审核' : '去入库') : failed ? '复检或关单' : '去质检' });
+            batchId: batch.id, done: true,
+            status: !p.ready ? '已收样' : review === 'pending' ? '待入库审核' : '待入库',
+            action: confirm ? 'confirm' : p.receive ? 'inspect' : undefined,
+            button: confirm ? (review === 'pending' ? '去审核' : '去入库') : '记录质检' });
     }
     return rows;
 }
@@ -118,8 +117,8 @@ function sampleListStage(sample) {
         (sample.reviewStatus ? exports.sampleReviewLabels[sample.reviewStatus] : '') || '';
 }
 const standardSampleStages = [
-    '买手建档', '待完善资料', '待收样', '待质检', '质检不合格', '待入库审核', '待入库',
-    '资质审核', '核价初筛', '初筛通过', '待上会', '定品后专项填报', '留样池（挂起）',
+    '买手建档', '待完善资料', '待收样', '待入库审核', '待入库',
+    '样品管理（资质审核）', '资质审核', '核价初筛', '初筛通过', '待上会', '定品后专项填报', '留样池（挂起）',
     '淘汰', '总办排期', '下单审批', '已批准下单', '未批准下单',
 ];
 exports.meetingOutcomeLabels = {

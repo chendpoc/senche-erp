@@ -44,7 +44,12 @@ test('selection preparation gates the newest revision, isolates risk and preserv
     }
     await assert.rejects(call({action:'ready'}),/INVALID_ARGUMENT/);
     assert.equal((await call({},'buyer')).forms.some((f:{kind:string})=>f.kind==='risk'),false);
-    await call({action:'review',kind:'risk',revision:1,result:'passed'});
+    await assert.rejects(call({action:'review',kind:'risk',revision:1,result:'passed'}),/INVALID_ARGUMENT/);
+    await call({action:'submit',kind:'risk',revision:1,formVersionId:'preparation-risk/1',values:{supplier_risk_free:'no',risk_reason:'有风险'}});
+    await assert.rejects(call({action:'review',kind:'risk',revision:2,result:'passed'}),/INVALID_ARGUMENT/);
+    await call({action:'review',kind:'risk',revision:2,result:'rejected'});
+    await call({action:'submit',kind:'risk',revision:2,formVersionId:'preparation-risk/1',values:{supplier_risk_free:'yes'}});
+    await call({action:'review',kind:'risk',revision:3,result:'passed'});
     for(const action of ['ready','eliminate','reselect']) await assert.rejects(call({action},'buyer'),/FORBIDDEN/);
     await db.query(`INSERT INTO senche.wf_form_version(id,schema_id,number,snapshot)
       SELECT 'preparation-design/2',schema_id,2,jsonb_set(snapshot,'{fields,0,label}','"调整后的材质标题"')

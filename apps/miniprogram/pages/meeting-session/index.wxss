@@ -1,0 +1,95 @@
+@import '../../styles/erp.wxss';
+@import './prep.wxss';
+@import './review.wxss';
+@import './history.wxss';
+
+.session-page {
+  min-height: 100vh;
+}
+
+.session-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+}
+
+.session-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 8px;
+}
+
+.session-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: var(--erp-surface);
+}
+
+.session-summary__head,
+.session-summary__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.session-summary__meta {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.session-summary__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.session-summary__meta,
+.session-summary__note {
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.session-link {
+  flex: none;
+  min-height: 32px;
+  padding: 6px 0 6px 8px;
+  color: var(--erp-brand-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.session-link--danger {
+  color: var(--erp-status-error);
+}
+
+.session-mutation-error {
+  margin: 8px 16px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--erp-status-error-bg);
+  color: var(--erp-status-error);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.session-page .erp-state {
+  flex: 1;
+}
+
+@media (max-width: 340px) {
+  .session-summary__meta {
+    gap: 4px 8px;
+  }
+}

@@ -1,0 +1,143 @@
+<view class="erp-section supplier-form">
+  <view class="erp-field">
+    <view class="erp-field__label">
+      <text class="erp-field__required">*</text>
+      供应商名称
+    </view>
+    <input
+      class="erp-field__input"
+      value="{{form.name}}"
+      placeholder="请输入供应商名称"
+      placeholder-class="erp-field__placeholder"
+      maxlength="80"
+      disabled="{{busy}}"
+      data-field="name"
+      bind:input="inputField"
+    />
+    <view
+      wx:if="{{errors.name}}"
+      class="erp-field__error"
+    >{{errors.name}}</view>
+  </view>
+  <view class="erp-field supplier-form__field">
+    <view class="erp-field__label">
+      <text class="erp-field__required">*</text>
+      统一社会信用代码
+    </view>
+    <input
+      class="erp-field__input"
+      value="{{form.creditCode}}"
+      placeholder="请输入 18 位统一社会信用代码"
+      placeholder-class="erp-field__placeholder"
+      maxlength="18"
+      disabled="{{busy}}"
+      data-field="creditCode"
+      bind:input="inputField"
+    />
+    <view
+      wx:if="{{errors.creditCode}}"
+      class="erp-field__error"
+    >{{errors.creditCode}}</view>
+  </view>
+  <view class="erp-field supplier-form__field">
+    <view class="erp-field__label">工厂地址</view>
+    <textarea
+      class="erp-field__textarea supplier-form__address"
+      value="{{form.factoryAddress}}"
+      placeholder="请输入工厂地址"
+      placeholder-class="erp-field__placeholder"
+      maxlength="200"
+      auto-height
+      disabled="{{busy}}"
+      data-field="factoryAddress"
+      bind:input="inputField"
+    />
+  </view>
+  <view class="erp-field supplier-form__field">
+    <view class="erp-field__label">
+      <text class="erp-field__required">*</text>
+      联系人
+    </view>
+    <input
+      class="erp-field__input"
+      value="{{form.contactName}}"
+      placeholder="请输入联系人"
+      placeholder-class="erp-field__placeholder"
+      maxlength="80"
+      disabled="{{busy}}"
+      data-field="contactName"
+      bind:input="inputField"
+    />
+    <view
+      wx:if="{{errors.contactName}}"
+      class="erp-field__error"
+    >{{errors.contactName}}</view>
+  </view>
+  <view class="erp-field supplier-form__field">
+    <view class="erp-field__label">
+      <text class="erp-field__required">*</text>
+      联系电话
+    </view>
+    <input
+      class="erp-field__input"
+      type="number"
+      value="{{form.contactPhone}}"
+      placeholder="请输入 11 位手机号"
+      placeholder-class="erp-field__placeholder"
+      maxlength="11"
+      disabled="{{busy}}"
+      data-field="contactPhone"
+      bind:input="inputField"
+    />
+    <view
+      wx:if="{{errors.contactPhone}}"
+      class="erp-field__error"
+    >{{errors.contactPhone}}</view>
+  </view>
+  <view class="erp-field supplier-form__field">
+    <view class="erp-field__label">年产能</view>
+    <textarea
+      class="erp-field__textarea supplier-form__address"
+      value="{{form.capacity}}"
+      placeholder="请输入年产能"
+      placeholder-class="erp-field__placeholder"
+      maxlength="500"
+      auto-height
+      disabled="{{busy}}"
+      data-field="capacity"
+      bind:input="inputField"
+    />
+  </view>
+  <view class="erp-field supplier-form__field">
+    <view class="erp-field__label">合作背书</view>
+    <textarea
+      class="erp-field__textarea"
+      value="{{form.endorsement}}"
+      placeholder="请输入合作背书"
+      placeholder-class="erp-field__placeholder"
+      maxlength="500"
+      auto-height
+      disabled="{{busy}}"
+      data-field="endorsement"
+      bind:input="inputField"
+    />
+  </view>
+</view>
+<view class="supplier-pending-hint">联系电话存储待接入，当前无法保存供应商档案。</view>
+<view
+  wx:if="{{formError}}"
+  class="supplier-action-error"
+>{{formError}}</view>
+<view class="erp-footer erp-safe-area supplier-editor-footer">
+  <button
+    class="erp-secondary-button"
+    disabled="{{busy}}"
+    bind:tap="goBack"
+  >取消</button>
+  <button
+    class="erp-primary-button"
+    loading="{{busy}}"
+    disabled="{{busy}}"
+    bind:tap="saveSupplier"
+  >保存</button>
+</view>

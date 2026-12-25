@@ -1,255 +1,202 @@
-<view class="sample-page query-page">
+<view class="erp-page scan-page">
   <view
     wx:if="{{state === 'loading'}}"
-    class="loading"
-  >正在读取样品…</view>
+    class="erp-state"
+  >
+    <view class="erp-state__title">正在准备扫码查询</view>
+  </view>
   <view
     wx:elif="{{state === 'access' || state === 'error'}}"
-    class="panel empty"
+    class="erp-state"
   >
     <t-icon
-      name="{{state === 'access' ? 'lock-on' : 'info-circle'}}"
-      size="36"
+      name="{{state === 'access' ? 'lock-on' : 'error-circle'}}"
+      size="48"
+      class="erp-state__icon"
     />
-    <view class="empty-title">{{state === 'access' ? '无法查看仓库' : '样品读取失败'}}</view>
-    <view class="muted">{{message}}</view>
-    <view class="query-retry">
-      <t-button
-        variant="outline"
-        bind:tap="loadSnapshot"
-      >重试</t-button>
-    </view>
+    <view class="erp-state__title">{{state === 'access' ? '无法查看仓库' : '查询暂不可用'}}</view>
+    <view class="erp-state__description">{{message}}</view>
+    <button
+      class="erp-secondary-button erp-state__action"
+      bind:tap="loadSnapshot"
+    >重试</button>
   </view>
   <block wx:else>
-    <view class="panel query-controls">
-      <t-search
-        value="{{filters.keyword}}"
-        placeholder="搜索名称、编号、品牌或运单号"
-        action="{{remote ? '查询' : ''}}"
-        bind:action-click="submitQuery"
-        bind:submit="submitQuery"
-        clearable
-        bind:change="onKeywordChange"
-      />
-      <view class="row query-scan-actions">
-        <t-button
-          size="small"
-          variant="outline"
-          icon="scan"
-          disabled="{{scanPending}}"
-          bind:tap="scanCode"
-        >扫码</t-button>
-        <t-button
-          size="small"
-          variant="text"
-          disabled="{{scanPending || manualOpen}}"
-          bind:tap="openManual"
-        >手输编号</t-button>
-        <text
-          wx:if="{{scanPending && !manualOpen}}"
-          class="muted"
-        >正在查询…</text>
-      </view>
-      <view
-        wx:if="{{manualOpen}}"
-        class="query-manual"
-      >
+    <view
+      wx:if="{{manualOpen}}"
+      class="scan-manual"
+    >
+      <view class="scan-input-wrap">
         <input
-          class="query-code"
-          placeholder="输入样品码或编号"
+          class="scan-input"
           value="{{manualCode}}"
+          maxlength="160"
+          placeholder="输入样品码、批次码、单件码或货架码"
           confirm-type="search"
           disabled="{{scanPending}}"
-          bindinput="onManualChange"
-          bindconfirm="submitManual"
+          bind:input="onManualChange"
+          bind:confirm="queryManual"
         />
-        <view class="row">
-          <t-button
-            size="small"
-            loading="{{scanPending}}"
-            bind:tap="submitManual"
-          >查询编号</t-button>
-          <t-button
-            size="small"
-            variant="text"
-            disabled="{{scanPending}}"
-            bind:tap="closeManual"
-          >取消</t-button>
-        </view>
-      </view>
-      <view class="query-filters">
-        <picker
-          range="{{statusOptions}}"
-          range-key="label"
-          value="{{statusIndex}}"
-          bindchange="onStatusChange"
+        <button
+          wx:if="{{manualCode}}"
+          class="scan-clear"
+          disabled="{{scanPending}}"
+          bind:tap="clearManual"
+          aria-label="清空编码"
         >
-          <view class="query-filter {{filters.status ? 'is-active' : ''}}">
-            <text class="query-filter-label">{{statusOptions[statusIndex].label}}</text>
-            <t-icon
-              name="chevron-down"
-              size="16"
-            />
-          </view>
-        </picker>
-        <picker
-          range="{{stageOptions}}"
-          range-key="label"
-          value="{{stageIndex}}"
-          bindchange="onStageChange">
-          <view class="query-filter {{filters.stage ? 'is-active' : ''}}"><text class="query-filter-label">{{stageOptions[stageIndex].label}}</text><t-icon
-              name="chevron-down"
-              size="16" /></view>
-        </picker>
-        <picker
-          range="{{shelfOptions}}"
-          range-key="label"
-          value="{{shelfIndex}}"
-          bindchange="onShelfChange"
-        >
-          <view class="query-filter {{filters.shelf ? 'is-active' : ''}}">
-            <text class="query-filter-label">{{shelfOptions[shelfIndex].label}}</text>
-            <t-icon
-              name="chevron-down"
-              size="16"
-            />
-          </view>
-        </picker>
-        <picker
-          range="{{ownerOptions}}"
-          range-key="label"
-          value="{{ownerIndex}}"
-          bindchange="onOwnerChange"
-        >
-          <view class="query-filter {{filters.owner ? 'is-active' : ''}}">
-            <text class="query-filter-label">{{ownerOptions[ownerIndex].label}}</text>
-            <t-icon
-              name="chevron-down"
-              size="16"
-            />
-          </view>
-        </picker>
+          <t-icon
+            name="close-circle"
+            size="18"
+          />
+        </button>
       </view>
-      <navigator
-        wx:if="{{filters.shelf}}"
-        class="hint link"
-        url="/pages/shelves/index?id={{filters.shelf}}"
-      >查看货架与标签</navigator>
+      <view class="scan-input-hint">支持粘贴编码；普通名称或关键词请前往样品库搜索</view>
       <view
-        wx:if="{{typeLabel}}"
-        class="hint row between"
-      >
-        <text class="grow">类型 {{typeLabel}}</text>
-        <t-button
-          size="small"
-          variant="text"
-          bind:tap="clearType"
-        >清除类型</t-button>
-      </view>
+        wx:if="{{manualError}}"
+        class="scan-error"
+        role="alert"
+      >{{manualError}}</view>
+      <button
+        class="erp-secondary-button scan-paste"
+        disabled="{{scanPending}}"
+        bind:tap="pasteManual"
+      >粘贴编码</button>
+      <button
+        class="erp-primary-button scan-query-button {{scanPending ? 'erp-primary-button--disabled' : ''}}"
+        disabled="{{scanPending}}"
+        loading="{{scanPending}}"
+        bind:tap="queryManual"
+      >查询</button>
+      <button
+        class="scan-text-button"
+        disabled="{{scanPending}}"
+        bind:tap="closeManual"
+      >返回扫码</button>
     </view>
-    <view class="row between query-summary">
-      <text class="muted">{{remote && !queried ? '输入条件后点击查询' : remote ? '已加载 ' + cards.length + ' 条样品' : '共 ' + cards.length + ' 条样品'}}</text>
-      <t-button
-        wx:if="{{isFiltered}}"
-        size="small"
-        variant="text"
-        bind:tap="resetFilters"
-      >清除筛选</t-button>
-    </view>
-    <view
-      wx:if="{{queryError}}"
-      class="panel empty"><text>{{queryError}}</text><t-button bind:tap="submitQuery">重试</t-button></view>
-    <view
-      wx:elif="{{queryPending && !cards.length}}"
-      class="loading">正在查询…</view>
-    <view
-      wx:elif="{{!cards.length}}"
-      class="panel empty"
-    >
-      <t-icon
-        name="{{isFiltered ? 'search' : 'folder'}}"
-        size="36"
-      />
-      <view class="empty-title">{{remote && !queried ? '请输入查询条件' : '没有符合条件的样品'}}</view>
-      <view
-        wx:if="{{isFiltered}}"
-        class="query-retry"
-      >
-        <t-button
-          variant="outline"
-          bind:tap="resetFilters"
-        >清除筛选</t-button>
-      </view>
-    </view>
-    <view
-      wx:for="{{cards}}"
-      wx:key="id"
-      class="panel row query-card"
-      hover-class="query-pressed"
-      role="button"
-      aria-label="查看{{item.name}}"
-      data-id="{{item.id}}"
-      bindtap="onCardTap"
-    >
-      <image
-        wx:if="{{item.image}}"
-        class="query-thumb"
-        src="{{item.image}}"
-        data-id="{{item.id}}"
-        data-src="{{item.image}}"
-        binderror="onThumbnailError"
-        mode="aspectFill"
-        lazy-load
-      />
-      <view
-        wx:else
-        class="query-thumb query-placeholder"
-      >
-        <t-icon
-          name="image"
-          size="24"
-        />
-      </view>
-      <view class="grow">
-        <view class="query-card-name">{{item.name}}</view>
-        <view class="muted query-meta">{{item.code}} · {{item.owner}}</view>
-        <view class="muted query-meta">{{filters.shelf ? '该货架' : ''}}在库 {{item.stock}} 件 · 库位 {{item.locations}}</view>
+    <block wx:elif="{{view === 'result' && result}}">
+      <view class="erp-section scan-result-card">
+        <view class="erp-tag erp-tag--primary">{{result.kindLabel}}</view>
+        <view class="scan-result-name">{{result.name}}</view>
+        <view class="scan-result-code">编码 {{result.code}}</view>
         <view
-          wx:if="{{item.onsiteQuantities}}"
-          class="muted query-meta"
-        >{{item.onsiteQuantities}}</view>
-        <view class="query-tags">
-          <t-tag
-            wx:if="{{item.stageLabel && item.inventoryLabel}}"
-            size="small"
-            variant="light"
-            theme="primary">{{item.stageLabel}}</t-tag>
-          <t-tag
-            wx:if="{{item.meetingLabel}}"
-            size="small"
-            variant="light"
-            theme="default">{{item.meetingLabel}}</t-tag>
-          <t-tag
-            size="small"
-            variant="light"
-            theme="{{(item.inventoryStatus || item.status) === 'stored' ? 'success' : 'warning'}}">{{item.statusLabel}}</t-tag>
-          <text
-            wx:if="{{item.archived}}"
-            class="status query-archived"
-          >已归档</text>
+          wx:if="{{result.kind === 'receipt'}}"
+          class="scan-result-code"
+        >批次 {{result.receiptBatchId}} · 所属样品 {{result.sampleCode}}</view>
+        <view
+          wx:elif="{{result.kind === 'unit'}}"
+          class="scan-result-code"
+        >单件 {{result.unitId}} · 所属样品 {{result.sampleCode}}</view>
+        <view class="scan-result-meta">
+          <text>状态 {{result.statusLabel}}</text>
+          <text>{{result.quantityLabel}} {{result.quantity}}</text>
         </view>
       </view>
+      <view class="scan-result-actions">
+        <button
+          wx:if="{{result.canViewBatch}}"
+          class="erp-primary-button"
+          bind:tap="openResolvedBatch"
+        >查看批次</button>
+        <button
+          wx:if="{{result.canViewSample}}"
+          class="{{result.canViewBatch ? 'erp-secondary-button' : 'erp-primary-button'}}"
+          bind:tap="openResolvedSample"
+        >查看样品</button>
+        <button
+          wx:if="{{result.canViewShelf}}"
+          class="erp-primary-button"
+          bind:tap="openResolvedShelf"
+        >查看货架</button>
+        <button
+          class="erp-secondary-button"
+          bind:tap="resetScan"
+        >继续扫码</button>
+      </view>
+    </block>
+    <view
+      wx:elif="{{view === 'none' && scanQueried}}"
+      class="erp-state scan-empty"
+    >
       <t-icon
-        class="query-arrow"
-        name="chevron-right"
-        size="20"
+        name="search"
+        size="48"
+        class="erp-state__icon"
       />
+      <view class="erp-state__title">未找到该编码对应的对象</view>
+      <view class="erp-state__description">请确认编码是否正确，关键字搜索请前往样品库</view>
+      <view class="scan-empty-actions">
+        <button
+          class="erp-primary-button"
+          bind:tap="scanForResult"
+        >重新扫码</button>
+        <button
+          class="erp-secondary-button"
+          bind:tap="openManual"
+        >手动输入</button>
+      </view>
+      <button
+        class="scan-text-button"
+        bind:tap="openLibrarySearch"
+      >回样品库搜索</button>
     </view>
     <view
-      wx:if="{{remote && hasMore}}"
-      class="query-retry"><t-button
-        variant="outline"
-        loading="{{queryPending}}"
-        bind:tap="onReachBottom">加载更多</t-button></view>
+      wx:elif="{{view === 'error'}}"
+      class="erp-state scan-empty"
+    >
+      <t-icon
+        name="error-circle"
+        size="48"
+        class="erp-state__icon"
+      />
+      <view class="erp-state__title">查询失败</view>
+      <view class="erp-state__description">{{resolveError}}</view>
+      <view class="scan-empty-actions">
+        <button
+          class="erp-primary-button {{scanPending ? 'erp-primary-button--disabled' : ''}}"
+          disabled="{{scanPending}}"
+          loading="{{scanPending}}"
+          bind:tap="retryResolve"
+        >重试当前编码</button>
+        <button
+          class="erp-secondary-button"
+          disabled="{{scanPending}}"
+          bind:tap="scanForResult"
+        >重新扫码</button>
+      </view>
+      <button
+        class="scan-text-button"
+        disabled="{{scanPending}}"
+        bind:tap="openManual"
+      >手动输入</button>
+    </view>
+    <block wx:else>
+      <view class="scan-hero">
+        <button
+          class="scan-main-button {{scanPending ? 'scan-main-button--disabled' : ''}}"
+          disabled="{{scanPending}}"
+          loading="{{scanPending}}"
+          bind:tap="scanForResult"
+          aria-label="扫码查询"
+        >
+          <t-icon
+            wx:if="{{!scanPending}}"
+            name="scan"
+            size="40"
+          />
+        </button>
+        <view class="scan-hero-title">扫码查询</view>
+        <view class="scan-hero-subtitle">支持样品码、批次码、单件码和货架码</view>
+        <button
+          class="erp-secondary-button scan-manual-button"
+          disabled="{{scanPending}}"
+          bind:tap="openManual"
+        >手动输入编号</button>
+      </view>
+      <view class="erp-section__header">
+        <view class="erp-section__title">最近查询</view>
+      </view>
+      <view class="scan-recent-pending">最近查询待接入</view>
+    </block>
   </block>
+  <view class="erp-safe-area-spacer"></view>
 </view>

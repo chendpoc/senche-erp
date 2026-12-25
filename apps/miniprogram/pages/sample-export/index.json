@@ -1,6 +1,7 @@
 {
-  "navigationBarTitleText": "样品导出与导入",
+  "navigationBarTitleText": "导出样品台账",
   "navigationStyle": "default",
   "navigationBarBackgroundColor": "#ffffff",
-  "navigationBarTextStyle": "black"
+  "navigationBarTextStyle": "black",
+  "usingComponents": {}
 }

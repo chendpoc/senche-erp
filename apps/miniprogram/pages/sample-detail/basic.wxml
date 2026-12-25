@@ -1,0 +1,171 @@
+<block wx:if="{{ tab === 'basic' }}">
+  <view class="panel detail-facts">
+    <view class="facts-heading">产品信息</view>
+    <t-cell
+      title="样品名称"
+      note="{{ sample.name }}"
+    />
+    <t-cell
+      title="样品编码"
+      note="{{ sample.code }}"
+    />
+    <t-cell
+      wx:if="{{ sample.spec }}"
+      title="产品参数"
+      note="{{ sample.spec }}"
+    />
+    <t-cell
+      wx:if="{{ sample.quantity != null }}"
+      title="申报数量"
+      note="{{ sample.quantity }} 件"
+    />
+    <view class="kv">
+      <text class="key">商品分类</text>
+      <text class="value">{{ categoryLabel }}</text>
+    </view>
+    <view class="kv">
+      <text class="key">厂家</text>
+      <text class="value">{{ sample.supplier }}</text>
+    </view>
+    <view class="kv">
+      <text class="key">原提交人</text>
+      <text class="value">{{ sample.submitterName || "—" }}</text>
+    </view>
+    <view class="kv">
+      <text class="key">当前负责人</text>
+      <text class="value">{{ sample.ownerName || "—" }}</text>
+    </view>
+    <view class="kv">
+      <text class="key">建档时间</text>
+      <text>{{ sample.createdAt }}</text>
+    </view>
+  </view>
+  <block wx:if="{{ sample.sensitiveVisible }}">
+    <view class="section-title row">
+      <t-icon
+        name="lock-on"
+        size="18"
+      />
+      <text>保密信息</text>
+      <text class="badge">按授权可见</text>
+    </view>
+    <view class="panel">
+      <view class="kv">
+        <text class="key">样品成本</text>
+        <text>{{ sample.cost ? "¥ " + sample.cost : "未填写" }}</text>
+      </view>
+      <view class="kv">
+        <text class="key">供货联系人</text>
+        <text class="value">{{ sample.contact || "未填写" }}</text>
+      </view>
+    </view>
+  </block>
+  <view class="archive-materials {{ sample.canEdit ? '' : 'public-materials' }}">
+    <view class="panel material-card">
+      <view class="facts-heading">
+        <text>{{ sample.canEdit ? "商品卖点" : "买手卖点建议" }}</text>
+        <text
+          wx:if="{{ sellingPoints.length }}"
+          class="material-action"
+          bind:tap="openCard"
+          >预览卖点卡</text
+        >
+      </view>
+      <view class="material-content">
+        <view
+          wx:for="{{ sellingPoints }}"
+          wx:key="*this"
+          class="selling-point"
+        >
+          <text class="point-index">{{ index + 1 }}</text>
+          <text>{{ item }}</text>
+        </view>
+        <text
+          wx:if="{{ !sellingPoints.length }}"
+          class="muted"
+          >暂未填写卖点</text
+        >
+      </view>
+    </view>
+    <view class="panel material-card">
+      <view class="facts-heading">
+        <text>样品图片与凭证</text>
+        <text class="material-caption">{{ sample.images.length }} 张</text>
+      </view>
+      <view
+        wx:if="{{ photoSections.length }}"
+        class="material-groups"
+      >
+        <view
+          wx:for="{{ photoSections }}"
+          wx:for-item="group"
+          wx:key="name"
+          class="material-group"
+          data-index="{{ group.rows[0].index }}"
+          bind:tap="previewImage"
+          role="button"
+          aria-label="{{ group.name }}，{{ group.rows.length }} 张"
+        >
+          <image
+            class="group-photo"
+            src="{{ group.rows[0].src }}"
+            mode="aspectFill"
+          />
+          <text>{{ group.name }}</text>
+          <text class="group-count">{{ group.rows.length }}</text>
+        </view>
+      </view>
+      <view
+        wx:else
+        class="material-content muted"
+        >暂未添加图片</view
+      >
+    </view>
+    <view
+      wx:if="{{ sample.documents.length }}"
+      class="panel material-card"
+    >
+      <view>文件附件</view>
+      <button
+        wx:for="{{ sample.documents }}"
+        wx:key="index"
+        bind:tap="previewDocument"
+        data-index="{{ index }}"
+      >
+        {{ item.kind ? item.kind + " · " : "" }}{{ item.name }}
+      </button>
+    </view>
+    <view
+      wx:if="{{ sample.sheet }}"
+      class="panel material-card material-sheet"
+    >
+      <view class="facts-heading">
+        <text>商品信息表</text>
+      </view>
+      <button
+        class="file-preview"
+        bind:tap="previewSheet"
+      >
+        <t-icon
+          name="file"
+          size="20"
+        />
+        <view class="grow file-info">
+          <text>{{ sample.sheet.name || "商品信息表" }}</text>
+          <text
+            wx:if="{{ sample.sheet }}"
+            class="material-caption"
+          >{{ sample.sheet.visibility === "public" ? "公开规格表" : "仅获准管理员" }}</text>
+        </view>
+        <text class="file-open">查看</text>
+      </button>
+    </view>
+    <view
+      wx:if="{{ sample.description }}"
+      class="panel material-card"
+    >
+      <view class="facts-heading">样品说明</view>
+      <view class="sample-description body-text">{{ sample.description }}</view>
+    </view>
+  </view>
+</block>

@@ -2,7 +2,7 @@ import type { TransactionContext as Tx } from './database.ts';
 import { accessibleSampleIds, loadAccess, requirePermissions, type Actor } from './rbac-access.ts';
 import { fail, readFieldValues, type Values } from './flow-fields.ts';
 import { canWriteWorkbookField, projectWorkbookFields } from './projection/workbook.ts';
-import { pricingCategoryRouter } from './flow-preset.ts';
+import { pricingCategoryRouter, selectionDefinitionId, standardDefinitionId } from './flow-preset.ts';
 import { structuredBomLayout } from './excel-layout.ts';
 import { grant, hash, limit, type ExcelFiles, type Template } from './excel-shared.ts';
 import type { Binding } from './excel-template.ts';
@@ -90,7 +90,12 @@ export function projectDataset(
     valuesById = new Map<string, Values>();
   for (const sample of samples) {
     const current = readFieldValues(b.forms, sample);
-    if (b.definitionId === 'standard-sample-v1')
+    if (b.definitionId === selectionDefinitionId && sample.selection_values) {
+      const values = sample.selection_values as Record<string, Values>;
+      Object.assign(current, b.node.form_version_id?.startsWith('standard-sample-form/')
+        ? values.$standard : values[b.node.node_key]);
+    }
+    if (b.definitionId === standardDefinitionId || b.definitionId === selectionDefinitionId)
       Object.assign(current, {
         category_family:
           pricingCategoryRouter(

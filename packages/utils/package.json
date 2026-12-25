@@ -4,12 +4,15 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./dossier": "./src/dossier.ts",
     ".": "./src/index.ts",
     "./numbers": "./src/numbers.ts",
     "./phone": "./src/phone.ts",
     "./calendar": "./src/calendar.ts",
     "./date-time": "./src/date-time.ts",
     "./sample-view": "./src/sample-view.ts",
+    "./workflow-stage": "./src/workflow-stage.ts",
+    "./sample-information": "./src/sample-information.ts",
     "./form-schema": "./src/form-schema.ts"
   },
   "dependencies": {

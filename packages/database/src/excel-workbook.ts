@@ -775,3 +775,5 @@ export async function createReceipt(
   });
   return Buffer.from(await book.xlsx.writeBuffer());
 }
+
+export { verifyWorkbookArchive };

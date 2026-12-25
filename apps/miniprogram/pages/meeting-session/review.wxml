@@ -1,0 +1,107 @@
+<view class="review-progress">
+  <text class="review-progress__position">第 {{currentIndex + 1}}/{{session.totalCount}} 款</text>
+  <view class="session-summary__head">
+    <text class="review-progress__meta">待评审 {{session.totalCount - session.reviewedCount}} 款</text>
+    <view
+      class="session-link session-link--danger"
+      bind:tap="openEnd"
+      role="button"
+    >结束</view>
+  </view>
+</view>
+<image
+  wx:if="{{currentReview.thumb}}"
+  class="review-image review-image__asset"
+  src="{{currentReview.thumb}}"
+  mode="aspectFit"
+  bind:tap="previewReviewImage"
+/>
+<view
+  wx:else
+  class="review-image"
+>暂无样品实拍</view>
+<view class="review-info">
+  <view class="review-info__head">
+    <text class="review-info__name">{{currentReview.name}}</text>
+    <text class="review-info__code">{{currentReview.code}}</text>
+  </view>
+  <view class="review-info__meta">
+    <text>规格 {{currentReview.spec || '—'}}</text>
+    <text>核价 {{currentReview.price || '—'}}</text>
+  </view>
+  <view class="review-info__tags">
+    <text class="erp-tag">供应商风险 {{currentReview.supplierRiskStatus || '—'}}</text>
+    <text class="erp-tag">供应商资质 {{currentReview.supplierReviewStatus || '—'}}</text>
+  </view>
+  <text class="review-info__selling">卖点：{{currentReview.sellingPoints || '—'}}</text>
+  <text
+    wx:if="{{currentReview.reviewerName}}"
+    class="review-info__meta"
+  >已保存评审：{{currentReview.reviewerName}} · {{currentReview.reviewedAt || '—'}}</text>
+</view>
+<view class="review-decisions">
+  <view
+    class="review-decision review-decision--selected {{reviewDecision === 'selected' ? 'review-decision--active' : ''}}"
+    data-decision="selected"
+    bind:tap="chooseReviewDecision"
+    role="button"
+    aria-pressed="{{reviewDecision === 'selected'}}"
+  >定品</view>
+  <view
+    class="review-decision review-decision--keep_sample {{reviewDecision === 'keep_sample' ? 'review-decision--active' : ''}}"
+    data-decision="keep_sample"
+    bind:tap="chooseReviewDecision"
+    role="button"
+    aria-pressed="{{reviewDecision === 'keep_sample'}}"
+  >留样</view>
+  <view
+    class="review-decision review-decision--eliminated {{reviewDecision === 'eliminated' ? 'review-decision--active' : ''}}"
+    data-decision="eliminated"
+    bind:tap="chooseReviewDecision"
+    role="button"
+    aria-pressed="{{reviewDecision === 'eliminated'}}"
+  >淘汰</view>
+</view>
+<view class="review-note">
+  <textarea
+    class="review-note__input"
+    value="{{reviewNote}}"
+    maxlength="500"
+    placeholder="会议意见（选填）"
+    placeholder-class="erp-field__placeholder"
+    bind:input="inputReviewNote"
+  />
+</view>
+<view
+  wx:if="{{reviewDirty}}"
+  class="review-draft"
+>本款决定和意见尚未保存</view>
+<view
+  wx:if="{{reviewError}}"
+  class="session-mutation-error"
+>{{reviewError}}</view>
+<view class="review-save">
+  <button
+    class="erp-primary-button {{busy ? 'erp-primary-button--disabled' : ''}}"
+    disabled="{{busy}}"
+    bind:tap="saveReview"
+  >{{busy ? '提交中…' : '保存本款评审'}}</button>
+</view>
+<view
+  wx:if="{{mutationError && !endVisible}}"
+  class="session-mutation-error"
+>{{mutationError}}</view>
+<view class="erp-footer erp-safe-area review-footer">
+  <button
+    class="erp-secondary-button {{currentIndex === 0 || busy ? 'erp-secondary-button--disabled' : ''}}"
+    disabled="{{currentIndex === 0 || busy}}"
+    data-delta="-1"
+    bind:tap="changeReview"
+  >上一款</button>
+  <button
+    class="erp-primary-button {{currentIndex + 1 >= session.roster.length || busy ? 'erp-primary-button--disabled' : ''}}"
+    disabled="{{currentIndex + 1 >= session.roster.length || busy}}"
+    data-delta="1"
+    bind:tap="changeReview"
+  >下一款</button>
+</view>

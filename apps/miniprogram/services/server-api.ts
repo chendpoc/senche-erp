@@ -2,6 +2,15 @@ const cloudbase = require('./cloudbase');
 const { errorCode } = require('../miniprogram_npm/@senche/constants/error-codes');
 const { warehouseAction } = require('../miniprogram_npm/@senche/constants/actions');
 
+const { workspaceId } = require('../config/cloudbase');
+const reads = new Map();
+let lookupRevision = 0;
+function invalidateReads() {
+  lookupRevision += 1;
+  reads.clear();
+}
+const lookupActions = new Set(['master.categories.lookup', 'master.shelves.lookup', 'workbench.profile.get']);
+const mergedActions = new Set([...lookupActions, 'samples.detail', 'inbound.batches', 'workflow.currentNode', 'profile.get']);
 let session;
 let signingIn;
 let gateReason = '';
@@ -16,6 +25,7 @@ const retryKeyTtl = 30 * 60_000;
 function resetPending() {
   sessionGeneration += 1;
   signingIn = undefined;
+  invalidateReads();
   pending.clear();
   operationIds.clear();
   photoPending.clear();
@@ -142,7 +152,24 @@ function actionRequest(path, options) {
     return result('rbac.users.update', { ...body, id: decodeURIComponent(parts[2]) });
   throw failure('该业务接口尚未接入云函数通道', errorCode.actionUnknown, 400);
 }
-async function callAction(action, args = [], options = {}) {
+function callAction(action, args = [], options = {}) {
+  if (!session || !mergedActions.has(action) || options.beforeSend)
+    return sendAction(action, args, options);
+  const key = JSON.stringify(canonical([workspaceId, sessionGeneration, session.user.id,
+    session.roleIds, session.permissions, session.access, action, args]));
+  const prior = reads.get(key);
+  if (prior && prior.expires > Date.now() && !options.fresh) return prior.task;
+  const entry = { expires: Infinity, task: sendAction(action, args, options) };
+  reads.set(key, entry);
+  const drop = () => { if (reads.get(key) === entry) reads.delete(key); };
+  entry.task.then(() => {
+    if (!lookupActions.has(action)) return drop();
+    entry.expires = Date.now() + 30000;
+    if (reads.size > 32) drop();
+  }, drop);
+  return entry.task;
+}
+async function sendAction(action, args, options) {
   const generation = sessionGeneration;
   const response = await cloudbase.callFunction(action, args, () => {
     if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
@@ -150,8 +177,12 @@ async function callAction(action, args = [], options = {}) {
   });
   const result = response?.result;
   if (!result || typeof result !== 'object') throw failure('云仓库返回异常', errorCode.unavailable);
-  if (!result.ok && result.code === errorCode.accountDisabled && generation === sessionGeneration) openGate(result.code);
+  if (!result.ok && generation === sessionGeneration && (result.code === errorCode.accountDisabled ||
+      (options.auth !== false && !action.startsWith('auth.') && (result.status === 401 || result.code === errorCode.sessionRevoked))))
+    openGate(result.code || errorCode.sessionRevoked);
   if (!result.ok) throw failure(result.message || '操作未完成，请重试', result.code, result.status, result.traceId || response.requestID || response.requestId);
+  if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
+  if (args.length > 1 || action === 'auth.inviteRedeem') invalidateReads();
   return result.data;
 }
 function startSession() {
@@ -160,7 +191,9 @@ function startSession() {
   signingIn = callAction(warehouseAction.authMpSession, []).then(data => {
     if (generation !== sessionGeneration) throw failure('会话已变更', errorCode.sessionRevoked, 401);
     if (!data?.user || !Array.isArray(data.permissions)) throw failure('登录凭据无效', errorCode.unauthorized, 401);
-    if (session && session.user.id !== data.user.id) resetPending();
+    if (session && (session.user.id !== data.user.id ||
+        JSON.stringify([session.permissions, session.roleIds, session.access]) !==
+        JSON.stringify([data.permissions, data.roleIds, data.access]))) resetPending();
     session = data;
     gateReason = '';
     gateRedirecting = false;
@@ -285,6 +318,7 @@ module.exports = {
   callAction, uploadPhoto, uploadImportWorkbook,
   hasPerm: (code, snapshot) => (snapshot?.permissions ?? session?.permissions ?? []).includes(code),
   authReason: () => gateReason,
+  lookupRevision: () => lookupRevision,
   sessionReady: () => Boolean(session),
   usesRbac: () => Boolean(session),
   currentUser: () => session?.user,

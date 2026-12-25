@@ -417,3 +417,68 @@ test('mini signs only the attachment authorized by the storage RPC', async () =>
   });
   assert.equal((await download(async () => Response.json({ message: 'FORBIDDEN' }, { status: 403 }))).ok, false);
 });
+
+test('dossier dispatch separates writes from reads and signs only projected attachments', async () => {
+  const file = 'cloud://' + env + '.bucket/inspection.jpg';
+  const requests: Record<string, unknown>[] = [];
+  const signed: string[] = [];
+  const run = (action: string, op: string, attachmentKey?: string, key?: string) =>
+    sharedMiniStage({
+      action,
+      args: [{ sampleId: 'sample', dossier: { op }, attachmentKey }, ...(key === undefined ? [] : [key])],
+    }, ctx, workspace, 'test-key', secret, async (url, init) => {
+      assert.ok(String(url).endsWith('/senche_dossier_v1'));
+      requests.push(JSON.parse(String(init?.body)));
+      return Response.json({ files: { [file]: { name: '核验.jpg' } } });
+    }, undefined, async ids => {
+      signed.push(...ids);
+      return new Map([[file, 'https://example.invalid/inspection']]);
+    });
+  const read = 'workflow.currentNode', write = 'workflow.executeAction';
+  assert.equal((await run(read, 'save')).ok, false);
+  assert.equal((await run(write, 'detail', undefined, 'k')).ok, false);
+  assert.equal((await run(write, 'save', undefined, '')).ok, false);
+  assert.equal(requests.length, 0);
+  assert.equal((await run(read, 'detail', file + '.hidden')).ok, false);
+  assert.deepEqual(signed, []);
+  assert.deepEqual(await run(read, 'detail', file), { ok: true, data: { url: 'https://example.invalid/inspection' } });
+  assert.deepEqual(signed, [file]);
+  assert.equal((await run(write, 'save', undefined, 'k')).ok, true);
+  assert.deepEqual(requests.map(row => row.request_key), [null, null, 'k']);
+  assert.equal(requests[0].access_hash, hash(appId + ':' + openId));
+});
+
+test('library page signs only the projected cover and preserves its labels', async () => {
+  const first = 'cloud://' + env + '.bucket/cover';
+  const row = { id: 's1', cover: first, missing: 2 };
+  const page = { rows: [row], page: 1, pageSize: 12, total: 1 };
+  const result = await sharedMiniStage(
+    { action: 'workflow.currentNode', args: [{ sampleId: '_', dossier: { op: 'list', view: 'libraryPage', page: 1 } }] },
+    ctx, workspace, 'test-key', secret, async () => Response.json(page), undefined,
+    async ids => {
+      assert.deepEqual(ids, [first]);
+      return new Map([[first, 'signed']]);
+    },
+  );
+  assert.deepEqual(result, { ok: true, data: { ...page, rows: [{ ...row, photoUrls: { [first]: 'signed' } }] } });
+});
+
+test('one receipt call preserves the two transaction keys and reports partial completion', async () => {
+  const submitScope = { id: workspace, memberId: 'operator', accountId: 'operator' };
+  const receipt = { sampleId: 'tea', quantity: 2, state: 'pending', submitScope };
+  const event = { action: 'inbound.receipts', args: [{ ...receipt, confirmAfter: { shelfId: 's' } }, 'receive:tea'] };
+  for (const fail of [false, true]) {
+    const calls: { operation: string; input: unknown; request_key: string }[] = [];
+    const reply = await sharedMiniStage(event, ctx, workspace, 'service-key', secret, async (_, options) => {
+      calls.push(JSON.parse(String(options?.body)));
+      if (calls.length === 1) return Response.json({ id: 'batch', version: 4 });
+      return fail ? Response.json({ code: 'P0001', message: 'FORBIDDEN' }, { status: 400 }) : Response.json({ id: 'batch' });
+    });
+    assert.equal(reply.ok, true);
+    assert.equal((reply.data as { stocked: boolean }).stocked, !fail);
+    assert.deepEqual(calls.map(c => [c.operation, c.request_key, c.input]), [
+      ['inbound.receipts', 'receive:tea', receipt],
+      ['inbound.confirm', 'receive:tea:confirm', { receiptBatchId: 'batch', version: 4, shelfId: 's', submitScope }],
+    ]);
+  }
+});

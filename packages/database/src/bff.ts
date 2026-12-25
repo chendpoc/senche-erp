@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import type { TransactionContext } from './database.ts';
 import type { createGateway, GatewayAccess } from './gateway.ts';
 import { authenticate, dispatchAuth } from './auth.ts';
-import { authenticateNative, nativeAuth, type NativeContext } from './native-auth.ts';
+import { authenticateNative, nativeAuth, nativeOperation, type NativeContext } from './native-auth.ts';
 import {
   accessibleSampleIds,
   assertSampleAccess,
@@ -158,8 +158,8 @@ export async function handleBusinessRequest<T>(
     ) {
       return await gateway.system(async (tx) => {
         if (native) {
-          if (!credentials.workspace || !['auth.mpSession', 'auth.inviteRedeem', 'joinStatus', 'issueWebLogin'].includes(action)) denied('UNAUTHORIZED', 401);
-          return nativeAuth(tx, action === 'joinStatus' ? 'auth.mpSession' : action, args, credentials, credentials.workspace!);
+          if (!credentials.workspace || !nativeOperation(action)) denied('UNAUTHORIZED', 401);
+          return nativeAuth(tx, action, args, credentials, credentials.workspace!);
         }
         const result = await dispatchAuth(tx, action, args, credentials);
         if (!result) denied();

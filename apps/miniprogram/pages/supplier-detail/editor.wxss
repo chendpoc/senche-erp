@@ -1,0 +1,28 @@
+.supplier-form__field {
+  position: relative;
+}
+
+.supplier-form__field::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  height: 1px;
+  background: #e7e7e7;
+  content: '';
+}
+
+.supplier-form__address {
+  min-height: 44px;
+}
+
+.supplier-pending-hint {
+  padding: 12px 16px 0;
+  color: #ed7b2f;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.supplier-editor-footer {
+  margin-top: auto;
+}

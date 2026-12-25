@@ -19,6 +19,8 @@ import type { AuthRequest } from './auth.guard.js';
 import { ExcelWorkflowService } from './excel-workflow.service.js';
 import { SampleTemplateService } from './sample-template.service.js';
 import { ExcelService } from './excel.service.js';
+import { SampleModule } from './sample.module.js';
+import { SampleWorkflowService } from './sample-workflow.service.js';
 import { UploadModule } from './upload.module.js';
 
 const ids = z
@@ -30,6 +32,35 @@ const sampleIds = z.preprocess(
   (value) => (typeof value === 'string' ? value.split(',') : value),
   ids,
 );
+const archiveFormat = z.enum(['xlsx', 'zip']);
+const flag = z.enum(['', 'true', 'false']).optional();
+const filters = z.strictObject({
+  q: z.string().optional(),
+  categoryId: z.string().optional(),
+  ownerId: z.string().optional(),
+  supplierId: z.string().optional(),
+  roster: z.enum(['', 'all', 'true', 'false']).optional(),
+  missing: flag,
+  stock: flag,
+  received: flag,
+  expiry: z.enum(['', 'soon', 'expired', 'ok']).optional(),
+  decisions: z.strictObject({ qa: z.string(), bid: z.string(), decision: z.string() }).optional(),
+});
+const archive = z.discriminatedUnion('scope', [
+  z.strictObject({
+    kind: z.literal('archive'),
+    format: archiveFormat,
+    scope: z.literal('selected'),
+    sampleIds: ids,
+  }),
+  z.strictObject({
+    kind: z.literal('archive'),
+    format: archiveFormat,
+    scope: z.literal('filtered'),
+    filters,
+  }),
+  z.strictObject({ kind: z.literal('archive'), format: archiveFormat, scope: z.literal('all') }),
+]);
 const ledger = z.strictObject({
   sampleIds: sampleIds.optional(),
   categoryId: z.string().trim().min(1).max(160).optional(),
@@ -55,6 +86,7 @@ function download(res: Response, name: string, bytes: Buffer) {
 @Controller('excel')
 class ExcelController {
   constructor(
+    @Inject(SampleWorkflowService) private readonly samples: SampleWorkflowService,
     @Inject(SampleTemplateService) private readonly sampleForms: SampleTemplateService,
     @Inject(ExcelService) private readonly service: ExcelService,
     @Inject(ExcelWorkflowService) private readonly workflow: ExcelWorkflowService,
@@ -85,6 +117,19 @@ class ExcelController {
   @Post('export')
   @HttpCode(200)
   cloudExport(@Req() req: AuthRequest, @Body() body: unknown) {
+    if (body && typeof body === 'object' && 'kind' in body && body.kind === 'archive') {
+      const data = parse(archive, body);
+      return this.service.archive(
+        req,
+        this.samples,
+        data.format,
+        data.scope === 'selected'
+          ? { sampleIds: data.sampleIds }
+          : data.scope === 'filtered'
+            ? data.filters
+            : {},
+      );
+    }
     const { kind, ...input } = parse(ledger.extend({ kind: z.enum(['ledger', 'template']) }), body);
     if (kind === 'template') parse(ids, input.sampleIds);
     return this.service.cloudExport(req, kind, input);
@@ -143,7 +188,7 @@ class ExcelController {
   }
 }
 @Module({
-  imports: [UploadModule],
+  imports: [UploadModule, SampleModule],
   controllers: [ExcelController],
   providers: [SampleTemplateService, ExcelService, ExcelWorkflowService],
   exports: [ExcelService],

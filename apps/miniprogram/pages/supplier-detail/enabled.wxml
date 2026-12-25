@@ -1,0 +1,9 @@
+<view class="erp-section erp-section--spaced supplier-enable-section">
+  <view class="erp-section__title">启停管理</view>
+  <view class="supplier-enable-section__description">{{detail.enabled ? '停用后新提报不可再选择该供应商，历史关联与资质记录保留，可随时恢复。' : '恢复后新提报可再次选择该供应商，历史关联与资质记录保持不变。'}}</view>
+  <button
+    class="erp-secondary-button {{detail.enabled ? 'supplier-disable-button' : ''}}"
+    disabled="{{busy}}"
+    bind:tap="openEnabledDialog"
+  >{{detail.enabled ? '停用供应商' : '恢复供应商'}}</button>
+</view>

@@ -1,0 +1,157 @@
+<block wx:if="{{ tab === 'home' }}">
+  <view class="archive-summary">
+    <view class="archive-summary__heading">
+      <view class="archive-summary__name">{{ sample.name }}</view>
+      <text class="erp-tag erp-tag--success">{{ dossier.enabled ? dossier.decisions.decision || sample.inventoryLabel || sample.statusLabel : sample.selectionLabel || sample.onsiteProgress.label || sample.statusLabel }}</text>
+      <text
+        class="archive-more"
+        data-tab="more"
+        bind:tap="changeTab"
+        role="button"
+      >更多</text>
+    </view>
+    <view class="archive-code-row">
+      <text>编码 {{ sample.code }}</text>
+      <text
+        class="archive-link"
+        bind:tap="copyCode"
+        role="button"
+      >复制</text>
+    </view>
+    <view class="archive-summary__fact">供应商 {{ dossier.enabled ? dossier.values.supplier || "—" : sample.supplier || "—" }}</view>
+    <view class="archive-summary__fact">累计实收 {{ sample.receivedQuantity == null ? "—" : sample.receivedQuantity }} 件　当前在库 {{ sample.stockQuantity == null ? "—" : sample.stockQuantity }} 件</view>
+    <view class="archive-summary__fact">货位 {{ stockLocation || "—" }}</view>
+  </view>
+
+  <view class="erp-section__header">
+    <text class="erp-section__title">当前待办</text>
+  </view>
+  <block wx:if="{{ dossier.enabled }}">
+    <view
+      wx:if="{{ dossierTodo }}"
+      class="archive-todo"
+      bind:tap="openDossierTodo"
+      role="button"
+    >
+      <view class="erp-cell__main">
+        <view class="erp-cell__title">{{ dossierTodo.title }}</view>
+        <view class="erp-cell__description">{{ dossierTodo.detail }}</view>
+      </view>
+      <view class="archive-todo__action">{{ dossierTodo.label }}</view>
+    </view>
+    <view
+      wx:else
+      class="archive-quiet"
+    >当前没有可办理的资料补充</view>
+  </block>
+  <block wx:else>
+    <view
+      wx:if="{{ primaryAction }}"
+      class="archive-todo"
+      bind:tap="startPrimary"
+      role="button"
+    >
+      <view class="erp-cell__main">
+        <view class="erp-cell__title">{{ primaryAction.title }}</view>
+        <view
+          wx:if="{{ primaryAction.detail }}"
+          class="erp-cell__description"
+        >{{ primaryAction.detail }}</view>
+      </view>
+      <view class="archive-todo__action">{{ primaryAction.label }}</view>
+    </view>
+    <view
+      wx:elif="{{ informationLoading || flowPending || onsiteLoading }}"
+      class="archive-quiet"
+    >正在读取当前待办…</view>
+    <view
+      wx:elif="{{ !informationError && !flowError && !onsiteLoadError }}"
+      class="archive-quiet"
+    >当前没有可办理事项</view>
+  </block>
+  <view
+    wx:if="{{ informationError }}"
+    class="panel information-read-error"
+  >
+    <text>{{ informationError }}</text>
+    <t-button
+      size="small"
+      variant="text"
+      theme="primary"
+      bind:tap="retryInformation"
+    >重试</t-button>
+  </view>
+
+  <view class="erp-section__header">
+    <text class="erp-section__title">收样与库存</text>
+  </view>
+  <view
+    class="erp-cell archive-stock-entry"
+    data-tab="receipt"
+    bind:tap="changeTab"
+    role="button"
+  >
+    <view class="erp-cell__main">
+      <view class="erp-cell__title">批次与货位</view>
+      <view class="erp-cell__description">待确认入库 {{ sample.pendingInboundQuantity == null ? "—" : sample.pendingInboundQuantity }} 件　{{ receipts.length }} 个批次　货位 {{ stockLocation }}</view>
+    </view>
+    <t-icon
+      class="erp-cell__arrow"
+      name="chevron-right"
+      size="16"
+    />
+  </view>
+
+  <view class="erp-section__header">
+    <text class="erp-section__title">样品资料</text>
+    <text
+      wx:if="{{ dossierProgress }}"
+      class="erp-section__meta"
+    >{{ dossierProgress.label }}</text>
+  </view>
+  <view class="erp-list">
+    <view
+      wx:for="{{ documentGroups }}"
+      wx:key="key"
+      class="erp-cell"
+      data-tab="{{ item.key }}"
+      bind:tap="changeTab"
+      role="button"
+    >
+      <view class="erp-cell__main">
+        <view class="archive-doc__title">{{ item.title }}</view>
+        <view
+          wx:if="{{ item.description }}"
+          class="erp-cell__description"
+        >{{ item.description }}</view>
+      </view>
+      <text class="archive-doc__status archive-doc__status--{{ item.theme }}">{{ item.status }}</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16"
+      />
+    </view>
+  </view>
+  <view
+    wx:if="{{ !documentGroups.length && !informationLoading }}"
+    class="archive-quiet"
+  >{{ informationError ? "资料读取失败，请重试" : "当前没有可见的资料分组" }}</view>
+  <dossier
+    wx:if="{{ dossier.enabled && dossier.admin }}"
+    record="{{ dossier }}"
+    bind:section="changeTab"
+    bind:reload="reloadDossier"
+  />
+  <view
+    wx:if="{{ canViewAudit }}"
+    class="panel archive-history-entry"
+  >
+    <t-cell
+      title="操作记录"
+      arrow
+      data-tab="history"
+      bind:click="changeTab"
+    />
+  </view>
+</block>

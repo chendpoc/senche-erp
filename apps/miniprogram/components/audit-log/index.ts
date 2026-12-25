@@ -20,7 +20,15 @@ function selectRows(rows: AuditRow[], filters: Filters) {
 }
 
 Component({
-  properties: { rows: { type: Array, value: [] }, filterable: { type: Boolean, value: false }, timeline: { type: Boolean, value: false } },
+  properties: {
+    rows: { type: Array, value: [] },
+    filterable: { type: Boolean, value: false },
+    timeline: { type: Boolean, value: false },
+    filtered: { type: Boolean, value: false },
+    status: { type: String, value: 'ready' },
+    error: { type: String, value: '' },
+    hasMore: { type: Boolean, value: false },
+  },
   data: { filters: empty(), draft: empty(), editing: false, active: false, selected: '', currentEvent: null as AuditRow | null, visibleRows: [], error: '' },
   observers: {
     rows(rows: AuditRow[]) {
@@ -59,5 +67,7 @@ Component({
       this.setData({ selected: currentEvent?.id || '', currentEvent });
     },
     closeDetail() { this.setData({selected: '', currentEvent: null}); },
+    retry() { this.triggerEvent('retry'); },
+    loadMore() { if (this.data.hasMore) this.triggerEvent('more'); },
   },
 });

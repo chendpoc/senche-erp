@@ -1,113 +1,149 @@
-<input
-  wx:if="{{filterable}}"
-  class="object-search"
-  placeholder="搜索对象名称、编号或 ID"
-  value="{{filters.object}}"
-  bindinput="searchObject"
-/>
-<view class="bar">
-  <text>共 {{visibleRows.length}} 条记录</text>
-  <view
-    wx:if="{{filterable}}"
-    class="actions"
-  >
-    <button
-      wx:if="{{active}}"
-      bindtap="clear"
-    >清除筛选</button>
-    <button bindtap="edit">{{active ? '修改筛选' : '筛选日志'}}</button>
-  </view>
-</view>
 <view
-  wx:if="{{filterable && editing}}"
-  class="sheet"
+  wx:if="{{ status === 'loading' }}"
+  class="state-message"
+>正在读取操作记录…</view>
+<view
+  wx:elif="{{ status === 'denied' }}"
+  class="state-message"
 >
-  <input
-    data-key="object"
-    value="{{draft.object}}"
-    placeholder="对象名称、编号或 ID"
-    bindinput="input"
-  />
-  <input
-    data-key="actor"
-    value="{{draft.actor}}"
-    placeholder="操作人姓名"
-    bindinput="input"
-  />
-  <input
-    data-key="action"
-    value="{{draft.action}}"
-    placeholder="事件，例如修改样品"
-    bindinput="input"
-  />
-  <view class="dates">
-    <picker
-      mode="date"
-      data-key="since"
-      value="{{draft.since}}"
-      bindchange="input"
-    >
-      <view>起始：{{draft.since || '选择日期'}}</view>
-    </picker>
-    <picker
-      mode="date"
-      data-key="until"
-      value="{{draft.until}}"
-      bindchange="input"
-    >
-      <view>结束：{{draft.until || '选择日期'}}</view>
-    </picker>
-  </view>
-  <text
-    wx:if="{{error}}"
-    class="error"
-  >{{error}}</text>
-  <view class="actions">
-    <button bindtap="cancel">取消</button>
-    <button
-      class="primary"
-      bindtap="apply"
-    >应用筛选</button>
-  </view>
-</view>
-<view class="{{timeline ? 'timeline' : 'events'}}">
-  <view
-    wx:for="{{visibleRows}}"
-    wx:key="id"
-    class="event {{timeline ? 'step' : 'log-row'}}"
-  >
-    <view class="event-heading">
-      <text>{{item.action}}</text>
-      <text class="meta">{{item.time}}</text>
-    </view>
-    <view
-      wx:if="{{!timeline}}"
-      class="subject"
-    >
-      {{item.objectName || item.sampleName || item.parcelId || '仓库'}}
-      <text>{{item.sampleCode || item.objectId}}</text>
-    </view>
-    <view class="meta">{{item.actor}} {{item.actorRole === 'admin' ? '· 管理员' : (item.actorRole === 'buyer' ? '· 买手' : '')}}</view>
-    <view
-      wx:if="{{item.detail}}"
-      class="summary"
-    >{{item.detail}}</view>
-    <view
-      wx:if="{{item.archived}}"
-      class="archived"
-    >对象已归档</view>
-    <button
-      wx:if="{{!timeline || item.changes.length}}"
-      class="inspect"
-      data-id="{{item.id}}"
-      bindtap="inspect"
-    >查看详情</button>
-  </view>
+  <view class="state-title">暂无权限查看操作记录</view>
+  <view class="state-description">权限由服务端实时校验</view>
 </view>
 <view
-  wx:if="{{!visibleRows.length}}"
-  class="empty"
->{{active ? '没有符合条件的记录' : '暂无操作记录'}}</view>
+  wx:elif="{{ status === 'unsupported' }}"
+  class="state-message"
+>
+  <view class="state-title">操作记录待接入</view>
+  <view class="state-description">当前接口尚未提供本样品的审计记录</view>
+</view>
+<view
+  wx:elif="{{ status === 'error' }}"
+  class="state-message"
+>
+  <view class="state-title">操作记录读取失败</view>
+  <view class="state-description">{{ error || "请稍后重试" }}</view>
+  <button
+    class="retry"
+    bind:tap="retry"
+  >重新读取</button>
+</view>
+<block wx:else>
+  <input
+    wx:if="{{filterable}}"
+    class="object-search"
+    placeholder="搜索对象名称、编号或 ID"
+    value="{{filters.object}}"
+    bind:input="searchObject"
+  />
+  <view class="bar">
+    <text>已读取 {{visibleRows.length}} 条记录</text>
+    <view
+      wx:if="{{filterable}}"
+      class="actions"
+    >
+      <button
+        wx:if="{{active}}"
+        bind:tap="clear"
+      >清除筛选</button>
+      <button bind:tap="edit">{{active ? '修改筛选' : '筛选日志'}}</button>
+    </view>
+  </view>
+  <view
+    wx:if="{{filterable && editing}}"
+    class="sheet"
+  >
+    <input
+      data-key="object"
+      value="{{draft.object}}"
+      placeholder="对象名称、编号或 ID"
+      bind:input="input"
+    />
+    <input
+      data-key="actor"
+      value="{{draft.actor}}"
+      placeholder="操作人姓名"
+      bind:input="input"
+    />
+    <input
+      data-key="action"
+      value="{{draft.action}}"
+      placeholder="事件，例如修改样品"
+      bind:input="input"
+    />
+    <view class="dates">
+      <picker
+        mode="date"
+        data-key="since"
+        value="{{draft.since}}"
+        bind:change="input"
+      >
+        <view>起始：{{draft.since || '选择日期'}}</view>
+      </picker>
+      <picker
+        mode="date"
+        data-key="until"
+        value="{{draft.until}}"
+        bind:change="input"
+      >
+        <view>结束：{{draft.until || '选择日期'}}</view>
+      </picker>
+    </view>
+    <text
+      wx:if="{{error}}"
+      class="error"
+    >{{error}}</text>
+    <view class="actions">
+      <button bind:tap="cancel">取消</button>
+      <button
+        class="primary"
+        bind:tap="apply"
+      >应用筛选</button>
+    </view>
+  </view>
+  <view class="{{timeline ? 'timeline' : 'events'}}">
+    <view
+      wx:for="{{visibleRows}}"
+      wx:key="id"
+      class="event {{timeline ? 'step' : 'log-row'}}"
+    >
+      <view class="event-heading">
+        <text>{{item.text || item.action}}</text>
+        <text class="meta">{{item.time}}</text>
+      </view>
+      <view
+        wx:if="{{!timeline}}"
+        class="subject"
+      >
+        {{item.objectName || item.sampleName || item.parcelId || '仓库'}}
+        <text>{{item.sampleCode || item.objectId}}</text>
+      </view>
+      <view class="meta">{{item.actor}} {{item.actorRole === 'admin' ? '· 管理员' : (item.actorRole === 'buyer' ? '· 买手' : '')}}</view>
+      <view
+        wx:if="{{item.detail}}"
+        class="summary"
+      >{{item.detail}}</view>
+      <view
+        wx:if="{{item.archived}}"
+        class="archived"
+      >对象已归档</view>
+      <button
+        wx:if="{{!timeline || item.changes.length}}"
+        class="inspect"
+        data-id="{{item.id}}"
+        bind:tap="inspect"
+      >查看详情</button>
+    </view>
+  </view>
+  <view
+    wx:if="{{!visibleRows.length}}"
+    class="empty"
+  >{{active || filtered ? '没有符合条件的记录' : '暂无操作记录'}}</view>
+  <button
+    wx:if="{{hasMore}}"
+    class="load-more"
+    bind:tap="loadMore"
+  >加载更多（待接入）</button>
+</block>
 <t-popup
   visible="{{!!currentEvent}}"
   placement="bottom"
@@ -123,7 +159,7 @@
       变更详情
       <button
         aria-label="关闭详情"
-        bindtap="closeDetail"
+        bind:tap="closeDetail"
       >×</button>
     </view>
     <scroll-view
@@ -144,7 +180,7 @@
       </view>
       <view class="pair">
         <text>事件类型</text>
-        <text>{{currentEvent.action}}</text>
+        <text>{{currentEvent.text || currentEvent.action}}</text>
       </view>
       <view
         wx:for="{{currentEvent.changes}}"
@@ -176,7 +212,7 @@
     </scroll-view>
     <button
       class="acknowledge"
-      bindtap="closeDetail"
+      bind:tap="closeDetail"
     >我知道了</button>
   </view>
 </t-popup>

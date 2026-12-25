@@ -1,0 +1,21 @@
+<view class="erp-footer erp-safe-area form-footer">
+  <button
+    wx:if="{{!id}}"
+    class="erp-secondary-button"
+    disabled="{{saving || selectingImages || selectingSheet}}"
+    bind:tap="saveDraft"
+  >存为草稿</button>
+  <button
+    wx:else
+    class="erp-secondary-button"
+    disabled="{{saving || selectingImages || selectingSheet}}"
+    bind:tap="cancelForm"
+  >取消</button>
+  <button
+    class="erp-primary-button"
+    id="submit-sample"
+    loading="{{saving}}"
+    disabled="{{saving || selectingImages || selectingSheet}}"
+    bind:tap="submit"
+  >{{id ? '保存修改' : (draftTypeId ? '提交批次' : '提交样品')}}</button>
+</view>

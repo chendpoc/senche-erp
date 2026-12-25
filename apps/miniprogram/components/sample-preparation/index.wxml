@@ -32,6 +32,7 @@
   </block>
   <block wx:if="{{state.status !== 'unselected'}}">
     <picker
+      wx:if="{{labels.length > 1}}"
       range="{{labels}}"
       value="{{index}}"
       bindchange="choose"
@@ -44,6 +45,24 @@
       >
         <text>{{item.label}}{{item.required ? ' *' : ''}}</text>
         <text wx:if="{{!item.writable}}">{{item.display || '—'}}</text>
+        <view wx:elif="{{item.type === 'file'}}">
+          <button
+            data-field-index="{{fieldIndex}}"
+            bindtap="upload"
+            disabled="{{saving}}"
+          >{{item.value ? '更换附件' : '选择附件'}}</button>
+          <button
+            wx:if="{{item.value}}"
+            data-file="{{item.value}}"
+            bindtap="openFile"
+          >查看附件</button>
+          <button
+            wx:if="{{item.value}}"
+            data-field-index="{{fieldIndex}}"
+            bindtap="removeFile"
+            disabled="{{saving}}"
+          >移除附件</button>
+        </view>
         <textarea
           wx:elif="{{item.type === 'long_text'}}"
           value="{{item.value}}"
@@ -103,7 +122,13 @@
           wx:for="{{item.viewFields}}"
           wx:for-item="field"
           wx:key="field_key"
-        >{{field.label}} · {{field.display || '—'}}</view>
+        >{{field.label}} · {{field.display || '—'}}
+          <button
+            wx:if="{{field.type === 'file' && field.value}}"
+            data-file="{{field.value}}"
+            bindtap="openFile"
+          >查看附件</button>
+        </view>
       </view>
       <text wx:else>{{item.content}}</text>
       <block wx:if="{{index === 0 && state.canReview && item.result === 'pending'}}">

@@ -118,7 +118,7 @@ test(
       const original = (
         await client.query("SELECT product_code,qr_code FROM biz_sample WHERE id='sample'")
       ).rows[0];
-      assert.match(original.product_code, /^FO-/);
+      assert.match(original.product_code, /^SP-\d+$/);
       assert.equal(original.qr_code, 'SENCHE:SQ1:' + oldToken);
       await assert.rejects(command(admin, 'confirm', { ...base, ...dates }), /CONFLICT/);
       await command(admin, 'confirm', { ...(await inspected(late.id, late.version)), ...dates });
