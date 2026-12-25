@@ -4,7 +4,7 @@
 />
 <view class="erp-page sample-page {{!user.id && accessDenied && !loading ? 'membership-entry' : ''}}">
   <include src="./access.wxml" />
-  <block wx:if="{{user.id}}">
+  <block wx:if="{{user.id && !loading}}">
     <view
       wx:if="{{presentationMode}}"
       class="samples-demo-notice"
@@ -26,8 +26,7 @@
         id="main-tabs"
         local
         active="{{tab === 'profile' ? 'mine' : tab}}"
-        expanded="{{user.canWorkbench && (access.meeting || access.supplier)}}"
-        meetingVisible="{{access.meeting}}"
+        expanded="{{user.canWorkbench && access.supplier}}"
         supplierVisible="{{access.supplier}}"
         todoCount="{{todoCount}}"
         bind:change="changeMainTab"

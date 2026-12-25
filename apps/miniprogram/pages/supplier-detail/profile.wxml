@@ -10,11 +10,6 @@
 <view class="erp-section erp-section--spaced">
   <view class="erp-section__header">
     <view class="erp-section__title">基础档案</view>
-    <button
-      class="supplier-text-action"
-      disabled="{{busy}}"
-      bind:tap="editSupplier"
-    >编辑</button>
   </view>
   <view class="supplier-profile-row">
     <text class="supplier-profile-row__label">工厂地址</text>
@@ -40,11 +35,6 @@
 <view class="erp-section erp-section--spaced">
   <view class="erp-section__header">
     <view class="erp-section__title">资质附件</view>
-    <button
-      class="supplier-text-action"
-      disabled="{{busy}}"
-      bind:tap="chooseQualification"
-    >上传附件</button>
   </view>
   <view
     wx:if="{{detail.qualifications.length}}"
@@ -62,21 +52,13 @@
       />
       <view class="supplier-qualification__info">
         <view class="supplier-qualification__name">资质文件 {{index + 1}}</view>
-        <view class="supplier-qualification__id">{{item}}</view>
       </view>
-      <button
-        class="supplier-text-action"
-        disabled="{{busy}}"
-        data-file-id="{{item}}"
-        bind:tap="previewQualification"
-      >预览</button>
     </view>
   </view>
   <view
     wx:else
     class="supplier-section-empty"
   >暂无资质附件</view>
-  <view class="supplier-section-hint">附件名称、上传状态与预览能力待接入。</view>
   <view
     wx:if="{{qualificationError}}"
     class="supplier-action-error supplier-action-error--section"

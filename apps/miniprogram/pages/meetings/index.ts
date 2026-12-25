@@ -1,5 +1,6 @@
 const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
+const { listMeetingOwners } = require('../../services/meeting-api');
 const warehouse = require('../../services/warehouse-api');
 const { accessLost, guardPage, listReadError } = require('../../services/page-utils');
 const { createMeeting, listMeetings } = require('../../services/meeting-api');
@@ -67,9 +68,6 @@ Page(guardPage({
     page: 1,
     hasMore: false,
     hasFilters: false,
-    expanded: false,
-    supplierVisible: false,
-    todoCount: 0,
     editorVisible: false,
     editor: emptyEditor(),
     editorDate: '',
@@ -112,7 +110,7 @@ Page(guardPage({
       this.actorId = actorId;
       const allowed = warehouse.roleIds().some(id => id === 'super_admin' || id === 'warehouse_manager') && withAuthGuard(warehouse, state)(permissionCode.samplePresentationView, false);
       if (!allowed) {
-        this.setData({ allowed: false, expanded: false, loading: false, listStatus: 'error', error: '当前账号没有产品会查看权限' });
+        this.setData({ allowed: false, loading: false, listStatus: 'error', error: '当前账号没有产品会查看权限' });
         return;
       }
       const result = await listMeetings({
@@ -125,8 +123,6 @@ Page(guardPage({
       if (this.actorId && this.actorId !== warehouse.currentUser()?.id) throw new Error('会话已变化，请重新加载');
       this.setData({
         allowed: true,
-        expanded: true,
-        supplierVisible: warehouse.hasPerm(permissionCode.warehouseSupplierManage),
         loading: false,
         listStatus: result.availability,
         rows: result.rows.map(toRow),
@@ -138,7 +134,6 @@ Page(guardPage({
       const denied = accessLost(error);
       this.setData({
         allowed: denied ? false : this.data.allowed,
-        expanded: denied ? false : this.data.expanded,
         rows: [],
         loading: false,
         listStatus: 'error',
@@ -176,18 +171,24 @@ Page(guardPage({
     const mode = status === 'preparing' ? 'prep' : status === 'in_progress' ? 'review' : 'history';
     wx.navigateTo({ url: `/pages/meeting-session/index?id=${encodeURIComponent(id)}&mode=${mode}` });
   },
-  openEditor() {
+  async openEditor() {
     if (!this.data.allowed || this.data.busy) return;
     this.editorRequest = null;
     this.setData({
-      editorVisible: true,
-      editor: emptyEditor(),
+      editorVisible: true, owners: [],
+      editor: { ...emptyEditor(), ownerId: this.actorId, ownerName: warehouse.currentUser().name },
       editorDate: '',
       editorTime: '',
       editorDirty: false,
       editorErrors: {},
       editorError: '',
     });
+    try {
+      const owners = await listMeetingOwners();
+      if (this.data.editorVisible && this.actorId === warehouse.currentUser()?.id) this.setData({ owners });
+    } catch (error) {
+      if (this.data.editorVisible) this.setData({ editorError: toPageErrorMessage(error, '负责人加载失败，请重新打开') });
+    }
   },
   markEditorDirty() {
     this.setData({ editorDirty: true });
@@ -207,8 +208,11 @@ Page(guardPage({
     this.setData({ editorTime: event.detail.value, 'editorErrors.scheduledAt': '', editorError: '' });
     this.markEditorDirty();
   },
-  chooseOwner() {
-    wx.showToast({ title: '负责人候选待接入', icon: 'none' });
+  chooseOwner(event: ValueEvent) {
+    const owner = this.data.owners[Number(event.detail.value)];
+    if (!owner) return;
+    this.setData({ 'editor.ownerId': owner.id, 'editor.ownerName': owner.name, 'editorErrors.ownerId': '', editorDirty: true });
+    this.markEditorDirty();
   },
   async closeEditor() {
     if (this.data.busy || !this.data.editorVisible) return;
@@ -232,7 +236,7 @@ Page(guardPage({
     if (!name) errors.name = '请输入会议名称';
     else if (name.length > 50) errors.name = '会议名称最多 50 字';
     if (!scheduledAt) errors.scheduledAt = '请选择完整的会议日期和时间';
-    if (!editor.ownerId) errors.ownerId = '请选择负责人；候选能力尚未接入';
+    if (!editor.ownerId) errors.ownerId = '请选择负责人';
     this.setData({ editorErrors: errors, editorError: '' });
     if (Object.keys(errors).length) return;
     const draft: MeetingDraft = { name, scheduledAt, ownerId: editor.ownerId, note: editor.note.trim() };
@@ -245,11 +249,11 @@ Page(guardPage({
     }
     return withSubmitLock(this, async () => {
       try {
-        await createMeeting(draft, this.editorRequest.requestId);
+        const created = await createMeeting(draft, this.editorRequest.requestId);
         if (this.gone) return;
         this.setData({ editorVisible: false, editorDirty: false });
         wx.disableAlertBeforeUnload?.();
-        await this.refresh();
+        wx.navigateTo({ url: `/pages/meeting-session/index?id=${encodeURIComponent(created.id)}&mode=prep` });
       } catch (error) {
         if (!this.gone) this.setData({ editorError: pendingMessage(error) });
       }

@@ -22,18 +22,24 @@ function loadTypeScript(file) {
 
 const meetings = loadTypeScript('apps/miniprogram/services/meeting-api.ts');
 
-test('meeting UI reads distinguish unsupported from a ready empty result', async () => {
-  assert.deepEqual(await meetings.listMeetings({ page: 2, pageSize: 20, search: '春季' }), {
-    rows: [], total: 0, hasMore: false, page: 2, pageSize: 20, availability: 'unsupported',
+test('meeting reads use scoped ids and signed covers', async t => {
+  const server = require('../apps/miniprogram/services/server-api');
+  t.mock.method(server, 'callAction', async (op, [body]) => {
+    if (op === 'meetings.list') return { rows: [], ...body };
+    assert.equal(body.id, 'm1');
+    return { rows: [{ cover: 'photo', photoUrls: { photo: 'url' } }] };
   });
-  assert.deepEqual(await meetings.getMeetingSession('m1'), { session: null, availability: 'unsupported' });
-  assert.deepEqual(await meetings.getMeetingHistory('m1'), { meeting: null, reviews: [], availability: 'unsupported' });
-  assert.deepEqual(await meetings.searchMeetingCandidates({ meetingId: 'm1', keyword: '', page: 1, pageSize: 20 }), {
-    rows: [], hasMore: false, availability: 'unsupported',
-  });
+  assert.equal((await meetings.listMeetings({ page: 2, pageSize: 20 })).availability, 'ready');
+  assert.equal((await meetings.getMeetingSession('m1')).session.roster[0].thumb, 'url');
+  assert.equal((await meetings.searchMeetingCandidates({ meetingId: 'm1', page: 1, pageSize: 20 })).rows[0].thumb, 'url');
 });
 
-test('every meeting UI write rejects with UI_API_PENDING', async () => {
+test('meeting mutations keep request keys and versions', async t => {
+  const server = require('../apps/miniprogram/services/server-api');
+  t.mock.method(server, 'callAction', async (op, [body, key]) => {
+    assert.equal(op, 'meetings.' + key.split('-')[0]);
+    if (op !== 'meetings.create') assert.equal(body.version, 1);
+  });
   const draft = { name: '评审会', scheduledAt: '2026-12-25 14:00', ownerId: 'u1', note: '' };
   const writes = [
     () => meetings.createMeeting(draft, 'create-1'),
@@ -49,13 +55,7 @@ test('every meeting UI write rejects with UI_API_PENDING', async () => {
     }, 'review-1'),
     () => meetings.finishMeeting('m1', 1, 'finish-1'),
   ];
-  for (const write of writes) {
-    await assert.rejects(write(), error => {
-      assert.equal(error.code, 'UI_API_PENDING');
-      assert.equal(error.status, 501);
-      return true;
-    });
-  }
+  for (const write of writes) await write();
 });
 
 test('meeting UI availability follows the session state machine', () => {

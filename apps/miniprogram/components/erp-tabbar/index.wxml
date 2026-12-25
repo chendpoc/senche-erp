@@ -43,26 +43,6 @@
       <text class="erp-tabbar__label">待办</text>
     </view>
     <view
-      wx:if="{{expanded && meetingVisible}}"
-      class="erp-tabbar__item {{active === 'meeting' ? 'erp-tabbar__item--active' : ''}}"
-      data-value="meeting"
-      bind:tap="handleTabTap"
-      hover-class="erp-tabbar__item--pressed"
-      role="button"
-      aria-label="产品会"
-      aria-current="{{active === 'meeting' ? 'page' : 'false'}}"
-    >
-      <view class="erp-tabbar__icon-wrap">
-        <t-icon
-          class="erp-tabbar__icon"
-          name="usergroup"
-          size="24px"
-          color="{{active === 'meeting' ? '#0052D9' : '#00000099'}}"
-        />
-      </view>
-      <text class="erp-tabbar__label">产品会</text>
-    </view>
-    <view
       wx:if="{{expanded && supplierVisible}}"
       class="erp-tabbar__item {{active === 'supplier' ? 'erp-tabbar__item--active' : ''}}"
       data-value="supplier"

@@ -27,7 +27,7 @@ Page(guardPage({
   async refresh() {
     const current = beginPageRead(this);
     try {
-      const state = await api.getSnapshot();
+      const state = api.getCatalog ? await api.getCatalog(this.data.picking) : await api.getSnapshot();
       if (this.gone || !current()) return;
       const allowed = this.data.picking || withAuthGuard(api, state)('warehouse:category:manage', () => state.user.role === 'admin');
       this.nodes = allowed ? catalogOptions(state) : [];

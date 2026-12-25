@@ -246,6 +246,30 @@ async function getFormContext() {
   return { ...state, ...lookups, progressiveIntake: true,
     types: categories.rows.map(row => ({ ...row, selectable: true, ownerId: state.user.id, visibility: 'public' })) };
 }
+async function getWorkbench(tab, verifying) {
+  const [profileCounts] = await Promise.all([
+    tab === 'profile' ? server.callAction('workbench.profile.get', [{}]) : null, verifying,
+  ]);
+  return {
+    ...submitContext(), permissions: server.permissions(), profileCounts, receiptTotalsReady: true,
+    categories: [], categoryNodes: [], samples: [], archivedSamples: [], types: [], tasks: [], logs: [], shelves: [],
+    statuses: [{ value: '', label: '全部入库状态' }, ...inventoryStatusOptions],
+  };
+}
+async function getCatalog(picking) {
+  await server.startSession();
+  const { rows } = picking ? await server.call('master/categories/lookup')
+    : await server.callAction('workbench.categories.list', [{}]);
+  const categories = new Map(rows.map(row => [row.id, row]));
+  const categoryNodes = categoryTree(rows).map(node => ({ ...node, hasSamples: categories.get(node.id)?.hasSamples }));
+  return { user: currentUser(), permissions: server.permissions(), categories: rows, categoryNodes };
+}
+async function getShelves(shelfId) {
+  await server.startSession();
+  const { shelves, rows } = await server.callAction('workbench.shelves.list', [{ shelfId: shelfId || '' }]);
+  const samples = rows.map(row => ({ ...row, thumbnailUrl: row.photoUrls?.[row.cover] || '' }));
+  return { user: currentUser(), permissions: server.permissions(), shelves, samples, archivedSamples: [] };
+}
 async function getSnapshot() {
   const actor = server.currentUser()?.id;
   const [samplePage, categories, suppliers, shelves] = await Promise.all([
@@ -579,7 +603,7 @@ const api = {
   getProfile, saveProfile, meetingSamples, quickQueryOptions, querySamples,
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
-  ...server, getReceiptContext, submitContext, getFormContext, inboundPreview, getLibraryPage, getLibraryLogs, getSnapshot, getSample, getSampleHome, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,
+  ...server, getWorkbench, getCatalog, getShelves, getReceiptContext, submitContext, getFormContext, inboundPreview, getLibraryPage, getLibraryLogs, getSnapshot, getSample, getSampleHome, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,
   getPreparation: sampleId => server.call('inbound/preparation?sampleId=' + encodeURIComponent(sampleId)),
   savePreparation: (sampleId, action, fields) => server.call('inbound/preparation', { method: 'POST', body: { ...fields, sampleId, action } }),
   inspectReceipt: (receiptBatchId, version, outcome, reason, form = {}) =>

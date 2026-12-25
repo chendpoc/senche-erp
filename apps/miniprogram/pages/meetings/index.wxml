@@ -1,5 +1,8 @@
 <view class="erp-page meetings-page">
-  <t-navbar title="产品会" />
+  <t-navbar
+    title="产品会"
+    left-arrow
+  />
   <view class="erp-content meetings-content">
     <block wx:if="{{allowed}}">
       <view
@@ -58,23 +61,6 @@
           class="erp-primary-button erp-state__action"
           bind:tap="refresh"
         >重试</button>
-      </view>
-      <view
-        wx:elif="{{listStatus === 'unsupported'}}"
-        class="meetings-rows"
-      >
-        <navigator
-          class="meeting-row"
-          url="/pages/meeting/index?roster=1"
-        >
-          <view class="meeting-row__head">
-            <text class="meeting-row__name">上会名单</text>
-          </view>
-          <view class="meeting-row__foot">
-            <text class="meeting-row__progress">查看样品与评审结果</text>
-            <text class="meeting-row__action">查看名单</text>
-          </view>
-        </navigator>
       </view>
       <view
         wx:elif="{{!rows.length}}"
@@ -173,13 +159,6 @@
       bind:tap="openEditor"
     >新建产品会</button>
   </view>
-  <erp-tabbar
-    id="main-tabs"
-    active="meeting"
-    expanded="{{allowed}}"
-    supplier-visible="{{supplierVisible}}"
-    todo-count="{{todoCount}}"
-  />
 
   <view
     wx:if="{{editorVisible}}"
@@ -254,19 +233,24 @@
         <view class="erp-field meetings-editor-field">
           <view class="meetings-editor-label"><text class="erp-field__required">* </text>负责人</view>
           <view class="meetings-editor-box">
-            <view
-              class="meetings-owner"
-              bind:tap="chooseOwner"
-              role="button"
-              aria-label="选择负责人"
+            <picker
+              range="{{owners}}"
+              range-key="name"
+              bind:change="chooseOwner"
             >
-              <text class="meetings-owner__text {{editor.ownerName ? '' : 'erp-field__placeholder'}}">{{editor.ownerName || '请选择负责人'}}</text>
-              <t-icon
-                name="chevron-right"
-                size="14px"
-                color="#00000066"
-              />
-            </view>
+              <view
+                class="meetings-owner"
+                role="button"
+                aria-label="选择负责人"
+              >
+                <text class="meetings-owner__text {{editor.ownerName ? '' : 'erp-field__placeholder'}}">{{editor.ownerName || '请选择负责人'}}</text>
+                <t-icon
+                  name="chevron-right"
+                  size="14px"
+                  color="#00000066"
+                />
+              </view>
+            </picker>
           </view>
           <text
             wx:if="{{editorErrors.ownerId}}"

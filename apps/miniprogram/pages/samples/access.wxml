@@ -1,5 +1,5 @@
 <view
-  wx:if="{{loading}}"
+  wx:if="{{loading && !user.id}}"
   class="erp-state samples-initial-state"
 >
   <view
@@ -27,7 +27,7 @@
   >重新检查访问权限</button>
 </view>
 <view
-  wx:elif="{{!user.id}}"
+  wx:elif="{{!loading && !user.id}}"
   class="erp-state"
 >
   <t-icon

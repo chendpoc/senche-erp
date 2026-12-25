@@ -49,7 +49,7 @@
         <text
           wx:if="{{listStatus === 'ready'}}"
           class="supplier-total"
-        >可选供应商 {{total}} 家</text>
+        >本页 {{rows.length}} 家</text>
       </view>
       <view
         wx:if="{{criteriaText}}"
@@ -104,16 +104,18 @@
         wx:if="{{rows.length}}"
         class="erp-list supplier-list"
       >
-        <view
+        <navigator
+          url="/pages/supplier-detail/index?id={{item.id}}"
           wx:for="{{rows}}"
           wx:key="id"
           class="erp-cell supplier-cell"
         >
           <view class="erp-cell__main">
             <view class="supplier-name">{{item.name}}</view>
+            <view class="supplier-meta">{{item.enabled ? '' : '已停用 · '}}{{item.reviewStatus === 'approved' ? '已审核' : item.reviewStatus === 'pending' ? '待审核' : '资料不全'}} {{item.contactName || item.creditCode || ''}}</view>
           </view>
           <text class="erp-tag {{item.riskClass}}">{{item.riskLabel}}</text>
-        </view>
+        </navigator>
       </view>
       <view
         wx:else
@@ -124,8 +126,8 @@
           name="shop"
           size="64px"
         />
-        <view class="erp-state__title">{{hasCriteria ? '没有符合条件的供应商' : '暂无可选供应商'}}</view>
-        <view class="erp-state__description">{{hasCriteria ? '可调整搜索或清除筛选后重新查询' : '请在管理后台添加或启用供应商'}}</view>
+        <view class="erp-state__title">{{hasCriteria ? '没有符合条件的供应商' : '暂无供应商'}}</view>
+        <view class="erp-state__description">{{hasCriteria ? '可调整搜索或清除筛选后重新查询' : '请在管理后台添加供应商'}}</view>
         <button
           wx:if="{{hasCriteria}}"
           class="erp-secondary-button erp-state__action"
@@ -154,7 +156,6 @@
     id="main-tabs"
     active="supplier"
     expanded="{{allowed}}"
-    meeting-visible="{{meetingVisible}}"
   />
 </view>
 <view

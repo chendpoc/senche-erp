@@ -48,7 +48,6 @@ interface TabbarDefinition {
   };
   properties: {
     expanded: { value: boolean };
-    meetingVisible: { value: boolean };
     supplierVisible: { value: boolean };
   };
 }
@@ -180,12 +179,11 @@ test('erp tabbar switches locally only when requested and keeps expanded default
     definition!.methods.handleTabTap.call(component, { currentTarget: { dataset: { value } } });
   }
   assert.deepEqual(events, ['todo']);
-  assert.deepEqual(routes, ['/pages/meetings/index', '/pages/suppliers/index']);
+  assert.deepEqual(routes, ['/pages/suppliers/index']);
   routes.length = 0;
   component.data.local = false;
-  definition!.methods.handleTabTap.call(component, { currentTarget: { dataset: { value: 'meeting' } } });
-  assert.deepEqual(routes, ['/pages/meetings/index']);
+  definition!.methods.handleTabTap.call(component, { currentTarget: { dataset: { value: 'mine' } } });
+  assert.deepEqual(routes, ['/pages/samples/index?tab=profile']);
   assert.equal(definition!.properties.expanded.value, false);
-  assert.equal(definition!.properties.meetingVisible.value, true);
   assert.equal(definition!.properties.supplierVisible.value, true);
 });

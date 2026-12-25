@@ -144,3 +144,8 @@ page {
   color: #d54941;
   overflow-wrap: anywhere;
 }
+
+.catalog { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+.catalog .category-tree { width: auto; margin: 8px 12px; border-radius: 12px; overflow: hidden; }
+.catalog .tree-row { min-height: 54px; }
+.catalog .tree-label { min-width: 0; overflow-wrap: anywhere; }

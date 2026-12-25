@@ -46,13 +46,6 @@
           class="erp-state candidate-state"
         >正在读取候选样品…</view>
         <view
-          wx:elif="{{candidateStatus === 'unsupported'}}"
-          class="erp-state candidate-state"
-        >
-          <text class="erp-state__title">候选样品待接入</text>
-          <text class="erp-state__description">候选资格、重复规则和可选名单需由服务端返回。</text>
-        </view>
-        <view
           wx:elif="{{candidateStatus === 'error'}}"
           class="erp-state candidate-state"
         >

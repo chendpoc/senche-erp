@@ -2,11 +2,11 @@ const { beginPageRead, cancelPageRead, withAuthGuard } = require('../../miniprog
 const server = require('../../services/server-api');
 const { accessLost, guardPage } = require('../../services/page-utils');
 const { toPageErrorMessage } = require('../../services/ui-request');
-const { listSelectableSuppliers } = require('../../services/supplier-api');
+const { listSuppliers } = require('../../services/supplier-api');
 const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
-import type { listSelectableSuppliers as readChoices } from '../../services/supplier-api';
+import type { listSuppliers as readChoices } from '../../services/supplier-api';
 
-type Choice = Awaited<ReturnType<typeof readChoices>>[number];
+type Choice = Awaited<ReturnType<typeof readChoices>>['rows'][number];
 type Filters = { riskStatus: '' | 'normal' | 'risky' };
 type FieldEvent = { detail: { value: string } };
 type FilterEvent = { currentTarget: { dataset: { value: Filters['riskStatus'] } } };
@@ -19,7 +19,6 @@ Page(guardPage({
     allowed: false,
     listStatus: 'loading',
     rows: [] as Choice[],
-    meetingVisible: false,
     searchInput: '',
     search: '',
     filters: emptyFilters(),
@@ -41,7 +40,6 @@ Page(guardPage({
     return this.refresh();
   },
   onHide() {
-    this.choices = [];
     this.visible = false;
     cancelPageRead(this);
     this.setData({
@@ -57,29 +55,11 @@ Page(guardPage({
   },
   onUnload() {
     this.gone = true;
-    this.choices = [];
     this.visible = false;
     cancelPageRead(this);
   },
-  showChoices() {
-    const { search, filters, page, pageSize } = this.data;
-    const status = filters.riskStatus;
-    const choices: Choice[] = this.choices || [];
-    const matches = choices.filter(row => (!status || row.riskStatus === status) &&
-      row.name.toLowerCase().includes(search.toLowerCase()));
-    this.setData({
-      rows: matches.slice((page - 1) * pageSize, page * pageSize).map(row => ({
-        ...row, riskLabel: riskLabels[row.riskStatus], riskClass: row.riskStatus === 'normal' ? '' : 'erp-tag--warning',
-      })),
-      total: matches.length, hasMore: matches.length > page * pageSize,
-      pageText: `第 ${page} 页 共 ${Math.ceil(matches.length / pageSize)} 页`,
-      hasFilters: Boolean(status), hasCriteria: Boolean(search || status),
-      criteriaText: [search, status && riskLabels[status]].filter(Boolean).join(' · '),
-    });
-  },
   async refresh() {
     const current = beginPageRead(this);
-    this.choices = [];
     this.setData({ listStatus: 'loading', error: '' });
     try {
       await server.startSession();
@@ -100,15 +80,19 @@ Page(guardPage({
         });
         return;
       }
-      const choices = await listSelectableSuppliers();
+      const { search, filters, page, pageSize } = this.data;
+      const status = filters.riskStatus;
+      const result = await listSuppliers({ search, riskStatus: status || undefined, page, pageSize });
       if (!current() || this.gone || !this.visible || server.currentUser()?.id !== actor) return;
-      this.choices = choices;
       this.setData({
-        allowed: true, page: 1, listStatus: 'ready', error: '',
-        meetingVisible: server.roleIds().some(id => id === 'super_admin' || id === 'warehouse_manager') &&
-          server.hasPerm(permissionCode.samplePresentationView),
+        allowed: true, listStatus: 'ready', error: '',
+        rows: result.rows.map(row => ({
+          ...row, riskLabel: riskLabels[row.riskStatus], riskClass: row.riskStatus === 'normal' ? '' : 'erp-tag--warning',
+        })),
+        total: result.total, hasMore: result.hasMore, pageText: `第 ${page} 页`,
+        hasFilters: Boolean(status), hasCriteria: Boolean(search || status),
+        criteriaText: [search, status && riskLabels[status]].filter(Boolean).join(' · '),
       });
-      this.showChoices();
     } catch (error) {
       if (!current() || this.gone || !this.visible) return;
       const denied = accessLost(error);
@@ -133,12 +117,12 @@ Page(guardPage({
     if (!this.data.allowed || this.data.listStatus === 'loading') return;
     const search = this.data.searchInput.trim();
     this.setData({ search, searchInput: search, page: 1 });
-    this.showChoices();
+    return this.refresh();
   },
   clearSearch() {
     if (!this.data.allowed || this.data.listStatus === 'loading') return;
     this.setData({ search: '', searchInput: '', page: 1 });
-    this.showChoices();
+    return this.refresh();
   },
   openFilter() {
     if (!this.data.allowed || this.data.listStatus === 'loading') return;
@@ -158,21 +142,21 @@ Page(guardPage({
   applyFilters() {
     if (!this.data.allowed || this.data.listStatus === 'loading') return;
     this.setData({ filters: { ...this.data.draftFilters }, filterVisible: false, page: 1 });
-    this.showChoices();
+    return this.refresh();
   },
   clearCriteria() {
     if (!this.data.allowed || this.data.listStatus === 'loading') return;
     this.setData({ search: '', searchInput: '', filters: emptyFilters(), draftFilters: emptyFilters(), page: 1 });
-    this.showChoices();
+    return this.refresh();
   },
   previousPage() {
     if (!this.data.allowed || this.data.listStatus === 'loading' || this.data.page <= 1) return;
     this.setData({ page: this.data.page - 1 });
-    this.showChoices();
+    return this.refresh();
   },
   nextPage() {
     if (!this.data.allowed || this.data.listStatus === 'loading' || !this.data.hasMore) return;
     this.setData({ page: this.data.page + 1 });
-    this.showChoices();
+    return this.refresh();
   },
 }));
