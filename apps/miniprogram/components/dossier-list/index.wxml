@@ -1,6 +1,6 @@
 <view
   wx:if="{{presenting}}"
-  class="dossier-presenting"
+  class="erp-page dossier-presenting"
 >
   <view class="dossier-presenting__head">
     <text class="dossier-presenting__name">{{presenting.name}}</text>
@@ -62,7 +62,7 @@
 </view>
 <view
   wx:else
-  class="dossier-meeting"
+  class="erp-page dossier-meeting"
 >
   <view class="dossier-search">
     <view class="erp-search">
