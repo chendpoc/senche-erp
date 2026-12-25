@@ -135,10 +135,12 @@
         {{ item.kind ? item.kind + " · " : "" }}{{ item.name }}
       </button>
     </view>
-    <view class="panel material-card material-sheet">
+    <view
+      wx:if="{{ sample.sheet }}"
+      class="panel material-card material-sheet"
+    >
       <view class="facts-heading">
         <text>商品信息表</text>
-        <text class="material-caption">待接入</text>
       </view>
       <button
         class="file-preview"
@@ -149,13 +151,13 @@
           size="20"
         />
         <view class="grow file-info">
-          <text>{{ sample.sheet.name || "专用信息表读取待接入" }}</text>
+          <text>{{ sample.sheet.name || "商品信息表" }}</text>
           <text
             wx:if="{{ sample.sheet }}"
             class="material-caption"
           >{{ sample.sheet.visibility === "public" ? "公开规格表" : "仅获准管理员" }}</text>
         </view>
-        <text class="file-open">查看状态</text>
+        <text class="file-open">查看</text>
       </button>
     </view>
     <view

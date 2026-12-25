@@ -110,33 +110,3 @@
     </view>
   </view>
 </t-popup>
-<t-popup
-  visible="{{ logisticsNotice }}"
-  placement="bottom"
-  bind:visible-change="closeLogistics"
->
-  <view class="logistics-sheet">
-    <view class="erp-sheet__header">
-      <view class="erp-sheet__title">物流信息</view>
-      <view
-        class="erp-sheet__close"
-        bind:tap="closeLogistics"
-        role="button"
-        aria-label="关闭物流信息"
-      >
-        <t-icon
-          name="close"
-          size="18"
-        />
-      </view>
-    </view>
-    <view class="erp-state">
-      <view class="erp-state__title">物流查询待接入</view>
-      <view class="erp-state__description">当前没有可展示的承运商轨迹</view>
-      <t-button
-        variant="outline"
-        bind:tap="closeLogistics"
-      >知道了</t-button>
-    </view>
-  </view>
-</t-popup>

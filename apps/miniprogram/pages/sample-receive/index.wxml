@@ -1,4 +1,3 @@
-<import src="./batch-fields.wxml" />
 <view class="sample-page receive-page erp-page">
   <view
     wx:if="{{loading}}"

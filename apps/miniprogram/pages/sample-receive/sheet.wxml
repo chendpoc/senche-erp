@@ -1,3 +1,4 @@
+<import src="./batch-fields.wxml" />
 <t-popup
   visible="{{dialogVisible}}"
   placement="bottom"
@@ -35,7 +36,7 @@
           <text class="form-label">收样时间</text>
           <text class="form-control-value">{{receiptTime}}</text>
         </view>
-        <view class="field-hint">提交后由服务端记录实际收样时间。</view>
+        <view class="field-hint">收样时间以提交时为准。</view>
         <view class="form-inline">
           <text class="form-label">收样人</text>
           <text class="form-control-value">{{receiverName}}（当前账号）</text>
@@ -187,7 +188,7 @@
         wx:if="{{!error && showIssue && receiptBlocker}}"
         class="hint"
       >{{receiptBlocker}}</view>
-      <view class="submit-hint">提交后由服务端生成独立批次号，可继续登记下一批。</view>
+      <view class="submit-hint">{{independent && canConfirm ? '确认后将登记实收并入库。' : '登记后可继续收下一批，确认入库后才计入库存。'}}</view>
       <view class="receipt-buttons">
         <t-button
           id="receipt-cancel"

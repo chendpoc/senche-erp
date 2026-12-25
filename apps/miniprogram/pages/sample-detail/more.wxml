@@ -21,7 +21,9 @@
     </view>
     <view
       class="erp-cell"
-      bind:tap="openLogistics"
+      wx:if="{{ sample.logisticsVisible }}"
+      data-tab="shipping"
+      bind:tap="changeTab"
       role="button"
     >
       <t-icon
@@ -29,7 +31,11 @@
         size="18"
       />
       <view class="erp-cell__main erp-cell__title">物流信息</view>
-      <text class="erp-cell__value">待接入</text>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16"
+      />
     </view>
     <view
       wx:if="{{ canViewAudit }}"

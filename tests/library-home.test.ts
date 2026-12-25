@@ -307,3 +307,10 @@ test('style lookup separates specifications, selects a specific batch and applie
   assert.deepEqual(page.data.styleRows, []);
   assert.deepEqual(page.data.expandedBatches, []);
 });
+
+test('receipt and inventory partials import their own WXML templates', () => {
+  for (const file of ['sample-receive/sheet', 'sample-receive/confirm', 'sample-detail/inventory']) {
+    const nodes = template('../apps/miniprogram/pages/' + file + '.wxml');
+    assert.ok(nodes.length, file);
+  }
+});

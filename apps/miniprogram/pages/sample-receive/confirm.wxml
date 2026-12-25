@@ -1,3 +1,4 @@
+<import src="./batch-fields.wxml" />
 <view class="erp-content confirm-view">
   <view
     wx:for="{{receiptBatches}}"

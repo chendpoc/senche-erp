@@ -1,3 +1,4 @@
+<import src="./onsite-history.wxml" />
 <block wx:if="{{ tab === 'receipt' }}">
   <view
     wx:if="{{ !dossier.enabled && sample.intake && !presentationMode && !sample.deleted }}"

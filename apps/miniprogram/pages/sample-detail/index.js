@@ -55,7 +55,7 @@ Page(guardPage({
   ...require('./onsite')(api),
   ...require('./published')(api),
   ...require('./attachments')(api),
-  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'home', infoGroups: [], documentGroups: [], dossierProgress: null, dossierTodo: null, infoView: null, informationLoading: false, informationError: '', primaryAction: null, activeGroup: null, user: {}, logs: [], visibleLogs: [], logFilter: 'all', logStatus: 'loading', logError: '', canViewAudit: false, hasMoreLogs: false, busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, logisticsNotice: false, tabs: [], stockShelfRows: [], quantityDisplay: {},
+  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'home', infoGroups: [], documentGroups: [], dossierProgress: null, dossierTodo: null, infoView: null, informationLoading: false, informationError: '', primaryAction: null, activeGroup: null, user: {}, logs: [], visibleLogs: [], logFilter: 'all', logStatus: 'loading', logError: '', canViewAudit: false, hasMoreLogs: false, busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [], stockShelfRows: [], quantityDisplay: {},
     onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
   onUnload() { this.unloaded = true; this.fileDraft = null; },
   onLoad(options) {
@@ -259,7 +259,7 @@ Page(guardPage({
     this.pendingDetail = null;
     this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false,
       loading, presentationMode: false, error: '', sample: null, dossier:null, decisionHistory:[], photoSections: [], intakeRows: [], workflowRecords:[], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
-      logs: [], visibleLogs: [], logStatus: loading ? 'loading' : 'error', logError: '', canViewAudit: false, hasMoreLogs: false, timeline: [], infoView:null, infoGroups:[], documentGroups: [], dossierProgress: null, dossierTodo: null, primaryAction:null, activeGroup:null, informationLoading:false, informationError:'', flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', stockShelfRows: [], quantityDisplay: {}, coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '', logisticsNotice: false,
+      logs: [], visibleLogs: [], logStatus: loading ? 'loading' : 'error', logError: '', canViewAudit: false, hasMoreLogs: false, timeline: [], infoView:null, infoGroups:[], documentGroups: [], dossierProgress: null, dossierTodo: null, primaryAction:null, activeGroup:null, informationLoading:false, informationError:'', flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', stockShelfRows: [], quantityDisplay: {}, coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
       onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
@@ -504,8 +504,6 @@ Page(guardPage({
     if (!sample || sample.deleted || !this.data.canDownloadWorkbook) return;
     wx.navigateTo({ url: '/pages/sample-export/index?scope=single&sampleId=' + encodeURIComponent(sample.id) });
   },
-  openLogistics() { this.setData({ logisticsNotice: true }); },
-  closeLogistics() { this.setData({ logisticsNotice: false }); },
   filterLogs(event) {
     const filter = event.currentTarget.dataset.filter;
     if (!['all', 'receive', 'document'].includes(filter) || this.data.logStatus !== 'ready') return;

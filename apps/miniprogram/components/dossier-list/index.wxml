@@ -113,7 +113,7 @@
       role="button"
     >淘汰</view>
   </view>
-  <view class="dossier-summary">共 {{result.rosterTotal || 0}} 件样品</view>
+  <view class="dossier-summary">共 {{result.total || 0}} 件样品</view>
   <view
     wx:if="{{error}}"
     class="dossier-error"
@@ -137,10 +137,10 @@
       size="48px"
       color="#00000026"
     />
-    <text class="dossier-empty__title">{{result.rosterTotal ? '暂无匹配样品' : '暂无上会样品'}}</text>
-    <text class="dossier-empty__description">{{result.rosterTotal ? '请调整关键词或决定筛选' : '从样品库选择样品加入全局上会名单'}}</text>
+    <text class="dossier-empty__title">{{result.listed ? '暂无匹配样品' : '暂无可展示的上会样品'}}</text>
+    <text class="dossier-empty__description">{{result.listed ? '请调整关键词或决定筛选' : '从样品库选择样品加入全局上会名单'}}</text>
     <button
-      wx:if="{{!result.rosterTotal}}"
+      wx:if="{{!result.listed}}"
       class="erp-primary-button dossier-empty__action"
       bind:tap="goLibrary"
     >去样品库添加</button>
@@ -197,7 +197,7 @@
     <button
       wx:if="{{result.admin}}"
       class="dossier-clear"
-      disabled="{{busy || !result.rosterTotal}}"
+      disabled="{{busy || !result.rosterTotal || !result.listed}}"
       data-op="clear"
       bind:tap="batch"
     >清空名单（{{result.rosterTotal || 0}} 件）</button>
