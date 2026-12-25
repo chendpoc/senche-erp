@@ -11,13 +11,17 @@ test('云样品库每页一次样品读取，搜索覆盖未加载页，我的�
   function labels(items: typeof rows) {
     return Object.fromEntries(items.map(r => [r.id, { missing: 1, decisions: {}, stock: 0 }]));
   }
+  let rotateOnLogin = false;
   let sessions = 0;
+  let profiles = 0;
+  let revision = 0;
+  let delayedCounts: Promise<{ mine: number; submitted: number }> | undefined;
   const slow = Promise.withResolvers<void>();
   const server = {
-    isCloud: true, startSession: async () => { sessions++; }, currentUser: () => ({ id: 'u' }), roleIds: () => ['warehouse_manager'],
+    sessionReady: () => rotateOnLogin, lookupRevision: () => revision, isCloud: true, startSession: async () => { sessions++; if (rotateOnLogin) { await Promise.resolve(); revision++; } }, currentUser: () => ({ id: 'u' }), roleIds: () => ['warehouse_manager'],
     hasPerm: (code: string) => ['audit:log:view', 'sample:record:create', 'sample:record:delete'].includes(code), permissions: () => [],
     async call(route: string) {
-      if (route === 'me/profile') return { complete: true };
+      if (route === 'me/profile') { profiles++; return { complete: true }; }
       requests.push(route);
       if (route.startsWith('samples')) {
         return { rows: route.startsWith('samples/pool') ? [] : rows };
@@ -27,7 +31,7 @@ test('云样品库每页一次样品读取，搜索覆盖未加载页，我的�
     async callAction(action: string, [{ dossier }]: { dossier: { view: string; page: number; q: string } }[]) {
       if (action === 'workbench.profile.get') {
         requests.push(action);
-        return { mine: 9, submitted: 13 };
+        return delayedCounts || { mine: 9, submitted: 13 };
       }
       assert.equal(action, 'workflow.currentNode');
       requests.push(dossier.view);
@@ -44,12 +48,13 @@ test('云样品库每页一次样品读取，搜索覆盖未加载页，我的�
     },
   };
   require.cache[path] = { id: path, filename: path, loaded: true, exports: server } as unknown as NodeModule;
-  runtime.wx = { pageScrollTo() {} };
+  runtime.wx = { pageScrollTo() {}, stopPullDownRefresh() {} };
   type Library = {
-    data: { filtered: typeof rows; libraryPages: number; keyword: string; profileCounts: { submitted: number } };
+    data: { loading: boolean; filtered: typeof rows; libraryPages: number; keyword: string; profileCounts: { submitted: number } };
     showLogs(): Promise<void>;
     refresh(): Promise<void>;
     onHide(): void;
+    onPullDownRefresh(): Promise<void>;
     onShow(): Promise<void>;
     turnLibrary(e: object): Promise<void>;
     applyFilters(): Promise<void>;
@@ -97,4 +102,30 @@ test('云样品库每页一次样品读取，搜索覆盖未加载页，我的�
   assert.deepEqual(requests, ['workbench.profile.get']);
   assert.equal(page.data.profileCounts.submitted, 13);
   assert.equal(page.data.libraryPages, 2);
+
+  const slowCounts = Promise.withResolvers<{ mine: number; submitted: number }>();
+  delayedCounts = slowCounts.promise;
+  page.onHide();
+  await page.onShow();
+  assert.equal(page.data.loading, false);
+  assert.equal(page.data.profileCounts.submitted, null);
+  page.onHide();
+  slowCounts.resolve({ mine: 99, submitted: 99 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.data.profileCounts.submitted, null);
+  delayedCounts = undefined;
+  await page.onShow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.data.profileCounts.submitted, 13);
+  assert.equal(profiles, 1);
+  await page.onPullDownRefresh();
+  assert.equal(profiles, 2);
+  revision++;
+  page.onHide();
+  await page.onShow();
+  assert.equal(profiles, 3);
+  rotateOnLogin = true;
+  page.onHide();
+  await page.onShow();
+  assert.equal(profiles, 4);
 });

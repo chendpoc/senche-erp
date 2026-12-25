@@ -246,12 +246,10 @@ async function getFormContext() {
   return { ...state, ...lookups, progressiveIntake: true,
     types: categories.rows.map(row => ({ ...row, selectable: true, ownerId: state.user.id, visibility: 'public' })) };
 }
-async function getWorkbench(tab, verifying) {
-  const [profileCounts] = await Promise.all([
-    tab === 'profile' ? server.callAction('workbench.profile.get', [{}]) : null, verifying,
-  ]);
+async function getWorkbench(verifying) {
+  await verifying;
   return {
-    ...submitContext(), permissions: server.permissions(), profileCounts, receiptTotalsReady: true,
+    ...submitContext(), permissions: server.permissions(), profileCounts: { mine: null, submitted: null }, receiptTotalsReady: true,
     categories: [], categoryNodes: [], samples: [], archivedSamples: [], types: [], tasks: [], logs: [], shelves: [],
     statuses: [{ value: '', label: '全部入库状态' }, ...inventoryStatusOptions],
   };
@@ -590,6 +588,24 @@ async function meetingSamples(id) {
   if (id && !cards.length) throw new Error('样品不在演示范围内');
   return cards;
 }
+// Only reuse the completion flag. The profile editor always reads the full record.
+let completedProfile;
+async function getProfileStatus(verifying, fresh = false) {
+  const actor = server.currentUser()?.id;
+  const revision = server.lookupRevision?.();
+  if (!fresh && actor && completedProfile?.actor === actor && completedProfile.revision === revision &&
+      completedProfile.expires > Date.now()) {
+    await verifying;
+    if (actor === server.currentUser()?.id && revision === server.lookupRevision?.()) return { complete: true };
+    return getProfileStatus(null, true);
+  }
+
+  completedProfile = undefined;
+  const profile = await server.call('me/profile', { fresh });
+  if (profile?.complete && actor && actor === server.currentUser()?.id && revision === server.lookupRevision?.())
+    completedProfile = { actor, revision, expires: Date.now() + 30000 };
+  return { complete: profile?.complete === true };
+}
 async function getProfile(sessionReady = false) {
   if (!sessionReady) await server.startSession();
   return server.call('me/profile');
@@ -600,7 +616,7 @@ async function saveProfile(profile) {
   return saved;
 }
 const api = {
-  getProfile, saveProfile, meetingSamples, quickQueryOptions, querySamples,
+  getProfile, getProfileStatus, saveProfile, meetingSamples, quickQueryOptions, querySamples,
   workflowReady: () => server.sessionReady(),
   draftOwner: () => server.currentUser()?.id ? config.workspaceId + '/' + server.currentUser().id : '',
   ...server, getWorkbench, getCatalog, getShelves, getReceiptContext, submitContext, getFormContext, inboundPreview, getLibraryPage, getLibraryLogs, getSnapshot, getSample, getSampleHome, saveSample, registerReceipts, confirmReceipts, getCategory, maintainCategory, maintainShelf, uploadImages,

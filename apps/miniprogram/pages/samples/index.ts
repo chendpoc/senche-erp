@@ -61,7 +61,7 @@ Page(guardPage({
     this.pendingCamera = null;
     this.cameraLookup = null;
   },
-  async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
+  async onPullDownRefresh() { try { await this.loadLibrary(1, false, true); } finally { wx.stopPullDownRefresh(); } },
   clearWarehouse(failure) {
     this.previousStyle = null;
     if (this.todoReadHost) cancelPageRead(this.todoReadHost);
@@ -114,7 +114,7 @@ Page(guardPage({
     if (!this.libraryHidden && !this.unloaded) wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
   refresh() { return this.loadLibrary(1); },
-  async loadLibrary(page: number, reuse = false) {
+  async loadLibrary(page: number, reuse = false, fresh = false) {
     clearTimeout(this.searchTimer);
     if (this.libraryHidden) return;
     if (this.data.quickId) this.closeQuickSample();
@@ -131,8 +131,8 @@ Page(guardPage({
         if (!api.sessionReady?.()) await verifying;
         if (this.unloaded || revision !== this.refreshRevision) return;
         const [profile, firstPage] = await Promise.all([
-          api.getProfile(parallel),
-          workbench ? api.getWorkbench(this.data.tab, verifying) : parallel ? api.getLibraryPage(page, this.libraryFilters(), false, verifying) : null,
+          parallel && api.getProfileStatus ? api.getProfileStatus(verifying, fresh) : api.getProfile(parallel),
+          workbench ? api.getWorkbench(verifying) : parallel ? api.getLibraryPage(page, this.libraryFilters(), false, verifying) : null,
         ]);
         state = firstPage;
         if (this.unloaded || revision !== this.refreshRevision) return;
@@ -145,7 +145,7 @@ Page(guardPage({
       if (libraryPage && (reuse || !api.getProfile || !api.startSession))
         state = await api.getLibraryPage(page, this.libraryFilters(), reuse);
       if (this.unloaded || revision !== this.refreshRevision) return;
-      if (!state && workbench) state = await api.getWorkbench(this.data.tab);
+      if (!state && workbench) state = await api.getWorkbench();
       if (!state) state = await api.getSnapshot({ thumbnails: true });
       if (this.unloaded || revision !== this.refreshRevision) return;
       if (state.libraryPage > 1 && !state.samples.length) return this.refresh();
@@ -213,6 +213,8 @@ Page(guardPage({
       this.previousStyle = null;
     }
     this.renderLibrary(patch);
+    if (api.isCloud && api.getWorkbench && this.data.tab === 'profile')
+      void this.loadCounts(fresh);
     if (this.returnDetail) {
       const query = this.returnDetail;
       this.returnDetail = '';
@@ -306,14 +308,17 @@ Page(guardPage({
     const librarySummary = data.libraryPage && data.libraryPages > 1 ? `本页 ${filtered.length} 个样品` : `共 ${filtered.length} 个样品`;
     this.setData({ ...patch, filtered: filtered.map(libraryCell), styleRows, individualBatches: individualBatches.map(libraryCell), expandedType: expandedBatches.length ? data.expandedType : '', expandedBatches: expandedBatches.map(libraryCell), statusIndex, stageIndex, stageOptions, archiveScopeIndex, hasFilters: Boolean(query || filters.length), filterTags, librarySummary, navbarTitle: pageTitle(data.tab), profileRole: profileRole(user), categoryLabel, emptySummary });
   },
-  async loadCounts() {
+  async loadCounts(fresh = false) {
     const revision = this.refreshRevision;
+    const scope = api.lookupRevision?.();
+    const current = () => !this.unloaded && !this.libraryHidden && this.refreshRevision === revision &&
+      this.data.tab === 'profile' && scope === api.lookupRevision?.();
     this.setData({ profileCounts: { mine: null, submitted: null } });
     try {
-      const profileCounts = await api.callAction('workbench.profile.get', [{}]);
-      if (this.refreshRevision === revision && !this.libraryHidden) this.setData({ profileCounts });
+      const profileCounts = await api.callAction('workbench.profile.get', [{}], { fresh });
+      if (current()) this.setData({ profileCounts });
     } catch (error) {
-      if (this.refreshRevision !== revision) return;
+      if (!current()) return;
       if (accessLost(error)) this.clearWarehouse(error);
       else toast('样品数量读取失败，请下拉刷新');
     }

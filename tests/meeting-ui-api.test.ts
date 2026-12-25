@@ -114,3 +114,10 @@ test('supplier tab uses the mini-program lookup and never invents review status'
   t.mock.method(server, 'call', async () => ({ rows: [{ ...row, riskStatus: 'unknown' }] }));
   await assert.rejects(listSelectableSuppliers(), /风险状态/);
 });
+
+test('产品会空列表只保留底部新建入口，筛选无结果可清空', () => {
+  const template = readFileSync('apps/miniprogram/pages/meetings/index.wxml', 'utf8');
+  assert.equal(template.match(/bind:tap="openEditor"/g)?.length, 1);
+  assert.match(template, /meetings-create"[\s\S]*bind:tap="openEditor"/);
+  assert.match(template, /!rows.length[\s\S]*bind:tap="clearFilters"/);
+});
