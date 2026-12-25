@@ -78,11 +78,6 @@
           class="erp-secondary-button erp-state__action"
           bind:tap="clearFilters"
         >清除筛选</button>
-        <button
-          wx:else
-          class="erp-primary-button erp-state__action"
-          bind:tap="openEditor"
-        >新建产品会</button>
       </view>
       <block wx:else>
         <view class="meetings-rows">

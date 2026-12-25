@@ -9,7 +9,7 @@ function invalidateReads() {
   lookupRevision += 1;
   reads.clear();
 }
-const lookupActions = new Set(['master.categories.lookup', 'master.shelves.lookup']);
+const lookupActions = new Set(['master.categories.lookup', 'master.shelves.lookup', 'workbench.profile.get']);
 const mergedActions = new Set([...lookupActions, 'samples.detail', 'inbound.batches', 'workflow.currentNode', 'profile.get']);
 let session;
 let signingIn;

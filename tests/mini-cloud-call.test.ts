@@ -708,4 +708,22 @@ test('lookup cache is scoped, canonical, expires and never caches mutable reads 
   await Promise.all([detail(), detail()]);
   await detail();
   assert.equal(calls.length, 11);
+
+  const counts = (fresh = false) => server.callAction('workbench.profile.get', [{}], { fresh });
+  const countReads = () => calls.filter(action => action === 'workbench.profile.get').length;
+  await Promise.all([counts(), counts()]);
+  await counts();
+  assert.equal(countReads(), 1);
+  await counts(true);
+  assert.equal(countReads(), 2);
+  await server.callAction('samples.update', [{}, 'edit-2']);
+  await counts();
+  assert.equal(countReads(), 3);
+  now += 31000;
+  await counts();
+  assert.equal(countReads(), 4);
+  actor = 'third';
+  await server.startSession();
+  await counts();
+  assert.equal(countReads(), 5);
 });
