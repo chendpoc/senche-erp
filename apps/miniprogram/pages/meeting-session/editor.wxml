@@ -66,17 +66,22 @@
       <view class="erp-field session-editor-field">
         <view class="session-editor-label"><text class="erp-field__required">* </text>负责人</view>
         <view class="session-editor-box">
-          <view
-            class="session-editor-owner"
-            bind:tap="chooseOwner"
-            role="button"
+          <picker
+            range="{{owners}}"
+            range-key="name"
+            bind:change="chooseOwner"
           >
-            <text>{{editor.ownerName || '请选择负责人'}}</text>
-            <t-icon
-              name="chevron-right"
-              size="14px"
-            />
-          </view>
+            <view
+              class="session-editor-owner"
+              role="button"
+            >
+              <text>{{editor.ownerName || '请选择负责人'}}</text>
+              <t-icon
+                name="chevron-right"
+                size="14px"
+              />
+            </view>
+          </picker>
         </view>
         <text
           wx:if="{{editorErrors.ownerId}}"
@@ -96,7 +101,6 @@
           />
         </view>
       </view>
-      <view class="session-editor-hint">负责人候选待接入；保存时如能力仍未接入，会明确提示 UI_API_PENDING。</view>
       <view
         wx:if="{{editorError}}"
         class="session-mutation-error"

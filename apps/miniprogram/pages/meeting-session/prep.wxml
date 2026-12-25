@@ -52,7 +52,7 @@
     >无实拍</view>
     <view class="roster-row__main">
       <text class="roster-row__name">{{item.name}}</text>
-      <view class="roster-row__meta">{{item.code}} · {{item.categoryName || '—'}} · {{item.qualificationStatus || '资质状态待接入'}}</view>
+      <view class="roster-row__meta">{{item.code}} · {{item.categoryName || '—'}}</view>
     </view>
     <view class="roster-row__actions">
       <view

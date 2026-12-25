@@ -1,5 +1,6 @@
 const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require('../../miniprogram_npm/@senche/behaviors/page.js');
 const { permissionCode } = require('../../miniprogram_npm/@senche/constants/permissions');
+const { listMeetingOwners } = require('../../services/meeting-api');
 const warehouse = require('../../services/warehouse-api');
 const { accessLost, guardPage, listReadError } = require('../../services/page-utils');
 const {
@@ -51,7 +52,8 @@ Page(guardPage({
     const current = beginPageRead(this);
     this.setData({ loading: true, readStatus: 'loading', error: '', mutationError: '', session: null, meeting: null, roster: [], reviews: [] });
     try {
-      const state = await warehouse.getSnapshot();
+      await warehouse.startSession();
+      const state = { user: warehouse.currentUser(), permissions: warehouse.permissions() };
       if (this.gone || !current()) return;
       const actorId = state.user.id;
       if (this.actorId && this.actorId !== actorId) {
@@ -60,7 +62,7 @@ Page(guardPage({
         this.setData({ session: null, meeting: null, roster: [], reviews: [], currentReview: null });
       }
       this.actorId = actorId;
-      const allowed = Boolean(state.user.canWorkbench) && withAuthGuard(warehouse, state)(permissionCode.samplePresentationView, false);
+      const allowed = warehouse.roleIds().some(id => id === 'super_admin' || id === 'warehouse_manager') && withAuthGuard(warehouse, state)(permissionCode.samplePresentationView, false);
       if (!allowed) {
         this.setData({ allowed: false, loading: false, readStatus: 'error', error: '当前账号没有产品会查看权限' });
         return;
@@ -69,10 +71,6 @@ Page(guardPage({
         const result = await getMeetingHistory(this.meetingId);
         if (this.gone || !current()) return;
         if (this.actorId && this.actorId !== warehouse.currentUser()?.id) throw new Error('会话已变化，请重新加载');
-        if (result.availability === 'unsupported') {
-          this.setData({ allowed: true, loading: false, readStatus: 'unsupported' });
-          return;
-        }
         if (!result.meeting) throw new Error('会议不存在或不可查看');
         if (result.meeting.status !== 'finished') throw new Error('会议尚未结束，请返回场次列表重新进入');
         this.setData({ allowed: true, loading: false, readStatus: 'ready', ...historyView(result.meeting, result.reviews) });
@@ -81,10 +79,6 @@ Page(guardPage({
       const result = await getMeetingSession(this.meetingId);
       if (this.gone || !current()) return;
       if (this.actorId && this.actorId !== warehouse.currentUser()?.id) throw new Error('会话已变化，请重新加载');
-      if (result.availability === 'unsupported') {
-        this.setData({ allowed: true, loading: false, readStatus: 'unsupported' });
-        return;
-      }
       const session = result.session;
       if (!session) throw new Error('会议不存在或不可查看');
       const expected = this.data.mode === 'prep' ? 'preparing' : 'in_progress';
@@ -131,21 +125,37 @@ Page(guardPage({
       try {
         await write(this.requestFor(key, signature));
         if (this.gone) return;
-        this.setData({ editorVisible: false, addVisible: false, cancelVisible: false, startVisible: false, endVisible: false });
+        delete this.operationRequests[key];
+        if (key.startsWith('review:')) delete this.reviewDrafts[key.slice(7)];
+        if (key === 'cancel') {
+          wx.disableAlertBeforeUnload?.();
+          wx.navigateBack();
+          return;
+        }
+        const mode = key === 'start' ? 'review' : key === 'finish' ? 'history' : this.data.mode;
+        this.setData({ mode, navTitle: meetingNavTitle(mode), editorDirty: false, selectedCandidateIds: [],
+          editorVisible: false, addVisible: false, cancelVisible: false, startVisible: false, endVisible: false });
+        if (!this.hasUnsaved()) wx.disableAlertBeforeUnload?.();
         await this.refresh();
       } catch (error) {
         if (!this.gone) this.setData({ [errorField]: pendingMessage(error) });
       }
     }, { [errorField]: '' }, () => !this.gone);
   },
-  openEditor() {
+  async openEditor() {
     const session: MeetingSession | null = this.data.session;
     if (session?.status !== 'preparing' || this.data.busy) return;
     const value = editorForSession(session);
     this.setData({
-      editorVisible: true, editor: value.editor, editorDate: value.date, editorTime: value.time,
+      editorVisible: true, owners: [], editor: value.editor, editorDate: value.date, editorTime: value.time,
       editorDirty: false, editorErrors: {}, editorError: '',
     });
+    try {
+      const owners = await listMeetingOwners();
+      if (this.data.editorVisible && this.actorId === warehouse.currentUser()?.id) this.setData({ owners });
+    } catch (error) {
+      if (this.data.editorVisible) this.setData({ editorError: toPageErrorMessage(error, '负责人加载失败，请重新打开') });
+    }
   },
   inputEditor(event: ValueEvent & TapEvent) {
     const field = event.currentTarget.dataset.field;
@@ -161,7 +171,12 @@ Page(guardPage({
     this.setData({ editorTime: event.detail.value, 'editorErrors.scheduledAt': '', editorError: '', editorDirty: true });
     this.markUnsaved();
   },
-  chooseOwner() { wx.showToast({ title: '负责人候选待接入', icon: 'none' }); },
+  chooseOwner(event: ValueEvent) {
+    const owner = this.data.owners[Number(event.detail.value)];
+    if (!owner) return;
+    this.setData({ 'editor.ownerId': owner.id, 'editor.ownerName': owner.name, 'editorErrors.ownerId': '', editorDirty: true });
+    this.markUnsaved();
+  },
   async closeEditor() {
     if (this.data.busy) return;
     if (this.data.editorDirty) {

@@ -1,4 +1,4 @@
-const { emptyRows, pendingRequest } = require('./ui-request');
+const server = require('./server-api');
 
 export type Availability = 'ready' | 'unsupported';
 export type MeetingStatus = 'preparing' | 'in_progress' | 'finished';
@@ -112,97 +112,104 @@ export interface MeetingCandidateResult {
   availability: Availability;
 }
 
-export function listMeetings(query: MeetingListQuery): Promise<MeetingListResult> {
-  return Promise.resolve({
-    ...emptyRows<MeetingSummary>(),
-    page: query.page,
-    pageSize: query.pageSize,
-    availability: 'unsupported',
-  });
+function withThumb<T extends { cover?: string; photoUrls?: Record<string, string> }>(row: T) {
+  return { ...row, thumb: row.cover && row.photoUrls?.[row.cover] || '' };
 }
 
-export function getMeetingSession(_id: string): Promise<MeetingSessionResult> {
-  return Promise.resolve({ session: null, availability: 'unsupported' });
+export async function listMeetingOwners(): Promise<{ id: string; name: string }[]> {
+  return (await server.callAction('meetings.owners.list', [{}])).rows;
 }
 
-export function getMeetingHistory(_id: string): Promise<MeetingHistoryResult> {
-  return Promise.resolve({ meeting: null, reviews: [], availability: 'unsupported' });
+export async function listMeetings(query: MeetingListQuery): Promise<MeetingListResult> {
+  return { ...await server.callAction('meetings.list', [query]), availability: 'ready' };
 }
 
-export function searchMeetingCandidates(_query: MeetingCandidateQuery): Promise<MeetingCandidateResult> {
-  return Promise.resolve({ rows: [], hasMore: false, availability: 'unsupported' });
+export async function getMeetingSession(id: string): Promise<MeetingSessionResult> {
+  const { rows, ...summary } = await server.callAction('meetings.get', [{ id }]);
+  return { session: { ...summary, roster: rows.map(withThumb) }, availability: 'ready' };
 }
 
-export function createMeeting(_input: MeetingDraft, _requestId: string): Promise<MeetingMutation> {
-  return pendingRequest('产品会新建');
+export async function getMeetingHistory(id: string): Promise<MeetingHistoryResult> {
+  const { session } = await getMeetingSession(id);
+  return { meeting: session, reviews: session?.roster || [], availability: 'ready' };
+}
+
+export async function searchMeetingCandidates(query: MeetingCandidateQuery): Promise<MeetingCandidateResult> {
+  const { meetingId, ...filter } = query;
+  const result = await server.callAction('meetings.candidates.list', [{ id: meetingId, ...filter }]);
+  return { ...result, rows: result.rows.map(withThumb), availability: 'ready' };
+}
+
+export function createMeeting(input: MeetingDraft, requestId: string): Promise<MeetingMutation> {
+  return server.callAction('meetings.create', [input, requestId]);
 }
 
 export function updateMeeting(
-  _id: string,
-  _input: MeetingDraft,
-  _version: number,
-  _requestId: string,
+  id: string,
+  input: MeetingDraft,
+  version: number,
+  requestId: string,
 ): Promise<MeetingMutation> {
-  return pendingRequest('产品会编辑');
+  return server.callAction('meetings.update', [{ id, ...input, version }, requestId]);
 }
 
-export function cancelMeeting(_id: string, _version: number, _requestId: string): Promise<MeetingMutation> {
-  return pendingRequest('产品会取消');
+export function cancelMeeting(id: string, version: number, requestId: string): Promise<MeetingMutation> {
+  return server.callAction('meetings.cancel', [{ id, version }, requestId]);
 }
 
 export function addMeetingSamples(
-  _id: string,
-  _sampleIds: string[],
-  _version: number,
-  _requestId: string,
+  id: string,
+  sampleIds: string[],
+  version: number,
+  requestId: string,
 ): Promise<MeetingMutation> {
-  return pendingRequest('产品会添加样品');
+  return server.callAction('meetings.add', [{ id, sampleIds, version }, requestId]);
 }
 
 export function removeMeetingSample(
-  _id: string,
-  _sampleId: string,
-  _version: number,
-  _requestId: string,
+  id: string,
+  sampleId: string,
+  version: number,
+  requestId: string,
 ): Promise<MeetingMutation> {
-  return pendingRequest('产品会移除样品');
+  return server.callAction('meetings.remove', [{ id, sampleId, version }, requestId]);
 }
 
 export function clearMeetingRoster(
-  _id: string,
-  _version: number,
-  _requestId: string,
+  id: string,
+  version: number,
+  requestId: string,
 ): Promise<MeetingMutation> {
-  return pendingRequest('产品会清空名单');
+  return server.callAction('meetings.clear', [{ id, version }, requestId]);
 }
 
 export function reorderMeetingRoster(
-  _id: string,
-  _orderedSampleIds: string[],
-  _version: number,
-  _requestId: string,
+  id: string,
+  orderedSampleIds: string[],
+  version: number,
+  requestId: string,
 ): Promise<MeetingMutation> {
-  return pendingRequest('产品会名单排序');
+  return server.callAction('meetings.reorder', [{ id, sampleIds: orderedSampleIds, version }, requestId]);
 }
 
-export function startMeeting(_id: string, _version: number, _requestId: string): Promise<MeetingMutation> {
-  return pendingRequest('产品会开始');
+export function startMeeting(id: string, version: number, requestId: string): Promise<MeetingMutation> {
+  return server.callAction('meetings.start', [{ id, version }, requestId]);
 }
 
 export function saveMeetingReview(
-  _id: string,
-  _sampleId: string,
-  _input: {
+  id: string,
+  sampleId: string,
+  input: {
     decision: MeetingDecision;
     note: string;
     meetingVersion: number;
     reviewVersion: number | null;
   },
-  _requestId: string,
+  requestId: string,
 ): Promise<MeetingReviewMutation> {
-  return pendingRequest('产品会评审保存');
+  return server.callAction('meetings.review', [{ id, sampleId, ...input, version: input.meetingVersion }, requestId]);
 }
 
-export function finishMeeting(_id: string, _version: number, _requestId: string): Promise<MeetingMutation> {
-  return pendingRequest('产品会结束');
+export function finishMeeting(id: string, version: number, requestId: string): Promise<MeetingMutation> {
+  return server.callAction('meetings.finish', [{ id, version }, requestId]);
 }

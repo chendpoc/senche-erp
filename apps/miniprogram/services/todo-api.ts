@@ -117,7 +117,22 @@ async function allWorkflowTodos(): Promise<TodoItem[]> {
   }
 }
 
-async function getTodoOverview(): Promise<TodoOverview> {
+type TaskRow = Pick<TodoItem, 'sampleId' | 'sampleName' | 'sampleCode' | 'quantity' | 'receiptBatchId'>;
+type ReadBatches = (action: string, args: object[]) => Promise<{ receive: TaskRow[]; inbound: TaskRow[] }>;
+
+async function getTodoOverview(readBatches?: ReadBatches): Promise<TodoOverview> {
+  if (readBatches) {
+    const [batches, workflow] = await Promise.all([readBatches('workbench.todo.list', [{}]), allWorkflowTodos()]);
+    const tasks = (kind: 'receive' | 'inbound'): TodoItem[] => batches[kind].map(row => ({
+      ...row, id: kind + ':' + (row.receiptBatchId || row.sampleId), kind,
+      title: kind === 'receive' ? '登记收样' : '确认入库', expectedQuantity: kind === 'receive' ? row.quantity : null,
+      receiptBatchId: row.receiptBatchId || null, nodeKey: '', taskId: '', formVersionId: '', expectedVersion: null, bucket: '',
+    }));
+    const receive = tasks('receive');
+    const inbound = tasks('inbound');
+    return { receive: readySection(receive), inbound: readySection(inbound), workflow: readySection(workflow),
+      badgeTotal: receive.length + inbound.length + workflow.length };
+  }
   const [snapshot, workflow] = await Promise.all([
     api.getSnapshot({ thumbnails: false }),
     allWorkflowTodos(),

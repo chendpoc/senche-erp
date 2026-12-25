@@ -1,8 +1,6 @@
 <view class="erp-page shelf-page">
   <t-navbar
-    title="{{viewing ? '货架详情' : ''}}"
-    t-class-left="{{!viewing ? 'catalog-navbar-left' : ''}}"
-    t-class-center="{{!viewing ? 'catalog-navbar-no-center' : ''}}"
+    title="{{viewing ? '货架详情' : '货架管理'}}"
   >
     <view
       slot="left"
@@ -18,17 +16,17 @@
           size="21"
         />
       </button>
-      <text
-        wx:if="{{!viewing}}"
-        class="catalog-navbar-title"
-      >货架</text>
-      <button
-        wx:if="{{!viewing && admin}}"
-        class="nav-add"
-        bind:tap="openAdd"
-      >新增货架</button>
     </view>
   </t-navbar>
+  <view
+    wx:if="{{!viewing && admin && !loading && !edit && !menu && !removing && !codeVisible}}"
+    class="erp-footer"
+  >
+    <button
+      class="erp-primary-button"
+      bind:tap="openAdd"
+    >新增货架</button>
+  </view>
   <view
     wx:if="{{loading}}"
     class="erp-state"
@@ -70,7 +68,7 @@
           <text class="shelf-head__name">{{shelf.name}}</text>
           <text class="erp-tag {{shelf.enabled === true ? 'erp-tag--success' : ''}}">{{shelf.statusLabel}}</text>
         </view>
-        <view class="shelf-head__meta">{{shelf.area || '—'}}　在库 {{shelf.stockQuantity}} 件</view>
+        <view class="shelf-head__meta">{{shelf.area || shelf.code || ''}}　在库 {{shelf.stockQuantity}} 件</view>
       </view>
       <button
         class="shelf-code-link"
@@ -187,7 +185,7 @@
             <text class="shelf-open__name">{{item.name}}</text>
             <text class="erp-tag {{item.enabled === true ? 'erp-tag--success' : ''}}">{{item.statusLabel}}</text>
           </view>
-          <view class="shelf-open__meta">{{item.area || '—'}}　样品 {{item.count}} 个　在库 {{item.stockQuantity}} 件</view>
+          <view class="shelf-open__meta">{{item.area || item.code || ''}}　样品 {{item.count}} 个　在库 {{item.stockQuantity}} 件</view>
         </button>
         <button
           class="more-action"

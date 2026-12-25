@@ -49,7 +49,7 @@ Page(guardPage({
     this.closeQuickSample();
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     // Keep the active camera lookup while the native scanner is in the foreground.
-    this.setData({ loading: true, scanVisible: false, categoryVisible: false, filterVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
+    this.setData({ loading: true, user: {}, scanVisible: false, categoryVisible: false, filterVisible: false, sensitivePolicy: null, samples: [], filtered: [], batchGroups: [], styleRows: [], individualBatches: [], expandedType: '', expandedBatches: [], archivedSamples: [],
       pendingReceive: [], logs: [], logsVisible: false, todoStatus: 'loading', todoError: '', todoOverview: emptyTodoOverview(), workflowRows: [], todoCount: null });
   },
   async onShow() { this.libraryHidden = false; await this.loadLibrary(this.data.libraryPage || 1); },
@@ -122,16 +122,17 @@ Page(guardPage({
     let state;
     let profileComplete = this.data.profileComplete;
     try {
+      const workbench = api.isCloud && api.getWorkbench && this.data.tab !== 'library';
       const libraryPage = api.isCloud && api.getLibraryPage && !this.needsFullLibrary();
       if (!reuse && typeof api.getProfile === 'function') {
-        const parallel = libraryPage && typeof api.startSession === 'function';
+        const parallel = (libraryPage || workbench) && typeof api.startSession === 'function';
         const verifying = parallel ? (this.launchSession || api.startSession()) : null;
         this.launchSession = null;
         if (!api.sessionReady?.()) await verifying;
         if (this.unloaded || revision !== this.refreshRevision) return;
         const [profile, firstPage] = await Promise.all([
           api.getProfile(parallel),
-          parallel ? api.getLibraryPage(page, this.libraryFilters(), false, verifying) : null,
+          workbench ? api.getWorkbench(this.data.tab, verifying) : parallel ? api.getLibraryPage(page, this.libraryFilters(), false, verifying) : null,
         ]);
         state = firstPage;
         if (this.unloaded || revision !== this.refreshRevision) return;
@@ -144,10 +145,11 @@ Page(guardPage({
       if (libraryPage && (reuse || !api.getProfile || !api.startSession))
         state = await api.getLibraryPage(page, this.libraryFilters(), reuse);
       if (this.unloaded || revision !== this.refreshRevision) return;
+      if (!state && workbench) state = await api.getWorkbench(this.data.tab);
       if (!state) state = await api.getSnapshot({ thumbnails: true });
       if (this.unloaded || revision !== this.refreshRevision) return;
       if (state.libraryPage > 1 && !state.samples.length) return this.refresh();
-      if (!state.libraryPage && api.callAction && !state.presentationMode && !libraryPage)
+      if (!state.libraryPage && api.callAction && !state.presentationMode && !libraryPage && !workbench)
         state.dossier = await require('../../services/dossier').read('_', 'list', { view: 'library' });
       if (this.unloaded || revision !== this.refreshRevision) return;
       if (!state.libraryPage && state.dossier?.enabled) {
@@ -194,10 +196,10 @@ Page(guardPage({
     const pendingInbound = !state.libraryPage && state.user.canWorkbench && (state.user.canReceive || state.user.canConfirm)
       ? state.samples.filter(sample => sample.pendingInboundQuantity > 0) : [];
     pendingReceive = [...new Map([...pendingReceive, ...pendingInbound].map(sample => [sample.id, sample])).values()];
-    const profileCounts = state.libraryPage ? { mine: null, submitted: null } : {
+    const profileCounts = state.profileCounts || (state.libraryPage ? { mine: null, submitted: null } : {
       mine: state.samples.filter(sample => sample.ownerId === state.user.id).length,
       submitted: state.samples.filter(sample => sample.submitterId === state.user.id).length,
-    };
+    });
     const patch = { dossier: null, libraryPage: 0, libraryPages: 0, ...state, loadingAll: false, profileComplete, access, profileCounts, demoPersonas: api.isCloud ? [] : state.demoPersonas || [], presentationMode: state.presentationMode === true, batchGroups: state.batchGroups || [], error: '', accessDenied: false, isCloud: Boolean(api.isCloud), loading: false, categoryOptions, categoryIndex,
       ...categoryDraft(categoryOptions, draftIndex < 0 ? categoryIndex : draftIndex), pendingReceive,
       tab: this.data.tab === 'workbench' ? 'todo' : this.data.tab };
@@ -280,7 +282,7 @@ Page(guardPage({
       const hits = matches([type.name, type.code, type.spec]) ? rows : rows.filter(matchesBatch);
       if (!hits.length) continue;
       for (const hit of hits) matchingIds.add(hit.id);
-      styleRows.push({ id: type.id, name: type.name, code: type.code, spec: type.spec, selectable: type.selectable === true, count: rows.length });
+      styleRows.push({ thumbnailUrl: hits.find(row => row.thumbnailUrl)?.thumbnailUrl || '', id: type.id, name: type.name, code: type.code, spec: type.spec, selectable: type.selectable === true, count: rows.length });
       if (type.id === data.expandedType) expandedBatches = rows;
     }
     const individualBatches = eligible.filter(s => !groupedIds.has(s.id) && (data.libraryPage || matchesBatch(s)));
@@ -304,6 +306,18 @@ Page(guardPage({
     const librarySummary = data.libraryPage && data.libraryPages > 1 ? `本页 ${filtered.length} 个样品` : `共 ${filtered.length} 个样品`;
     this.setData({ ...patch, filtered: filtered.map(libraryCell), styleRows, individualBatches: individualBatches.map(libraryCell), expandedType: expandedBatches.length ? data.expandedType : '', expandedBatches: expandedBatches.map(libraryCell), statusIndex, stageIndex, stageOptions, archiveScopeIndex, hasFilters: Boolean(query || filters.length), filterTags, librarySummary, navbarTitle: pageTitle(data.tab), profileRole: profileRole(user), categoryLabel, emptySummary });
   },
+  async loadCounts() {
+    const revision = this.refreshRevision;
+    this.setData({ profileCounts: { mine: null, submitted: null } });
+    try {
+      const profileCounts = await api.callAction('workbench.profile.get', [{}]);
+      if (this.refreshRevision === revision && !this.libraryHidden) this.setData({ profileCounts });
+    } catch (error) {
+      if (this.refreshRevision !== revision) return;
+      if (accessLost(error)) this.clearWarehouse(error);
+      else toast('样品数量读取失败，请下拉刷新');
+    }
+  },
   changeTab(e) { this.setTab(e.currentTarget.dataset.tab || e.currentTarget.dataset.value); },
   changeMainTab(e) { this.setTab(e.detail.value); },
   setTab(tab: 'library' | 'todo' | 'workbench' | 'profile' | 'mine') {
@@ -312,11 +326,13 @@ Page(guardPage({
     clearTimeout(this.searchTimer);
     this.refreshRevision = (this.refreshRevision || 0) + 1;
     if (this.data.tab === 'todo' && this.todoReadHost) cancelPageRead(this.todoReadHost);
-    this.setData({ tab: selected, navbarTitle: pageTitle(selected), filterVisible: false, categoryVisible: false });
+    this.setData({ tab: selected, navbarTitle: pageTitle(selected), loadingAll: false, filterVisible: false, categoryVisible: false });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
-    if (selected !== 'library' && this.data.libraryPage) {
+    if (api.isCloud && api.getWorkbench && this.data.user.id) {
+      if (selected === 'todo') return this.loadTodo();
+      if (selected === 'profile') return this.loadCounts();
       this.setData({ loadingAll: true });
-      return this.refresh();
+      return this.loadLibrary(1, true);
     }
     if (selected === 'todo' && this.data.user.id) return this.loadTodo();
   },
@@ -492,13 +508,13 @@ Page(guardPage({
     }
   },
   receive() { wx.navigateTo({ url: '/pages/sample-receive/index' }); },
-  showStatus(e) { this.resetFilters(); this.setData({ status: e.currentTarget.dataset.status }); this.applyFilters(); this.setTab('library'); },
-  showMine() { this.resetFilters(); this.setData({ relationIndex: 2 }); this.applyFilters(); this.setTab('library'); },
-  showSubmitted() { this.resetFilters(); this.setData({ relationIndex: 1 }); this.applyFilters(); this.setTab('library'); },
+  showStatus(e) { this.resetFilters(); this.setData({ status: e.currentTarget.dataset.status }); this.setTab('library'); if (!api.isCloud || !api.getWorkbench) this.applyFilters(); },
+  showMine() { this.resetFilters(); this.setData({ relationIndex: 2 }); this.setTab('library'); if (!api.isCloud || !api.getWorkbench) this.applyFilters(); },
+  showSubmitted() { this.resetFilters(); this.setData({ relationIndex: 1 }); this.setTab('library'); if (!api.isCloud || !api.getWorkbench) this.applyFilters(); },
   openShelf(e) {
     const shelf = this.data.shelves.find((s) => s.id === e.currentTarget.dataset.id);
     if (!shelf) return;
-    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false, archiveScopeIndex: this.data.access.archive ? 2 : 0 }); this.applyFilters(); this.setTab('library');
+    this.resetFilters(); this.setData({ shelfId: shelf.id, shelfLabel: shelf.name, scanVisible: false, archiveScopeIndex: this.data.access.archive ? 2 : 0 }); this.setTab('library'); if (!api.isCloud || !api.getWorkbench) this.applyFilters();
   },
   openScan() {
     if (this.cameraLookup) return;
@@ -566,7 +582,7 @@ Page(guardPage({
   async showLogs() {
     const revision = this.refreshRevision;
     try {
-      const logs = this.data.libraryPage ? await api.getLibraryLogs() : this.data.logs;
+      const logs = this.data.isCloud && api.getLibraryLogs ? await api.getLibraryLogs() : this.data.logs;
       if (!this.unloaded && revision === this.refreshRevision) this.setData({ logs, logsVisible: true });
     } catch (error) {
       if (!this.unloaded && revision === this.refreshRevision) toast(error.message || '日志加载失败');
@@ -608,7 +624,7 @@ Page(guardPage({
     const currentRead = beginPageRead(this.todoReadHost);
     this.setData({ todoStatus: 'loading', todoError: '', todoOverview: emptyTodoOverview(), workflowRows: [], todoCount: null });
     try {
-      const overview = await todoApi.getTodoOverview();
+      const overview = await todoApi.getTodoOverview(api.isCloud ? api.callAction : undefined);
       if (!currentRead() || this.data.user.id !== member || this.data.tab !== 'todo') return;
       const workflowRows = overview.workflow.rows
         .filter(row => !this.data.todoBucket || row.bucket === this.data.todoBucket)

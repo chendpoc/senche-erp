@@ -247,7 +247,7 @@ test('real workflow tasks stay inside todo and absent from the cloud profile', (
   }
 
   const shell = home.find(node => node.attrs?.some(attr => attr.value?.includes('sample-page')));
-  const tabs = shell!.children.find(node => node.name === 'block' && node.attrs.some(attr => attr.name === ':wx:if' && attr.value === '{{user.id}}'))!;
+  const tabs = shell!.children.find(node => node.name === 'block' && node.attrs.some(attr => attr.name === ':wx:if' && attr.value === '{{user.id && !loading}}'))!;
   const pane = tabs.children.find(node => node.name === 'view' &&
     node.attrs.some(attr => attr.name === ':wx:if' && attr.value === "{{tab === 'todo'}}"))!;
   assert.ok(pane);

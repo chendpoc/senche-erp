@@ -25,7 +25,7 @@ Page(guardPage({
   async refresh() {
     const current = beginPageRead(this);
     try {
-      const state = await warehouse.getSnapshot();
+      const state = warehouse.getShelves ? await warehouse.getShelves(this.shelfId) : await warehouse.getSnapshot();
       if (this.gone || !current()) return;
       const admin = withAuthGuard(warehouse, state)('warehouse:shelf:manage', () => state.user.role === 'admin');
       const shelves: Shelf[] = state.shelves.map(item => ({

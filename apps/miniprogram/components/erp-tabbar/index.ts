@@ -15,7 +15,6 @@ Component({
     active: { type: String, value: 'library' },
     expanded: { type: Boolean, value: false },
     local: { type: Boolean, value: false },
-    meetingVisible: { type: Boolean, value: true },
     supplierVisible: { type: Boolean, value: true },
     todoCount: { type: Number, value: 0 },
   },
@@ -31,7 +30,7 @@ Component({
     handleTabTap(this: TabbarContext, event: { currentTarget: { dataset: { value?: MainTab } } }) {
       const value = event.currentTarget.dataset.value;
       if (!value || !MAIN_TAB_ROUTES[value] || value === this.data.active) return;
-      if (this.data.local && value !== 'meeting' && value !== 'supplier') {
+      if (this.data.local && value !== 'supplier') {
         this.triggerEvent('change', { value });
         return;
       }

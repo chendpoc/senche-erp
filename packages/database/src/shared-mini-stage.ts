@@ -265,6 +265,9 @@ export async function sharedMiniStage(
     const { buildLedgerWorkbook } = await import('./excel-ledger.ts');
     return { ok: true as const, data: { fileName: '样品台账.xlsx', base64: (await buildLedgerWorkbook(rows.data.rows)).toString('base64') } };
   }
+  if (signPhotoUrls && ['meetings.get', 'meetings.candidates.list', 'workbench.shelves.list'].includes(event.action)) {
+    return { ok: true as const, data: await presentSamplePhotos('libraryPage', reply.body, signPhotoUrls) };
+  }
   if (signPhotoUrls && ['samples.list', 'samples.pool', 'samples.detail', 'inbound.batches'].includes(event.action)) {
     return { ok: true as const, data: await presentSamplePhotos(event.action, reply.body, signPhotoUrls) };
   }

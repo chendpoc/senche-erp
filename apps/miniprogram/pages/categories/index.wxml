@@ -1,8 +1,6 @@
 <view class="erp-page catalog">
   <t-navbar
-    title="{{picking ? '选择分类' : ''}}"
-    t-class-left="{{!picking ? 'catalog-navbar-left' : ''}}"
-    t-class-center="{{!picking ? 'catalog-navbar-no-center' : ''}}"
+    title="{{picking ? '选择分类' : '分类管理'}}"
   >
     <view
       slot="left"
@@ -18,17 +16,17 @@
           size="21"
         />
       </button>
-      <text
-        wx:if="{{!picking}}"
-        class="catalog-navbar-title"
-      >分类管理</text>
-      <button
-        wx:if="{{!picking && allowed}}"
-        class="nav-add"
-        bind:tap="startAdd"
-      >新增一级分类</button>
     </view>
   </t-navbar>
+  <view
+    wx:if="{{!picking && allowed && !loading && !edit && !menu && !removing}}"
+    class="erp-footer"
+  >
+    <button
+      class="erp-primary-button"
+      bind:tap="startAdd"
+    >新增一级分类</button>
+  </view>
   <view
     wx:if="{{loading}}"
     class="erp-state"
@@ -137,7 +135,7 @@
     </view>
     <view
       wx:if="{{!picking}}"
-      class="erp-list category-tree"
+      class="erp-list tree category-tree"
     >
       <view
         wx:for="{{tree}}"

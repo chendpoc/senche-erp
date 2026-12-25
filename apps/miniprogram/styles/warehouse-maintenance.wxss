@@ -60,3 +60,11 @@
 .denied-title { margin-top: 12px; font-size: 30rpx; font-weight: 600; color: #171717; }
 .denied-hint { margin-top: 8px; font-size: 25rpx; line-height: 1.6; }
 .denied-action { margin-top: 20px; }
+
+.catalog > .erp-footer, .shelf-page > .erp-footer {
+  position: fixed;
+  z-index: 5;
+  left: 0;
+  bottom: 0;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-test('云样品库每页一次样品读取，搜索覆盖未加载页，工作台使用完整统计', async () => {
+test('云样品库每页一次样品读取，搜索覆盖未加载页，我的按需读取统计并保留分页', async () => {
   const runtime = globalThis as unknown as Record<string, unknown>;
   const path = require.resolve('../apps/miniprogram/services/server-api.ts');
   const rows = Array.from({ length: 13 }, (_, n) => ({
@@ -25,6 +25,10 @@ test('云样品库每页一次样品读取，搜索覆盖未加载页，工作�
       return { rows: [] };
     },
     async callAction(action: string, [{ dossier }]: { dossier: { view: string; page: number; q: string } }[]) {
+      if (action === 'workbench.profile.get') {
+        requests.push(action);
+        return { mine: 9, submitted: 13 };
+      }
       assert.equal(action, 'workflow.currentNode');
       requests.push(dossier.view);
       if (dossier.q === '样品3') await slow.promise;
@@ -42,7 +46,7 @@ test('云样品库每页一次样品读取，搜索覆盖未加载页，工作�
   require.cache[path] = { id: path, filename: path, loaded: true, exports: server } as unknown as NodeModule;
   runtime.wx = { pageScrollTo() {} };
   type Library = {
-    data: { filtered: typeof rows; libraryPages: number; keyword: string; counts: { total: number } };
+    data: { filtered: typeof rows; libraryPages: number; keyword: string; profileCounts: { submitted: number } };
     showLogs(): Promise<void>;
     refresh(): Promise<void>;
     onHide(): void;
@@ -88,7 +92,9 @@ test('云样品库每页一次样品读取，搜索覆盖未加载页，工作�
   assert.deepEqual(page.data.filtered.map(row => row.id), ['s7']);
   page.data.keyword = '';
   await page.refresh();
-  await page.setTab('workbench');
-  assert.equal(page.data.counts.total, 13);
-  assert.equal(page.data.libraryPages, 0);
+  requests.length = 0;
+  await page.setTab('profile');
+  assert.deepEqual(requests, ['workbench.profile.get']);
+  assert.equal(page.data.profileCounts.submitted, 13);
+  assert.equal(page.data.libraryPages, 2);
 });
