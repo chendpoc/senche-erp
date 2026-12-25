@@ -10,16 +10,25 @@ type Node = { kind: string; name: string; value: string; attrs: { name: string; 
 type Tag = { name: string; attrs: Record<string, string>; scope: Scope; content: string };
 const template = (path: string): Node[] => {
   const file = require.resolve(path);
-  const expand = (nodes: Node[], current: string): Node[] => nodes.flatMap(node => {
-    if (node.name === 'include' || node.name === 'import') {
-      const source = node.attrs.find(attr => attr.name === 'src')?.value;
-      const children = source ? template(resolve(dirname(current), source)) : [];
-      return node.name === 'import' ? children.filter(child => child.name === 'template')
-        : children.filter(child => child.name !== 'template' || child.attrs.some(attr => attr.name === 'is'));
+  const nodes = parseTemplate(readFileSync(file, 'utf8')) as Node[];
+  const imports = new Map<string, Node[]>();
+  for (const node of nodes.filter(item => item.name === 'import')) {
+    const source = node.attrs.find(attr => attr.name === 'src')!.value;
+    for (const definition of template(resolve(dirname(file), source))) {
+      const name = definition.attrs?.find(attr => attr.name === 'name')?.value;
+      if (definition.name === 'template' && name) imports.set(name, definition.children);
     }
-    return [{ ...node, children: expand(node.children || [], current) }];
+  }
+  const expand = (items: Node[]): Node[] => items.flatMap(node => {
+    if (node.name === 'include') {
+      const source = node.attrs.find(attr => attr.name === 'src')!.value;
+      return template(resolve(dirname(file), source)).filter(child => child.name !== 'template');
+    }
+    const use = node.name === 'template' && node.attrs.find(attr => attr.name === 'is')?.value;
+    if (use && !imports.has(use)) throw new Error('Missing template import in ' + file + ': ' + use);
+    return [{ ...node, children: use ? imports.get(use)! : expand(node.children || []) }];
   });
-  return expand(parseTemplate(readFileSync(file, 'utf8')), file);
+  return expand(nodes);
 };
 const home = template('../apps/miniprogram/pages/samples/index.wxml');
 const card = template('../apps/miniprogram/components/sample-card/index.wxml');

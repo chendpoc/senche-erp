@@ -1,4 +1,3 @@
-<import src="./todo-template.wxml" />
 <t-navbar
   class="samples-navbar"
   title="{{navbarTitle}}"

@@ -1,3 +1,4 @@
+<import src="./todo-template.wxml" />
 <view
   wx:if="{{tab === 'todo'}}"
   class="erp-content todo-content"
