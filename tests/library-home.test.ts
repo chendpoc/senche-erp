@@ -1,13 +1,26 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
+const { dirname, resolve } = require('node:path');
 const { runInNewContext } = require('node:vm');
 const { parseTemplate } = require('../tools/quality/wxml.ts');
 
 type Scope = Record<string, unknown>;
 type Node = { kind: string; name: string; value: string; attrs: { name: string; value: string }[]; children: Node[] };
 type Tag = { name: string; attrs: Record<string, string>; scope: Scope; content: string };
-const template = (path: string): Node[] => parseTemplate(readFileSync(require.resolve(path), 'utf8'));
+const template = (path: string): Node[] => {
+  const file = require.resolve(path);
+  const expand = (nodes: Node[], current: string): Node[] => nodes.flatMap(node => {
+    if (node.name === 'include' || node.name === 'import') {
+      const source = node.attrs.find(attr => attr.name === 'src')?.value;
+      const children = source ? template(resolve(dirname(current), source)) : [];
+      return node.name === 'import' ? children.filter(child => child.name === 'template')
+        : children.filter(child => child.name !== 'template' || child.attrs.some(attr => attr.name === 'is'));
+    }
+    return [{ ...node, children: expand(node.children || [], current) }];
+  });
+  return expand(parseTemplate(readFileSync(file, 'utf8')), file);
+};
 const home = template('../apps/miniprogram/pages/samples/index.wxml');
 const card = template('../apps/miniprogram/components/sample-card/index.wxml');
 const expression = (binding: string, scope: Scope) => runInNewContext(binding.slice(2, -2), scope);
@@ -26,8 +39,12 @@ function visibleTags(nodes: Node[], scope: Scope, templates = new Map(
     const attrs = Object.fromEntries(node.attrs.map(({ name, value }) => [name.replace(/^:/, ''), value]));
     if (node.name === 'template' && attrs.name) continue;
     const loop = attrs['wx:for'];
+    const loopValue = loop ? expression(loop, scope) : [];
+    const loopRows = Array.isArray(loopValue) ? loopValue
+      : typeof loopValue === 'number' ? Array.from({ length: loopValue }) : [];
+    if (loop && !Array.isArray(loopValue) && typeof loopValue !== 'number') throw new Error(`Invalid wx:for ${loop}: ${String(loopValue)}`);
     const contexts = loop
-      ? expression(loop, scope).map((item: unknown) => ({ ...scope, [attrs['wx:for-item'] || 'item']: item }))
+      ? loopRows.map((item: unknown) => ({ ...scope, [attrs['wx:for-item'] || 'item']: item }))
       : [scope];
     for (const context of contexts) {
       if ('wx:if' in attrs) matched = false;
@@ -38,7 +55,9 @@ function visibleTags(nodes: Node[], scope: Scope, templates = new Map(
       if (node.name === 't-popup' && !expression(attrs.visible, context)) continue;
       const content = node.children.filter((child) => child.kind === 'text').map((child) => child.value).join('');
       tags.push({ name: node.name, attrs, scope: context, content });
-      tags.push(...visibleTags(templates.get(attrs.is) || node.children, context, templates));
+      const templateScope = node.name === 'template' && attrs.is && attrs.data
+        ? { ...context, ...expression('{{({' + attrs.data.slice(2, -2) + '})}}', context) } : context;
+      tags.push(...visibleTags(templates.get(attrs.is) || node.children, templateScope, templates));
     }
   }
   return tags;
@@ -59,11 +78,12 @@ let definition: PageDefinition;
 runtime.Page = (page: PageDefinition) => { definition = page; };
 require('../apps/miniprogram/pages/samples/index.ts');
 
-function screen(role: string, tab = 'library') {
+function screen(role: string, tab = 'library', overrides: Scope = {}) {
   return visibleTags(home, {
-    ...definition.data, access: { meeting: true, create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin', archive: role === 'admin', export: role === 'admin' },
+    ...definition.data, access: { meeting: role === 'admin', create: true, members: role === 'admin', categories: role === 'admin', shelves: role === 'admin', archive: role === 'admin', export: role === 'admin' },
     user: { id: 'user', name: '测试员', role, canWorkbench: role === 'admin', canReceive: role === 'admin' }, tab, loading: false, isCloud: true,
-    filtered: [sample], styleRows: [{ id: 'type', count: 1 }], expandedType: 'type', expandedBatches: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
+    filtered: [sample], styleRows: [{ id: 'type', count: 1, selectable: true }], expandedType: 'type', expandedBatches: [sample], pendingReceive: [], myTransit: [], hasFilters: false,
+    ...overrides,
   });
 }
 
@@ -71,56 +91,64 @@ const bound = (tags: Tag[], action: string) => tags.some(({ attrs }) =>
   Object.entries(attrs).some(([key, value]) => key.startsWith('bind') && value === action));
 
 for (const role of ['admin', 'buyer']) {
-  test(`${role} opens the searchable compact library with role-appropriate actions`, () => {
+  test(`${role} opens borderless sample cells with role-appropriate actions`, () => {
     const tags = screen(role);
-    const cards = tags.filter(({ name }) => name === 'sample-card');
-    assert.equal(cards.length, 1);
-    assert.ok('compact' in cards[0].attrs, 'library results must use the compact sample card');
-    assert.equal(expression(cards[0].attrs.sample, cards[0].scope).id, sample.id);
-    assert.equal(cards[0].attrs['bind:open'], 'openLibrarySample');
-    const adminView = cards[0].attrs['admin-view'];
-    assert.equal(Boolean(adminView && expression(adminView, cards[0].scope)), role === 'admin');
-    for (const action of ['openScan', 'search', 'openCategories', 'pickStatus', 'pickRelation', 'toggleStyle', 'addSample']) {
+    const cells = tags.filter(({ attrs }) => attrs['bind:tap'] === 'openLibrarySample');
+    assert.equal(cells.length, 1);
+    assert.ok(cells[0].attrs.class.includes('library-cell'), 'library results use borderless cells');
+    assert.equal(value(cells[0].attrs['data-id'], cells[0].scope), sample.id);
+    assert.equal(cells[0].attrs['bind:tap'], 'openLibrarySample');
+    assert.ok(!tags.some(({ name }) => name === 'sample-card'), 'cloud results do not use demo cards');
+    for (const action of ['openScan', 'search', 'openCategories', 'toggleStyle', 'addSample', 'appendBatch']) {
       assert.ok(bound(tags, action), `missing library action: ${action}`);
     }
-    for (const action of ['receive', 'showLogs', 'pickArchiveScope']) assert.equal(bound(tags, action), role === 'admin', action);
-    for (const action of ['manageUsers', 'unclaimed', 'toggleArchive']) assert.ok(!bound(tags, action), action);
+    const filter = screen(role, 'library', { filterVisible: true, categoryVisible: true });
+    assert.equal(bound(filter, 'selectDraftArchive'), role === 'admin', 'archive draft permission');
+    assert.equal(bound(screen(role, 'profile'), 'showLogs'), true, 'profile logs');
+    assert.equal(bound(screen(role, 'profile'), 'manageUsers'), role === 'admin', 'member management');
+    for (const action of ['unclaimed', 'toggleArchive']) assert.ok(!bound(tags, action), action);
     assert.ok(!bound(tags, 'findCode'), 'inventory overview must stay off the library home');
-    assert.equal(screen(role, 'profile').some(tag => tag.attrs.url === '/pages/meeting/index'), role === 'admin');
-    const workbench = screen(role, 'workbench');
-    assert.equal(bound(workbench, 'findCode'), role === 'admin');
-    for (const action of ['manageUsers', 'unclaimed', 'toggleArchive', 'toggleTypes', 'toggleShelves']) assert.ok(!bound(workbench, action), action);
+    assert.equal(screen(role, 'profile').some(tag => tag.attrs.url === '/pages/meetings/index'), role === 'admin');
+    const todo = screen(role, 'todo');
+    assert.ok(!bound(todo, 'findCode'));
+    for (const action of ['manageUsers', 'unclaimed', 'toggleArchive', 'toggleTypes', 'toggleShelves']) assert.ok(!bound(todo, action), action);
     assert.equal(bound(screen(role, 'profile'), 'manageUsers'), role === 'admin');
     assert.ok(!screen(role, 'profile').some(tag => tag.attrs.url === '/pages/sample-export/index'));
-    assert.ok(!workbench.some(tag => tag.attrs.url === '/pages/sample-export/index'));
+    assert.ok(!todo.some(tag => tag.attrs.url === '/pages/sample-export/index'));
   });
 }
 
-test('administrator library actions open the receiving page, logs, workbench, and profile', () => {
+test('administrator opens real receipt tasks, logs, and local core tabs', () => {
   const tags = screen('admin');
-  const page = { ...definition, data: { ...definition.data, user: { canWorkbench: true } }, setData(patch: Scope) { Object.assign(this.data, patch); } };
+  const page = { ...definition, data: { ...definition.data, user: { canWorkbench: true },
+    todoOverview: { receive: { rows: [{ sampleId: 'sample' }] }, inbound: { rows: [] }, workflow: { rows: [] } } },
+  setData(patch: Scope) { Object.assign(this.data, patch); } };
   let destination = '';
   runtime.wx = { navigateTo({ url }: { url: string }) { destination = url; }, pageScrollTo() {} };
-  for (const action of ['receive', 'showLogs'] as const) {
-    assert.ok(bound(tags, action), action);
-    page[action]();
-  }
-  assert.equal(destination, '/pages/sample-receive/index');
+  const todo = screen('admin', 'todo', { todoStatus: 'ready', todoOverview: page.data.todoOverview });
+  assert.ok(bound(todo, 'openTodoItem'));
+  page.openTodoItem({ currentTarget: { dataset: { kind: 'receive', index: 0 } } });
+  const profile = screen('admin', 'profile');
+  assert.ok(bound(profile, 'showLogs'));
+  page.showLogs();
+  assert.equal(destination, '/pages/sample-receive/index?id=sample');
   assert.equal(page.data.logsVisible, true);
-  for (const tab of ['workbench', 'profile']) {
-    const control = tags.find(({ attrs, scope }) => attrs.bindtap === 'changeTab' && value(attrs['data-tab'] || '', scope) === tab);
-    assert.ok(control, `missing visible ${tab} control`);
-    page.changeTab({ currentTarget: { dataset: { tab: value(control.attrs['data-tab'], control.scope) } } });
-    assert.equal(page.data.tab, tab);
+  const tabbar = tags.find(({ name }) => name === 'erp-tabbar');
+  assert.equal(tabbar?.attrs['bind:change'], 'changeMainTab');
+  for (const [tab, selected] of [['workbench', 'todo'], ['profile', 'profile']]) {
+    page.setTab(tab);
+    assert.equal(page.data.tab, selected);
   }
 });
 
-test('non-admin profiles have no workbench control or programmatic entry', () => {
+test('workbench is only a todo alias and all core users keep the shared todo tab', () => {
   for (const role of ['internalBuyer', 'buyer', 'warehouse_operator']) {
-    const controls = screen(role, 'profile').filter(tag => tag.attrs.bindtap === 'changeTab');
+    const controls = screen(role, 'profile').filter(tag => tag.attrs['bind:tap'] === 'changeTab');
     assert.ok(!controls.some(tag => value(tag.attrs['data-tab'] || '', tag.scope) === 'workbench'));
-    const page = { ...definition, data: { ...definition.data, user: { role, canWorkbench: false } }, setData() { assert.fail('unexpected tab change'); } };
+    const page = { ...definition, data: { ...definition.data, user: { role, canWorkbench: false } },
+      setData(patch: Scope) { Object.assign(this.data, patch); } };
     page.changeTab({ currentTarget: { dataset: { tab: 'workbench' } } });
+    assert.equal(page.data.tab, 'todo');
   }
 });
 
@@ -181,10 +209,10 @@ test('cloud profiles omit the admission shortcut and keep membership management 
     assert.ok(bound(tags, 'showMine'));
     assert.ok(bound(tags, 'showLogs'));
     assert.equal(bound(screen(role, 'profile'), 'manageUsers'), role === 'admin');
-    assert.ok(!bound(screen(role, 'workbench'), 'manageUsers'));
+    assert.ok(!bound(screen(role, 'todo'), 'manageUsers'));
   }
   const gate = { ...definition.data, isCloud: true, user: {}, loading: false, accessDenied: true };
-  const button = visibleTags(home, gate).find(({ attrs }) => attrs.bindtap === 'openAdmission');
+  const button = visibleTags(home, gate).find(({ attrs }) => attrs['bind:tap'] === 'openAdmission');
   assert.ok(button);
   const revoked = visibleTags(home, gate);
   assert.ok(!bound(revoked, 'authorizePhone'));
@@ -192,28 +220,29 @@ test('cloud profiles omit the admission shortcut and keep membership management 
   assert.ok(bound(revoked, 'refresh'));
 });
 
-test('workbench inventory and tasks are mounted inside their tab and absent from the cloud profile', () => {
-  const task = { id: 'task-probe', title: '待办探针', sampleId: 'sample' };
-  const type = { id: 'type-probe', name: '库存探针' };
+test('real workflow tasks stay inside todo and absent from the cloud profile', () => {
+  const task = { id: 'task-probe', title: '待办探针', sampleId: 'sample', sampleName: '样品', sampleCode: 'S-1', bucket: 'approve', bucketLabel: '待审批' };
   for (const role of ['buyer', 'admin']) {
-    const scope = { ...definition.data, isCloud: true, user: { id: 'member', role, canWorkbench: role === 'admin' }, loading: false,
-      types: [type], tasks: [task], pendingReceive: [], myTransit: [] };
-    const workbench = visibleTags(home, { ...scope, tab: 'workbench' });
-    assert.equal(bound(workbench, 'findCode'), role === 'admin');
-    assert.equal(bound(workbench, 'taskOpen'), role === 'admin');
-    const profile = visibleTags(home, { ...scope, tab: 'profile' });
+    const todoOverview = {
+      receive: { rows: [], total: 0, availability: 'ready' },
+      inbound: { rows: [], total: 0, availability: 'ready' },
+      workflow: { rows: [task], total: 1, availability: 'ready' },
+    };
+    const todo = screen(role, 'todo', { todoStatus: 'ready', todoOverview, workflowRows: [task] });
+    assert.ok(!bound(todo, 'findCode'));
+    assert.equal(bound(todo, 'openTodoItem'), true);
+    const profile = screen(role, 'profile');
     assert.ok(bound(profile, 'showMine') && bound(profile, 'showLogs'));
-    assert.ok(!bound(profile, 'findCode') && !bound(profile, 'taskOpen'));
+    assert.ok(!bound(profile, 'findCode') && !bound(profile, 'openTodoItem'));
     assert.ok(!profile.some(tag => tag.attrs.class === 'summary'));
   }
 
-  // The native renderer can now remove the entire workbench in one conditional view.
   const shell = home.find(node => node.attrs?.some(attr => attr.value?.includes('sample-page')));
-  const tabs = shell!.children.find(node => node.name === 'block' && node.attrs.some(attr => attr.name === ':wx:else'))!;
+  const tabs = shell!.children.find(node => node.name === 'block' && node.attrs.some(attr => attr.name === ':wx:if' && attr.value === '{{user.id}}'))!;
   const pane = tabs.children.find(node => node.name === 'view' &&
-    node.attrs.some(attr => attr.name === ':wx:if' && attr.value === "{{tab === 'workbench' && user.canWorkbench}}"))!;
+    node.attrs.some(attr => attr.name === ':wx:if' && attr.value === "{{tab === 'todo'}}"))!;
   assert.ok(pane);
-  assert.ok(pane.children.some(node => node.attrs?.some(attr => attr.value === 'summary')));
+  assert.ok(pane.children.some(node => node.attrs?.some(attr => attr.value === 'todo-sections')));
 });
 
 test('style lookup separates specifications, selects a specific batch and applies submission, responsibility and history filters', async t => {

@@ -22,8 +22,10 @@ Component({
         title: labels[key],
         summary: reviewSummary(key, values),
         status: r.decisions[key] || '待审核',
+        canWrite: r.rights[key === 'qa' ? 'qualification' : 'pricing'] === 2,
       }));
       const active = r.rights[section] ? section : '';
+      const reviewKey = active === 'qualification' ? 'qa' : active === 'pricing' ? 'bid' : '';
       const note =
         r.admin && r.id === this.lastId && this.data.note !== this.savedNote
           ? this.data.note
@@ -36,6 +38,9 @@ Component({
         rejoin: showRejoin(r),
         busy: false,
         active,
+        reviewKey,
+        canReview: Boolean(reviewKey && r.admin && r.rights[active] === 2 && !r.archived),
+        reviewStatus: reviewKey ? r.decisions[reviewKey] || '待审核' : '',
         note,
         editing: false,
         draft: {},
@@ -51,6 +56,7 @@ Component({
       this.triggerEvent('section', { value: e.currentTarget.dataset.key });
     },
     edit() {
+      if (this.data.record?.rights?.[this.data.active] !== 2 || this.data.record?.archived || this.data.busy) return;
       this.setData({
         editing: true,
         fileNames: {},
@@ -79,7 +85,12 @@ Component({
     async run(e) {
       const { op, value, policy } = e.currentTarget.dataset;
       const { record: r, busy, active, fields: list, draft, note } = this.data;
-      if (busy) return;
+      if (busy || !r?.enabled) return;
+      if (op === 'save' && (r.rights[active] !== 2 || r.archived)) return;
+      if (['qa', 'bid'].includes(op)) {
+        const group = op === 'qa' ? 'qualification' : 'pricing';
+        if (!r.admin || r.rights[group] !== 2 || (active && (!this.data.canReview || this.data.reviewKey !== op))) return;
+      }
       if (value === '不通过' || value === '淘汰' || policy === 'clear') {
         const action = policy === 'clear' ? '清空不适用的资料并切换品类' : value;
         const response = await wx.showModal({

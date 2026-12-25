@@ -1,0 +1,43 @@
+<template name="todo-section">
+  <view class="todo-section">
+    <view class="erp-section__header">
+      <text class="erp-section__title">{{title}}</text>
+      <text class="erp-section__meta">{{total === null ? '数量待确认' : '共 ' + total + ' 项'}}</text>
+    </view>
+    <view
+      wx:if="{{rows.length}}"
+      class="erp-list"
+    >
+      <view
+        wx:for="{{rows}}"
+        wx:key="id"
+        class="erp-cell todo-cell"
+        data-kind="{{kind}}"
+        data-index="{{index}}"
+        hover-class="erp-cell--pressed"
+        role="button"
+        aria-label="{{action}}{{item.sampleName}}"
+        bind:tap="openTodoItem"
+      >
+        <view class="erp-cell__main">
+          <view class="erp-cell__title todo-cell-title">{{kind === 'workflow' ? item.title : item.sampleName}}</view>
+          <view class="erp-cell__description todo-cell-meta">
+            <text wx:if="{{kind === 'workflow'}}">{{item.sampleName}}　</text>
+            <text>{{item.sampleCode || item.sampleId}}</text>
+            <text wx:if="{{item.expectedQuantity !== null && kind === 'receive'}}">　申报 {{item.expectedQuantity}} 件</text>
+            <text wx:if="{{item.quantity !== null && kind === 'inbound'}}">　实收 {{item.quantity}} 件</text>
+          </view>
+        </view>
+        <text
+          wx:if="{{kind === 'workflow' && item.bucketLabel}}"
+          class="erp-tag {{item.bucket === 'rework' ? 'erp-tag--warning' : 'erp-tag--primary'}}"
+        >{{item.bucketLabel}}</text>
+        <text class="todo-cell-action">{{action}}</text>
+      </view>
+    </view>
+    <view
+      wx:else
+      class="todo-section-empty"
+    >本组暂无待办</view>
+  </view>
+</template>

@@ -1,0 +1,74 @@
+<view class="erp-page session-page">
+  <t-navbar title="{{navTitle}}">
+    <view
+      slot="left"
+      class="session-back"
+      bind:tap="goBack"
+      role="button"
+      aria-label="返回"
+    >
+      <t-icon
+        name="chevron-left"
+        size="21px"
+      />
+    </view>
+  </t-navbar>
+  <view class="erp-content session-content">
+    <view
+      wx:if="{{readStatus === 'loading'}}"
+      class="erp-state"
+    >
+      <text class="erp-state__title">正在读取会议…</text>
+    </view>
+    <view
+      wx:elif="{{readStatus === 'unsupported'}}"
+      class="erp-state"
+    >
+      <t-icon
+        name="usergroup"
+        size="56px"
+        color="#00000026"
+      />
+      <text class="erp-state__title">产品会场次待接入</text>
+      <text class="erp-state__description">当前服务端尚未提供该场次的名单、评审或历史记录，页面不会使用旧全局名单替代。</text>
+      <button
+        class="erp-secondary-button erp-state__action"
+        bind:tap="goBack"
+      >返回</button>
+    </view>
+    <view
+      wx:elif="{{readStatus === 'error'}}"
+      class="erp-state"
+    >
+      <t-icon
+        name="error-circle"
+        size="48px"
+        color="#00000066"
+      />
+      <text class="erp-state__title">会议暂时无法打开</text>
+      <text class="erp-state__description">{{error}}</text>
+      <button
+        wx:if="{{allowed && meetingId}}"
+        class="erp-primary-button erp-state__action"
+        bind:tap="refresh"
+      >重试</button>
+      <button
+        wx:else
+        class="erp-secondary-button erp-state__action"
+        bind:tap="goBack"
+      >返回</button>
+    </view>
+    <block wx:elif="{{mode === 'prep' && session}}">
+      <include src="./prep.wxml" />
+    </block>
+    <block wx:elif="{{mode === 'review' && session && currentReview}}">
+      <include src="./review.wxml" />
+    </block>
+    <block wx:elif="{{mode === 'history' && meeting}}">
+      <include src="./history.wxml" />
+    </block>
+  </view>
+  <include src="./editor.wxml" />
+  <include src="./add.wxml" />
+  <include src="./dialogs.wxml" />
+</view>

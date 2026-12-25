@@ -1,0 +1,142 @@
+<t-popup
+  visible="{{ cardVisible }}"
+  placement="bottom"
+  bind:visible-change="closeCard"
+  t-class="selling-popup"
+>
+  <view class="selling-sheet">
+    <view class="selling-heading">
+      <text>卖点卡 · 图片预览</text>
+      <button
+        class="selling-dismiss"
+        bind:tap="closeCard"
+        aria-label="关闭卖点卡"
+      >
+        <t-icon
+          name="close"
+          size="18"
+        />
+      </button>
+    </view>
+    <selling-card
+      wx:if="{{ cardVisible && sample }}"
+      name="{{ sample.name }}"
+      number="{{ sample.code }}"
+      picture="{{ coverUrl }}"
+      category="{{ sample.category }}"
+      points="{{ sellingPoints }}"
+    />
+    <view class="selling-secondary">
+      <t-button
+        variant="text"
+        size="small"
+        bind:tap="copyCard"
+      >复制文案</t-button>
+      <t-button
+        variant="base"
+        block
+        bind:tap="closeCard"
+      >关闭</t-button>
+    </view>
+  </view>
+</t-popup>
+<t-popup
+  visible="{{ codeVisible }}"
+  placement="bottom"
+  bind:visible-change="closeCode"
+  t-class="qr-popup"
+>
+  <view class="qr-sheet">
+    <view class="qr-heading">
+      <text>{{ batchNumber ? "收样批次码 · " + batchNumber : "样品二维码" }}</text>
+      <view
+        class="qr-dismiss"
+        bind:tap="closeCode"
+        aria-label="关闭"
+        role="button"
+      >
+        <t-icon
+          name="close"
+          size="18"
+        />
+      </view>
+    </view>
+    <view class="qr-identity">
+      <view class="qr-identity-line">
+        <text class="qr-name">{{ sample.name }}</text>
+        <text
+          class="qr-code-label"
+          bind:tap="copyCode"
+          role="button"
+          aria-label="复制样品编号"
+        >{{ sample.code }}</text>
+      </view>
+      <view class="qr-identity-line qr-meta">
+        <text>提交人 · {{ sample.submitterName }}</text>
+        <text>{{ categoryLabel }}</text>
+      </view>
+    </view>
+    <view class="qr-display">
+      <view
+        wx:if="{{ qrPending }}"
+        class="qr-message"
+      >正在读取样品码…</view>
+      <view
+        wx:elif="{{ qrError }}"
+        class="qr-message"
+      >
+        <text>{{ qrError }}</text>
+        <t-button
+          size="small"
+          variant="text"
+          bind:tap="retryCode"
+        >重新读取</t-button>
+      </view>
+      <sample-qr
+        wx:else
+        payload="{{ qrPayload }}"
+        label-title="{{ sample.name }}"
+        label-code="{{ batchNumber || sample.code }}"
+        exportable="{{ codeVisible }}"
+        size="180"
+      />
+    </view>
+    <view class="qr-actions">
+      <view
+        class="qr-close"
+        bind:tap="closeCode"
+        role="button"
+      >关闭</view>
+    </view>
+  </view>
+</t-popup>
+<t-popup
+  visible="{{ logisticsNotice }}"
+  placement="bottom"
+  bind:visible-change="closeLogistics"
+>
+  <view class="logistics-sheet">
+    <view class="erp-sheet__header">
+      <view class="erp-sheet__title">物流信息</view>
+      <view
+        class="erp-sheet__close"
+        bind:tap="closeLogistics"
+        role="button"
+        aria-label="关闭物流信息"
+      >
+        <t-icon
+          name="close"
+          size="18"
+        />
+      </view>
+    </view>
+    <view class="erp-state">
+      <view class="erp-state__title">物流查询待接入</view>
+      <view class="erp-state__description">当前没有可展示的承运商轨迹</view>
+      <t-button
+        variant="outline"
+        bind:tap="closeLogistics"
+      >知道了</t-button>
+    </view>
+  </view>
+</t-popup>

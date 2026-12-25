@@ -1,0 +1,105 @@
+<block wx:if="{{ tab === 'more' }}">
+  <view class="erp-section__header">
+    <text class="erp-section__title">更多操作</text>
+  </view>
+  <view class="erp-list more-list">
+    <view
+      class="erp-cell"
+      bind:tap="openCode"
+      role="button"
+    >
+      <t-icon
+        name="qrcode"
+        size="18"
+      />
+      <view class="erp-cell__main erp-cell__title">样品二维码</view>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16"
+      />
+    </view>
+    <view
+      class="erp-cell"
+      bind:tap="openLogistics"
+      role="button"
+    >
+      <t-icon
+        name="notification"
+        size="18"
+      />
+      <view class="erp-cell__main erp-cell__title">物流信息</view>
+      <text class="erp-cell__value">待接入</text>
+    </view>
+    <view
+      wx:if="{{ canViewAudit }}"
+      class="erp-cell"
+      data-tab="history"
+      bind:tap="changeTab"
+      role="button"
+    >
+      <t-icon
+        name="time"
+        size="18"
+      />
+      <view class="erp-cell__main erp-cell__title">操作记录</view>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16"
+      />
+    </view>
+    <view
+      class="erp-cell"
+      bind:tap="openProductCard"
+      role="button"
+    >
+      <t-icon
+        name="usercard"
+        size="18"
+      />
+      <view class="erp-cell__main erp-cell__title">产品卡</view>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16"
+      />
+    </view>
+    <view
+      wx:if="{{ canDownloadWorkbook && !sample.deleted }}"
+      class="erp-cell"
+      bind:tap="openExport"
+      role="button"
+    >
+      <t-icon
+        name="file-export"
+        size="18"
+      />
+      <view class="erp-cell__main erp-cell__title">导出台账</view>
+      <t-icon
+        class="erp-cell__arrow"
+        name="chevron-right"
+        size="16"
+      />
+    </view>
+    <view
+      wx:if="{{ sample.canEdit && !sample.deleted }}"
+      class="erp-cell archive-danger-entry"
+      bind:tap="remove"
+      role="button"
+    >
+      <t-icon
+        name="delete"
+        size="18"
+      />
+      <view class="erp-cell__main erp-cell__title">归档样品</view>
+      <text class="erp-cell__value">版本 {{ sample.version == null ? "待核实" : sample.version }}</text>
+    </view>
+    <view
+      class="erp-cell more-cancel"
+      data-tab="home"
+      bind:tap="changeTab"
+      role="button"
+    >取消</view>
+  </view>
+</block>

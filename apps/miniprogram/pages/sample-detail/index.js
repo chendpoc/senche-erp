@@ -21,25 +21,41 @@ function batchHistory(row, intake) {
 }
 
 const { businessInfo, detailPages, informationTabs, workflowMethods } = require('./workflow');
+const { filterAuditLogs } = require('../../services/dossier');
 function dossierInfo(dossier, tab) {
   const { names, labels } = require('../../services/dossier');
-  const infoGroups = Object.keys(names).filter(key=>dossier.rights[key]).map(key=>{
-    const count = dossier.fields.filter(f=>f.group===key && dossier.missing.includes(f.key)).length;
-    return { key, title:names[key], description:'', status:count ? '待补充 '+count+' 项' : '已完善', theme:count?'warning':'success' };
+  const rights = dossier.rights || {};
+  const fields = Array.isArray(dossier.fields) ? dossier.fields : [];
+  const missing = Array.isArray(dossier.missing) ? dossier.missing : [];
+  const infoGroups = Object.keys(names).filter(key => rights[key]).map(key => {
+    const groupFields = fields.filter(field => field.group === key);
+    const count = groupFields.filter(field => missing.includes(field.key)).length;
+    const status = count ? '待补充 ' + count + ' 项' : groupFields.length ? '已完善' : '无需填写';
+    return { key, title:names[key], description:'', status, theme:count?'warning':groupFields.length?'success':'default', missingCount:count };
   });
-  const decisionHistory = tab !== 'history' ? [] : dossier.history.map(e=>({
+  const completed = infoGroups.filter(group => group.status === '已完善').length;
+  const pending = infoGroups.find(group => group.missingCount > 0 && rights[group.key] === 2);
+  const dossierTodo = pending ? {
+    kind: 'dossier', group: pending.key, title: '待补充 ' + pending.title,
+    detail: pending.missingCount + ' 项资料待补充', label: '去完善',
+  } : null;
+  const dossierProgress = {
+    completed, visible: infoGroups.length, total: Object.keys(names).length,
+    label: '已完善 ' + completed + '/' + infoGroups.length + (infoGroups.length === Object.keys(names).length ? '' : '（仅计可见资料）'),
+  };
+  const decisionHistory = tab !== 'history' ? [] : (dossier.history || []).map(e=>({
     previous:(e.previous || []).map(a=>({...a,label:a.label+(e.op==='intakeCheck'?'':'修改前'),file:dossier.files[a.fileKey]?.name})),
     title:[labels[e.op], names[e.group] || e.value].filter(Boolean).join(' · '),
-    description:e.actor+' · '+e.at.slice(0,16).replace('T',' '),
+    description:e.actor+' · '+String(e.at || '').slice(0,16).replace('T',' '),
   }));
-  return { infoGroups, decisionHistory };
+  return { infoGroups, decisionHistory, dossierProgress, dossierTodo };
 }
 Page(guardPage({
   ...workflowMethods(api),
   ...require('./onsite')(api),
   ...require('./published')(api),
   ...require('./attachments')(api),
-  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'home', infoGroups: [], infoView: null, informationLoading: false, informationError: '', primaryAction: null, activeGroup: null, user: {}, logs: [], busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, tabs: [],
+  data: { loading: true, sample: null, flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', tab: 'home', infoGroups: [], documentGroups: [], dossierProgress: null, dossierTodo: null, infoView: null, informationLoading: false, informationError: '', primaryAction: null, activeGroup: null, user: {}, logs: [], visibleLogs: [], logFilter: 'all', logStatus: 'loading', logError: '', canViewAudit: false, hasMoreLogs: false, busy: false, actionDialog: '', cardVisible: false, codeVisible: false, qrPayload: '', qrPending: false, qrError: '', sellingPoints: [], tracking: null, trackingPending: false, trackingError: '', trackingRetryAfter: 0, logisticsNotice: false, tabs: [], stockShelfRows: [], quantityDisplay: {},
     onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false },
   onUnload() { this.unloaded = true; this.fileDraft = null; },
   onLoad(options) {
@@ -80,7 +96,8 @@ Page(guardPage({
     try {
       if (record?.enabled && record.id === this.id && this.data.dossier?.revision === previous &&
           record.revision > previous && (!this.section || record.rights[this.section])) {
-        this.setData({ dossier: record, ...dossierInfo(record, this.data.tab), 'sample.name': record.name, error: '' });
+        const info = dossierInfo(record, this.data.tab);
+        this.setData({ dossier: record, ...info, documentGroups: info.infoGroups, 'sample.name': record.name, error: '' });
         return;
       }
       await this.refresh();
@@ -107,6 +124,7 @@ Page(guardPage({
     catch (error) {
       if (this.unloaded || revision !== this.refreshRevision) return;
       this.clearDetail();
+      if (this.data.tab === 'history') this.setData({ logStatus: 'error', logError: error.message || '操作记录读取失败，请重试' });
       throw error;
     }
     if (this.unloaded || revision !== this.refreshRevision) return;
@@ -138,8 +156,21 @@ Page(guardPage({
     result.intakeRows = sample.intake ? intakeRows(sample.intake, sample.reviewStatus) : [];
     result.units = (result.units || sample.units || []).map((u) => ({...u, selected: u.id === this.unitId, label:u.statusLabel || ({stored:'在库',consumed:'已领用',returned:'已退样',scrapped:'已报废'})[u.status] || u.status}));
     result.canDownloadWorkbook = api.hasPerm?.('sample:export:xlsx', result) || result.user?.sampleExport === true;
+    result.canViewAudit = typeof api.hasPerm === 'function' ? api.hasPerm('audit:log:view', result) : true;
+    result.logStatus = result.auditAvailability === 'unsupported' || result.logsAvailability === 'unsupported'
+      ? 'unsupported' : result.canViewAudit ? 'ready' : 'denied';
+    result.logError = '';
+    result.logs = result.canViewAudit ? result.logs || [] : [];
+    result.visibleLogs = filterAuditLogs(result.logs, this.data.logFilter);
+    result.hasMoreLogs = result.logStatus === 'ready' && result.logs.length >= 100;
     result.receipts = (result.receipts || sample.receipts || []).map(row => ({
-      ...row, forms: batchHistory(row, sample.intake || sample), batchNumber: row.id.slice(-8), scanned: row.id === this.receiptId,
+      ...row, forms: batchHistory(row, sample.intake || sample),
+      receivedAt: row.received_at || row.receivedAt || '',
+      confirmedAt: row.confirmed_at || row.confirmedAt || '',
+      batchNumber: row.batchCode || row.receiptCode || row.code || row.id,
+      stateLabel: ({ registered: '待确认入库', confirmed: '已确认入库', voided: '已作废' })[row.state] || row.stateLabel || '状态待核实',
+      outcomeLabel: ({ passed: '合格', failed: '不合格', closed: '关单' })[row.outcome] || row.outcome || '—',
+      scanned: row.id === this.receiptId,
     }));
     if (this.receiptId) result.receipts.sort((a,b) => Number(b.scanned) - Number(a.scanned));
     const timeline = [];
@@ -166,6 +197,17 @@ Page(guardPage({
     const stockShelves = [...new Set(shelfStock({ ...sample, units: result.units })
       .map(item => item.shelfName || shelfNames.get(item.shelfId)).filter(Boolean))];
     const stockLocation = stockShelves.join('、') || (sample.stockQuantity > 0 ? '货位待核对' : (sample.receivedQuantity ? '暂无在库件' : '未分配'));
+    const stockShelfRows = (sample.stockByShelf || []).map(item => ({
+      ...item, shelfName: item.shelfName || shelfNames.get(item.shelfId) || item.shelfId || '货位待核对',
+    }));
+    const quantityText = value => value == null ? '—' : value;
+    const quantityDisplay = {
+      declared: quantityText(sample.quantity),
+      received: sample.onsiteProgress ? quantityText(sample.onsiteProgress.receivedQuantity) : quantityText(sample.receivedQuantity),
+      stocked: quantityText(sample.onsiteProgress ? sample.onsiteProgress.stockedQuantity : sample.stockedQuantity),
+      pending: quantityText(sample.pendingInboundQuantity),
+      stock: quantityText(sample.onsiteProgress ? sample.onsiteProgress.currentStockQuantity : sample.stockQuantity),
+    };
     const pictures = photoSections(sample.images || [], sample.imageKinds, sample.imageUrls).filter((g) => g.rows.length);
     const coverUrl = (sample.imageUrls || sample.images || [])[0] || '';
     if(this.unloaded||this.detailHidden||revision!==this.refreshRevision)return;
@@ -175,16 +217,20 @@ Page(guardPage({
       : businessInfo(null, sample, result.intakeRows);
     let tab = this.data.tab === 'shipping' && !sample.logisticsVisible ? 'home' : this.data.tab;
     let decisionHistory = [];
+    let dossierProgress = null;
+    let dossierTodo = null;
     if (dossier?.enabled) {
-      ({ infoGroups: info.infoGroups, decisionHistory } = dossierInfo(dossier, tab));
+      ({ infoGroups: info.infoGroups, decisionHistory, dossierProgress, dossierTodo } = dossierInfo(dossier, tab));
       if (dossier.rights[this.section]) {
         tab = 'dossier';
         wx.setNavigationBarTitle?.({title:require('../../services/dossier').names[this.section]});
       } else if (!['receipt','shipping','history','more'].includes(tab)) tab = 'home';
     }
-    this.setData({ ...result, ...info, decisionHistory, section:this.section, activeGroup: dossier?.enabled ? null : info.infoGroups.find(group=>group.key===tab) || null,
+    this.setData({ ...result, ...info, decisionHistory, dossierProgress, dossierTodo,
+      documentGroups: info.infoGroups.filter(group => group.key !== 'receipt'),
+      section:this.section, activeGroup: dossier?.enabled ? null : info.infoGroups.find(group=>group.key===tab) || null,
       dossier,nodeFlow, infoView:null, informationLoading:nodeFlow, informationError:'', presentationMode:false,
-      error:'', categoryLabel:(sample.category || []).join(' / '), timeline, stockLocation, coverUrl, photoSections:pictures,
+      error:'', categoryLabel:(sample.category || []).join(' / '), timeline, stockLocation, stockShelfRows, quantityDisplay, coverUrl, photoSections:pictures,
       tab, loading:false, sellingPoints:String(sample.sellingPoints || '').split(/[；;\n]+/).map(s=>s.trim()).filter(Boolean) });
     if (this.receiptId && result.receipts[0]?.scanned) {
       wx.nextTick(() => wx.pageScrollTo({ selector: '#scanned-receipt', duration: 0 }));
@@ -213,7 +259,7 @@ Page(guardPage({
     this.pendingDetail = null;
     this.setData({ datasetRows: [], datasetRowsMessage: '', datasetRowsPending: false,
       loading, presentationMode: false, error: '', sample: null, dossier:null, decisionHistory:[], photoSections: [], intakeRows: [], workflowRecords:[], documentUrls: {}, user: {}, units: [], receipts: [], shelves: [],
-      logs: [], timeline: [], infoView:null, infoGroups:[], primaryAction:null, activeGroup:null, informationLoading:false, informationError:'', flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '',
+      logs: [], visibleLogs: [], logStatus: loading ? 'loading' : 'error', logError: '', canViewAudit: false, hasMoreLogs: false, timeline: [], infoView:null, infoGroups:[], documentGroups: [], dossierProgress: null, dossierTodo: null, primaryAction:null, activeGroup:null, informationLoading:false, informationError:'', flowProgress: null, flowPending: false, flowRuntime: null, flowBusy: false, flowError: '', actionDialog: '', stockLocation: '', stockShelfRows: [], quantityDisplay: {}, coverUrl: '', cardVisible: false, sellingPoints: [], retryWrite: false, detailScope: '', logisticsNotice: false,
       onsiteRuntime: null, onsiteActionId: '', onsiteViewGeneration: 0, onsiteShelfIndex: 0, onsiteLoading: false, onsiteLoadError: '', onsiteBusy: false, onsiteError: '', onsiteRetry: false });
   },
   // 轨迹只对「当次票 + 当前可见范围」成立：换票、失去可见范围或失权后必须清掉，
@@ -253,7 +299,7 @@ Page(guardPage({
       this.trackingKey = '';
       this.setData({
         tracking: null, trackingPending: false,
-        trackingError: (error && error.message) || '物流查询未完成，请稍后重试',
+        trackingError: error?.code === 'ACTION_UNKNOWN' ? '物流查询待接入' : (error && error.message) || '物流查询未完成，请稍后重试',
         trackingRetryAfter: Number(error && error.retryAfterSeconds) || 0,
       });
     }
@@ -324,6 +370,25 @@ Page(guardPage({
     if (sample?.deleted || !(sample?.canReceive || sample?.canConfirm)) return;
     wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` });
   },
+  registerReceipt() {
+    const sample = this.data.sample;
+    if (sample?.deleted || !sample?.canReceive) return;
+    wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` });
+  },
+  confirmReceipt(event) {
+    const sample = this.data.sample;
+    const receiptId = event?.currentTarget?.dataset?.id || '';
+    if (sample?.deleted || !sample?.canConfirm) return;
+    if (receiptId && !this.data.receipts.some(row => row.id === receiptId && row.state === 'registered')) return;
+    wx.navigateTo({ url: `/pages/sample-receive/index?id=${encodeURIComponent(this.id)}` +
+      (receiptId ? '&receiptId=' + encodeURIComponent(receiptId) : '') });
+  },
+  openDossierTodo() {
+    const action = this.data.dossierTodo;
+    if (action?.group && this.data.dossier?.rights?.[action.group] === 2) {
+      this.changeTab({ currentTarget: { dataset: { tab: action.group } } });
+    }
+  },
   dismissAction(event) {
     if (this.data.busy || event?.detail?.visible === true) return;
     this.setData({ actionDialog: '' });
@@ -331,8 +396,16 @@ Page(guardPage({
   confirmAction() {
     const action = this.data.actionDialog;
     const sample = this.data.sample;
-    if (!sample || sample.deleted || action !== 'archive' || !sample.canEdit) return;
+    if (!sample || sample.deleted || action !== 'archive' || !sample.canEdit || sample.version == null) return;
     return this.withWrite(async () => {
+      const expectedVersion = sample.version;
+      const latest = await api.getSample(this.id);
+      if (this.unloaded || this.detailHidden) return;
+      if (latest?.sample?.version !== expectedVersion) {
+        this.setData({ actionDialog: '' });
+        await this.refresh();
+        throw Object.assign(new Error('样品已更新，请核对最新版本后再归档'), { code: 'VERSION_CONFLICT' });
+      }
       this.setData({ actionDialog: '' });
       await api.deleteSample(this.id);
       if (!this.unloaded) backToList();
@@ -420,6 +493,28 @@ Page(guardPage({
   retryDetailOperation() { return this.withWrite(() => this.replayDetailOperation(), true); },
   copyCode() { wx.setClipboardData({ data: this.data.sample.code }); },
   copyTracking() { wx.setClipboardData({ data: this.data.sample.trackingNo }); },
+  openProductCard() {
+    const sample = this.data.sample;
+    if (!sample?.code) return;
+    wx.navigateTo({ url: '/pages/product-card/index?code=' + encodeURIComponent(sample.code) +
+      '&id=' + encodeURIComponent(sample.id) });
+  },
+  openExport() {
+    const sample = this.data.sample;
+    if (!sample || sample.deleted || !this.data.canDownloadWorkbook) return;
+    wx.navigateTo({ url: '/pages/sample-export/index?scope=single&sampleId=' + encodeURIComponent(sample.id) });
+  },
+  openLogistics() { this.setData({ logisticsNotice: true }); },
+  closeLogistics() { this.setData({ logisticsNotice: false }); },
+  filterLogs(event) {
+    const filter = event.currentTarget.dataset.filter;
+    if (!['all', 'receive', 'document'].includes(filter) || this.data.logStatus !== 'ready') return;
+    this.setData({ logFilter: filter, visibleLogs: filterAuditLogs(this.data.logs, filter) });
+  },
+  retryLogs() { return this.refresh(); },
+  loadMoreLogs() {
+    if (this.data.hasMoreLogs) toast('加载更多待接入，完整记录请前往 Web 端审计中心');
+  },
   openCard() { this.setData({ cardVisible: true }); },
   closeCard() { this.setData({ cardVisible: false }); },
   copyCard() { const s = this.data.sample; wx.setClipboardData({ data: `${s.name}\n${s.brand}\n${s.code}\n${this.data.sellingPoints.map((p, i) => `${i + 1}. ${p}`).join('\n')}` }); },

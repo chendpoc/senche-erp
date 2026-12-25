@@ -24,36 +24,44 @@
     </t-cell>
   </view>
   <view class="panel detail-facts">
-    <view class="facts-heading">收货与库存（件）</view>
+    <view class="facts-heading">数量情况（件）</view>
     <view class="quantity-grid">
       <view class="quantity-cell">
         <text>{{ sample.onsiteProgress ? "申报数量" : "寄样数量" }}</text>
-        <text class="quantity-value">{{ sample.quantity }}</text>
+        <text class="quantity-value">{{ quantityDisplay.declared }}</text>
       </view>
       <view class="quantity-cell">
-        <text>{{ sample.onsiteProgress ? "实收数量" : "累计实收" }}</text>
-        <text
-          wx:if="{{ sample.onsiteProgress && sample.onsiteProgress.receivedQuantity == null }}"
-          class="quantity-value unreceived"
-          >待确认</text
-        >
-        <text
-          wx:else
-          class="quantity-value {{ sample.receivedQuantity ? '' : 'unreceived' }}"
-          >{{ sample.receivedQuantity }}</text
-        >
+        <text>累计实收</text>
+        <text class="quantity-value">{{ quantityDisplay.received }}</text>
       </view>
       <view class="quantity-cell">
-        <text>累计入库</text>
-        <text class="quantity-value">{{
-          sample.onsiteProgress
-            ? sample.onsiteProgress.stockedQuantity
-            : sample.stockedQuantity || 0
-        }}</text>
+        <text>累计确认入库</text>
+        <text class="quantity-value">{{ quantityDisplay.stocked }}</text>
+      </view>
+      <view class="quantity-cell">
+        <text>待确认入库</text>
+        <text class="quantity-value unreceived">{{ quantityDisplay.pending }}</text>
       </view>
       <view class="quantity-cell">
         <text>当前在库</text>
-        <text class="quantity-value current-stock">{{ sample.stockQuantity }}</text>
+        <text class="quantity-value current-stock">{{ quantityDisplay.stock }}</text>
+      </view>
+      <view class="quantity-cell">
+        <text>当前货位</text>
+        <text class="quantity-value stock-location-value">{{ stockLocation || "—" }}</text>
+      </view>
+    </view>
+    <view
+      wx:if="{{ stockShelfRows.length }}"
+      class="stock-shelves"
+    >
+      <view
+        wx:for="{{ stockShelfRows }}"
+        wx:key="shelfId"
+        class="stock-shelf"
+      >
+        <text>{{ item.shelfName }}</text>
+        <text>当前在库 {{ item.quantity == null ? "—" : item.quantity }} 件</text>
       </view>
     </view>
     <view
@@ -61,24 +69,21 @@
       class="pending-counts"
     >
       <text wx:if="{{ sample.remainingQuantity }}">待收 {{ sample.remainingQuantity }}</text>
-      <text wx:if="{{ sample.pendingInboundQuantity }}">待入库 {{ sample.pendingInboundQuantity }}</text>
+      <text wx:if="{{ sample.pendingInboundQuantity }}">待确认入库 {{ sample.pendingInboundQuantity }}</text>
       <text wx:if="{{ sample.quarantinedQuantity }}">隔离 {{ sample.quarantinedQuantity }}</text>
     </view>
     <view
       wx:if="{{ sample.settled && sample.historicalGap > 0 }}"
       class="quantity-note"
-      >按实收结清，历史缺件 {{ sample.historicalGap }} 件</view
-    >
+    >按实收结清，历史缺件 {{ sample.historicalGap }} 件</view>
     <view
       wx:if="{{ sample.nextAction }}"
       class="quantity-note"
-      >{{ sample.nextAction }}</view
-    >
+    >{{ sample.nextAction }}</view>
     <view
       wx:if="{{ sample.deleted }}"
       class="quantity-note danger"
-      >档案已归档，库存与未结事项保留</view
-    >
+    >档案已归档，库存与未结事项保留</view>
   </view>
   <block wx:if="{{ sample.receipt && !sample.onsiteProgress }}">
     <view class="section-title">入库信息</view>
@@ -143,21 +148,35 @@
     data="{{ history: sample.onsiteProgress.history }}"
   />
   <block wx:if="{{ !sample.onsiteProgress || receipts.length }}">
-    <view class="section-title">历次收货</view>
-    <view class="panel">
+    <view class="section-title">收样批次</view>
+    <view class="panel receipt-list">
       <view
         wx:for="{{ receipts }}"
         id="{{ item.scanned ? 'scanned-receipt' : 'receipt-' + item.id }}"
         wx:key="id"
-        class="field"
+        class="receipt-row"
       >
-        <view>
-          <t-tag
-            wx:if="{{ item.scanned }}"
-            theme="primary"
-            >本次扫码</t-tag
-          >
-          批次 {{ item.batchNumber }}
+        <view class="receipt-row__heading">
+          <view class="receipt-row__code">
+            <t-tag
+              wx:if="{{ item.scanned }}"
+              theme="primary"
+            >本次扫码</t-tag>
+            <text>批次 {{ item.batchNumber }}</text>
+          </view>
+          <text class="erp-tag {{ item.state === 'confirmed' ? 'erp-tag--success' : item.state === 'registered' ? 'erp-tag--warning' : '' }}">{{ item.stateLabel }}</text>
+        </view>
+        <view class="receipt-row__facts">实收 {{ item.quantity == null ? "—" : item.quantity }} 件　确认入库 {{ item.confirmedQuantity == null ? "—" : item.confirmedQuantity }} 件　质检 {{ item.outcomeLabel }}</view>
+        <view class="receipt-row__facts">货位 {{ item.shelfName || item.shelfId || (item.state === "confirmed" ? "未分配货位" : "未入库") }}</view>
+        <view
+          wx:if="{{ item.receivedAt }}"
+          class="muted small"
+        >登记于 {{ item.receivedAt }}<text wx:if="{{ item.receiver }}"> · {{ item.receiver }}</text></view>
+        <view
+          wx:if="{{ item.confirmedAt }}"
+          class="muted small"
+        >确认入库于 {{ item.confirmedAt }}</view>
+        <view class="receipt-row__actions">
           <t-button
             wx:if="{{ item.state !== 'voided' }}"
             size="small"
@@ -165,20 +184,22 @@
             theme="primary"
             data-id="{{ item.id }}"
             bind:tap="openReceiptCode"
-            >批次码</t-button
-          >
+          >批次码</t-button>
+          <t-button
+            wx:if="{{ item.state === 'registered' && sample.canConfirm && !sample.deleted }}"
+            size="small"
+            variant="outline"
+            theme="primary"
+            data-id="{{ item.id }}"
+            disabled="{{ busy || flowBusy || onsiteBusy || retryWrite }}"
+            bind:tap="confirmReceipt"
+          >办理入库</t-button>
         </view>
-        实收 {{ item.quantity }} 件 ·
-        {{
-          item.shelfName ||
-            item.shelfId ||
-            (item.state === "confirmed" ? "未分配货位" : "未入库")
-        }}
-        <view class="muted small">{{ item.receivedAt }} · {{ item.receiver }}</view>
         <view
           wx:for="{{ item.forms }}"
           wx:for-item="record"
           wx:key="title"
+          class="receipt-history"
         >
           <view>{{ record.title }} {{ record.at }}</view>
           <view wx:if="{{ record.note }}">{{ record.note }}</view>
@@ -204,15 +225,18 @@
           range-key="name"
           data-id="{{ item.id }}"
           disabled="{{ busy || flowBusy || onsiteBusy || retryWrite }}"
-          bindchange="assignReceiptShelf"
-          ><text class="link">补货位</text></picker
+          bind:change="assignReceiptShelf"
         >
+          <text class="link">补货位</text>
+        </picker>
       </view>
-      <text
+      <view
         wx:if="{{ !receipts.length }}"
-        class="muted"
-        >尚未实际收货</text
+        class="receipt-empty"
       >
+        <view>暂无收样批次</view>
+        <view class="muted small">实际登记收样后，批次会显示在这里</view>
+      </view>
     </view>
   </block>
 </block>

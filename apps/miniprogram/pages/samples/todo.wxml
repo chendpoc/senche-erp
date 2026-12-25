@@ -1,0 +1,80 @@
+<view
+  wx:if="{{tab === 'todo'}}"
+  class="erp-content todo-content"
+>
+  <view
+    wx:if="{{todoStatus === 'loading'}}"
+    class="erp-list todo-skeleton-list"
+  >
+    <view
+      wx:for="{{4}}"
+      wx:key="*this"
+      class="todo-skeleton-row"
+    >
+      <view class="samples-skeleton-title" />
+      <view class="samples-skeleton-line" />
+    </view>
+  </view>
+  <view
+    wx:elif="{{todoStatus === 'error'}}"
+    class="erp-state todo-state"
+  >
+    <t-icon
+      class="erp-state__icon"
+      name="error-circle"
+      size="48px"
+    />
+    <view class="erp-state__title">加载失败</view>
+    <view class="erp-state__description">{{todoError}}，当前筛选已保留</view>
+    <button
+      class="erp-secondary-button erp-state__action"
+      bind:tap="retryTodo"
+    >重新加载</button>
+  </view>
+  <view
+    wx:elif="{{todoStatus === 'empty'}}"
+    class="erp-state todo-state"
+  >
+    <t-icon
+      class="erp-state__icon"
+      name="check-circle"
+      size="48px"
+    />
+    <view class="erp-state__title">待办已全部处理完成</view>
+    <view class="erp-state__description">新任务出现时会显示在这里</view>
+  </view>
+  <view
+    wx:elif="{{todoStatus === 'ready'}}"
+    class="todo-sections"
+  >
+    <template
+      is="todo-section"
+      data="{{title:'待收样',rows:todoOverview.receive.rows,total:todoOverview.receive.total,kind:'receive',action:'登记收样'}}"
+    />
+    <template
+      is="todo-section"
+      data="{{title:'待确认入库',rows:todoOverview.inbound.rows,total:todoOverview.inbound.total,kind:'inbound',action:'确认入库'}}"
+    />
+    <scroll-view
+      wx:if="{{todoOverview.workflow.rows.length > 0}}"
+      class="todo-bucket-scroll"
+      scroll-x
+      enhanced
+      show-scrollbar="{{false}}"
+    >
+      <view class="todo-buckets">
+        <button
+          wx:for="{{todoBuckets}}"
+          wx:key="value"
+          class="erp-filter {{todoBucket === item.value ? 'erp-filter--active' : ''}}"
+          data-value="{{item.value}}"
+          bind:tap="selectTodoBucket"
+        >{{item.label}}</button>
+      </view>
+    </scroll-view>
+    <template
+      is="todo-section"
+      data="{{title:'本人流程任务',rows:workflowRows,total:workflowRows.length,kind:'workflow',action:'去办理'}}"
+    />
+  </view>
+</view>

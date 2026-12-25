@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const api = require('../apps/miniprogram/services/warehouse-api');
+const todoApi = require('../apps/miniprogram/services/todo-api');
 
 function loadPage(t, path) {
   let definition;
@@ -52,6 +53,12 @@ const state = {
   workspace: { id: 'test', memberId: user.id },
   categoryNodes: [{ id: 'category', name: '食品', path: ['食品'] }],
 };
+const todoResult = (rows = []) => ({
+  receive: { rows: [], total: 0, availability: 'ready' },
+  inbound: { rows: [], total: 0, availability: 'ready' },
+  workflow: { rows, total: rows.length, availability: 'ready' },
+  badgeTotal: rows.length,
+});
 const input = (field, value) => ({ currentTarget: { dataset: { field } }, detail: { value } });
 
 test('progressive intake targets the first missing control, keeps private fields gated and preserves optional values', async t => {
@@ -162,66 +169,82 @@ test('legacy intake still requires a manufacturer, explicit type and courier way
   assert.deepEqual(page.scroll, ['#sample-supplier', '#sample-tracking', '#sample-type']);
 });
 
-test('tasks retry the failed page and ignore stale reads after a filter change', async t => {
-  const page = loadPage(t, 'my-tasks/index.ts');
-  let fail = true;
-  const requests = [];
-  const mock = t.mock.method(api, 'flowRequest', async (action, params) => {
-    assert.equal(action, 'workflow.listTasks');
-    requests.push(params.page);
-    if (params.page === 2 && fail) throw new Error('网络中断');
-    return { rows: [{ id: params.page, bucket: 'approve' }], hasMore: params.page === 1 };
+test('todo retries real reads and ignores stale replies after a newer refresh', async t => {
+  const page = loadPage(t, 'samples/index.ts');
+  page.data.tab = 'todo';
+  page.data.user = { id: 'member' };
+  let fail = false;
+  let requests = 0;
+  const mock = t.mock.method(todoApi, 'getTodoOverview', async () => {
+    requests += 1;
+    if (fail) throw new Error('网络中断');
+    return todoResult([{ id: 'current', sampleId: 'sample', bucket: 'approve' }]);
   });
-  await page.onShow();
-  await page.more();
-  assert.equal(page.data.error, '待办暂时无法加载，请重试');
-  assert.equal(page.data.rows.length, 1);
+  await page.loadTodo();
+  fail = true;
+  await page.retryTodo();
+  assert.equal(page.data.todoError, '待办暂时无法加载，请重试');
+  assert.equal(page.data.todoOverview.workflow.rows.length, 0);
+  assert.equal(page.data.todoStatus, 'error');
   fail = false;
-  await page.retry();
-  assert.deepEqual(requests, [1, 2, 2]);
-  assert.deepEqual(
-    page.data.rows.map(r => r.id),
-    [1, 2],
-  );
+  await page.retryTodo();
+  assert.equal(requests, 3);
+  assert.deepEqual(page.data.workflowRows.map(row => row.id), ['current']);
   const { promise, resolve } = Promise.withResolvers();
-  mock.mock.mockImplementation(async (_, args) =>
-    args.bucket === 'approve' ? promise : { rows: [], hasMore: false },
-  );
-  const stale = page.select({ detail: { value: 3 } });
-  await page.select({ detail: { value: 1 } });
-  resolve({ rows: [{ id: 'outdated' }], hasMore: true });
+  mock.mock.mockImplementation(async () => promise);
+  const stale = page.loadTodo();
+  mock.mock.mockImplementation(async () => todoResult([{ id: 'fresh', sampleId: 'sample', bucket: 'approve' }]));
+  await page.retryTodo();
+  resolve(todoResult([{ id: 'outdated', sampleId: 'old', bucket: 'approve' }]));
   await stale;
-  assert.deepEqual(page.data.rows, []);
-  assert.equal(page.data.hasMore, false);
+  assert.deepEqual(page.data.workflowRows.map(row => row.id), ['fresh']);
+  assert.equal(page.data.todoStatus, 'ready');
 });
 
-test('task loading distinguishes revoked sessions and permissions without exposing cloud errors', async t => {
-  const page = loadPage(t, 'my-tasks/index.ts');
+test('todo loading distinguishes revoked sessions and permissions without exposing cloud errors', async t => {
+  const page = loadPage(t, 'samples/index.ts');
+  page.data.tab = 'todo';
+  page.data.user = { id: 'member' };
   let detail = {};
-  t.mock.method(api, 'flowRequest', async () => {
+  t.mock.method(todoApi, 'getTodoOverview', async () => {
     throw Object.assign(new Error('CLOUD_FUNCTION_ERROR'), detail);
   });
-  await page.onShow();
-  assert.equal(page.data.error, '待办暂时无法加载，请重试');
+  await page.loadTodo();
+  assert.equal(page.data.todoError, '待办暂时无法加载，请重试');
   detail = { code: 'FORBIDDEN' };
-  await page.retry();
+  await page.retryTodo();
   assert.equal(page.data.error, '暂无权限查看待办，请联系管理员');
+  assert.deepEqual(page.data.user, {});
   detail = { status: 401 };
-  await page.retry();
+  page.data.tab = 'todo';
+  page.data.user = { id: 'member' };
+  await page.retryTodo();
   assert.equal(page.data.error, '登录已失效，请重新登录');
 });
 
-test('losing permission while paging clears prior tasks and cannot reopen them', async t => {
-  const page = loadPage(t, 'my-tasks/index.ts');
-  t.mock.method(api, 'flowRequest', async (_action, { page }) => {
-    if (page === 1) return { rows: [{ sampleId: 's', nodeKey: 'n' }], hasMore: true };
+test('losing permission clears prior tasks, blocks reopening, and preserves the deep link', async t => {
+  const page = loadPage(t, 'samples/index.ts');
+  page.data.tab = 'todo';
+  page.data.user = { id: 'member' };
+  const row = { id: 'task', sampleId: 's', sampleName: '样品', sampleCode: 'S', nodeKey: 'n', taskId: 'task', bucket: 'approve' };
+  t.mock.method(todoApi, 'getTodoOverview', async () => todoResult([row]));
+  await page.loadTodo();
+  assert.equal(page.data.workflowRows.length, 1);
+  t.mock.method(todoApi, 'getTodoOverview', async () => {
     throw Object.assign(new Error('revoked'), { status: 403 });
   });
-  await page.onShow();
-  assert.equal(page.data.rows.length, 1);
-  await page.more();
-  assert.deepEqual(page.data.rows, []);
-  assert.equal(page.data.hasMore, false);
-  assert.equal(page.data.page, 1);
-  page.open({ currentTarget: { dataset: { index: 0 } } });
+  await page.retryTodo();
+  assert.deepEqual(page.data.workflowRows, []);
+  assert.deepEqual(page.data.todoOverview.workflow.rows, []);
+  assert.deepEqual(page.data.user, {});
+  assert.equal(page.data.todoCount, null);
+  let navigations = 0;
+  global.wx.navigateTo = () => { navigations += 1; };
+  page.openTodoItem({ currentTarget: { dataset: { kind: 'workflow', index: 0 } } });
+  assert.equal(navigations, 0);
+  const redirect = loadPage(t, 'my-tasks/index.ts');
+  let destination = '';
+  global.wx.reLaunch = ({ url }) => { destination = url; };
+  redirect.onLoad();
+  assert.equal(destination, '/pages/samples/index?tab=todo');
 });

@@ -1,6 +1,6 @@
 {
   "navigationBarTitleText": "个人信息",
-  "navigationStyle": "default",
+  "navigationStyle": "custom",
   "navigationBarBackgroundColor": "#ffffff",
   "navigationBarTextStyle": "black"
 }

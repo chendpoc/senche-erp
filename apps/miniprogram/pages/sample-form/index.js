@@ -1,10 +1,17 @@
-const { deliveryMode, sampleStatus } = require('../../miniprogram_npm/@senche/constants/sample-status');
+const { sampleStatus } = require('../../miniprogram_npm/@senche/constants/sample-status');
 const { officeMime, reportAttachmentMime } = require('../../miniprogram_npm/@senche/constants/upload');
 const api = require('../../services/warehouse-api');
 const { toast, confirm, backToList } = require('../../services/page-utils');
 const { catalogOptions } = require('../../services/page-utils');
-const defaults = () => ({ deliveryMode: deliveryMode.courier, typeId: '', name: '', brand: '', category: [], spec: '', quantity: '1', supplier: '', cost: '', contact: '', description: '', sellingPoints: '', factoryEndorsement: '', capacity: '', carrier: '顺丰速运', trackingNo: '', images: [], qualifications: [], documents: [] });
-const { choose, guardPage, PHOTO_KINDS, photoSections, previewPhotoGroup, isAdmissionDenied } = require('../../services/page-utils');
+const { choose, guardPage, PHOTO_KINDS, previewPhotoGroup, isAdmissionDenied } = require('../../services/page-utils');
+const { defaults, isStoredImage, initialImageUpload, renderPhotoSections, uploadDetail,
+  validationErrors: getValidationErrors } = require('./form-view');
+function clearFieldError(page, field) {
+  if (!page.data.errors?.[field]) return;
+  const errors = { ...page.data.errors };
+  delete errors[field];
+  page.setData({ errors });
+}
 // 显式新建用独立选项，与「未选」和「选用已有档案」互斥
 const maySeePrivate = user => user?.role === 'admin' && user.sensitiveView === true;
 const isBuyer = user => user?.role === 'buyer' || user?.role === 'internalBuyer';
@@ -55,7 +62,7 @@ const hasSampleId = (id) => typeof id === 'string' && id.length > 0;
 const SAVED_STATUSES = [sampleStatus.pending, sampleStatus.transit, sampleStatus.stored, sampleStatus.onsite];
 // 回包终态按动作限定形状：committed 必须带可用样品编号，needsReview 只能由保存类回包给出
 // kind 区分三类回包：save（正式保存、冻结重放）其余状态是寄样本体；read（核实）只认三种状态；
-// preflight（预核）只有明确的「无候选」回包才算通过，未知状态不得被当成通过
+// preflight（预核）的空候选 pending 不代表查重通过，继续后以正式保存的服务端复核为准
 function readTerminal(data, kind) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const id = hasSampleId(data.id) ? data.id : '';
@@ -76,7 +83,7 @@ function readTerminal(data, kind) {
   }
   if (kind === 'preflight') {
     return data.status === 'pending' && Array.isArray(data.candidates) && !data.candidates.length && !id
-      ? { status: 'clear' }
+      ? { status: 'pending' }
       : null;
   }
   if (kind === 'save') {
@@ -468,6 +475,10 @@ async function preflight(page, fields) {
     pageToast(page, '上次提交已结束，请重新提交');
     return 'stop';
   }
+  if (terminal.status === 'pending') {
+    pageToast(page, '重复候选预核待接入，正式提交将由服务端复核');
+    return 'proceed';
+  }
   if (terminal.status !== 'needsReview') return 'proceed';
   // 预核发现同名档案：核对后才带令牌正式提交，提交本身仍由服务端复核一次
   const picked = await reviewCandidates(page, terminal);
@@ -477,8 +488,90 @@ async function preflight(page, fields) {
   return 'proceed';
 }
 
+function setImageUploadState(page, index, state, uploadError = '') {
+  if (!pageAlive(page) || !page.data.form.images[index]) return;
+  const imageUploads = page.data.imageUploads.slice();
+  imageUploads[index] = { state, uploadError };
+  page.setData({
+    imageUploads,
+    photoSections: renderPhotoSections(page.data.form, page.data.photoPreviews, imageUploads),
+  });
+}
+
+async function uploadImageAt(page, index) {
+  const path = page.data.form.images[index];
+  if (!path) return { ok: false };
+  if (isStoredImage(path)) {
+    setImageUploadState(page, index, 'ready');
+    return { ok: true, fileId: path };
+  }
+  if (typeof api.uploadImages !== 'function') {
+    setImageUploadState(page, index, 'error', '图片上传待接入');
+    return { ok: false };
+  }
+  page.uploaded = page.uploaded || new Map();
+  const requestId = page.data.requestId;
+  setImageUploadState(page, index, 'uploading');
+  try {
+    const files = await api.uploadImages([path], page.uploaded, () => {
+      if (page.unloaded) throw new Error(UNLOADED_STOP);
+    }, { requestId, sampleId: page.data.id, scope: page.data.workspace });
+    if (!pageAlive(page)) return { ok: false, stopped: true };
+    const fileId = files[0];
+    if (typeof fileId !== 'string' || !fileId || page.data.form.images[index] !== path) throw new Error('图片上传回包无法核对');
+    const images = page.data.form.images.slice();
+    images[index] = fileId;
+    page.setData({ 'form.images': images });
+    setImageUploadState(page, index, 'ready');
+    return { ok: true, fileId };
+  } catch (error) {
+    if (!pageAlive(page)) return { ok: false, stopped: true };
+    rememberFailure(page, 'upload-photo', error);
+    const uploadError = uploadDetail(error, '请检查网络后单独重试');
+    setImageUploadState(page, index, 'error', uploadError);
+    return { ok: false, error };
+  }
+}
+
+function setDocumentUploadState(page, index, uploadError = '') {
+  if (!pageAlive(page) || !page.data.form.documents[index]) return;
+  const documents = page.data.form.documents.slice();
+  documents[index] = { ...documents[index], uploadError };
+  page.setData({ 'form.documents': documents });
+}
+
+async function uploadDocumentAt(page, index) {
+  const file = page.data.form.documents[index];
+  if (!file) return { ok: false };
+  if (file.fileId) {
+    setDocumentUploadState(page, index);
+    return { ok: true, fileId: file.fileId };
+  }
+  if (typeof api.uploadPhoto !== 'function' || !file.path) {
+    setDocumentUploadState(page, index, '附件上传待接入');
+    return { ok: false };
+  }
+  const requestId = page.data.requestId;
+  setDocumentUploadState(page, index);
+  try {
+    const fileId = await api.uploadPhoto({ filePath: file.path, documentName: file.name,
+      requestId, sampleId: page.data.id, scope: page.data.workspace });
+    if (!pageAlive(page)) return { ok: false, stopped: true };
+    if (typeof fileId !== 'string' || !fileId || page.data.form.documents[index]?.path !== file.path) throw new Error('附件上传回包无法核对');
+    const documents = page.data.form.documents.slice();
+    documents[index] = { ...documents[index], fileId, uploadError: '' };
+    page.setData({ 'form.documents': documents });
+    return { ok: true, fileId };
+  } catch (error) {
+    if (!pageAlive(page)) return { ok: false, stopped: true };
+    rememberFailure(page, 'upload-document', error);
+    setDocumentUploadState(page, index, uploadDetail(error, '请检查网络后单独重试'));
+    return { ok: false, error };
+  }
+}
+
 Page(guardPage({
-  data: { form: defaults(), showFiles: false, showSupply: false, loading: true, saving: false, user: {}, id: '', categoryLabel: '', carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, error: '', failureDiagnostic: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false },
+  data: { form: defaults(), showFiles: false, showSupply: false, loading: true, saving: false, user: {}, id: '', categoryLabel: '', carriers: ['顺丰速运', '圆通速递', '京东物流', '中通快递', '申通快递', '韵达快递', '邮政EMS', '其他快递'], unavailable: false, unavailableTitle: '当前样品不可编辑', unavailableDescription: '当前样品不存在、已归档或账号无权编辑。', error: '', errors: {}, submitted: false, failureDiagnostic: '', offline: false, types: [], typeIndex: 0, typeLabel: PLACEHOLDER, locked: false, intent: '', reviewToken: '', pending: null, pendingHint: '', requestId: '', workspace: null, createProtocol: 0, createPaused: false, stale: false, imageUploads: [], photoSections: [], photoPreviews: [], appendCodeHint: '追加批次将沿用该档案', archiveLabel: '未归档' },
   onLoad(options = {}) {
     // 退出后回包即失效：卸载标记参与页面有效性判断
     this.unloaded = false; this.formDenied = false;
@@ -488,13 +581,21 @@ Page(guardPage({
       this.setData({ nodeKey: options.nodeKey, nodeSample: options.id, taskId: options.taskId || '', formVersionId: options.formVersionId || '', nodeVisible: true });
       return;
     }
+    const appendRequested = Object.hasOwn(options, 'typeId') || options.append === '1' || options.mode === 'append';
+    if (appendRequested && !options.typeId) {
+      wx.setNavigationBarTitle({ title: '追加新批次' });
+      this.setData({ loading: false, unavailable: true, unavailableTitle: '追加批次入口待确认',
+        unavailableDescription: '当前档案没有可用的 typeId，不能确认追加分组。请返回样品库，从可选规格档案进入。' });
+      return;
+    }
+    wx.setNavigationBarTitle({ title: options.id ? '编辑样品' : (options.typeId ? '追加新批次' : '新款首批提报') });
     return this.loadForm();
   },
   async loadForm() {
     const revision = this.formRevision = (this.formRevision || 0) + 1;
     const current = () => !this.unloaded && !this.formHidden && this.formRevision === revision;
     const options = this.loadOptions;
-    this.setData({ loading: true, error: '', failureDiagnostic: '' });
+    this.setData({ loading: true, error: '', errors: {}, submitted: false, failureDiagnostic: '' });
     // 先按本机索引判断是否存在未核实提交：离线只报告存在，不读槽内容、不展示原号
     const marker = typeof api.readPendingMarker === 'function' ? api.readPendingMarker() : { exists: false, count: 0 };
     let state;
@@ -521,7 +622,7 @@ Page(guardPage({
     let form = defaults();
     if (!options.id && (options.first || options.typeId)) Object.assign(form, { deliveryMode: 'onsite', carrier: '' });
     const target = options.typeId && state.types?.find(type => type.id === options.typeId && type.selectable === true);
-    if (options.typeId && (!target || options.id)) { this.denyFormAccess(); return; }
+    if (options.typeId && (!target || options.id)) { this.denyFormAccess('append'); return; }
     if (options.id) {
       if (!existing || !existing.sample.canEdit) { this.denyFormAccess(); return; }
       if (existing.user?.id && existing.user.id !== state.user.id) { this.denyFormAccess(); return; }
@@ -568,16 +669,21 @@ Page(guardPage({
     let pendingHint = '';
     if (otherScope) pendingHint = OTHER_SCOPE_HINT;
     else if (options.id && marker.exists) pendingHint = EDIT_PENDING_HINT;
+    const photoPreviews = form.imageUrls || form.images;
+    const imageUploads = form.images.map(initialImageUpload);
+    const appendCode = target?.code || target?.typeCode || '';
     this.setData({
       showFiles: Boolean(form.documents?.length),
       showSupply: Boolean(form.supplier || form.spec || form.capacity || form.factoryEndorsement),
       progressiveIntake: state.progressiveIntake === true, suppliers: state.suppliers || [],
       user, unavailable: false, checkingAccess: false, types, typeIndex, typeLabel: types[typeIndex].name, draftTypeId: options.typeId || '', firstBatch: Boolean(options.first), intent: form.typeId ? 'useExisting' : (options.first || state.progressiveIntake ? 'createNew' : ''),
-      locked: Boolean(options.id && !['onsite', 'pending'].includes(form.status)), form, photoPreviews: form.imageUrls || form.images,
-      photoSections: photoSections(form.images, form.imageKinds, form.imageUrls || form.images).filter(group => group.name !== '检测报告' || group.rows.length),
+      locked: Boolean(options.id && !['onsite', 'pending'].includes(form.status)), form, photoPreviews, imageUploads,
+      photoSections: renderPhotoSections(form, photoPreviews, imageUploads),
       id: options.id || '', loading: false, offline: false, workspace: state.workspace || null, createProtocol: state.createProtocol || 0,
       pending: renderPending(slot), pendingHint, createPaused: Boolean(state.createPaused), stale: false,
       categoryLabel: selected?.label || '', error: lostSelection ? '原分类已不可用，请重新选择' : '',
+      appendCodeHint: appendCode ? `编码 ${appendCode} · 追加批次将沿用该档案` : '追加批次将沿用该档案',
+      archiveLabel: form.archived || form.deleted ? '已归档' : '未归档',
     });
     this.formLoaded = true;
     if (slot) await runAction(this, () => resolvePending(this));
@@ -602,6 +708,7 @@ Page(guardPage({
     if (selected) {
       this.markDirty();
       this.setData({ 'form.supplierId': selected.id, 'form.supplier': selected.name });
+      clearFieldError(this, 'supplier');
     }
   },
   toggleFiles() {
@@ -616,6 +723,7 @@ Page(guardPage({
     const option = this.data.types[typeIndex];
     const intent = option.id === NEW_TYPE ? 'createNew' : (option.id ? 'useExisting' : '');
     this.setData({ typeIndex, typeLabel: option.name, intent, reviewToken: '', 'form.typeId': option.id === NEW_TYPE ? '' : option.id });
+    clearFieldError(this, 'type');
     this.markDirty();
   },
   markDirty() {
@@ -629,7 +737,7 @@ Page(guardPage({
       if (key === 'cost') this.changedCost = true;
       if (key === 'contact') this.changedContact = true;
     }
-    this.setData({ [`form.${key}`]: e.detail.value, error: '' }); this.markDirty(); },
+    this.setData({ [`form.${key}`]: e.detail.value, error: '' }); clearFieldError(this, key); this.markDirty(); },
   onHide() {
     if (this.data.nodeKey) { if (!this.pickingNodeFile) this.setData({ nodeVisible: false }); return; }
     if (this.formDenied) return;
@@ -659,14 +767,16 @@ Page(guardPage({
     } finally { waiting?.(); }
   },
   onAdmissionLost() { this.denyFormAccess(); },
-  denyFormAccess() {
+  denyFormAccess(reason = '') {
     this.formRevision = (this.formRevision || 0) + 1;
     this.formDenied = true; this.dirty = false; wx.disableAlertBeforeUnload();
     this.suspendedDraft = null;
     this.formLoaded = false;
     this.changedCost = false; this.changedContact = false;
     this.setData({ user: {}, suppliers: [], form: defaults(), pending: null, pendingHint: '', types: [], workspace: null,
-      categoryLabel: '', photoSections: [], photoPreviews: [], requestId: '', reviewToken: '', typeLabel: PLACEHOLDER,
+      categoryLabel: '', photoSections: [], photoPreviews: [], imageUploads: [], errors: {}, requestId: '', reviewToken: '', typeLabel: PLACEHOLDER,
+      unavailableTitle: reason === 'append' ? '追加批次入口待确认' : '当前样品不可编辑',
+      unavailableDescription: reason === 'append' ? '当前 typeId 不存在、已归档或不可选，不能确认追加分组。请返回样品库重新选择。' : '当前样品不存在、已归档或账号无权编辑。',
       stale: true, unavailable: true, offline: false, loading: false, checkingAccess: false });
   },
   async refreshFormAccess() {
@@ -719,14 +829,16 @@ Page(guardPage({
       events: { categoryPicked: node => {
         if (this.unloaded) return;
         this.setData({ 'form.category': node.path, 'form.categoryId': node.id, categoryLabel: node.label, error: '' });
+        clearFieldError(this, 'category');
         this.markDirty();
       } },
     });
   },
   deliveryChange(e) {
     if (this.data.id || this.data.saving) return;
-    const onsite = Number(e.detail.value) === 0;
+    const onsite = Number(e.detail?.value ?? e.currentTarget?.dataset?.value) === 0;
     this.setData({ 'form.deliveryMode': onsite ? 'onsite' : 'courier', 'form.carrier': onsite ? '' : this.data.carriers[0], 'form.trackingNo': '' });
+    clearFieldError(this, 'tracking');
     this.markDirty();
   },
   carrierChange(e) { this.setData({ 'form.carrier': this.data.carriers[Number(e.detail.value)] }); this.markDirty(); },
@@ -734,6 +846,7 @@ Page(guardPage({
     if (this.data.locked) return;
     const value = Math.min(10000, Math.max(1, (Number(this.data.form.quantity) || 0) + Number(event.currentTarget.dataset.delta)));
     this.setData({ 'form.quantity': String(value), error: '' });
+    clearFieldError(this, 'quantity');
     this.markDirty();
   },
   async scanTrackingNo() {
@@ -822,45 +935,49 @@ Page(guardPage({
     });
   },
   previewImage(e) { previewPhotoGroup(this.data.photoSections, e.currentTarget.dataset.index); },
-  updatePhotos(images, kinds, previews) {
-    this.setData({ 'form.images': images, 'form.imageKinds': kinds, photoPreviews: previews,
-      photoSections: photoSections(images, kinds, previews).filter(group => group.name !== '检测报告' || group.rows.length) });
+  updatePhotos(images, kinds, previews, uploads) {
+    const imageUploads = uploads || images.map((path, index) => this.data.form.images[index] === path
+      ? this.data.imageUploads[index] || initialImageUpload(path) : initialImageUpload(path));
+    this.setData({ 'form.images': images, 'form.imageKinds': kinds, photoPreviews: previews, imageUploads,
+      photoSections: renderPhotoSections({ ...this.data.form, images, imageKinds: kinds }, previews, imageUploads) });
+    clearFieldError(this, 'images');
     this.markDirty();
   },
   removeImage(e) {
+    if (this.data.saving) return;
     const index = Number(e.currentTarget.dataset.index);
     const images = this.data.form.images.filter((_, i) => i !== index);
     const kinds = this.data.form.images.map((_, i) => this.data.form.imageKinds?.[i] || '').filter((_, i) => i !== index);
-    this.updatePhotos(images, kinds, this.data.photoPreviews.filter((_, i) => i !== index));
+    const uploads = this.data.imageUploads.filter((_, i) => i !== index);
+    this.updatePhotos(images, kinds, this.data.photoPreviews.filter((_, i) => i !== index), uploads);
   },
   async saveDraft() {
-    if (this.data.stale) { pageError(this, SCOPE_CHANGED); return; }
-    try { await api.saveDraft(this.data.form, this.data); }
-    catch (error) {
-      if (!this.unloaded && error?.code === 'SCOPE') this.setData({ stale: true });
-      throw error;
-    }
-    // 写草稿本身要等一次快照：期间退出就不再改离开提示、也不在别的页面上弹提示
-    if (this.unloaded) return;
-    this.dirty = false; wx.disableAlertBeforeUnload(); toast('草稿已保存在本机');
+    if (this.data.saving || this.data.selectingImages || this.data.selectingSheet) return;
+    await runAction(this, async () => {
+      if (this.data.stale) { pageError(this, SCOPE_CHANGED); return; }
+      this.setData({ saving: true, error: '' });
+      try {
+        await api.saveDraft(this.data.form, this.data);
+        // 写草稿本身要等一次快照：期间退出就不再改离开提示、也不在别的页面上弹提示
+        if (this.unloaded) return;
+        this.dirty = false; wx.disableAlertBeforeUnload(); toast('草稿已保存在本机');
+      } catch (error) {
+        if (!this.unloaded && error?.code === 'SCOPE') this.setData({ stale: true });
+        throw error;
+      } finally { if (!this.unloaded) this.setData({ saving: false }); }
+    });
+  },
+  validationErrors() {
+    return getValidationErrors(this.data);
   },
   validationIssue() {
-    const { form, progressiveIntake, id } = this.data;
-    if (!form.name.trim()) return ['name', '请填写样品名称'];
-    if (progressiveIntake && !id && !form.categoryId) return ['category', '请选择样品分类'];
-    if (!progressiveIntake && (!Array.isArray(form.category) || !form.category.length)) return ['category', '请选择样品分类'];
-    if (!Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1) return ['quantity', '寄样数量应为正整数'];
-    if (progressiveIntake && !id) {
-      if (!form.description.trim()) return ['description', '请填写补充说明'];
-      if (!form.images.length) return ['images', '请添加至少一张图片'];
-    }
-    if (!progressiveIntake && !form.supplier.trim()) return ['supplier', '请填写厂家名称'];
-    if (!progressiveIntake && form.deliveryMode !== 'onsite' && !form.trackingNo.trim()) return ['tracking', '请填写快递单号'];
-    if (form.cost && (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0)) return ['cost', '成本应为不小于 0 的金额'];
-    return null;
+    const entry = Object.entries(this.validationErrors())[0];
+    return entry || null;
   },
   showIssue(field, error) {
-    this.setData({ error });
+    const errors = this.validationErrors();
+    if (!errors[field]) errors[field] = error;
+    this.setData({ error, errors, submitted: true });
     wx.pageScrollTo?.({ selector: '#sample-' + field, duration: 180 });
     toast(error);
   },
@@ -899,44 +1016,40 @@ Page(guardPage({
         delete base.sheet;
         delete base.sheetChange;
         if (base.documents?.length) {
-          const documents = [];
-          try {
-            for (const file of base.documents) {
-              if (this.unloaded || this.formDenied) return;
-              const fileId = file.fileId || await api.uploadPhoto({ filePath: file.path, documentName: file.name,
-                requestId: this.data.requestId, sampleId: this.data.id, scope: this.data.workspace });
-              documents.push({ fileId, name: file.name, ...(file.kind ? { kind: file.kind } : {}) });
-            }
-            base.documents = documents;
-          } catch (error) {
-            pageError(this, '附件上传失败。' + (error.message || '请重新选择文件'));
+          let failed = false;
+          for (let index = 0; index < base.documents.length; index += 1) {
+            if (this.unloaded || this.formDenied) return;
+            const result = await uploadDocumentAt(this, index);
+            if (!result.ok) failed = true;
+          }
+          if (failed) {
+            pageError(this, '附件上传未完成，请单独重试失败文件后重新提交');
             return;
           }
+          base.documents = this.data.form.documents.map(({ fileId, name, kind }) => ({ fileId, name, ...(kind ? { kind } : {}) }));
         }
-        if (api.uploadImages) {
-          this.uploaded = this.uploaded || new Map();
-          try {
-            base.images = await api.uploadImages(base.images, this.uploaded, () => {
-              if (this.unloaded) throw new Error(UNLOADED_STOP);
-            }, { requestId: this.data.requestId, sampleId: this.data.id, scope: this.data.workspace });
-          } catch (error) {
-            const { origin } = error?.diagnostic || {};
-            if (origin === 'local') {
-              rememberFailure(this, 'read-photo', error);
-              pageError(this, error.message);
-            } else {
-              rememberFailure(this, 'upload-photo', error);
-              const detail = origin === 'business' || origin === 'protocol' ? error.message : '请重试';
-              pageError(this, '图片上传失败。' + detail);
-            }
+        if (base.images.length) {
+          let failed = false;
+          for (let index = 0; index < base.images.length; index += 1) {
+            if (this.unloaded || this.formDenied) return;
+            const result = await uploadImageAt(this, index);
+            if (!result.ok) failed = true;
+          }
+          if (failed) {
+            pageError(this, '图片上传未完成，请单独重试失败图片后重新提交');
             return;
           }
+          base.images = this.data.form.images.slice();
         }
         if (this.unloaded) return;
         for (let attempt = 0; attempt < 4; attempt += 1) {
           // 每次重试都按当前表单重建字段：核对候选可能改选了已有档案
           const fields = { ...base, typeId: this.data.form.typeId, name: this.data.form.name.trim() };
-          if (creating && this.data.intent === 'createNew' && typeof api.reviewCreate === 'function') {
+          if (creating && this.data.intent === 'createNew') {
+            if (typeof api.reviewCreate !== 'function') {
+              pageError(this, '重复候选预核待接入，本次尚未提交');
+              return;
+            }
             const verdict = await preflight(this, fields);
             if (verdict === 'resume') continue;
             if (verdict !== 'proceed') return;
@@ -946,6 +1059,36 @@ Page(guardPage({
           return;
         }
         pageError(this, '候选核对未完成，请稍后重试');
+      } finally { if (!this.unloaded) this.setData({ saving: false }); }
+    });
+  },
+  async retryImageUpload(event) {
+    if (this.data.saving || this.data.selectingImages || this.data.selectingSheet) return;
+    const index = Number(event.currentTarget.dataset.index);
+    await runAction(this, async () => {
+      const blocked = await confirmScope(this, { writing: true });
+      if (blocked) { pageError(this, blocked); return; }
+      if (!this.data.requestId) this.setData({ requestId: newRequestId() });
+      this.setData({ saving: true, error: '', failureDiagnostic: '' });
+      try {
+        const result = await uploadImageAt(this, index);
+        if (!result.ok && !result.stopped) pageError(this, '图片上传失败，可单独重试；其他内容已保留');
+        else if (result.ok) pageToast(this, '图片上传完成，样品尚未提交');
+      } finally { if (!this.unloaded) this.setData({ saving: false }); }
+    });
+  },
+  async retryDocumentUpload(event) {
+    if (this.data.saving || this.data.selectingImages || this.data.selectingSheet) return;
+    const index = Number(event.currentTarget.dataset.index);
+    await runAction(this, async () => {
+      const blocked = await confirmScope(this, { writing: true });
+      if (blocked) { pageError(this, blocked); return; }
+      if (!this.data.requestId) this.setData({ requestId: newRequestId() });
+      this.setData({ saving: true, error: '', failureDiagnostic: '' });
+      try {
+        const result = await uploadDocumentAt(this, index);
+        if (!result.ok && !result.stopped) pageError(this, '附件上传失败，可单独重试；其他内容已保留');
+        else if (result.ok) pageToast(this, '附件上传完成，样品尚未提交');
       } finally { if (!this.unloaded) this.setData({ saving: false }); }
     });
   },

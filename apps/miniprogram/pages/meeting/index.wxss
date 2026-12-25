@@ -1,19 +1,198 @@
 @import '../../styles/sample.wxss';
-.meeting { padding:16px; overflow-wrap:anywhere; }
-.meeting-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
-.meeting-title { font-size:18px; font-weight:600; }
-.meeting-exit, .meeting-back { flex:none; margin:0; }
-.photo-empty { padding:24px 0; text-align:center; color:#667085; }
-.card, .sheet { background:white; border-radius:12px; padding:16px; margin-bottom:12px; }
-.card { display:flex; align-items:center; gap:12px; }
-.card image { width:64px; height:64px; border-radius:8px; }
-.name { font-size:16px; font-weight:600; margin-bottom:4px; }
-.sheet swiper { height:400rpx; margin-bottom:16px; }
-.sheet image { width:100%; height:100%; }
-.sheet .name { font-size:22px; margin-bottom:16px; }
-.fact { display:flex; gap:16px; padding:12px 0; border-top:1rpx solid #edf0f5; white-space:pre-wrap; }
-.fact text { flex:none; width:72px; color:#667085; }
-.empty button { margin-top:16px; }
 
-.meeting-qr { border-top:1rpx solid #edf0f5; padding-top:12px; text-align:center; }
-.meeting-qr-title { display:block; color:#667085; margin-bottom:8px; }
+.meeting {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+  background: #f3f3f3;
+}
+
+.meeting-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.meeting-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.meeting-exit,
+.meeting-back {
+  flex: none;
+  margin: 0;
+}
+
+.demo-position {
+  padding: 4px 0 8px;
+  color: #00000099;
+  font-size: 12px;
+  text-align: right;
+}
+
+.demo-photos {
+  width: 100%;
+  height: 300px;
+  background: #ffffff;
+}
+
+.demo-photos image {
+  width: 100%;
+  height: 100%;
+}
+
+.photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 240px;
+  background: #ffffff;
+  color: #00000066;
+}
+
+.demo-info {
+  padding: 14px 16px;
+  background: #ffffff;
+}
+
+.demo-name-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.demo-name-row .name {
+  flex: 1;
+  min-width: 0;
+}
+
+.decision-tag {
+  flex: none;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #e8f8f2;
+  color: #00a870;
+  font-size: 11px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.card image,
+.card-photo-empty {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+}
+
+.card-photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e7e7e7;
+  color: #00000066;
+  font-size: 11px;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.muted {
+  margin-top: 4px;
+  color: #00000099;
+  font-size: 12px;
+}
+
+.fact {
+  display: flex;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid #e7e7e7;
+  white-space: pre-wrap;
+}
+
+.fact text {
+  flex: none;
+  width: 72px;
+  color: #00000099;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  color: #00000099;
+  text-align: center;
+}
+
+.empty button {
+  margin-top: 16px;
+}
+
+.meeting-qr {
+  padding-top: 12px;
+  border-top: 1px solid #e7e7e7;
+  text-align: center;
+}
+
+.meeting-qr-title {
+  display: block;
+  margin-bottom: 8px;
+  color: #00000099;
+}
+
+.demo-footer {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0 0;
+}
+
+.demo-step {
+  flex: 1;
+  margin: 0;
+  border: 1px solid #e7e7e7;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #000000e6;
+  font-size: 15px;
+}
+
+.demo-step--primary {
+  border-color: #0052d9;
+  background: #0052d9;
+  color: #ffffff;
+}
+
+@media (max-width: 340px) {
+  .meeting {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .demo-photos {
+    height: 240px;
+  }
+}

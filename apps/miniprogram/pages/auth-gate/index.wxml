@@ -1,33 +1,63 @@
-<view class="gate">
-  <view class="title">样品库准入</view>
-  <view class="message">{{message}}</view>
-  <input
-    class="invite-input"
-    value="{{inviteCode}}"
-    password
-    disabled="{{busy}}"
-    bindinput="input"
-    placeholder="请输入 12 位邀请码或绑定码"
-    confirm-type="done"
-    bindconfirm="enter"
-  />
+<view class="erp-page auth-gate">
   <view
-    wx:if="{{inviteError}}"
-    class="field-error"
-  >{{inviteError}}</view>
-  <view class="gate-actions">
-    <t-button
-      theme="primary"
-      block
-      disabled="{{busy || !inviteCode || inviteError}}"
+    class="auth-hero"
+    style="{{heroStyle}}"
+  >
+    <view class="auth-title">进入样品库</view>
+    <view class="auth-subtitle">输入管理员提供的 12 位邀请码加入团队，已有账号请输入绑定码关联微信。</view>
+  </view>
+  <view class="auth-form">
+    <view class="auth-input-wrap {{inviteError || message ? 'auth-input-wrap--error' : ''}}">
+      <input
+        class="auth-input"
+        value="{{inviteCode}}"
+        maxlength="128"
+        disabled="{{busy}}"
+        bind:input="input"
+        placeholder="请输入邀请码或绑定码"
+        confirm-type="done"
+        bind:confirm="enter"
+        aria-label="邀请码或绑定码"
+      />
+      <button
+        wx:if="{{inviteCode && !busy}}"
+        class="auth-clear"
+        aria-label="清空邀请码"
+        bind:tap="clearInvite"
+      >
+        <t-icon
+          name="close-circle-filled"
+          size="16"
+        />
+      </button>
+      <button
+        wx:else
+        class="auth-paste"
+        disabled="{{busy}}"
+        bind:tap="pasteInvite"
+      >粘贴</button>
+    </view>
+    <view
+      wx:if="{{inviteError}}"
+      class="auth-error"
+      role="alert"
+    >{{inviteError}}</view>
+    <view
+      wx:elif="{{message}}"
+      class="auth-error"
+      role="alert"
+    >{{message}}</view>
+    <button
+      class="erp-primary-button auth-submit"
       loading="{{busy}}"
+      disabled="{{busy || !inviteCode || inviteError}}"
       bind:tap="enter"
-    >验证并进入</t-button>
-    <t-button
-      block
-      variant="outline"
+    >{{busy ? '验证中…' : '验证并进入'}}</button>
+    <button
+      class="auth-recheck"
       disabled="{{busy}}"
       bind:tap="retry"
-    >重新检查准入</t-button>
+    >身份有变化？重新检查准入</button>
   </view>
+  <view class="erp-safe-area-spacer"></view>
 </view>

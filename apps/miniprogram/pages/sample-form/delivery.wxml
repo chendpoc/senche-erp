@@ -1,0 +1,80 @@
+<view
+  wx:if="{{!id}}"
+  class="erp-section__header"
+>
+  <text class="erp-section__title">交付信息</text>
+</view>
+<view
+  wx:if="{{!id}}"
+  class="erp-section delivery-section"
+>
+  <view class="delivery-modes">
+    <button
+      class="delivery-mode {{form.deliveryMode === 'onsite' ? 'delivery-mode--active' : ''}}"
+      data-value="0"
+      bind:tap="deliveryChange"
+      disabled="{{saving}}"
+    >现场交样</button>
+    <button
+      class="delivery-mode {{form.deliveryMode !== 'onsite' ? 'delivery-mode--active' : ''}}"
+      data-value="1"
+      bind:tap="deliveryChange"
+      disabled="{{saving}}"
+    >快递寄样</button>
+  </view>
+  <view
+    wx:if="{{form.deliveryMode !== 'onsite'}}"
+    class="erp-field erp-field--inline form-field delivery-field"
+  >
+    <text class="erp-field__label">快递公司</text>
+    <picker
+      class="form-picker-control"
+      disabled="{{locked || saving}}"
+      range="{{carriers}}"
+      bind:change="carrierChange"
+    >
+      <view class="form-picker">
+        <text class="form-picker__value">{{form.carrier || '请选择快递公司'}}</text>
+        <t-icon
+          name="chevron-right"
+          size="16"
+        />
+      </view>
+    </picker>
+  </view>
+  <view
+    wx:if="{{form.deliveryMode !== 'onsite'}}"
+    id="sample-tracking"
+    class="erp-field form-field delivery-field {{errors.tracking ? 'form-field--error' : ''}}"
+  >
+    <text class="erp-field__label">运单号<text class="field-optional">{{progressiveIntake ? '（可后补）' : ''}}</text></text>
+    <view class="tracking-input">
+      <input
+        class="erp-field__input form-input {{errors.tracking ? 'form-input--error' : ''}}"
+        disabled="{{locked || saving}}"
+        data-field="trackingNo"
+        value="{{form.trackingNo}}"
+        bind:input="input"
+        placeholder="请输入快递运单号"
+        maxlength="40"
+      />
+      <button
+        wx:if="{{!locked}}"
+        class="tracking-scan"
+        aria-label="扫码识别单号"
+        disabled="{{scanningTracking || selectingSheet || saving}}"
+        bind:tap="scanTrackingNo"
+      >
+        <t-icon
+          name="scan"
+          size="22"
+          color="#0052d9"
+        />
+      </button>
+    </view>
+    <text
+      wx:if="{{errors.tracking}}"
+      class="erp-field__error"
+    >{{errors.tracking}}</text>
+  </view>
+</view>

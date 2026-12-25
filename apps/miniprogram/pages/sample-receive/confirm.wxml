@@ -1,0 +1,203 @@
+<view class="erp-content confirm-view">
+  <view
+    wx:for="{{receiptBatches}}"
+    wx:key="receiptBatchId"
+    class="confirm-batch"
+  >
+    <view class="erp-section confirm-summary">
+      <view class="summary-heading">
+        <view class="summary-code">{{item.receiptBatchId}}</view>
+        <view class="erp-tag erp-tag--{{item.inspectionTone}}">{{item.inspectionLabel}}</view>
+      </view>
+      <view class="summary-name">{{item.name}}</view>
+      <view class="summary-code-text">{{item.code}} · 批次版本 {{item.version}}</view>
+      <view class="summary-meta">实收 {{item.quantity}} 件 · 本次确认入库 {{item.quantity}} 件</view>
+      <view class="summary-time">{{item.receivedLabel}}</view>
+    </view>
+    <block wx:if="{{!item.finished}}">
+      <view
+        wx:if="{{!item.independent && canReceive}}"
+        class="quality-section"
+      >
+        <button
+          class="quality-toggle"
+          data-index="{{index}}"
+          bind:tap="toggleInspection"
+        >
+          <text>{{item.showInspection ? '收起质检记录' : '质检与资料核对'}}</text>
+          <t-icon
+            name="{{item.showInspection ? 'chevron-up' : 'chevron-down'}}"
+            size="16"
+          />
+        </button>
+        <view
+          wx:if="{{item.showInspection}}"
+          class="quality-body"
+        >
+          <template
+            is="batch-fields"
+            data="{{draft: item.draft, group: 'receiptBatches', rowIndex: index, uploading: uploading, saving: saving}}"
+          />
+          <view class="form-field">
+            <view class="form-label">质检说明</view>
+            <t-textarea
+              placeholder="不合格或关单须填写原因"
+              maxlength="500"
+              value="{{item.reason}}"
+              data-index="{{index}}"
+              bind:change="inspectionReason"
+            />
+          </view>
+          <view
+            wx:if="{{item.inspectionIssue}}"
+            class="field-hint error-text"
+          >{{item.inspectionIssue}}</view>
+          <view class="quality-actions">
+            <button
+              class="erp-primary-button compact-button"
+              disabled="{{saving || uploading || !!item.inspectionIssue}}"
+              data-index="{{index}}"
+              data-outcome="passed"
+              bind:tap="inspect"
+            >{{item.outcome ? '复检合格' : '质检合格'}}</button>
+            <button
+              class="erp-secondary-button compact-button"
+              disabled="{{saving || uploading || !!item.inspectionIssue || !item.reasonReady}}"
+              data-index="{{index}}"
+              data-outcome="failed"
+              bind:tap="inspect"
+            >不合格</button>
+            <button
+              wx:if="{{item.outcome === 'failed'}}"
+              class="erp-secondary-button compact-button danger-text"
+              disabled="{{saving || uploading || !!item.closeIssue || !item.reasonReady}}"
+              data-index="{{index}}"
+              data-outcome="closed"
+              bind:tap="inspect"
+            >关单</button>
+          </view>
+        </view>
+      </view>
+      <view class="section-heading">入库信息</view>
+      <view class="erp-section inbound-fields">
+        <picker
+          range="{{shelfNames}}"
+          value="{{item.shelfIndex}}"
+          data-index="{{index}}"
+          bind:change="assignShelf"
+          disabled="{{saving}}"
+        >
+          <view class="form-inline form-link">
+            <view class="form-label">目标货位</view>
+            <view class="form-value">
+              <text>{{item.shelfName || '暂不分配'}}</text>
+              <t-icon
+                name="chevron-right"
+                size="16"
+              />
+            </view>
+          </view>
+        </picker>
+        <view class="field-hint">货位可暂不分配，确认入库后仍计入当前在库。</view>
+        <picker
+          mode="date"
+          value="{{item.manufacturedOn}}"
+          data-index="{{index}}"
+          data-field="manufacturedOn"
+          disabled="{{saving}}"
+          bind:change="batchDate"
+        >
+          <view class="form-inline form-link">
+            <view class="form-label">
+              <text
+                wx:if="{{item.requireManufacturedOn}}"
+                class="required"
+              >* </text>
+              <text>生产日期</text>
+            </view>
+            <view class="form-value">
+              <text class="{{item.manufacturedOn ? '' : 'placeholder'}}">{{item.manufacturedOn || '请选择'}}</text>
+              <t-icon
+                name="chevron-right"
+                size="16"
+              />
+            </view>
+          </view>
+        </picker>
+        <picker
+          mode="date"
+          value="{{item.expiresOn}}"
+          data-index="{{index}}"
+          data-field="expiresOn"
+          disabled="{{saving}}"
+          bind:change="batchDate"
+        >
+          <view class="form-inline form-link">
+            <view class="form-label">
+              <text
+                wx:if="{{item.requireExpiresOn}}"
+                class="required"
+              >* </text>
+              <text>到期日期</text>
+            </view>
+            <view class="form-value">
+              <text class="{{item.expiresOn ? '' : 'placeholder'}}">{{item.expiresOn || '请选择'}}</text>
+              <t-icon
+                name="chevron-right"
+                size="16"
+              />
+            </view>
+          </view>
+        </picker>
+      </view>
+      <view
+        wx:if="{{item.inboundIssue}}"
+        class="status-notice warning"
+      >
+        <view>{{item.inboundIssue}}</view>
+        <button
+          wx:if="{{!item.independent}}"
+          class="text-button"
+          bind:tap="retryInboundReadiness"
+        >重新核对</button>
+      </view>
+      <view
+        wx:elif="{{!item.independent && item.outcome !== 'passed'}}"
+        class="field-hint standalone-hint"
+      >请先记录质检并确认合格，再办理入库。</view>
+      <view
+        wx:elif="{{!item.inboundReady && canConfirm}}"
+        class="field-hint standalone-hint"
+      >正在核对入库资料</view>
+      <view
+        wx:if="{{error}}"
+        class="status-notice error"
+      >{{error}}</view>
+      <view class="confirm-footer erp-safe-area">
+        <block wx:if="{{canConfirm}}">
+          <button
+            wx:if="{{item.independent || item.reviewStatus === 'approved' || (item.reviewStatus === 'pending' && canApprove)}}"
+            class="erp-primary-button"
+            loading="{{saving}}"
+            disabled="{{saving || uploading || !item.inboundReady}}"
+            data-index="{{index}}"
+            bind:tap="confirmInbound"
+          >{{!item.independent && item.reviewStatus === 'pending' ? '通过并入库' : '确认入库'}} {{item.quantity}} 件</button>
+          <view
+            wx:else
+            class="status-notice warning"
+          >首次入库请联系管理员审核。</view>
+        </block>
+        <navigator
+          class="erp-secondary-button"
+          url="/pages/sample-detail/index?id={{item.id}}"
+        >查看样品详情</navigator>
+        <button
+          wx:if="{{!canConfirm}}"
+          class="erp-primary-button"
+          bind:tap="toWorkbench"
+        >已登记，返回待办</button>
+      </view>
+    </block>
+  </view>
+</view>

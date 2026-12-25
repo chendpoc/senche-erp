@@ -1,0 +1,3 @@
+@import "../../styles/erp.wxss";
+@import "./detail.wxss";
+@import "./editor.wxss";

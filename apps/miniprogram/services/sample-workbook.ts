@@ -81,6 +81,7 @@ async function saveWorkbook(file, preview, account, requestId) {
   if (fs.statSync(path).size !== file.bytes)
     throw new Error("本机工作簿写入不完整，请重试");
   await openDocument(path);
+  return { fileName: file.fileName, bytes: file.bytes, path };
 }
 
 async function exportSample(sampleId, memberId, current) {

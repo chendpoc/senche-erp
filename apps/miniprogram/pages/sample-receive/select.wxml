@@ -1,0 +1,64 @@
+<block wx:if="{{entries.length}}">
+  <view
+    wx:if="{{entries.length > 1}}"
+    class="panel row selection-heading"
+  >
+    <t-checkbox
+      icon="rectangle"
+      checked="{{allSelected}}"
+      bind:change="toggleAll"
+      label="全选待收样品"
+    />
+    <text class="muted">{{entries.length}} 条待收</text>
+  </view>
+  <view class="receive-list">
+    <view
+      wx:for="{{entries}}"
+      wx:key="id"
+      wx:if="{{item.visible}}"
+      class="panel receive-card {{item.checked ? 'selected' : ''}}"
+    >
+      <view class="row entry-head">
+        <t-checkbox
+          id="receipt-select-{{index}}"
+          icon="rectangle"
+          value="{{item.id}}"
+          checked="{{item.checked}}"
+          data-index="{{index}}"
+          bind:change="toggle"
+          aria-label="选择{{item.name}}"
+        />
+        <view class="grow">
+          <view class="entry-name">{{item.name}}</view>
+          <view class="muted small">{{item.code}}</view>
+          <view
+            wx:if="{{item.parcelText}}"
+            class="muted small parcel-code"
+          >{{item.parcelText}}</view>
+        </view>
+        <text
+          wx:if="{{item.expectedQuantity}}"
+          class="badge due-count"
+        >待收 {{item.expectedQuantity}} 件</text>
+        <text
+          wx:else
+          class="badge due-count"
+        >追加收样</text>
+      </view>
+    </view>
+  </view>
+  <view
+    wx:if="{{error && !dialogVisible}}"
+    class="status-notice error page-notice"
+  >{{error}}</view>
+  <view class="footer-actions erp-safe-area">
+    <view class="grow">已选 <text class="link">{{selectedCount}}</text> 条</view>
+    <t-button
+      id="receipt-open"
+      theme="primary"
+      disabled="{{!selectedCount || saving || phase !== 'edit'}}"
+      loading="{{saving}}"
+      bind:tap="openReceiptSheet"
+    >{{selectedCount > 1 ? '批量核对' : '核对收样'}}</t-button>
+  </view>
+</block>

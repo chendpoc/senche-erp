@@ -1,0 +1,66 @@
+.todo-bucket-scroll {
+  width: 100%;
+  padding: 10px 0 2px;
+  white-space: nowrap;
+}
+
+.todo-buckets {
+  display: inline-flex;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+
+.todo-buckets .erp-filter {
+  flex: none;
+  min-height: 32px;
+}
+
+.todo-skeleton-list {
+  margin-top: 10px;
+}
+
+.todo-skeleton-row + .todo-skeleton-row {
+  border-top: 1px solid var(--erp-border-default);
+}
+
+.todo-state {
+  min-height: 360px;
+}
+
+.todo-sections {
+  padding-bottom: 8px;
+}
+
+.todo-section + .todo-section {
+  margin-top: 8px;
+}
+
+.todo-cell-title {
+  overflow-wrap: anywhere;
+}
+
+.todo-cell-meta {
+  overflow-wrap: anywhere;
+}
+
+.todo-cell .erp-tag {
+  flex: none;
+}
+
+.todo-cell-action {
+  flex: none;
+  max-width: 72px;
+  color: var(--erp-brand-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: right;
+}
+
+.todo-section-empty {
+  padding: 16px;
+  background: var(--erp-surface);
+  color: var(--erp-text-placeholder);
+  font-size: 12px;
+  text-align: center;
+}

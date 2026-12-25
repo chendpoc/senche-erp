@@ -1,0 +1,126 @@
+<view class="erp-section__header">
+  <text class="erp-section__title">规格与供货</text>
+  <text class="erp-section__meta">{{progressiveIntake && !id ? '可后补' : ''}}</text>
+</view>
+<view class="erp-section supply-section">
+  <button
+    wx:if="{{!id && progressiveIntake}}"
+    class="attachment-toggle"
+    bind:tap="toggleSupply"
+    disabled="{{saving}}"
+    aria-expanded="{{showSupply}}"
+  >
+    <text>{{form.supplier || form.spec || form.capacity || form.factoryEndorsement ? '已填写，展开核对' : '展开填写规格与供货信息'}}</text>
+    <t-icon
+      name="{{showSupply ? 'chevron-up' : 'chevron-down'}}"
+      size="18"
+    />
+  </button>
+  <block wx:if="{{id || !progressiveIntake || showSupply}}">
+    <view
+      wx:if="{{!progressiveIntake && !id}}"
+      id="sample-type"
+      class="erp-field form-field {{errors.type ? 'form-field--error' : ''}}"
+    >
+      <text class="erp-field__label"><text class="erp-field__required">* </text>同商品同规格档案</text>
+      <picker
+        disabled="{{saving}}"
+        data-field="typeId"
+        range="{{types}}"
+        range-key="name"
+        value="{{typeIndex}}"
+        bind:change="typeChange"
+      >
+        <view class="form-picker form-picker--box">
+          <text class="{{form.typeId || intent === 'createNew' ? 'form-picker__value' : 'form-picker__placeholder'}}">{{typeLabel}}</text>
+          <t-icon
+            name="chevron-right"
+            size="16"
+          />
+        </view>
+      </picker>
+      <view class="field-help">{{intent === 'createNew' ? '本次按新规格档案建档，请填写名称、分类与可辨认规格。' : (form.typeId ? '本次沿用款号和规格，提交后生成独立批号和二维码。' : '再次寄样请选择已有档案；确为不同款或规格时才新建。')}}</view>
+      <text
+        wx:if="{{errors.type}}"
+        class="erp-field__error"
+      >{{errors.type}}</text>
+    </view>
+    <view class="erp-field form-field">
+      <text class="erp-field__label">产品参数（规格）</text>
+      <input
+        class="erp-field__input form-input"
+        data-field="spec"
+        value="{{form.spec}}"
+        bind:input="input"
+        placeholder="例如：350 mL / 20 cm / 型号 A1"
+        maxlength="40"
+        disabled="{{saving}}"
+      />
+    </view>
+    <view class="erp-field form-field">
+      <text class="erp-field__label">工厂背书</text>
+      <textarea
+        class="erp-field__textarea form-textarea"
+        data-field="factoryEndorsement"
+        value="{{form.factoryEndorsement}}"
+        bind:input="input"
+        placeholder="供应商能力与履约说明"
+        maxlength="500"
+        auto-height
+        disabled="{{saving}}"
+      />
+    </view>
+    <view class="erp-field form-field">
+      <text class="erp-field__label">产能</text>
+      <input
+        class="erp-field__input form-input"
+        data-field="capacity"
+        value="{{form.capacity}}"
+        bind:input="input"
+        placeholder="例如：每日 100 件"
+        maxlength="200"
+        disabled="{{saving}}"
+      />
+    </view>
+  </block>
+</view>
+<block wx:if="{{user.sensitiveView}}">
+  <view class="erp-section__header">
+    <text class="erp-section__title">保密信息</text>
+    <text class="erp-section__meta">仅获准管理员可见</text>
+  </view>
+  <view class="erp-list private-section">
+    <view
+      id="sample-cost"
+      class="erp-field form-field {{errors.cost ? 'form-field--error' : ''}}"
+    >
+      <text class="erp-field__label">样品成本（元）</text>
+      <input
+        class="erp-field__input form-input"
+        data-field="cost"
+        value="{{form.cost}}"
+        bind:input="input"
+        type="digit"
+        placeholder="仅有保密权限的人员可见"
+        maxlength="12"
+        disabled="{{saving}}"
+      />
+      <text
+        wx:if="{{errors.cost}}"
+        class="erp-field__error"
+      >{{errors.cost}}</text>
+    </view>
+    <view class="erp-field form-field">
+      <text class="erp-field__label">供货联系人</text>
+      <input
+        class="erp-field__input form-input"
+        data-field="contact"
+        value="{{form.contact}}"
+        bind:input="input"
+        placeholder="姓名及联系方式"
+        maxlength="80"
+        disabled="{{saving}}"
+      />
+    </view>
+  </view>
+</block>

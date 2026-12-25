@@ -88,8 +88,14 @@ module.exports = (api) => ({
   },
   async previewSheet() {
     const revision = this.refreshRevision;
-    const file = await api.getSampleSheet(this.id);
-    const active = () => !this.unloaded && revision === this.refreshRevision;
-    if (active()) await openSheetDocument(file, active);
+    try {
+      const file = await api.getSampleSheet(this.id);
+      const active = () => !this.unloaded && revision === this.refreshRevision;
+      if (active()) await openSheetDocument(file, active);
+    } catch (error) {
+      if (error?.code !== 'ACTION_UNKNOWN') throw error;
+      const { pendingRequest } = require('../../services/ui-request');
+      await pendingRequest('商品信息表');
+    }
   },
 });

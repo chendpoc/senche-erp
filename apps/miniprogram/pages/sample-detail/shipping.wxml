@@ -8,7 +8,7 @@
       <button
         wx:if="{{ sample.trackingNo }}"
         class="shipping-copy"
-        bindtap="copyTracking"
+        bind:tap="copyTracking"
       >
         复制单号
       </button>
@@ -19,7 +19,7 @@
       <text
         wx:if="{{ sample.trackingNo }}"
         class="link"
-        bindtap="queryTracking"
+        bind:tap="queryTracking"
         >{{ trackingPending ? "查询中…" : tracking ? "重新查询" : "查询物流" }}</text
       >
     </view>

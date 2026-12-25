@@ -7,6 +7,7 @@ const { beginPageRead, cancelPageRead, withAuthGuard, withSubmitLock } = require
 const { excelTemplateNodes: nodesForTemplate } = require("../../miniprogram_npm/@senche/utils/sample-view.js");
 const warehouse = require("../../services/warehouse-api");
 const { accessLost, listReadError } = require("../../services/page-utils");
+const { pendingRequest } = require("../../services/ui-request");
 const statuses = [
   { id: sampleStatus.pending, name: "待寄出" },
   { id: sampleStatus.transit, name: "运输中" },
@@ -27,6 +28,13 @@ const importRequestId = (step: string) =>
 const importAllowed = (state) =>
   Boolean(state?.user) && state.user.active !== false && withAuthGuard(warehouse, state)(permissionCode.sampleImportXlsx, false);
 const emptyImport = () => ({ importName: "", importPreview: null, importResult: null, importMode: "atomic", importCommitPending: false });
+const exportContents = [
+  "样品编号、名称、分类与状态",
+  "负责人、厂家与创建时间（按权限裁剪）",
+  "在库货架与申报、实收、库存数量",
+  "导出条件、数据版本与明细行数",
+];
+const fileSizeLabel = (bytes: number) => bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 
 function importView(draft) {
   return draft ? {
@@ -52,6 +60,7 @@ Page({
     blind: false,
     statuses,
     fields,
+    exportContents,
     categoryIndex: 0,
     fieldIndex: 0,
     templateNodes: [],
@@ -69,9 +78,12 @@ Page({
     busy: false,
     error: "",
     notice: "",
+    panel: "options",
+    exportResult: null,
+    shareError: "",
   },
   onLoad(options) {
-    this.sampleId = options.id || "";
+    this.sampleId = options.sampleId || options.id || "";
     this.templateRead = {};
   },
   onUnload() {
@@ -103,6 +115,9 @@ Page({
       categories: [],
       error: "",
       notice: "",
+      panel: "options",
+      exportResult: null,
+      shareError: "",
     });
   },
   goBack() {
@@ -126,6 +141,9 @@ Page({
       requestId: "",
       error: "",
       notice: "",
+      panel: "options",
+      exportResult: null,
+      shareError: "",
       owners: [],
       shelves: [],
       categories: [],
@@ -525,6 +543,25 @@ Page({
       notice: "",
     }, current);
   },
+  async generateExport() {
+    if (this.data.busy || !this.data.allowed || !this.data.ledgerAllowed || !this.sampleId) return;
+    if (this.data.preview && this.data.requestId) {
+      await this.download();
+      return;
+    }
+    await this.previewRows();
+    const preview = this.data.preview;
+    if (!preview || this.data.error) return;
+    if (preview.total !== 1) {
+      this.setData({
+        error: preview.total === 0 ? "未找到可导出的样品" : "单样品导出结果异常，请重新预览",
+        preview: null,
+        requestId: "",
+      });
+      return;
+    }
+    await this.download();
+  },
   async download() {
     const { preview, requestId } = this.data;
     if (
@@ -549,8 +586,13 @@ Page({
           throw Object.assign(new Error("当前成员权限已变化，请重新进入"), {
             code: errorCode.exportAccess,
           });
-        await saveWorkbook(file, preview, this.account, requestId);
-        if (current()) this.setData({ notice: "已打开工作簿" });
+        const saved = await saveWorkbook(file, preview, this.account, requestId);
+        if (current()) this.setData({
+          notice: "已打开工作簿",
+          panel: "result",
+          exportResult: { ...saved, sizeLabel: fileSizeLabel(saved.bytes) },
+          shareError: "",
+        });
       } catch (error) {
         if (!current()) return;
         const reset = [
@@ -572,6 +614,30 @@ Page({
         });
       }
     }, { error: "", notice: "" }, current);
+  },
+  async openExportedFile() {
+    const result = this.data.exportResult;
+    if (this.data.busy || this.data.panel !== "result" || !result?.path) return;
+    const current = beginPageRead(this);
+    return withSubmitLock(this, async () => {
+      try {
+        await openDocument(result.path);
+        if (current()) this.setData({ notice: "已打开工作簿" });
+      } catch (error) {
+        if (current()) this.setData({ error: error.message || "无法打开工作簿" });
+      }
+    }, { error: "", notice: "" }, current);
+  },
+  async shareExport() {
+    if (this.data.busy || this.data.panel !== "result" || !this.data.exportResult) return;
+    const current = beginPageRead(this);
+    return withSubmitLock(this, async () => {
+      try {
+        await pendingRequest("导出文件分享");
+      } catch (error) {
+        if (current()) this.setData({ shareError: `${error.message}（${error.code || "UI_API_PENDING"}）` });
+      }
+    }, { shareError: "" }, current);
   },
 });
 function structuredCloneQuery(query) {

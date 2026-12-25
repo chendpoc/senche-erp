@@ -1,3 +1,199 @@
-@import "../../styles/sample.wxss";
-.list-actions { flex-wrap: wrap; gap: 16rpx; margin: 24rpx 0; }
-.slide-picture { width: 100%; height: 360rpx; }
+@import '../../styles/erp.wxss';
+
+:host {
+  display: block;
+  min-height: 100vh;
+}
+
+.dossier-meeting {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100vh;
+  background: var(--erp-page-bg);
+}
+
+.dossier-search {
+  padding: 12px 16px 8px;
+}
+
+.dossier-decisions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 16px 10px;
+}
+
+.dossier-summary {
+  padding: 0 16px 8px;
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+}
+
+.dossier-rows {
+  background: var(--erp-surface);
+}
+
+.dossier-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--erp-border-default);
+}
+
+.dossier-row:first-child {
+  border-top: 0;
+}
+
+.dossier-row__image {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  background: var(--erp-page-bg);
+}
+
+.dossier-row__placeholder {
+  color: var(--erp-text-placeholder);
+  font-size: 11px;
+}
+
+.dossier-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.dossier-row__name {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.dossier-row__meta {
+  margin-top: 5px;
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.dossier-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 240px;
+  padding: 32px 16px;
+  color: var(--erp-text-secondary);
+  text-align: center;
+}
+
+.dossier-empty__title {
+  color: var(--erp-text-primary);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.dossier-empty__description {
+  font-size: 12px;
+}
+
+.dossier-empty__action {
+  width: auto;
+  min-width: 144px;
+  margin-top: 6px;
+}
+
+.dossier-error {
+  margin: 8px 16px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--erp-status-error-bg);
+  color: var(--erp-status-error);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dossier-pagination,
+.dossier-presenting__steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 16px;
+}
+
+.dossier-footer {
+  align-items: center;
+  margin-top: auto;
+}
+
+.dossier-clear {
+  flex: none;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--erp-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dossier-clear::after {
+  border: 0;
+}
+
+.dossier-presenting {
+  min-height: 100vh;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--erp-surface);
+}
+
+.dossier-presenting__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.dossier-presenting__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.slide-picture,
+.slide-empty {
+  width: 100%;
+  height: 300px;
+}
+
+.slide-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--erp-page-bg);
+  color: var(--erp-text-placeholder);
+}
+
+@media (max-width: 340px) {
+  .dossier-row {
+    gap: 8px;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .dossier-clear {
+    max-width: 128px;
+  }
+}

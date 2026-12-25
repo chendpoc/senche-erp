@@ -67,7 +67,7 @@
         <text
           wx:if="{{ sellingPoints.length }}"
           class="material-action"
-          bindtap="openCard"
+          bind:tap="openCard"
           >预览卖点卡</text
         >
       </view>
@@ -102,7 +102,7 @@
           wx:key="name"
           class="material-group"
           data-index="{{ group.rows[0].index }}"
-          bindtap="previewImage"
+          bind:tap="previewImage"
           role="button"
           aria-label="{{ group.name }}，{{ group.rows.length }} 张"
         >
@@ -129,30 +129,33 @@
       <button
         wx:for="{{ sample.documents }}"
         wx:key="index"
-        bindtap="previewDocument"
+        bind:tap="previewDocument"
         data-index="{{ index }}"
       >
         {{ item.kind ? item.kind + " · " : "" }}{{ item.name }}
       </button>
     </view>
-    <view
-      wx:if="{{ sample.sheet }}"
-      class="panel material-card material-sheet"
-    >
-      <view class="facts-heading">商品信息表附件</view>
+    <view class="panel material-card material-sheet">
+      <view class="facts-heading">
+        <text>商品信息表</text>
+        <text class="material-caption">待接入</text>
+      </view>
       <button
         class="file-preview"
-        bindtap="previewSheet"
+        bind:tap="previewSheet"
       >
         <t-icon
           name="file"
           size="20"
         />
         <view class="grow file-info">
-          <text>{{ sample.sheet.name }}</text>
-          <text class="material-caption">{{ sample.sheet.visibility === "public" ? "公开规格表" : "仅获准管理员" }}</text>
+          <text>{{ sample.sheet.name || "专用信息表读取待接入" }}</text>
+          <text
+            wx:if="{{ sample.sheet }}"
+            class="material-caption"
+          >{{ sample.sheet.visibility === "public" ? "公开规格表" : "仅获准管理员" }}</text>
         </view>
-        <text class="file-open">查看</text>
+        <text class="file-open">查看状态</text>
       </button>
     </view>
     <view
